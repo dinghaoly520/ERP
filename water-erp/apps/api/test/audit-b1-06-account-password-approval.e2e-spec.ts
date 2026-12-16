@@ -770,8 +770,10 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
       wrong: { username: `${PREFIX}race-wrong`, phone: '13900001072' },
       consume: { username: `${PREFIX}race-consume`, phone: '13900001073' },
       debug: { username: `${PREFIX}race-debug`, phone: '13900001074' },
+      /** 在途键故意不带有效期那条用 */
+      ttl: { username: `${PREFIX}race-ttl`, phone: '13900001082' },
     };
-    const ids: Record<keyof typeof RACE, string> = { send: '', wrong: '', consume: '', debug: '' };
+    const ids: Record<keyof typeof RACE, string> = { send: '', wrong: '', consume: '', debug: '', ttl: '' };
     const codeKey = (id: string) => `verification:password-reset:${id}`;
     const cooldownKey = (id: string) => `verification:cooldown:password-reset:${id}`;
     type CodeRecord = { code: string; attempts: number };
@@ -877,6 +879,20 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
 
       expect(await readCode(ids.debug)).toBeNull();
       expect(await prisma.passwordResetRequest.count({ where: { matchedUserId: ids.debug } })).toBe(1);
+    });
+
+    // 2026-12-16 评审遗留小项：没有有效期的在途键按过期处理（输对的码也不认），不归到「连错用完」
+    it('Redis 里躺着一条没有有效期的验证码记录：输对的码也按过期处理，记录清掉', async () => {
+      const verifier = (app.get(PasswordRequestsService) as unknown as { verificationService: VerificationService }).verificationService;
+      const record = JSON.stringify({ code: '135790', phone: RACE.ttl.phone, attempts: 0 });
+
+      await redis().set(codeKey(ids.ttl), record); // 故意不带过期时间——写键的入口恒带，这条模拟记录不对劲
+      await expect(verifier.verifyPasswordResetCode(ids.ttl, '000000')).rejects.toMatchObject({ response: { code: 'CODE_EXPIRED' } });
+      expect(await redis().exists(codeKey(ids.ttl))).toBe(0);
+
+      await redis().set(codeKey(ids.ttl), record);
+      await expect(verifier.verifyPasswordResetCode(ids.ttl, '135790')).rejects.toMatchObject({ response: { code: 'CODE_EXPIRED' } });
+      expect(await redis().exists(codeKey(ids.ttl))).toBe(0);
     });
   });
 

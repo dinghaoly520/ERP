@@ -82,7 +82,8 @@ class FakeRedis {
     }
     return 0;
   }
-  /** 核销脚本的模拟（按脚本的返回值契约）：0 核销成功；正整数＝已错次数；-1 连错次数用完；-2 没有在途验证码 */
+  /** 核销脚本的模拟（按脚本的返回值契约）：0 核销成功；正整数＝已错次数；-1 连错次数用完；
+   *  -2 没有在途验证码（含记录读不出来、在途键没有有效期） */
   private evalResetCodeVerify(key: string, code: string, maxAttempts: number): number {
     const entry = this.live(key);
     if (!entry) return -2;
@@ -97,12 +98,16 @@ class FakeRedis {
       this.store.delete(key);
       return -2;
     }
+    if (entry.expiresAt === null) {
+      this.store.delete(key);
+      return -2;
+    }
     if (record.code === code) {
       this.store.delete(key);
       return 0;
     }
     const attempts = Number(record.attempts ?? 0) + 1;
-    if (attempts >= maxAttempts || entry.expiresAt === null) {
+    if (attempts >= maxAttempts) {
       this.store.delete(key);
       return -1;
     }
@@ -350,6 +355,14 @@ describe('VerificationService.verifyPasswordResetCode（按账号核销）', () 
     expect(await redis.get(CODE_KEY)).toBeNull();
   });
 
+  // 假 Redis 只是按契约模拟（2026-12-16 评审遗留小项）：这一条过了不代表脚本对——脚本由 e2e 在真 Redis 上证明
+  it('在途验证码没有有效期：输对的码也按已过期处理，记录清掉', async () => {
+    await redis.set(CODE_KEY, JSON.stringify({ code: '135790', phone: PHONE_A, attempts: 0 })); // 故意不带过期时间
+
+    await expect(service.verifyPasswordResetCode(USER_A, '135790')).rejects.toMatchObject({ response: { code: 'CODE_EXPIRED' } });
+    expect(await redis.get(CODE_KEY)).toBeNull();
+  });
+
   // 万能码此前是「先查后删」两步，同刻并发提交两次都能过
   it('万能码并发提交两次：只成一次', async () => {
     process.env.SMS_DEBUG_BYPASS = 'true';
@@ -410,6 +423,7 @@ describe('忘记密码验证码的 Redis 写法（读源码）', () => {
     expect(body).toContain("this.redis.set(this.resetCooldownKey(userId), '1', 'EX', COOLDOWN_TTL, 'NX')");
     expect(body.indexOf("COOLDOWN_TTL, 'NX')")).toBeLessThan(body.indexOf('this.redis.incr(dailyKey)'));
     expect(body).not.toContain('this.redis.get(this.resetCooldownKey');
+    expect(body.split('this.redis.set(this.resetCooldownKey(userId)').length - 1).toBe(1); // 冷却键只写这一次（占位）
   });
 
   it('核销：连错计数与消费只在一段原子脚本里，不再读改写', () => {
@@ -421,6 +435,17 @@ describe('忘记密码验证码的 Redis 写法（读源码）', () => {
     expect(body).not.toContain('this.redis.set(');
     expect(body).not.toContain('this.redis.get(');
     expect(body).not.toContain('JSON.parse');
+  });
+
+  // 2026-12-16 评审遗留小项：在途键没有有效期时归到「已过期」（-2），不归到「连错用完」（-1）
+  it('核销脚本：在途验证码没有有效期时按过期处理（返回 -2），不归到「连错用完」', () => {
+    const start = source.indexOf('const RESET_CODE_VERIFY_SCRIPT = `');
+    const script = source.slice(start, source.indexOf('`;', start));
+    expect(script.length).toBeGreaterThan(200); // 对照：真的切到了脚本正文
+
+    expect(script).toContain("local ttl = redis.call('PTTL', KEYS[1])\nif ttl <= 0 then\n  redis.call('DEL', KEYS[1])\n  return -2\nend");
+    expect(script.indexOf('if ttl <= 0 then')).toBeLessThan(script.indexOf('if record.code == ARGV[1] then'));
+    expect(script).not.toContain('or ttl <= 0');
   });
 });
 

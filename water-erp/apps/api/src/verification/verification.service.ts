@@ -32,7 +32,8 @@ return 0
  * 此前连错计数是「读—加一—写回」，同刻并发的错码互相覆盖，只扣一两次；错码那一路还会把刚被核销的码写回。
  * KEYS[1]＝验证码键；ARGV[1]＝用户填的码；ARGV[2]＝最多连错次数。
  * 返回值按符号分：0＝核销成功；正整数＝已错次数（剩余次数由调用方减）；-1＝连错次数用完、已作废；
- * -2＝没有在途验证码（含记录读不出来）。已错次数不能与成功撞值——第 1 次输错也回 1 的话调用方分不出来。
+ * -2＝没有在途验证码（含记录读不出来、在途键没有有效期——写键的入口恒带有效期，走到了按过期处理，对的码也不认）。
+ * 已错次数不能与成功撞值——第 1 次输错也回 1 的话调用方分不出来。
  * 与键无关——注册、手机登录以后可以照接。
  */
 const RESET_CODE_VERIFY_SCRIPT = `
@@ -43,13 +44,17 @@ if not ok or type(record) ~= 'table' then
   redis.call('DEL', KEYS[1])
   return -2
 end
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl <= 0 then
+  redis.call('DEL', KEYS[1])
+  return -2
+end
 if record.code == ARGV[1] then
   redis.call('DEL', KEYS[1])
   return 0
 end
 local attempts = (tonumber(record.attempts) or 0) + 1
-local ttl = redis.call('PTTL', KEYS[1])
-if attempts >= tonumber(ARGV[2]) or ttl <= 0 then
+if attempts >= tonumber(ARGV[2]) then
   redis.call('DEL', KEYS[1])
   return -1
 end
@@ -383,7 +388,6 @@ export class VerificationService {
     const code = this.generateCode();
     const record: VerificationRecord = { code, phone, attempts: 0 };
     await this.redis.set(this.resetCodeKey(userId), JSON.stringify(record), 'EX', CODE_TTL);
-    await this.redis.set(this.resetCooldownKey(userId), '1', 'EX', COOLDOWN_TTL);
 
     try {
       await this.sms.send(phone, code, 'password_reset');
