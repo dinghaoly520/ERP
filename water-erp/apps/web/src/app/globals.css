@@ -2699,10 +2699,12 @@ body::after,
   align-items: center;
   justify-content: center;
   gap: 0.35rem;
-  min-height: 2.25rem;
-  border-radius: 12px;
-  padding: 0.35rem 0.9rem;
-  font-size: 0.75rem;
+  /* 2026-12-16 收紧：阶段卡窄（六列网格）时双按钮纵叠会拖长整行卡片——
+     高度/内距/字号同步降档（2.25rem→1.75rem），配合卡内按钮改横排换行 */
+  min-height: 1.75rem;
+  border-radius: 10px;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   white-space: nowrap;
