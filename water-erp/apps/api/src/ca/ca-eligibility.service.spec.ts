@@ -39,8 +39,45 @@ const service = (seed?: Seed) => {
   return { svc: new CaEligibilityService(prisma as never), queries };
 };
 
+/**
+ * 本文件按 CI 的环境跑：功能开关与试点名单当作没配（CI 写的 .env 只有数据库等几项）。
+ * 开发机的 .env 里开着 CA 绑定，不钉住的话「闸后面的在途门禁」那两条用例本地绿、CI 红在「CA 绑定功能未开放」
+ * （2026-12-16 推送后实录）。要看闸开着时的行为，用例里用 withFeatureGateOpen() 显式打开。
+ */
+const FEATURE_GATE_KEYS = ['CA_BINDING_ENABLED', 'CA_PILOT_SUBJECT_IDS'] as const;
+const savedGateEnv = FEATURE_GATE_KEYS.map((key) => [key, process.env[key]] as const);
+beforeAll(() => {
+  for (const key of FEATURE_GATE_KEYS) delete process.env[key];
+});
+afterAll(() => {
+  for (const [key, value] of savedGateEnv) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+
+/** 把功能闸打开再跑一段——测的是闸后面的在途门禁时用；跑完关回本文件的基线（没配） */
+async function withFeatureGateOpen(run: () => Promise<void>): Promise<void> {
+  process.env.CA_BINDING_ENABLED = 'true';
+  process.env.CA_PILOT_SUBJECT_IDS = '';
+  try {
+    await run();
+  } finally {
+    for (const key of FEATURE_GATE_KEYS) delete process.env[key];
+  }
+}
+
 /** 一份已投递的标书（未开标、回执还没签） */
 const SUBMITTED: Row = { id: 'sub-1', projectId: 'p-1' };
+
+describe('本文件按 CI 的环境跑', () => {
+  test('功能开关与试点名单当作没配——开发机的 .env 里开着 CA 绑定，不钉住的话闸后面的用例本地绿、CI 红', () => {
+    // 会挂的改动：删掉文件顶上那段 beforeAll——在开着 CA 绑定的开发机上这条不变色，下面两条「闸后面」的用例却只在 CI 上红
+    // （2026-12-16 推送后实录：红在「CA 绑定功能未开放」，本地全绿）
+    expect(process.env.CA_BINDING_ENABLED).toBeUndefined();
+    expect(process.env.CA_PILOT_SUBJECT_IDS).toBeUndefined();
+  });
+});
 
 describe('在途门禁：已投递、尚未开标的标书', () => {
   test('拦，并说清要等开标——附上是哪几份', async () => {
@@ -64,10 +101,12 @@ describe('在途门禁：已投递、尚未开标的标书', () => {
   });
 
   test('换绑与首次绑定走的是同一个门禁：绑定资格检查也拦未开标的标书', async () => {
-    const { svc } = service({ unopened: [SUBMITTED] });
+    await withFeatureGateOpen(async () => {
+      const { svc } = service({ unopened: [SUBMITTED] });
 
-    await expect(svc.assertBindEligible('sup-1', 'user-1')).rejects.toMatchObject({
-      response: { code: 'CERT_DEPENDENCIES_PENDING', error: '已投递且尚未开标的标书 1 份，须等开标结束后再切换证书' },
+      await expect(svc.assertBindEligible('sup-1', 'user-1')).rejects.toMatchObject({
+        response: { code: 'CERT_DEPENDENCIES_PENDING', error: '已投递且尚未开标的标书 1 份，须等开标结束后再切换证书' },
+      });
     });
   });
 });
@@ -102,7 +141,9 @@ describe('在途门禁：回执与开标确认', () => {
   test('三组查询都没有在途业务：放行', async () => {
     const { svc } = service();
     await expect(svc.assertNoPendingCredentialWork('sup-1', '取消绑定')).resolves.toBeUndefined();
-    await expect(svc.assertBindEligible('sup-1', 'user-1')).resolves.toBeUndefined();
+    await withFeatureGateOpen(async () => {
+      await expect(svc.assertBindEligible('sup-1', 'user-1')).resolves.toBeUndefined();
+    });
   });
 });
 
@@ -141,14 +182,8 @@ describe('在途门禁：流标、归档的项目不算在途', () => {
 });
 
 describe('功能开关', () => {
-  const prev = process.env.CA_BINDING_ENABLED;
-  afterEach(() => {
-    if (prev === undefined) delete process.env.CA_BINDING_ENABLED;
-    else process.env.CA_BINDING_ENABLED = prev;
-  });
-
   test('绑定、换绑仍先过功能闸；取消绑定不看开关——已经绑上的证书，开关关了也要取得消', async () => {
-    delete process.env.CA_BINDING_ENABLED;
+    // 本文件按没配开关的环境跑（见文件顶部），这里不用再改环境
     const { svc } = service();
 
     await expect(svc.assertBindEligible('sup-1', 'user-1')).rejects.toMatchObject({ response: { code: 'CA_BINDING_DISABLED' } });
