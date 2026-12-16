@@ -473,9 +473,6 @@ export default function ProfilePage() {
 
   const crSubmit = async () => {
     if (!crHasChanges) { toast.warning("请至少修改一项资料"); return; }
-    if (crFieldChanged.includes("companyProfile") && crForm.companyProfile.trim().length < COMPANY_PROFILE_MIN) {
-      toast.warning(`企业简介不能少于 ${COMPANY_PROFILE_MIN} 字`); return;
-    }
     if (crMode === "bank" || crMode === "perf") {
       if (!crReason.trim()) { toast.warning("请填写变更原因"); return; }
       if (crMode === "bank") {
@@ -531,6 +528,9 @@ export default function ProfilePage() {
       }
       if (crFieldChanged.includes("socialInsuranceHeadcount") && crForm.socialInsuranceHeadcount.trim() && !/^[1-9]\d*$/.test(crForm.socialInsuranceHeadcount.trim())) {
         toast.warning("社保参保人数须为正整数"); return;
+      }
+      if (crFieldChanged.includes("companyProfile") && crForm.companyProfile.trim().length < COMPANY_PROFILE_MIN) {
+        toast.warning(`企业简介不能少于 ${COMPANY_PROFILE_MIN} 字`); return;
       }
       // B2-4：身份证号格式守卫（18 位；仅在有值/有变更时拦截，存量空值走补填）
       if (crForm.legalPersonIdCard && !/^\d{17}[\dXx]$/.test(crForm.legalPersonIdCard.trim())) {
