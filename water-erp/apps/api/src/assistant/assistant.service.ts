@@ -1,4 +1,4 @@
-import { Injectable, Logger, UnauthorizedException, ForbiddenException } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DeepSeekProvider } from './model/deepseek.provider';
 import { ToolRegistry } from './tools/tool-registry';
@@ -146,6 +146,12 @@ export class AssistantService {
   }
 
   async createConversation(title?: string, owner: AssistantOwner | null = null) {
+    /* 无属主拒建（2026-12-16 审计）：此前会落 userId/guestKey 双 null 的孤儿会话行——
+     * 列表对所有人不可见、无人能删、随匿名直连请求无限累积。:3008 前端恒带访客键、
+     * :3005/:3011 恒带 JWT，真实客户端不受影响 */
+    if (!owner) {
+      throw new BadRequestException({ error: '缺少访客标识，请刷新页面后重试', code: 'ASSISTANT_OWNER_REQUIRED' });
+    }
     const conv = await this.prisma.assistantConversation.create({
       data: { title: title || '新对话', ...ownerData(owner) },
     });
@@ -158,6 +164,12 @@ export class AssistantService {
   }
 
   async chat(dto: ChatDto, owner: AssistantOwner | null = null, portalSource?: unknown) {
+    /* 无属主拒建新会话（2026-12-16 审计，同 createConversation）：仅拦「无
+     * conversationId 且无属主」的新建分支——带 conversationId 的路径维持既有
+     * 「会话不存在」同口径应答（防存在性探测），不新建行、天然无孤儿 */
+    if (!dto.conversationId && !owner) {
+      throw new BadRequestException({ error: '缺少访客标识，请刷新页面后重试', code: 'ASSISTANT_OWNER_REQUIRED' });
+    }
     const conversation = dto.conversationId
       ? await this.prisma.assistantConversation.findUnique({
           where: { id: dto.conversationId },

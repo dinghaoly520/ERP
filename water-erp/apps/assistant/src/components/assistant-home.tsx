@@ -382,6 +382,7 @@ export function AssistantHome({
                   handleSend();
                 }
               }}
+              maxLength={4000}
               rows={1}
               disabled={isLoading}
             />
