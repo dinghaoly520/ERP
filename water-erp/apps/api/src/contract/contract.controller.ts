@@ -44,7 +44,7 @@ export class ContractController {
   }
 
   @Get('by-project')
-  @ApiOperation({ summary: '按项目管理项/项目编号取合同（详情合同 tab）' })
+  @ApiOperation({ summary: '按项目管理项/项目编号取合同（详情页合同页签）' })
   async byProject(
     @Request() req: any,
     @Query('projectManagementItemId') projectManagementItemId?: string,

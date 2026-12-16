@@ -41,7 +41,7 @@ export class WorkTemplateController {
   }
 
   /** A-115：修改模板（name/content；kind 不可改） */
-  @ApiOperation({ summary: '修改模板（name/content；kind 不可改）' })
+  @ApiOperation({ summary: '修改模板（名称和内容；类型不可改）' })
   @Patch(':id')
   update(@Param('id') id: string, @Body() body: { name?: string; content?: object }) {
     return this.svc.update(id, body);

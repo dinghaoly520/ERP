@@ -434,7 +434,7 @@ export class AiController {
   // ── 采购邀请书（供应商邀请·附件步骤：AI 起草九项 → 排版导出 Word） ──
 
   @Post('supplier-qualification-match')
-  @ApiOperation({ summary: '供应商资格符合性分析：对照本项目资格条件逐条判定（LLM 不可用回退结构化粗判）' })
+  @ApiOperation({ summary: '供应商资格符合性分析：对照本项目资格条件逐条判定（模型不可用时回退结构化粗判）' })
   @Roles('admin', 'leader', 'staff')
   async supplierQualificationMatch(@Body() body: { supplierId: string; projectId: string; requirementText?: string }) {
     if (!body?.supplierId || !body?.projectId) throw new BadRequestException('supplierId 与 projectId 必填');
@@ -443,7 +443,7 @@ export class AiController {
   }
 
   @Post('invitation-letter/generate')
-  @ApiOperation({ summary: 'AI 根据项目已知信息起草采购邀请书公文体正文（LLM 不可用时回退结构化成稿）' })
+  @ApiOperation({ summary: 'AI 根据项目已知信息起草采购邀请书公文体正文（模型 不可用时回退结构化成稿）' })
   @Roles('admin', 'leader', 'staff')
   async generateInvitationLetter(@Body() body: {
     projectId: string;

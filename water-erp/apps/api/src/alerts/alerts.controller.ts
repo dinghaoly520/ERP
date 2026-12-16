@@ -21,6 +21,6 @@ export class AlertsController {
   supplierAlerts(@Param('id') id: string) { return this.alerts.supplierAlerts(id); }
 
   @Get('expert/:id')
-  @ApiOperation({ summary: '某专家告警（过载/连续D级）' })
+  @ApiOperation({ summary: '某专家告警（负荷过载或连续 D 级告警）' })
   expertAlerts(@Param('id') id: string) { return this.alerts.expertAlerts(id); }
 }

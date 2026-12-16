@@ -30,7 +30,7 @@ import { generateBusinessTags, TAG_MAX, TAG_MIN } from './business-tags';
 import { LlmService } from '../local-ai/llm.service';
 import { CompanyScopeService, scopeCompanyIds } from '../company/company-scope';
 import { auditDetailSearchClauses } from '../common/audit-search.util';
-import { formatLocalDate } from '../common/local-date-format.util';
+import { formatLocalDate, formatBeijingDateTime } from '../common/local-date-format.util';
 import { formatAmountWithUnit } from '../bid/opening-amount-unit.util';
 import { supplierCompanyWhere } from './supplier-company-filter';
 import * as XLSX from 'xlsx';
@@ -5008,7 +5008,7 @@ export class SupplierService {
       if (configDelivered && prev?.deadline && prev.deadline.getTime() < Date.now()
           && prev.deadline.getTime() !== newDeadline.getTime()) {
         throw new ConflictException({
-          error: `投标截止时间已固化（${prev.deadline.toISOString()}），不可变更；如需调整请走再次采购开新轮`,
+          error: `投标截止时间已确定（${formatBeijingDateTime(prev.deadline, 'minute') ?? ''}），不可变更；如需调整请走再次采购开新轮`,
           code: 'DEADLINE_FROZEN',
         });
       }

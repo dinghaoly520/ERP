@@ -85,7 +85,7 @@ export class ExpertAdminController {
   }
 
   @Get('company-counts')
-  @ApiOperation({ summary: '按公司分组全量计数（admin 全部公司视图的分组标题，与列表同 where）' })
+  @ApiOperation({ summary: '按公司分组全量计数（管理员全部公司视图的分组标题，与列表同筛选条件）' })
   companyCounts(
     @Query('search') search?: string,
     @Query('specialty') specialty?: string,
@@ -104,7 +104,7 @@ export class ExpertAdminController {
   }
 
   @Get('specialty-pool-counts')
-  @ApiOperation({ summary: '全库各专业人数（抽取页配额卡「N人·库内」提示；不分公司）' })
+  @ApiOperation({ summary: '全库各专业人数（抽取页配额卡「库内人数」提示；不分公司）' })
   specialtyPoolCounts() {
     return this.expertAdminService.specialtyPoolCounts();
   }
@@ -122,18 +122,16 @@ export class ExpertAdminController {
   }
 
   @Get('demand-rep-directory')
-  @ApiOperation({
-    summary: '需求方代表目录（全库，不隔离）：抽取页「公司→部门→专业」级联与指定代表搜索的数据源',
-    description: '仅输出目录级字段（姓名/单位/部门/专业/公司id），不含电话、证件号、评价等 PII；跨公司选需求方代表为既定口径（2026-09-24 抽取配置公司白名单），专家库列表端点的公司隔离保护的是全量档案浏览，本端点不适用',
+  @ApiOperation({ summary: '需求方代表目录（全库，不隔离）：抽取页「公司→部门→专业」级联与指定代表搜索的数据源',
+    description: '仅输出目录级字段（姓名/单位/部门/专业/公司id），不含电话、证件号、评价等 PII；跨公司选需求方代表为既定口径（抽取配置的公司白名单口径），专家库列表端点的公司隔离保护的是全量档案浏览，本端点不适用',
   })
   getDemandRepDirectory() {
     return this.expertAdminService.getDemandRepDirectory();
   }
 
   @Post('demand-rep/external')
-  @ApiOperation({
-    summary: '手动录入需求方代表（库外人员）：建临时专家账号（登录名为姓名、初始密码为身份证号）',
-    description: '登录与 :3006 功能同正式专家（2026-11-17 凭证口径与专家注册一致），但仅项目存续期有效——确认抽取入组后可登录；项目归档/流标/终止/废标或重抽换人后，登录与会话即时失效（TEMP_ACCOUNT_EXPIRED）。身份证号已绑定库内专家、或姓名与既有专家账号同名时报 409 引导改从库内指定。',
+  @ApiOperation({ summary: '手动录入需求方代表（库外人员）：建临时专家账号（登录名为姓名、初始密码为身份证号）',
+    description: '登录与专家门户同一套流程（凭证口径与专家注册一致），但仅项目存续期有效——确认抽取入组后可登录；项目归档/流标/终止/废标或重抽换人后，登录与会话即时失效（TEMP_ACCOUNT_EXPIRED）。身份证号已绑定库内专家、或姓名与既有专家账号同名时报 409 引导改从库内指定。',
   })
   createExternalDemandRep(
     @Body() body: {
@@ -171,7 +169,7 @@ export class ExpertAdminController {
 
   @Post()
   @Roles('admin') // 方法级收窄：专家录入仅 admin（2026-10-15 用户裁定；类默认 2026-12-11 起为 admin/leader/staff）
-  @ApiOperation({ summary: '录入专家（仅 admin）' })
+  @ApiOperation({ summary: '录入专家（仅管理员）' })
   createExpert(@Body() dto: CreateExpertDto, @Request() req: any) {
     return this.expertAdminService.createExpert(dto, req.user?.sub);
   }
@@ -207,7 +205,7 @@ export class ExpertAdminController {
 
   @Post('extract/confirm')
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
-  @ApiOperation({ summary: '确认专家抽取（建 BidExpert + 写审计日志；复核专家归属公司）' })
+  @ApiOperation({ summary: '确认专家抽取（建本项目专家工作位并写审计日志；复核专家归属公司）' })
   confirmExtraction(@Body() dto: ConfirmExtractionDto, @Request() req: any) {
     return this.extractionService.confirmExtraction(dto.projectId, dto, req.user?.sub, req.user);
   }
@@ -413,7 +411,7 @@ export class ExpertAdminController {
 
   @Post('import-csv')
   @Roles('admin') // 录入通道随「录入专家」一并收窄 admin（CSV 导入在录入弹窗内）
-  @ApiOperation({ summary: 'CSV 批量导入专家（仅 admin；按表格工作单位归属、导入后待审核。归属三档解析：主数据精确命中→集团名单精确命中自动归属（缺档按名单名建档）→needMapping 人工指定（companyMapping：单位名→公司名，空串=不归属））' })
+  @ApiOperation({ summary: 'CSV 批量导入专家（仅管理员；按表格工作单位归属、导入后待审核。归属三档解析：主数据精确命中→集团名单精确命中自动归属（缺档按名单名建档）→需人工指定归属时由调用方给出单位名到公司名的对应（空串为不归属））' })
   importCsv(@Body() dto: ImportCsvDto, @Request() req: any) {
     return this.expertAdminService.importCsv(dto.rows, req.user?.sub, dto.companyMapping);
   }
@@ -428,7 +426,7 @@ export class ExpertAdminController {
   @Get('projects/:projectId/memos')
   @Roles('admin', 'bid_host', 'leader', 'staff') // 方法级保留 bid_host（类默认已收窄）：:3007 评标管理 tab 消费点
   @UseGuards(ProjectMemoScopeGuard) // 评标现场 face：被指派主持人放行（含无归属项目，2026-12-13）；其余同项目公司闸
-  @ApiOperation({ summary: '管理端：查看项目专家备忘/批注（只读，按 expert/supplier/scoreItem 过滤）' })
+  @ApiOperation({ summary: '管理端：查看项目专家备忘/批注（只读，按专家、供应商或评分项过滤）' })
   listProjectMemos(
     @Param('projectId') projectId: string,
     @Query('expertId') expertId?: string,
@@ -441,7 +439,7 @@ export class ExpertAdminController {
   @Get('projects/:projectId/memos/:memoId/ink')
   @Roles('admin', 'bid_host', 'leader', 'staff') // 方法级保留 bid_host（类默认已收窄）：:3007 评标管理 tab 消费点
   @UseGuards(ProjectMemoScopeGuard) // 评标现场 face：被指派主持人放行（含无归属项目，2026-12-13）；其余同项目公司闸
-  @ApiOperation({ summary: '管理端：获取专家笔迹原图预签名 URL' })
+  @ApiOperation({ summary: '管理端：获取专家笔迹原图预签名下载地址' })
   getProjectMemoInkUrl(
     @Param('projectId') projectId: string,
     @Param('memoId') memoId: string,
@@ -459,7 +457,7 @@ export class ExpertAdminController {
 
   @Post(':id/reveal')
   @Roles('admin', 'leader', 'staff') // 密评最小授权：明文揭示仅工作台角色（2026-12-11 类默认收窄后与方法级一致，保留作显式声明）
-  @ApiOperation({ summary: '专家 PII 明文揭示（默认掩码，明文走此处；SensitiveAccessLog 留痕）' })
+  @ApiOperation({ summary: '专家个人敏感信息明文揭示（默认掩码，明文走此处；敏感信息访问留痕）' })
   revealField(@Param('id') id: string, @Body() dto: RevealExpertFieldDto, @Request() req: any) {
     return this.expertAdminService.revealExpertField(id, dto.field, req.user, req.ip);
   }
@@ -483,7 +481,7 @@ export class ExpertAdminController {
   }
 
   @Get(':id/risk-brief')
-  @ApiOperation({ summary: '评标风险预警简报（偏离度+履职+违规，LLM 增强；公司隔离）' })
+  @ApiOperation({ summary: '评标风险预警简报（偏离度+履职+违规，模型 增强；公司隔离）' })
   getRiskBrief(@Param('id') id: string, @Request() req: any = {}) {
     return this.expertAdminService.getRiskBrief(id, req.user);
   }
@@ -507,7 +505,7 @@ export class ExpertAdminController {
   }
 
   @Post(':id/behavior-analysis/:projectId')
-  @ApiOperation({ summary: 'AI 专家行为分析（该项目打分偏离/极值/修改/合规 + 历史履职；LLM+规则兜底；公司隔离）' })
+  @ApiOperation({ summary: 'AI 专家行为分析（该项目打分偏离/极值/修改/合规 + 历史履职；模型+规则兜底；公司隔离）' })
   analyzeExpertBehavior(@Param('id') id: string, @Param('projectId') projectId: string, @Request() req: any = {}) {
     return this.expertAdminService.analyzeExpertBehavior(id, projectId, req.user);
   }
@@ -540,20 +538,20 @@ export class ExpertAdminController {
 
   @Post('ai-evaluations/refresh')
   @Roles('admin') // AI 综合评价批量生成（2026-11-04）：Scheduler 每月 1 日自动跑，此端点供上线/补跑
-  @ApiOperation({ summary: '全量刷新专家 AI 综合评价（仅 admin；无履职数据的专家跳过）' })
+  @ApiOperation({ summary: '全量刷新专家 AI 综合评价（仅管理员；无履职数据的专家跳过）' })
   refreshAiEvaluations() {
     return this.expertAdminService.refreshAiEvaluations();
   }
 
   @Post('ocr-intake')
   @Roles('admin') // 录入辅助随「录入专家」收窄 admin（OCR 仅在录入弹窗内使用）
-  @ApiOperation({ summary: '资质 OCR 自动录入（仅 admin；识别证件图片 → 结构化字段回填）' })
+  @ApiOperation({ summary: '资质 OCR 自动录入（仅管理员；识别证件图片 → 结构化字段回填）' })
   ocrIntake(@Body() dto: OcrIntakeDto) {
     return this.expertAdminService.ocrIntake(dto.imageBase64, dto.mimeType, dto.filename);
   }
 
   @Post('evaluations/ai-suggest')
-  @ApiOperation({ summary: 'AI 辅助评价建议（LLM 综合历史评价/偏离度/违规/负荷给出建议分数；公司隔离）' })
+  @ApiOperation({ summary: 'AI 辅助评价建议（模型 综合历史评价/偏离度/违规/负荷给出建议分数；公司隔离）' })
   aiSuggestEvaluation(@Body() dto: AiSuggestEvaluationDto, @Request() req: any = {}) {
     return this.expertAdminService.aiSuggestEvaluation(dto.expertUserId, req.user);
   }

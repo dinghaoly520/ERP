@@ -14,7 +14,7 @@ export class OperationLogController {
 
   @Get()
   @Roles('admin', 'bid_host')
-  @ApiOperation({ summary: '查询全部操作日志（admin/bid_host）' })
+  @ApiOperation({ summary: '查询全部操作日志（管理员或开标主持）' })
   async findAll(@CurrentUser() user: AuthenticatedUser, @Query() q: OperationLogQuery) {
     return this.service.findAll(this.normalize(q), user.role);
   }

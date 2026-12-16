@@ -77,21 +77,21 @@ export class ExpertController {
   @Get('pairing-ticket/:ticketId/status')
   @Public()
   @Throttle({ default: { limit: 30, ttl: 60000 } })
-  @ApiOperation({ summary: '配对码状态轮询（桌面 QR 弹窗 pending→paired；ticketId 随机短时效，仅暴露 pending/paired/expired）' })
+  @ApiOperation({ summary: '配对码状态轮询（桌面二维码弹窗待配对→已配对；票据编号随机短时效，只暴露待配对、已配对、已过期三种状态）' })
   pairingTicketStatus(@Param('ticketId') ticketId: string) {
     return this.expertService.pairingTicketStatus(ticketId);
   }
 
   @Get('projects/:projectId/pairing-photo-status')
   @Roles('bid_expert')
-  @ApiOperation({ summary: '配对留档照状态（严版 2026-09-23）：pair 页轮询主持人豁免解锁' })
+  @ApiOperation({ summary: '配对留档照状态：配对页轮询主持人豁免解锁' })
   pairingPhotoStatus(@Param('projectId') projectId: string, @CurrentUser('sub') userId: string) {
     return this.expertService.pairingPhotoStatus(userId, projectId);
   }
 
   @Post('projects/:projectId/pairing-photo')
   @Roles('bid_expert')
-  @ApiOperation({ summary: '配对后留档照登记（检测级证据；skipped 跳过如实留痕）' })
+  @ApiOperation({ summary: '配对后留档照登记（检测级证据；跳过时如实留痕）' })
   recordPairingPhoto(
     @Param('projectId') projectId: string,
     @CurrentUser('sub') userId: string,
@@ -107,7 +107,7 @@ export class ExpertController {
 
   @Get('projects/:projectId/pairing')
   @Roles('bid_expert')
-  @ApiOperation({ summary: '当前活动配对（桌面全量会话专用）：{ device, pairedAt } | { device: null, pairedAt: null }' })
+  @ApiOperation({ summary: '当前活动配对（桌面全量会话专用）：返回设备与配对时间，没有活动配对时两者为空' })
   getPairing(@Param('projectId') projectId: string, @CurrentUser('sub') userId: string) {
     return this.expertService.getPairing(userId, projectId);
   }
@@ -575,8 +575,7 @@ export class ExpertController {
 
   /* 专家打分 */
   @Post('projects/:projectId/scores')
-  @ApiOperation({
-    summary: '提交评分（按供应商批量）',
+  @ApiOperation({ summary: '提交评分（按供应商批量）',
     description: '每次调用提交一个供应商的全部评分项。需提交全部可评类目（含资格性审查/符合性审查，可打 0 分）方可达到 progress=100% 并确认报告；**资格短路豁免（bug#140a）**：该专家对该供应商已判任一通过性项「不通过」时，其非通过性类目免评（不提交、不进进度分母与聚合）。supplierName 为供应商企业全称，scores 数组中每项包含 scoreItemId/supplierId/score/reason。',
   })
   async submitScores(
@@ -717,7 +716,7 @@ export class ExpertController {
   }
 
   @Get('projects/:projectId/focus-hint')
-  @ApiOperation({ summary: '平板端轮询打分项定位（无则 null）' })
+  @ApiOperation({ summary: '平板端轮询打分项定位（没有则为空）' })
   getFocusHint(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertService.getFocusHint(userId, projectId);
   }
@@ -735,7 +734,7 @@ export class ExpertController {
   /* 核对评分（draft → verified） */
 
   @Post('projects/:projectId/suppliers/:supplierId/score-review/verify')
-  @ApiOperation({ summary: '核对评分（draft→verified，桌面核对关口）' })
+  @ApiOperation({ summary: '核对评分（草稿改为已核对，桌面核对关口）' })
   verifyScoreReview(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -824,7 +823,7 @@ export class ExpertController {
     return this.memoService.getMemos(userId, projectId, supplierId, scorePointId, scoreItemId);
   }
 
-  @ApiOperation({ summary: '创建备忘（支持 multipart 墨迹 PNG 上传，OCR 自动降级）' })
+  @ApiOperation({ summary: '创建备忘（支持手写墨迹图片上传，OCR 自动降级）' })
   @Post('projects/:projectId/memos')
   @UseInterceptors(FileInterceptor('ink', { limits: { fileSize: 10 * 1024 * 1024 } }))
   async createMemo(
@@ -861,7 +860,7 @@ export class ExpertController {
     return this.memoService.deleteMemo(userId, projectId, memoId);
   }
 
-  @ApiOperation({ summary: '获取墨迹原图预签名 URL' })
+  @ApiOperation({ summary: '获取墨迹原图预签名下载地址' })
   @Get('projects/:projectId/memos/:memoId/ink')
   getInkUrl(
     @CurrentUser('sub') userId: string,

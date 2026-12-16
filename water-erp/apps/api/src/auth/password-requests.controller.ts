@@ -89,7 +89,7 @@ export class PasswordRequestsController {
 
   @Post('admin/password-change-requests/:id/approve')
   @Roles('admin', 'leader')
-  @ApiOperation({ summary: '批准改密（新密码生效并吊销该账号 web 会话）' })
+  @ApiOperation({ summary: '批准改密（新密码生效并吊销该账号的工作台会话）' })
   approveChange(@Param('id') id: string, @CurrentUser('sub') reviewerId: string) {
     return this.service.approveChange(id, reviewerId);
   }

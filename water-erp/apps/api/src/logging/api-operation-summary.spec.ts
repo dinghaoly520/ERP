@@ -8,8 +8,8 @@ import { stripComments } from '../../test/helpers/strip-comments';
  * （2026-12-16 术语终审）。口径见 docs/术语基线-平台口径与法规用语对照表.md 第 3.6 节与第 7 节。
  */
 
-/** 供应商模块的控制器由另一条线清理（2026-12-16 终审分工）；清完把这里删空 */
-const PENDING_DIRS = ['supplier/', 'supplier-portal/'];
+/** 没有豁免目录（供应商模块两个目录 2026-12-16 下午已清完，守卫随之覆盖） */
+const PENDING_DIRS: string[] = [];
 
 const PORT_RE = /:30\d\d/;
 /** 工单与章节：A-105、TAB-SYNC-01、R9、D2、P3、P7、P1-3、P1-E、A3:、A.2d、§4.6 */
@@ -21,6 +21,12 @@ const OLD_WORD_RE = /评审专家|截标|投标文件|采购管理端|开评标�
 /** 实现词：中间件、算法与协议名、参数名、阶段与状态的枚举值 */
 const IMPL_WORD_RE = /Redis|哈希|幂等|\bspec\b|TTL|\btoken\b|sha256|canonical|webSessionId|\bSCM\d+/i;
 const ENUM_RE = /\b(DOWNLOAD|SUBMIT|OPENING|EVALUATING|ARCHIVED|ABORTED|PENDING|FAILED|UNKNOWN|BIDDER|PLATFORM|RESET_PENDING|VERIFY_LOCKED|SIGNED|REVOKED)\b/;
+/** 摘要里不出现英文（2026-12-16 用户裁定「用户可见文案不允许出现英文字符串」）：只放行格式名、产品名这类按术语基线保留的词；
+ *  严重程度「D 级」这类等级字母连同「级」一起放行 */
+const ALLOWED_ASCII = new Set(['AI', 'CA', 'PDF', 'CSV', 'Word', 'Excel', 'JSON', 'HTML', 'OCR', 'IP', 'MB', 'ASIP', 'zip', 'txt', 'json', 'pdf', 'jpg', 'png', 'DOCX']);
+function englishTokens(text: string): string[] {
+  return (text.replace(/[A-D] 级/g, '').match(/[A-Za-z][A-Za-z0-9_.\-/:?=]*/g) ?? []).filter((t) => !ALLOWED_ASCII.has(t));
+}
 
 interface SummaryAt { file: string; line: number; summary: string }
 
@@ -56,7 +62,36 @@ function violationsOf(summary: string): string[] {
   if (/口令/.test(summary.replace(/评标室口令/g, ''))) hits.push('口令（指登录凭据）');
   if (IMPL_WORD_RE.test(summary)) hits.push('实现词');
   if (ENUM_RE.test(summary)) hits.push('枚举值');
+  if (englishTokens(summary).length > 0) hits.push(`英文字符串（${englishTokens(summary).join('、')}）`);
   return hits;
+}
+
+/** `description` 只进接口文档、不进操作日志：只禁端口号与工单号（参数说明里的英文字段名不在本次范围） */
+function descriptionViolationsOf(description: string): string[] {
+  const hits: string[] = [];
+  if (PORT_RE.test(description)) hits.push('端口号');
+  if (/:\d{4,5}\b/.test(description)) hits.push('端口号');
+  if (TICKET_RE.test(description)) hits.push('工单号或章节号');
+  return hits;
+}
+
+function collectDescriptions(root: string): SummaryAt[] {
+  const out: SummaryAt[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) { walk(full); continue; }
+      if (!entry.name.endsWith('.controller.ts') || entry.name.endsWith('.spec.ts')) continue;
+      const src = stripComments(fs.readFileSync(full, 'utf8'));
+      for (const m of src.matchAll(/@ApiOperation\(\s*\{[\s\S]*?\}\s*\)/g)) {
+        const dm = /\bdescription\s*:\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/.exec(m[0]);
+        if (!dm) continue;
+        out.push({ file: path.relative(root, full), line: src.slice(0, m.index).split('\n').length, summary: dm[2] });
+      }
+    }
+  };
+  walk(root);
+  return out;
 }
 
 describe('@ApiOperation 摘要的写法（进操作日志「动作」列与控制台请求完成行）', () => {
@@ -66,6 +101,29 @@ describe('@ApiOperation 摘要的写法（进操作日志「动作」列与控�
   it('扫描口径有效：控制器数量与摘要条数都在量级上（空集恒真视为失效）', () => {
     expect(new Set(all.map((s) => s.file)).size).toBeGreaterThan(30);
     expect(all.length).toBeGreaterThan(300);
+  });
+
+  it('不含英文字符串（格式名与产品名除外）', () => {
+    const bad = all
+      .map((s) => ({ ...s, hits: englishTokens(s.summary) }))
+      .filter((s) => s.hits.length > 0)
+      .map((s) => `${s.file}:${s.line} [${s.hits.join('、')}] ${s.summary}`);
+    expect(bad).toEqual([]);
+    // 判定自身：角色键、参数名、状态值都算；格式名与等级字母不算
+    expect(englishTokens('归档卷台账（非 admin 仅本人项目）')).toEqual(['admin']);
+    expect(englishTokens('公司隔离，admin 可 ?companyId= 切公司')).toEqual(['admin', 'companyId=']);
+    expect(englishTokens('启动评标 (OPENING→EVALUATING)')).toEqual(['OPENING', 'EVALUATING']);
+    expect(englishTokens('导出归档包（JSON 或 CSV）；图片或 PDF ≤10MB；专家告警（连续 D 级）；AI 提取；CA 证书')).toEqual([]);
+  });
+
+  it('description 不含端口号与工单号（参数说明里的英文字段名不在本次范围）', () => {
+    const bad = collectDescriptions(root)
+      .map((s) => ({ ...s, hits: descriptionViolationsOf(s.summary) }))
+      .filter((s) => s.hits.length > 0)
+      .map((s) => `${s.file}:${s.line} [${s.hits.join('、')}] ${s.summary.slice(0, 80)}`);
+    expect(bad).toEqual([]);
+    expect(descriptionViolationsOf('登录与 :3006 功能同正式专家（CTS A-218 口径）').length).toBeGreaterThan(0);
+    expect(descriptionViolationsOf('与专家门户登录同一流程；按采购方式取词')).toEqual([]);
   });
 
   it('不含端口号、工单号与章节号、实现词、已停用的旧词', () => {
@@ -98,7 +156,8 @@ describe('@ApiOperation 摘要的写法（进操作日志「动作」列与控�
     expect(bad('启动评标（开标后）；可自定义评标时长')).toBe(false);
   });
 
-  it('豁免范围只有供应商模块两个目录（另线清理）；别处没有豁免', () => {
-    expect(PENDING_DIRS).toEqual(['supplier/', 'supplier-portal/']);
+  it('没有豁免目录：供应商模块两个目录的摘要已清完，守卫全覆盖', () => {
+    expect(PENDING_DIRS).toEqual([]);
+    expect(all.some((s) => s.file.startsWith('supplier/') || s.file.startsWith('supplier-portal/'))).toBe(true);
   });
 });

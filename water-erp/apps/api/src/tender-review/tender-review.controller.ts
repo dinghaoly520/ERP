@@ -296,9 +296,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Post('rules/extract')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({
-    summary:
-      'AI 辅助从知识库提取规则（异步）',
+  @ApiOperation({ summary: 'AI 辅助从知识库提取规则（异步）',
   })
   async extractRules(
     @Body() dto: ExtractRulesDto,

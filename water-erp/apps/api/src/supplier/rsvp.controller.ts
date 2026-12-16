@@ -37,7 +37,7 @@ export class RsvpController {
   @Public()
   @Post('respond')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: '提交回执（公开，幂等；接受且带项目→纳入项目，拒绝仅记录）' })
+  @ApiOperation({ summary: '提交回执（公开接口，重复提交结果相同；接受且带项目→纳入项目，拒绝仅记录）' })
   async respond(@Query('t') t: string, @Body() body: { status?: 'ACCEPTED' | 'DECLINED'; note?: string }, @Req() req: any) {
     if (!t) throw new BadRequestException({ error: '缺少回执凭证', code: 'MISSING_TOKEN' });
     if (!body?.status) throw new BadRequestException({ error: '请选择是否参加', code: 'MISSING_STATUS' });
@@ -88,7 +88,7 @@ export class RsvpController {
 
   @Get('history')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '供应商邀请回执经历（供应商详情「邀请回执」tab：全量回执+轨迹+信用统计）' })
+  @ApiOperation({ summary: '供应商邀请回执经历（供应商详情「邀请回执」页签：全量回执、轨迹与信用统计）' })
   async history(@Query('supplierId') supplierId?: string) {
     if (!supplierId) throw new BadRequestException({ error: 'supplierId 必填', code: 'BAD_INPUT' });
     return this.rsvp.supplierHistory(supplierId);
@@ -97,7 +97,7 @@ export class RsvpController {
   @Post('mark-notified')
   @Roles('admin', 'leader', 'staff')
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  @ApiOperation({ summary: '邀请通知发送打戳（一键通知点击时刻；仅补空不覆盖，时间轴「供应商邀请」数据源；同步落 NOTIFIED 轨迹）' })
+  @ApiOperation({ summary: '邀请通知发送打戳（一键通知点击时刻；仅补空不覆盖，时间轴「供应商邀请」数据源；同步落「已通知」轨迹）' })
   async markNotified(
     @Body() body: { projectId?: string; supplierIds?: string[] },
     @CurrentUser('sub') userId?: string,

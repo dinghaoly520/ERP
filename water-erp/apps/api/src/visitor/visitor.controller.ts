@@ -14,7 +14,7 @@ export class VisitorController {
   @Post('registrations')
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60000 } })
-  @ApiOperation({ summary: '供应商来访接待登记（通知对应公司 staff）' })
+  @ApiOperation({ summary: '供应商来访接待登记（通知对应公司员工）' })
   register(@Body() dto: CreateVisitorRegistrationDto) {
     return this.visitorService.register(dto);
   }

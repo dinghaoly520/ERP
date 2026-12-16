@@ -37,7 +37,7 @@ export class BidSignPacketController {
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
-  @ApiOperation({ summary: '上传专家签字页/不同意见书扫描件（jpg/png/pdf ≤10MB）' })
+  @ApiOperation({ summary: '上传专家签字页/不同意见书扫描件（图片或 PDF，不超过 10MB）' })
   uploadExpertScan(
     @Param('id') id: string,
     @Param('expertId') expertId: string,
@@ -95,7 +95,7 @@ export class BidSignPacketController {
 
   @Post('reopen')
   @Roles('admin')
-  @ApiOperation({ summary: '重开已闭环签字包（数据修正：解闭环+全员回待签；仅 admin，理由必填入监督日志）' })
+  @ApiOperation({ summary: '重开已闭环签字包（数据修正：解闭环+全员回待签；仅管理员，理由必填入监督日志）' })
   reopen(@Param('id') id: string, @Body() dto: ReopenSignPacketDto, @CurrentUser('sub') userId: string) {
     return this.service.reopen(id, dto, userId);
   }

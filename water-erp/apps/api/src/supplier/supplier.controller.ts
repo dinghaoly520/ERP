@@ -73,7 +73,7 @@ export class SupplierController {
 
   @Get('admin/tags')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '采购管理工作台：业务标签列表（可按状态过滤；公司隔离，admin 可 ?companyId= 切公司）' })
+  @ApiOperation({ summary: '采购管理工作台：业务标签列表（可按状态过滤；公司隔离，管理员可切换公司）' })
   async listTags(@Query('status') status?: 'PENDING' | 'APPROVED' | 'REJECTED', @Query('companyId') companyId?: string, @Request() req: any = {}) {
     return this.supplierService.listBusinessTags(status, req.user, companyId);
   }
@@ -94,7 +94,7 @@ export class SupplierController {
 
   @Post('compare-profiles')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '候选供应商对比：按 ID 批量取库内实时资料（公司视野过滤，admin 可 ?companyId= 切公司）' })
+  @ApiOperation({ summary: '候选供应商对比：按编号批量取库内实时资料（公司视野过滤，管理员可切换公司）' })
   compareProfiles(@Body() dto: CompareProfilesDto, @Query('companyId') companyId?: string, @Request() req: any = {}) {
     return this.supplierService.compareProfiles(dto.ids, req.user, companyId);
   }
@@ -116,7 +116,7 @@ export class SupplierController {
 
   @Get('invitations')
   @Roles('admin', 'leader') // 邀请码 admin + leader
-  @ApiOperation({ summary: '邀请码列表（非 admin 按创建人公司隔离，仅本司）' })
+  @ApiOperation({ summary: '邀请码列表（非管理员按创建人公司隔离，仅本司）' })
   async listInvitations(
     @Request() req: any,
     @Query('page') page?: string,
@@ -148,14 +148,14 @@ export class SupplierController {
 
   @Post('approval-attachments/resolve')
   @Roles('admin', 'leader', 'staff') // 审批中心 stepper/历史附件展示（2026-09-30）
-  @ApiOperation({ summary: '审批留痕附件解析：FileAsset id → 文件名/大小' })
+  @ApiOperation({ summary: '审批留痕附件解析：按文件编号取文件名与大小' })
   async resolveApprovalAttachments(@Body() dto: { ids: string[] }) {
     return this.supplierService.resolveApprovalAttachments(dto.ids ?? []);
   }
 
   @Get('approval-records/all')
   @Roles('admin') // 全量审批记录仅管理员可见（2026-09-30 用户裁定）
-  @ApiOperation({ summary: '全量审批记录（admin）：跨供应商全流程（三级通过+驳回+退回补正）' })
+  @ApiOperation({ summary: '全量审批记录（管理员）：跨供应商全流程（三级通过+驳回+退回补正）' })
   async listAllApprovalRecords() {
     return this.supplierService.listAllApprovalRecords();
   }
@@ -171,7 +171,7 @@ export class SupplierController {
   @Get(':id/correction-diff')
   @UseGuards(SupplierScopeGuard)
   @Roles('admin', 'leader', 'staff') // 补正变更清单：审批读口径，同 :id/approval-history
-  @ApiOperation({ summary: '本次补正变更清单（退回时点快照 vs 当前申请自动比对）' })
+  @ApiOperation({ summary: '本次补正变更清单（退回时点快照与当前申请自动比对）' })
   async getCorrectionDiff(@Param('id') id: string) {
     return this.supplierService.getCorrectionDiff(id);
   }
@@ -186,7 +186,7 @@ export class SupplierController {
 
   @Get('register/status')
   @AnyRole()
-  @ApiOperation({ summary: '查询供应商注册状态（按登录用户自查；未登录走 /public 变体）' })
+  @ApiOperation({ summary: '查询供应商注册状态（按登录用户自查；未登录走公开接口）' })
   async getRegisterStatus(@Request() req: any) {
     return this.supplierService.getRegisterStatus(req.user.sub);
   }
@@ -230,7 +230,7 @@ export class SupplierController {
   @Post('register/correction/verify')
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: '退回补正：校验验证码换发一次性补正 token' })
+  @ApiOperation({ summary: '退回补正：校验验证码换发一次性补正令牌' })
   async verifyCorrection(@Body() dto: CorrectionVerifyDto) {
     return this.supplierService.verifyCorrection(dto.name, dto.creditCode, dto.code);
   }
@@ -238,7 +238,7 @@ export class SupplierController {
   @Get('register/correction/draft')
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: '退回补正：凭 token 拉取已填资料（解封回填）+ 退回原因' })
+  @ApiOperation({ summary: '退回补正：凭 令牌 拉取已填资料（解封回填）+ 退回原因' })
   async getCorrectionDraft(@Query('token') token?: string, @Query('name') name?: string, @Query('creditCode') creditCode?: string) {
     if (!token || !name || !creditCode) {
       throw new BadRequestException({ error: '请提供补正 token、公司名称与统一社会信用代码', code: 'MISSING_CORRECTION_PARAMS' });
@@ -249,7 +249,7 @@ export class SupplierController {
   @Post('register/correction/submit')
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: '退回补正：补正后重新提交（原位更新，creditCode 锁定）' })
+  @ApiOperation({ summary: '退回补正：补正后重新提交（原位更新，统一社会信用代码锁定）' })
   async submitCorrection(@Body() dto: CorrectionSubmitDto) {
     return this.supplierService.submitCorrection(dto);
   }
@@ -267,7 +267,7 @@ export class SupplierController {
   @Post('register/withdraw/verify')
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: '撤回申请：校验验证码换发一次性撤回 token' })
+  @ApiOperation({ summary: '撤回申请：校验验证码换发一次性撤回 令牌' })
   async verifyWithdraw(@Body() dto: CorrectionVerifyDto) {
     return this.supplierService.verifyWithdraw(dto.name, dto.creditCode, dto.code);
   }
@@ -275,7 +275,7 @@ export class SupplierController {
   @Post('register/withdraw/submit')
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: '撤回申请：确认撤回（PENDING/RETURNED → WITHDRAWN，计数+1）' })
+  @ApiOperation({ summary: '撤回申请：确认撤回（待处理或已退回的申请改为已撤回，计数加一）' })
   async submitWithdraw(@Body() dto: WithdrawSubmitDto) {
     return this.supplierService.withdrawSubmit(dto.token, dto.name, dto.creditCode);
   }
@@ -283,7 +283,7 @@ export class SupplierController {
   @Get('register/withdraw/draft')
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: '撤销申请：凭 token 拉取撤回前已填资料（解封回填）' })
+  @ApiOperation({ summary: '撤销申请：凭 令牌 拉取撤回前已填资料（解封回填）' })
   async getWithdrawDraft(@Query('token') token?: string, @Query('name') name?: string, @Query('creditCode') creditCode?: string) {
     if (!token || !name || !creditCode) {
       throw new BadRequestException({ error: '请提供撤回 token、公司名称与统一社会信用代码', code: 'MISSING_WITHDRAW_PARAMS' });
@@ -311,7 +311,7 @@ export class SupplierController {
 
   @Get('company-links')
   @Roles('leader', 'staff', 'admin') // 列表按公司视野隔离（admin 可 ?companyId= 切单公司，同 :3005 供应商库）
-  @ApiOperation({ summary: '本公司加入审批/归属列表（admin 可 ?companyId= 切公司视野）' })
+  @ApiOperation({ summary: '本公司加入审批/归属列表（管理员可切换公司视野）' })
   async listCompanyLinks(
     @Query('status') status?: string,
     @Query('reviewStage') reviewStage?: string,
@@ -323,7 +323,7 @@ export class SupplierController {
 
   @Post('company-links/:id/approve')
   @Roles('leader', 'staff', 'admin') // 三级审批：service 按级断言（staff 初审/leader 复审/admin 终审，同注册审批口径）
-  @ApiOperation({ summary: '加入申请逐级审批通过（staff/leader 级须填同意缘由）' })
+  @ApiOperation({ summary: '加入申请逐级审批通过（员工和领导级须填同意缘由）' })
   async approveCompanyLink(@Param('id') id: string, @Body() dto: ApproveLinkDto, @Request() req: any) {
     return this.linkService.approveLink(id, req.user?.sub, dto.reason);
   }
@@ -365,14 +365,14 @@ export class SupplierController {
 
   @Get('stats')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '供应商统计数据（Dashboard用；公司隔离，admin 可 ?companyId= 切单公司）' })
+  @ApiOperation({ summary: '供应商统计数据（工作台用；公司隔离，管理员可切换到单家公司）' })
   async getStats(@Query('companyId') companyId?: string, @Request() req: any = {}) {
     return this.supplierService.getStats(req.user, companyId);
   }
 
   @Get('company-counts')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '按公司分组全量计数（admin 全部公司视图分组标题，与列表同筛选）' })
+  @ApiOperation({ summary: '按公司分组全量计数（管理员全部公司视图分组标题，与列表同筛选）' })
   async companyCounts(
     @Request() req: any = {},
     @Query('status') status?: string,
@@ -398,7 +398,7 @@ export class SupplierController {
 
   @Get('list')
   @Roles('admin', 'leader', 'staff', 'supplier') // 补角色白名单：杜绝 bid_expert/mall 拖全库+PII；supplier 由 service 的 scopeUserId 收敛到本企业
-  @ApiOperation({ summary: '供应商库列表（supplier 角色仅见本企业，杜绝枚举他企与主联系人 PII）' })
+  @ApiOperation({ summary: '供应商库列表（供应商角色仅见本企业，杜绝枚举他企与主联系人个人敏感信息）' })
   async list(
     @Request() req: any,
     @Query('status') status?: string,
@@ -447,21 +447,21 @@ export class SupplierController {
 
   @Get('evaluations/stats')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '评价统计（公司隔离，admin 可 ?companyId= 切公司）' })
+  @ApiOperation({ summary: '评价统计（公司隔离，管理员可切换公司）' })
   async getEvaluationStats(@Query('companyId') companyId?: string, @Request() req: any = {}) {
     return this.supplierService.getEvaluationStats(req.user, companyId);
   }
 
   @Get('classifications')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '行业分布（派生自注册「所属国民经济行业」，公司隔离，admin 可 ?companyId= 切公司）' })
+  @ApiOperation({ summary: '行业分布（派生自注册「所属国民经济行业」，公司隔离，管理员可切换公司）' })
   async listClassifications(@Query('companyId') companyId?: string, @Request() req: any = {}) {
     return this.supplierService.listClassifications(req.user, companyId);
   }
 
   @Post('notify')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '向指定供应商发送通知（站内+短信；公司视野过滤出视野目标，admin 可 ?companyId= 切公司）' })
+  @ApiOperation({ summary: '向指定供应商发送通知（站内+短信；公司视野过滤出视野目标，管理员可切换公司）' })
   async notifySuppliers(
     @Body() dto: NotifySuppliersDto,
     @Query('companyId') companyId?: string,
@@ -472,7 +472,7 @@ export class SupplierController {
 
   @Post('negotiation-config')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '谈判采购配置下发（时间/附件/下载方式 → Redis，供应商门户读取）' })
+  @ApiOperation({ summary: '谈判采购配置下发（时间/附件/下载方式，供应商门户读取）' })
   async sendNegotiationConfig(@Body() dto: NegotiationConfigDto) {
     return this.supplierService.sendNegotiationConfig(dto);
   }
@@ -486,35 +486,35 @@ export class SupplierController {
 
   @Get('qualification-alerts')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '资质到期预警看板（公司隔离，admin 可 ?companyId= 切公司）' })
+  @ApiOperation({ summary: '资质到期预警看板（公司隔离，管理员可切换公司）' })
   async getQualificationAlerts(@Query('companyId') companyId?: string, @Request() req: any = {}) {
     return this.supplierService.getQualificationAlerts(req.user, companyId);
   }
 
   @Post('qualification-alerts/:qid/notify')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '发送资质维护提醒通知到供应商门户（公司视野断言，防直打 id 越权发送）' })
+  @ApiOperation({ summary: '发送资质维护提醒通知到供应商门户（公司视野断言，防直接传编号越权发送）' })
   async notifyQualificationAlert(@Param('qid') qid: string, @Request() req: any) {
     return this.supplierService.notifyQualificationAlert(qid, req.user?.sub, req.user);
   }
 
   @Get('favorites/list')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '获取当前用户收藏列表（公司隔离，admin 可 ?companyId= 切公司）' })
+  @ApiOperation({ summary: '获取当前用户收藏列表（公司隔离，管理员可切换公司）' })
   async getFavorites(@Query('companyId') companyId?: string, @Request() req: any = {}) {
     return this.supplierService.getFavorites(req.user?.sub, req.user, companyId);
   }
 
   @Get('recent-activities')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '近期动态（公司隔离，admin 可 ?companyId= 切公司）' })
+  @ApiOperation({ summary: '近期动态（公司隔离，管理员可切换公司）' })
   async getRecentActivities(@Query('companyId') companyId?: string, @Query('limit') limit?: number, @Request() req: any = {}) {
     return this.supplierService.getRecentActivities(limit ?? 15, req.user, companyId);
   }
 
   @Get('audit-logs')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '供应商操作历史（审计留痕，只读；公司隔离，admin 可 ?companyId= 切公司）' })
+  @ApiOperation({ summary: '供应商操作历史（审计留痕，只读；公司隔离，管理员可切换公司）' })
   async listSupplierAuditLogs(
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
@@ -539,7 +539,7 @@ export class SupplierController {
 
   @Get('evaluations/dimension-stats')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '评价五维度统计（公司隔离，admin 可 ?companyId= 切公司）' })
+  @ApiOperation({ summary: '评价五维度统计（公司隔离，管理员可切换公司）' })
   async getDimensionStats(@Query('companyId') companyId?: string, @Request() req: any = {}) {
     return this.supplierService.getEvaluationDimensionStats(req.user, companyId);
   }
@@ -556,7 +556,7 @@ export class SupplierController {
   @Post(':id/reveal')
   @UseGuards(SupplierScopeGuard)
   @Roles('admin', 'leader', 'staff') // 密评最小授权：明文揭示仅工作台角色（supplier 本人自视明文走 get）
-  @ApiOperation({ summary: '供应商 PII 明文揭示（默认掩码，明文走此处；SensitiveAccessLog 留痕）' })
+  @ApiOperation({ summary: '供应商个人敏感信息明文揭示（默认掩码，明文走此处；敏感信息访问留痕）' })
   async reveal(@Param('id') id: string, @Body() dto: RevealSupplierFieldDto, @Request() req: any) {
     return this.supplierService.revealField(id, dto, req?.user, req.ip);
   }
@@ -564,7 +564,7 @@ export class SupplierController {
   @Get(':id')
   @UseGuards(SupplierScopeGuard)
   @Roles('admin', 'leader', 'staff', 'supplier') // 补角色白名单；supplier 归属校验在方法体内
-  @ApiOperation({ summary: '供应商详情（supplier 角色仅见本企业，防跨企枚举与联系人 PII 泄露）' })
+  @ApiOperation({ summary: '供应商详情（供应商角色仅见本企业，防跨企枚举与联系人个人敏感信息泄露）' })
   async get(@Param('id') id: string, @Request() req: any) {
     const detail = await this.supplierService.get(id, req?.user);
     // get() 用 include 返回关联 user，供应商归属 userId 在 detail.user.id（标量 userId 不在 select 顶层）。
@@ -577,7 +577,7 @@ export class SupplierController {
   @Post(':id/approve')
   @UseGuards(SupplierScopeGuard)
   @Roles('admin', 'leader', 'staff') // 三级审批（2026-09-29）：service 按级断言（staff 初审/leader 复审/admin 终审）
-  @ApiOperation({ summary: '三级审核通过（按当前级推进；staff/leader 须填同意缘由）' })
+  @ApiOperation({ summary: '三级审核通过（按当前级推进；员工/领导 须填同意缘由）' })
   async approve(@Param('id') id: string, @Body() dto: ApproveSupplierDto, @Request() req: any) {
     return this.supplierService.approve(id, req.user?.sub, dto.reason, dto.attachmentIds);
   }
@@ -626,7 +626,7 @@ export class SupplierController {
   @Post(':id/reactivate')
   @UseGuards(SupplierScopeGuard)
   @Roles('admin') // 复活被拒申请属注册审批链路，同收紧
-  @ApiOperation({ summary: '复活被拒绝的供应商（REJECTED → PENDING）' })
+  @ApiOperation({ summary: '复活被拒绝的供应商（已拒绝改回待审核）' })
   async reactivate(@Param('id') id: string, @Request() req: any) {
     return this.supplierService.reactivate(id, req.user?.sub);
   }
@@ -634,7 +634,7 @@ export class SupplierController {
   @Post(':id/resubmit')
   @UseGuards(SupplierScopeGuard)
   @Roles('supplier') // 供应商补正后重新提交（RETURNED → PENDING）；归属校验在 service 内
-  @ApiOperation({ summary: '供应商补正后重新提交（RETURNED → PENDING）' })
+  @ApiOperation({ summary: '供应商补正后重新提交（已退回改回待审核）' })
   async resubmit(@Param('id') id: string, @Body() body: { note?: string }, @Request() req: any) {
     return this.supplierService.resubmit(id, req.user.sub, body?.note);
   }
@@ -682,7 +682,7 @@ export class SupplierController {
   @Post(':id/qualifications')
   @UseGuards(OwnerGuard, SupplierScopeGuard)
   @Roles('admin', 'leader', 'staff', 'supplier')
-  @ApiOperation({ summary: '上传资质材料（supplier 仅本企业；他角色须采购侧）' })
+  @ApiOperation({ summary: '上传资质材料（供应商角色仅本企业；其余角色须为采购方）' })
   async addQualification(@Param('id') id: string, @Body() dto: CreateQualificationDto, @Request() req: any) {
     if (req.user.role === 'supplier') {
       const supplier = await this.prisma.supplier.findUnique({ where: { userId: req.user.sub } });
@@ -697,7 +697,7 @@ export class SupplierController {
   @Delete(':id/qualifications/:qid')
   @UseGuards(OwnerGuard, SupplierScopeGuard)
   @Roles('admin', 'leader', 'staff', 'supplier')
-  @ApiOperation({ summary: '删除资质材料（supplier 仅本企业；他角色须采购侧）' })
+  @ApiOperation({ summary: '删除资质材料（供应商角色仅本企业；其余角色须为采购方）' })
   async deleteQualification(@Param('id') id: string, @Param('qid') qid: string) {
     return this.supplierService.deleteQualification(id, qid);
   }
@@ -705,7 +705,7 @@ export class SupplierController {
   @Get(':id/evaluation-projects')
   @UseGuards(SupplierScopeGuard)
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '供应商真实参评项目列表（BidSupplier 实数据 + 评标结果对照；评价「关联项目」下拉数据源）' })
+  @ApiOperation({ summary: '供应商真实参评项目列表（名册实数据加评标结果对照；评价「关联项目」下拉数据源）' })
   async listEvaluationProjects(@Param('id') id: string) {
     return this.supplierService.listEvaluationProjects(id);
   }
@@ -721,7 +721,7 @@ export class SupplierController {
   @Post(':id/evaluations')
   @UseGuards(SupplierScopeGuard)
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '发起评价（采购侧角色；supplier 角色禁止评价，杜绝自评刷分）' })
+  @ApiOperation({ summary: '发起评价（采购方角色；供应商角色禁止评价，杜绝自评刷分）' })
   async createEvaluation(@Param('id') id: string, @Body() dto: CreateEvaluationDto, @Request() req: any) {
     return this.supplierService.createEvaluation(id, req.user.sub, dto, req.user.role);
   }
@@ -738,7 +738,7 @@ export class SupplierController {
   @Post(':id/blacklist')
   @UseGuards(SupplierScopeGuard)
   @Roles('admin', 'leader')
-  @ApiOperation({ summary: 'CTS A-215 拉入黑名单（原因必填，通知供应商）' })
+  @ApiOperation({ summary: '拉入黑名单（原因必填，通知供应商）' })
   async blacklist(@Param('id') id: string, @Body() body: { reason: string }, @Request() req: any) {
     return this.supplierService.blacklistSupplier(id, body.reason, req.user);
   }
@@ -746,7 +746,7 @@ export class SupplierController {
   @Post(':id/unblacklist')
   @UseGuards(SupplierScopeGuard)
   @Roles('admin', 'leader')
-  @ApiOperation({ summary: 'CTS A-215 解除黑名单（恢复入库，解除原因必填）' })
+  @ApiOperation({ summary: '解除黑名单（恢复入库，解除原因必填）' })
   async unblacklist(@Param('id') id: string, @Body() body: { reason: string }, @Request() req: any) {
     return this.supplierService.unblacklistSupplier(id, body.reason, req.user);
   }
@@ -754,7 +754,7 @@ export class SupplierController {
   @Post(':id/records')
   @UseGuards(SupplierScopeGuard)
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: 'CTS A-213 录入奖惩记录' })
+  @ApiOperation({ summary: '录入奖惩记录' })
   async addRecord(@Param('id') id: string, @Body() dto: AddSupplierRecordDto) {
     return this.supplierService.addSupplierRecord(id, dto);
   }
@@ -762,14 +762,14 @@ export class SupplierController {
   @Get(':id/records')
   @UseGuards(SupplierScopeGuard)
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: 'CTS A-213 奖惩记录列表（?recordType=reward|punishment）' })
+  @ApiOperation({ summary: '奖惩记录列表（按奖惩类型筛选：奖励或处罚）' })
   async listRecords(@Param('id') id: string, @Query('recordType') recordType?: string) {
     return this.supplierService.listSupplierRecords(id, recordType);
   }
 
   @Patch('contacts/:contactId/personnel')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: 'CTS A-216 标注联系人人员类别/执业证书' })
+  @ApiOperation({ summary: '标注联系人人员类别/执业证书' })
   async updateContactPersonnel(@Param('contactId') contactId: string, @Body() dto: UpdateContactPersonnelDto) {
     return this.supplierService.updateContactPersonnel(contactId, dto);
   }

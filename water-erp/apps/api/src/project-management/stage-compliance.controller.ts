@@ -12,7 +12,7 @@ export class StageComplianceController {
   constructor(private readonly config: StageComplianceConfigService) {}
 
   @Get('stages')
-  @ApiOperation({ summary: '可配置阶段清单（内置表全部 stageKey）' })
+  @ApiOperation({ summary: '可配置阶段清单（内置表全部阶段键）' })
   stages() {
     // 复用内置表键序，避免额外依赖
     return Object.keys(STAGE_COMPLIANCE_RULES);

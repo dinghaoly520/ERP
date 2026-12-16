@@ -53,7 +53,7 @@ export class OpeningSignController {
   @Post('sign-register')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: '登记签字闭环（重建开标文件包含 signatures 段）' })
+  @ApiOperation({ summary: '登记签字闭环（重建开标文件并包含签字段）' })
   registerSign(@Param('id') id: string, @CurrentUser('sub') userId?: string) {
     return this.openingSignService.registerSign(id, userId);
   }

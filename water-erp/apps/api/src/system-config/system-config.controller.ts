@@ -25,7 +25,7 @@ export class SystemConfigController {
 
   @Get('recent-errors')
   @Roles('admin', 'leader')
-  @ApiOperation({ summary: '最近 24h 错误样例（下钻）' })
+  @ApiOperation({ summary: '最近 24 小时错误样例（下钻）' })
   async recentErrors(@Query('limit') limit?: string) {
     return this.healthService.recentErrors(limit ? Number(limit) : 20);
   }

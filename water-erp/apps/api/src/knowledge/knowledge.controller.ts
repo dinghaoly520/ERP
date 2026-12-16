@@ -43,22 +43,21 @@ export class KnowledgeController {
   }
 
   @Get()
-  @ApiOperation({
-    summary: '知识库列表（自己创建的 + 别人共享的；admin 全部）',
+  @ApiOperation({ summary: '知识库列表（自己创建的 + 别人共享的；管理员看全部）',
   })
   findAll(@CurrentUser() user: AuthenticatedUser | undefined) {
     return this.knowledge.findAll(user);
   }
 
   @Get('assistant-overview')
-  @ApiOperation({ summary: '水叮当知识库面板取数（mine=本人库；shared=他人共享库）' })
+  @ApiOperation({ summary: '水叮当知识库面板取数（分本人的库与他人共享的库）' })
   assistantOverview(@CurrentUser() user: AuthenticatedUser | undefined) {
     if (!user?.sub) throw new ForbiddenException('请登录后使用知识库');
     return this.knowledge.assistantOverview(user);
   }
 
   @Get(':id')
-  @ApiOperation({ summary: '知识库详情（创建者/共享/admin 可见）' })
+  @ApiOperation({ summary: '知识库详情（创建者、共享对象和管理员可见）' })
   findOne(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -67,8 +66,7 @@ export class KnowledgeController {
   }
 
   @Patch(':id')
-  @ApiOperation({
-    summary: '更新知识库（name/description/isShared/isActive；创建者/admin）',
+  @ApiOperation({ summary: '更新知识库（名称、说明、是否共享、是否启用；创建者和管理员）',
   })
   update(
     @Param('id') id: string,
@@ -79,7 +77,7 @@ export class KnowledgeController {
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: '删除知识库（创建者/admin）' })
+  @ApiOperation({ summary: '删除知识库（创建者和管理员）' })
   remove(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -90,7 +88,7 @@ export class KnowledgeController {
   @Post(':id/files')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: '上传知识库文件（创建者/admin；202 收件即回，解析异步）' })
+  @ApiOperation({ summary: '上传知识库文件（创建者和管理员；202 收件即回，解析异步）' })
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
@@ -127,7 +125,7 @@ export class KnowledgeController {
   }
 
   @Delete(':id/files/:fileId')
-  @ApiOperation({ summary: '删除知识库文件（创建者/admin）' })
+  @ApiOperation({ summary: '删除知识库文件（创建者和管理员）' })
   deleteFile(
     @Param('id') id: string,
     @Param('fileId') fileId: string,
@@ -138,9 +136,7 @@ export class KnowledgeController {
 
   @Post(':id/reindex')
   @HttpCode(HttpStatus.ACCEPTED)
-  @ApiOperation({
-    summary:
-      '重建知识库索引（异步：立即返回 202，后台逐文件重建——2026-11-11 同步版击穿 120s 代理窗；?force=true 整库全量重建，默认增量只修 indexed=false）',
+  @ApiOperation({ summary: '重建知识库索引（异步：立即返回 202，后台逐文件重建——2026-11-11 同步版击穿 120 秒代理窗；带全量参数时整库全量重建，默认增量只修 未做向量嵌入）',
   })
   reindex(
     @Param('id') id: string,

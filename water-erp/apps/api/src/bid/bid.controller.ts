@@ -117,7 +117,7 @@ export class BidController {
 
   @Patch('projects/:id/assigned-host')
   @Roles('leader', 'staff', 'admin')
-  @ApiOperation({ summary: '指派/改派开标主持人（OpeningSession 存在前可改）' })
+  @ApiOperation({ summary: '指派/改派开标主持人（开标会话建立前可改）' })
   assignHost(
     @Param('id') id: string,
     @Body() body: AssignHostDto,
@@ -623,7 +623,7 @@ export class BidController {
   ) { return this.bidService.revokeManualInvalidBid(id, supplierId, userId); }
 
   @Post('projects/:id/nudge-suppliers')
-  @ApiOperation({ summary: '催促供应商投标（站内信+Email 多通道）' })
+  @ApiOperation({ summary: '催促供应商投标（站内信+邮件多通道）' })
   @Throttle({ default: { ttl: 60000, limit: 5 } })
   nudgeSuppliers(
     @Param('id') id: string,
@@ -646,7 +646,7 @@ export class BidController {
   ) { return this.bidService.sendNudgeNow(id, dto, userId); }
 
   @Post('projects/:id/supplier-nudge/schedule')
-  @ApiOperation({ summary: '催促未投递供应商：定时发送（一次性；UI 默认定时点=开标前 2 小时）' })
+  @ApiOperation({ summary: '催促未投递供应商：定时发送（一次性；页面 默认定时点=开标前 2 小时）' })
   scheduleSupplierNudge(
     @Param('id') id: string,
     @Body() dto: { sendAt: string; channels: string[]; messages: Record<string, { title: string; body: string }> },
@@ -660,7 +660,7 @@ export class BidController {
   }
 
   @Post('projects/:id/nudge-experts')
-  @ApiOperation({ summary: '催促专家签到/评分（站内信+Email 多通道）' })
+  @ApiOperation({ summary: '催促专家签到/评分（站内信+邮件多通道）' })
   @Throttle({ default: { ttl: 60000, limit: 5 } })
   nudgeExperts(
     @Param('id') id: string,
@@ -693,7 +693,7 @@ export class BidController {
   @Post('projects/:id/opening/decrypt-outer')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: '开评标管理端解外层（双信封外层解密；supplierId 缺省=批量）' })
+  @ApiOperation({ summary: '开评标管理端解外层（双信封外层解密；不传供应商编号即批量）' })
   @Throttle({ default: { ttl: 60000, limit: 60 } })
   decryptOuter(@Param('id') id: string, @Body() dto?: DecryptOuterDto, @CurrentUser('sub') userId?: string) {
     return this.decrypt.decryptOuter(id, dto?.supplierId, userId);
@@ -774,7 +774,7 @@ export class BidController {
 
   @Post('projects/:id/suppliers/:supplierId/override-dispute')
   @Roles('admin', 'leader')
-  @ApiOperation({ summary: '强制裁决（监督人应急通道，DISPUTED/EXCEPTION→confirmed/exception）' })
+  @ApiOperation({ summary: '强制裁决（监督人应急通道，有异议或异常改为已确认或异常）' })
   overrideDispute(
     @Param('id') id: string,
     @Param('supplierId') supplierId: string,
@@ -833,7 +833,7 @@ export class BidController {
 
   @Patch('projects/:id/evaluation-results/winner')
   @UseGuards(AssignedHostGuard) // 与生成结果同口径：定标事实属 :3007 现场动作（2026-12-08 多家中标）
-  @ApiOperation({ summary: '标记/取消并列中标（定标事实=winner 集合；中标公告已发布/通知书已发出后锁定 409）' })
+  @ApiOperation({ summary: '标记/取消并列中标（定标事实即中标人集合；中标公告已发布/通知书已发出后锁定 409）' })
   setEvaluationWinner(
     @Param('id') id: string,
     @Body() body: { supplierId: string; winner: boolean },
@@ -917,7 +917,7 @@ export class BidController {
   // 评分模板（整套评分标准的保存 / 列表 / 应用 / 删除）
 
   @Get('score-templates')
-  @ApiOperation({ summary: '评分标准模板列表（自己 + 公共；可选按采购方式/项目类型过滤：通用(null)+精确匹配）' })
+  @ApiOperation({ summary: '评分标准模板列表（自己 + 公共；可选按采购方式/项目类型过滤：通用（不限）加精确匹配）' })
   listScoreTemplates(
     @CurrentUser('sub') userId?: string,
     @Query('procurementMethod') procurementMethod?: string,
@@ -1013,7 +1013,7 @@ export class BidController {
 
   @Throttle({ default: { ttl: 60000, limit: 3 } })
   @Post('projects/:id/score-items/points/extract-all')
-  @ApiOperation({ summary: '一键 AI 提取全部评分项的得分点建议（同步，不落库；sourceAttachmentId 可指定提取源）' })
+  @ApiOperation({ summary: '一键 AI 提取全部评分项的得分点建议（同步，不落库；可指定提取来源附件）' })
   extractAllScorePoints(@Param('id') id: string, @Body() dto: ExtractScorePointsDto) {
     return this.scorePointExtractor.extractAllScorePoints(id, dto?.sourceAttachmentId);
   }

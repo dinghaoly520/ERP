@@ -105,7 +105,7 @@ export class AccountAdminController {
 
   /** 待审批汇总（2026-09-22）：账号管理侧栏红标 + tab 红色角标数据源（注册/改密/重置/资料变更/安全反馈） */
   @Get('pending-summary')
-  @ApiOperation({ summary: '待审批数量汇总（admin 角标）' })
+  @ApiOperation({ summary: '待审批数量汇总（管理员角标）' })
   async pendingSummary() {
     const [registrations, passwordChanges, passwordResets, profileChanges, securityFeedback] = await Promise.all([
       this.prisma.user.count({ where: { role: 'internal_user', isActive: false } }),
@@ -286,7 +286,7 @@ export class AccountAdminController {
   }
 
   @Patch(':id/supplier-company')
-  @ApiOperation({ summary: '调整供应商账号的归属公司（多选替换集；APPROVED 链接 + 主归属快照同步）' })
+  @ApiOperation({ summary: '调整供应商账号的归属公司（多选替换集；已通过审核的归属链接 + 主归属快照同步）' })
   async updateSupplierCompany(
     @Param('id') id: string,
     @Body() dto: SupplierCompanyDto,
@@ -441,7 +441,7 @@ export class AccountAdminController {
   }
 
   @Post(':id/reset-password')
-  @ApiOperation({ summary: '重置密码（并吊销该账号全部 web 会话）' })
+  @ApiOperation({ summary: '重置密码（并吊销该账号全部工作台会话）' })
   async resetPassword(@Param('id') id: string, @Body() dto: ResetPasswordDto) {
     const updated = await this.prisma.user.update({
       where: { id },

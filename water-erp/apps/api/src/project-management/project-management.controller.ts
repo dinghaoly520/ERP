@@ -94,7 +94,7 @@ export class ProjectManagementController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'PMI 项目列表' })
+  @ApiOperation({ summary: '项目管理项 项目列表' })
   list(
     @Query() query: QueryProjectManagementDto,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -216,7 +216,7 @@ export class ProjectManagementController {
    *  再经 allowIncomplete 带过归档写 AWARDED 轮次）。向导（台账·历史导入）是唯一调用方；
    *  走这条口是一个显式、单独入操作日志的动作。 */
   @Post('import')
-  @ApiOperation({ summary: '历史数据导入·建项目（打 importedAt 标记；普通新建不带标记）' })
+  @ApiOperation({ summary: '历史数据导入·建项目（打历史导入标记；普通新建不带标记）' })
   async createImported(
     @Body() dto: CreateProjectFromInitiationDto,
     @CurrentUser() user: AuthenticatedUser | undefined,

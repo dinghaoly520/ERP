@@ -40,7 +40,7 @@ export class CaBidOperationController {
   @Roles('supplier')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
-  @ApiOperation({ summary: '投递链 prepare——分配 operationId + 冻结上下文' })
+  @ApiOperation({ summary: '投递链第一步——分配投递操作编号并冻结上下文' })
   async prepare(
     @Param('projectId') projectId: string,
     @Body() dto: CaPrepareDto,
@@ -88,7 +88,7 @@ export class CaBidOperationController {
   @Roles('supplier')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
-  @ApiOperation({ summary: '投递链 signing-payload——冻结最终信封原文' })
+  @ApiOperation({ summary: '投递链第二步——冻结最终信封原文' })
   async signingPayload(
     @Param('projectId') projectId: string,
     @Param('operationId') operationId: string,

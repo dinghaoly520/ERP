@@ -61,7 +61,7 @@ export class AuthController {
 
   @Get('companies')
   @Public()
-  @ApiOperation({ summary: '已知公司列表（注册下拉建议，Company 主数据）' })
+  @ApiOperation({ summary: '已知公司列表（注册下拉建议，取公司主数据）' })
   async companies() {
     // 2026-08-20 起改查 Company 主数据表（数据隔离的归属单位），新公司注册时自动建档。
     // 返回保持纯名称数组——注册 datalist 直接回填，须与 normalizeCompanyName（company-scope.ts，
@@ -75,7 +75,7 @@ export class AuthController {
 
   @Get('companies/options')
   @Public()
-  @ApiOperation({ summary: '公司选项（id+name，供应商注册选择归属公司用）' })
+  @ApiOperation({ summary: '公司选项（编号和名称，供应商注册选择归属公司用）' })
   async companyOptions() {
     return this.prisma.company.findMany({
       select: { id: true, name: true },
@@ -303,7 +303,7 @@ export class AuthController {
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: '平板配对领取：配对码（单次 90s）+ 登录密码重证 → 受限令牌（不轮换桌面会话）' })
+  @ApiOperation({ summary: '平板配对领取：配对码（单次 90 秒）+ 登录密码重证 → 受限令牌（不轮换桌面会话）' })
   async claimExpertPairing(
     @Body() dto: ExpertPairingClaimDto,
     @Req() req: Request,
@@ -432,7 +432,7 @@ export class AuthController {
 
   @Patch('me')
   @Roles('admin')
-  @ApiOperation({ summary: '更新当前用户个人资料（仅 admin 运维通道；普通用户一律走 /auth/profile-change-requests 审批）' })
+  @ApiOperation({ summary: '更新当前用户个人资料（仅管理员运维通道；普通用户一律走资料变更审批）' })
   async updateProfile(
     @CurrentUser('sub') userId: string,
     @Body() dto: UpdateProfileDto,

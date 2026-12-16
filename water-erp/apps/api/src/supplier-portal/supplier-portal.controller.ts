@@ -195,7 +195,7 @@ export class SupplierPortalController {
 
   /** 绑定 PoP 挑战：下发一次性 nonce（Redis 300s TTL），客户端 adapter.sign 后随绑定请求回传 */
   @Get('profile/cert/challenge')
-  @ApiOperation({ summary: '证书绑定挑战（nonce）' })
+  @ApiOperation({ summary: '证书绑定挑战（一次性随机数）' })
   async issueCertBindChallenge(@Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.issueCertBindChallenge(supplierId);
@@ -527,7 +527,7 @@ export class SupplierPortalController {
   }
 
   @Get('bid-projects/:id/my-outcome')
-  @ApiOperation({ summary: '已完结项目的我的结果（详情页结果卡：中标/已投递未中标/流标 + 金额；进行中 outcome=null）' })
+  @ApiOperation({ summary: '已完结项目的我的结果（详情页结果卡：中标/已投递未中标/流标 + 金额；进行中的项目结果为空）' })
   async getMyProjectOutcome(@Request() req: any, @Param('id') id: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.getMyOutcome(supplierId, id);
@@ -573,7 +573,7 @@ export class SupplierPortalController {
   }
 
   @Get('bid-submissions')
-  @ApiOperation({ summary: '我的投标记录（默认全阶段——异议页口径；includeFinished=false 排除已归档/流标，供「进行中」视图防与已完成双列）' })
+  @ApiOperation({ summary: '我的投标记录（默认全阶段——异议页口径；可排除已归档与流标，供「进行中」视图防与已完成双列）' })
   async listBidSubmissions(@Request() req: any, @Query('includeFinished') includeFinished?: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.getMySubmissions(supplierId, {
@@ -653,7 +653,7 @@ export class SupplierPortalController {
     });
   }
   @Get('bid-submissions/:projectId/reupload-context')
-  @ApiOperation({ summary: '补传上下文（dual-v3 锚点）' })
+  @ApiOperation({ summary: '补传上下文（新版双信封投递的锚点）' })
   async getReuploadContext(@Param('projectId') projectId: string, @Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.getReuploadContext(supplierId, projectId);
@@ -764,7 +764,7 @@ export class SupplierPortalController {
   // 供应商自有档案（合同/框架协议自建留存）
 
   @Get('own-archives')
-  @ApiOperation({ summary: '我的自有档案（category=contract|framework）' })
+  @ApiOperation({ summary: '我的自有档案（合同类或框架协议类）' })
   async listOwnArchives(@Request() req: any, @Query('category') category?: 'contract' | 'framework') {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.listOwnArchives(supplierId, category);
