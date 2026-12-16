@@ -152,6 +152,7 @@ export function ChatWorkspace({
                     : '输入问题 / 生成分析 / 操作业务…'
                 }
                 rows={1}
+                maxLength={4000}
                 onKeyDown={handleInputKeyDown}
                 disabled={isLoading}
               />

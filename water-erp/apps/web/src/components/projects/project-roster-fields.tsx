@@ -89,7 +89,8 @@ export function ExpertInfoField({ value, bidProjectId, pmItemId }: { value: stri
   const experts = parseExperts(hasValue ? String(value) : null);
 
   // 实时名册行（2026-12-04 用户口径：只显示最终的正选和候补——婉拒/无法到场者不列）：
-  // 正选在前（行创建序）、候补在后；角色含补抽；状态列=确认参加/待回复(待命)
+  // 正选在前（行创建序）、候补在后；角色含补抽。回执/确认状态不在本表展示
+  // （2026-12-16 用户裁定删「状态」列——确认情况看开标确认面板的「专家确认」区块）
   const liveSorted = liveExperts
     ? liveExperts
         .filter(e => e.invitationStatus !== 'declined')
@@ -110,7 +111,7 @@ export function ExpertInfoField({ value, bidProjectId, pmItemId }: { value: stri
       </div>
       {liveSorted ? (
         <div className="overflow-x-auto rounded-[10px]" style={{ background: 'oklch(1 0 0 / 0.3)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
-          <table className="neu-table w-full min-w-[560px]">
+          <table className="neu-table w-full min-w-[500px]">
             <thead>
               <tr>
                 <th className="text-center" style={{ width: 24 }}>#</th>
@@ -119,7 +120,6 @@ export function ExpertInfoField({ value, bidProjectId, pmItemId }: { value: stri
                 <th className="text-center">专业</th>
                 <th className="text-center">职称</th>
                 <th className="text-center" style={{ width: 84 }}>角色</th>
-                <th className="text-center" style={{ width: 84 }}>状态</th>
               </tr>
             </thead>
             <tbody>
@@ -136,19 +136,6 @@ export function ExpertInfoField({ value, bidProjectId, pmItemId }: { value: stri
                     {e.source === 'RE_EXTRACT' ? <StatusBadge tone="purple">补抽</StatusBadge>
                       : e.expertRole === '候补' ? <StatusBadge tone="orange">候补</StatusBadge>
                       : <StatusBadge tone="blue">正选</StatusBadge>}
-                  </td>
-                  <td style={{ paddingTop: 6, paddingBottom: 6, verticalAlign: 'top' }}>
-                    <div className="flex flex-col items-center gap-0.5">
-                      {e.invitationStatus === 'confirmed' ? <StatusBadge tone="green">确认参加</StatusBadge>
-                        : e.invitationStatus === 'declined' ? <StatusBadge tone={e.expertRole === '候补' ? 'gray' : 'red'}>已拒绝</StatusBadge>
-                        : <StatusBadge tone="blue">{e.expertRole === '候补' ? '待命' : '待回复'}</StatusBadge>}
-                      {e.rsvpRespondedAt && (
-                        <span className="text-[10px] leading-4 text-[color:var(--muted-foreground)] tabular-nums">
-                          {e.invitationActorType === 'STAFF' ? '代回应于' : e.invitationActorType === 'SYSTEM' ? '系统于' : '回执于'}{' '}
-                          {new Date(e.rsvpRespondedAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                      )}
-                    </div>
                   </td>
                 </tr>
               ))}

@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Delete, Body, Param, Query, Req } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { Request } from 'express';
 import { OptionalAuth } from '../common/decorators/optional-auth.decorator';
@@ -33,6 +34,10 @@ export class AssistantController {
   }
 
   @Post('chat')
+  /* 专属限流（2026-12-16 审计）：公开无登录端点，全局 120 次/分/IP 叠加单次 chat
+   * 最多 3 次 LLM 调用=每 IP 每分钟约 360 次模型调用的成本敞口；收窄到 30 次/分
+   * （env 可调，与 login 的 THROTTLE_LOGIN_LIMIT 同范式）。会话/统计等轻端点不限 */
+  @Throttle({ default: { limit: Number(process.env.THROTTLE_ASSISTANT_CHAT_LIMIT ?? 30), ttl: 60000 } })
   @ApiOperation({ summary: '发送对话消息' })
   async chat(@Body() dto: ChatDto, @Req() req: Request) {
     /* :3011 来源头透传（评审 F1）：代理注入的 x-portal-source 服务端判定总数据口径，

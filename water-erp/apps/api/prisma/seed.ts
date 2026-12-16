@@ -40,9 +40,9 @@ function load<T = Record<string, unknown>[]>(name: string): T {
   return JSON.parse(readFileSync(join(dataDir, `${name}.json`), 'utf-8')) as T;
 }
 
-// 所有业务表名（共 102 张，不含 Prisma 内部的 _prisma_migrations）。
+// 所有业务表名（共 101 张，不含 Prisma 内部的 _prisma_migrations）。
 const ALL_TABLES = [
-  'Announcement', 'AnnouncementAttachment', 'AssistantActionLog',
+  'Announcement', 'AnnouncementAttachment',
   'Attachment', 'AuditLog',
   'BidArchiveItem', 'BidClarification', 'BidDocument', 'BidDocumentAccess',
   'BidEvaluationResult', 'BidExpert', 'BidOpeningRecord', 'BidOpeningSession',
@@ -170,7 +170,6 @@ const SEED_ORDER: ReadonlyArray<[tableName: string, delegate: keyof PrismaClient
   ['AssistantConversation', 'assistantConversation'],
   ['AssistantAlert', 'assistantAlert'],
   ['AssistantMessage', 'assistantMessage'],
-  ['AssistantActionLog', 'assistantActionLog'],
   ['ExpertEvaluation', 'expertEvaluation'],
   ['RoundParticipant', 'roundParticipant'],
   ['ProjectManagementStage', 'projectManagementStage'],

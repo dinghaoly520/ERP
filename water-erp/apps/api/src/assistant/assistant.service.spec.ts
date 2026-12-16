@@ -44,11 +44,6 @@ describe('AssistantService', () => {
       assistantMessage: {
         create: jest.fn(),
       },
-      assistantActionLog: {
-        findUnique: jest.fn(),
-        update: jest.fn(),
-        create: jest.fn(),
-      },
       announcement: { findMany: jest.fn().mockResolvedValue([]) },
       procurementProject: { count: jest.fn() },
       projectManagementItem: { count: jest.fn() },
@@ -99,7 +94,7 @@ describe('AssistantService', () => {
       });
       prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
 
-      const result = await service.chat({ message: '你好' });
+      const result = await service.chat({ message: '你好' }, { guestKey: 'guest-aaaaaaaa' });
 
       expect(prisma.assistantConversation.create).toHaveBeenCalled();
       expect(result.conversationId).toBe('conv-1');
@@ -198,7 +193,7 @@ describe('AssistantService', () => {
       prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
       model.chat.mockRejectedValueOnce(new Error('网络错误'));
 
-      const result = await service.chat({ message: '测试' });
+      const result = await service.chat({ message: '测试' }, { guestKey: 'guest-aaaaaaaa' });
 
       expect(result.answer).toContain('服务暂时不可用');
       expect(result.conversationId).toBe('conv-1');
@@ -214,7 +209,7 @@ describe('AssistantService', () => {
         text: '根据当前系统数据，采购项目共有5个。',
       });
 
-      const result = await service.chat({ message: '系统有多少个采购项目' });
+      const result = await service.chat({ message: '系统有多少个采购项目' }, { guestKey: 'guest-aaaaaaaa' });
 
       expect(result.conversationId).toBe('conv-1');
       expect(result.answer).toBeDefined();
@@ -227,7 +222,7 @@ describe('AssistantService', () => {
       const direct = '流标是指采购活动中因有效投标不足三家等原因无法继续评标的情形，采购人应当依法重新组织采购。';
       model.chat.mockResolvedValueOnce({ text: direct });
 
-      const result = await service.chat({ message: '什么是流标？' });
+      const result = await service.chat({ message: '什么是流标？' }, { guestKey: 'guest-aaaaaaaa' });
 
       expect(result.answer).toContain('流标');
       expect(result.cards).toEqual([]);
@@ -240,11 +235,44 @@ describe('AssistantService', () => {
       prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
       model.chat.mockResolvedValueOnce({ text: '根据当前数据，系统共有 5 个采购项目、30 家供应商。' });
 
-      const result = await service.chat({ message: '系统有多少个采购项目' });
+      const result = await service.chat({ message: '系统有多少个采购项目' }, { guestKey: 'guest-aaaaaaaa' });
 
       // 匿名访客兜底：global_overview 不在公开域 → 登录引导文案（证明直答被拦下）
       expect(result.answer).toContain('需要登录');
       expect(result.answer).not.toContain('5 个采购项目');
+    });
+
+    it('无属主拒建新会话（2026-12-16 审计）：不再落 userId/guestKey 双 null 孤儿行', async () => {
+      await expect(service.chat({ message: '你好' })).rejects.toMatchObject({ response: { code: 'ASSISTANT_OWNER_REQUIRED' } });
+      expect(prisma.assistantConversation.create).not.toHaveBeenCalled();
+      expect(prisma.assistantMessage.create).not.toHaveBeenCalled();
+    });
+
+    it('无属主但带 conversationId：维持「会话不存在」同口径应答，不 400（防存在性探测语义不变）', async () => {
+      prisma.assistantConversation.findUnique.mockResolvedValue(null);
+
+      const result = await service.chat({ conversationId: 'conv-x', message: '你好' });
+
+      expect(result.conversationId).toBe('');
+      expect(result.answer).toContain('会话不存在');
+    });
+  });
+
+  describe('无属主拒建（2026-12-16 审计）', () => {
+    it('createConversation 无属主 → 400 拒绝，不建行', async () => {
+      await expect(service.createConversation('标题')).rejects.toMatchObject({ response: { code: 'ASSISTANT_OWNER_REQUIRED' } });
+      expect(prisma.assistantConversation.create).not.toHaveBeenCalled();
+    });
+
+    it('createConversation 带访客键正常建行', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, guestKey: 'guest-aaaaaaaa' });
+
+      const result = await service.createConversation('标题', { guestKey: 'guest-aaaaaaaa' });
+
+      expect(result.id).toBe('conv-1');
+      expect(prisma.assistantConversation.create).toHaveBeenCalledWith({
+        data: { title: '标题', guestKey: 'guest-aaaaaaaa' },
+      });
     });
   });
 
