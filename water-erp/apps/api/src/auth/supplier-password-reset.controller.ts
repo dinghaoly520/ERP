@@ -19,7 +19,7 @@ export class SupplierPasswordResetController {
 
   @Get()
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '待审批的供应商密码重置申请（仅匹配到供应商账号的；非 admin 仅本公司供应商）' })
+  @ApiOperation({ summary: '待审批的供应商密码重置申请（仅匹配到供应商账号的；非管理员仅本公司供应商）' })
   list(@CurrentUser() reviewer: AuthenticatedUser) {
     return this.service.listPendingResets('supplier', reviewer);
   }
