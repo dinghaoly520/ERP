@@ -618,7 +618,7 @@ function CompetitiveNegotiationPreview({
                   </tr>
                   <tr>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">15</td>
-                    <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">确定中标人</td>
+                    <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">确定成交供应商</td>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-sm">
                       经多轮报价，最低价成交，成交候选人并列的，按照以下方式确定成交供应商：再次报价，直到确定最低报价的供应商为止。
                     </td>
@@ -964,14 +964,14 @@ function SingleSourcePreview({
           </div>
           <div className="tender-preview-subsection">
             <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--muted-foreground)]">
-              二、响应文件递交及商谈的时间及地点
+              二、响应文件递交及商谈的时间及地点：
             </div>
             <div className="mt-3 space-y-2 pl-1 text-sm leading-7 text-[color:var(--foreground)]">
               <p>
                 1．商谈时间：<PreviewValue value={draft.submissionAndNegotiationTime} placeholder="{{开标时间}}" fieldKey="submissionAndNegotiationTime" onValueChange={onValueChange} />。
               </p>
               <p>
-                2．递交和商谈地点：<PreviewValue value={draft.bidOpeningPlace} placeholder="{{开标地点}}" fieldKey="bidOpeningPlace" onValueChange={onValueChange} />。响应文件必须在递交截止时间前送达商谈地点。逾期送达的响应文件不予接收。
+                2．递交和商谈地点： <PreviewValue value={draft.bidOpeningPlace} placeholder="{{开标地点}}" fieldKey="bidOpeningPlace" onValueChange={onValueChange} />。响应文件必须在递交截止时间前送达商谈地点。逾期送达的响应文件不予接收。
               </p>
               <p>3．届时请参加报价的法定代表人或授权代表出席。</p>
             </div>
@@ -1516,7 +1516,7 @@ function InquiryPurchasePreview({
         >
           <div className="tender-preview-subsection">
             <div className="text-sm leading-7 text-[color:var(--foreground)]">
-              <p>8.1 本项目采用的评审办法为：</p>
+              <p>8.1本项目采用的评审办法为：</p>
               <p className="ml-4 mt-2">☑综合评分法，见《综合评分法评审标准》，采购文件中没有规定的评审标准不得作为评审的依据。</p>
               <p className="mt-4 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--muted-foreground)]">六、综合评分法评审标准</p>
             </div>
@@ -2006,7 +2006,7 @@ function InternalBiddingPreview({
         >
           <div className="tender-preview-subsection">
             <div className="text-sm leading-7 text-[color:var(--foreground)]">
-              <p>{variant === 'internal' ? '8.1 本项目采用的评审办法为：' : '8.1 本项目采用的评标办法为：'}</p>
+              <p>{variant === 'internal' ? '8.1本项目采用的评审办法为：' : '8.1 本项目采用的评标办法为：'}</p>
               {variant === 'internal' ? (
                 !draft.evaluationMethod ? (
                   <p className="ml-4 mt-2">

@@ -48,8 +48,12 @@ test("谈判采购预览：第四节「提交及开启响应文件」，时间�
   assert.ok(negotiation.includes("谈判小组"), "谈判小组是谈判模板现行词（TP-03 保留）");
   assert.ok(!negotiation.includes("谈判文件"), "旧「谈判文件」不得残留");
   assert.ok(negotiation.includes("谈判采购文件实质性响应"), "5.1 段「谈判采购文件」（TP-04）");
-  assert.ok(negotiation.includes("确定成交供应商"), "前附表 15 条目");
+  // 前附表 15：条目格与内容格都要是成交口径——条目格钉单元格本身，不被同一行内容格的
+  // 「确定成交供应商」满足（2026-12-16 评审：此前 includes 被内容格满足而空转，条目格漏改未被发现）
+  assert.ok(negotiation.includes(">15</td>"), "前附表 15 条款号");
+  assert.ok(negotiation.includes(">确定成交供应商</td>"), "前附表 15 条目格");
   assert.ok(negotiation.includes("最低价成交"), "前附表 15 内容");
+  assert.ok(!negotiation.includes("确定中标人"), "谈判预览不得出现招标口径的「确定中标人」");
   assert.ok(!negotiation.includes("最低价中标"), "招标口径的「中标」不得残留");
 });
 
@@ -59,7 +63,7 @@ test("直接采购预览：邀请书、第二节「递交及商谈」、时间�
   assert.ok(singleSource.includes("二、响应文件递交及商谈的时间及地点"), "第二节标题（ZJ-11）");
   assert.ok(!singleSource.includes("二、响应文件递交、开标的时间及地点"), "旧第二节标题不得残留");
   assert.ok(singleSource.includes("1．商谈时间：<PreviewValue"), "时间行（模板最终版 0dfad316d）");
-  assert.ok(singleSource.includes("2．递交和商谈地点：<PreviewValue"), "地点行（ZJ-13）");
+  assert.ok(singleSource.includes("2．递交和商谈地点： <PreviewValue"), "地点行（ZJ-13，模板冒号后带一个空格）");
   assert.ok(singleSource.includes("必须在递交截止时间前送达商谈地点"), "地点行后半句（ZJ-13）");
   assert.ok(!singleSource.includes("必须在开标时间前送达谈判地点"), "旧句不得残留");
   assert.ok(!singleSource.includes("递交截止及商谈时间"), "12-14 的过渡标签在最终版已改「商谈时间」，预览不得残留");
@@ -83,7 +87,7 @@ test("询比预览：第四节「提交及开启响应文件」、时间行「�
   assert.ok(inquiry.includes("由评审小组推荐成交候选人"), "16.1 内容（XB-22）");
   assert.ok(!inquiry.includes("询比小组"), "旧「询比小组」不得残留");
   assert.ok(inquiry.includes("六、综合评分法评审标准"), "评分标准名");
-  assert.ok(inquiry.includes("8.1 本项目采用的评审办法为："), "评审办法引导句（评审口径）");
+  assert.ok(inquiry.includes("8.1本项目采用的评审办法为："), "评审办法引导句（评审口径，模板「8.1」后无空格）");
 });
 
 test("竞价／邀请招标／公开招标预览按方式切换：章节名、限价、第四节、时间行、第三章口径、16.1", () => {
@@ -111,7 +115,7 @@ test("竞价／邀请招标／公开招标预览按方式切换：章节名、�
   assert.equal(internal.split("chapter3: '评标程序和评标标准'").length - 1, 2, "招标两份第三章「评标程序和评标标准」（YQ-04／GK-02）");
   assert.ok(!internal.includes("评标程序和评定成交的标准"), "招标两份旧第三章名不得残留");
   assert.ok(internal.includes("chapter3: '评审程序和评定成交的标准'"), "竞价第三章「评审程序和评定成交的标准」（JJ-05）");
-  assert.ok(internal.includes("8.1 本项目采用的评审办法为：") && internal.includes("8.1 本项目采用的评标办法为："), "引导句按方式取词（JJ-02）");
+  assert.ok(internal.includes("'8.1本项目采用的评审办法为：'") && internal.includes("'8.1 本项目采用的评标办法为：'"), "引导句按方式取词（JJ-02；竞价「8.1」后无空格、招标两份带空格，各随模板）");
   assert.ok(!internal.includes("本项目采用的评标方法"), "旧「评标方法」引导句不得残留");
   assert.ok(internal.includes("经评审的最低价法"), "竞价「经评审的最低价法」（JJ-34）");
   assert.ok(internal.includes("☐最低评标价法"), "招标两份「最低评标价法」按裁定保留");

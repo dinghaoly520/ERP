@@ -853,8 +853,9 @@ export function buildSingleSourceReplacementPlan(
       ...buildReplacement('采购文件售价', answers.documentPrice || '0'),
     },
     {
-      // 模板时间行已改「1．递交截止及商谈时间：{{开标时间}}」（2026-12-14 ZJ-12，基线第 8 节
-      // 直接采购与谈判采购区隔）——占位符名不动，未填提示出「请填写商谈时间」
+      // 模板时间行最终版为「1．商谈时间：{{开标时间}}。」（2026-12-14 ZJ-12 先改「递交截止及商谈时间」，
+      // 2026-12-16 最终版 0dfad316d 改「商谈时间」，基线第 8 节直接采购与谈判采购区隔）——
+      // 占位符名不动，未填提示出「请填写商谈时间」
       targetText: '开标时间',
       ...buildReplacement(
         '商谈时间',
@@ -2791,12 +2792,20 @@ function formatBidOpeningTime(
  *  值已带同款前缀（自动填充形态）幂等不重复；选「无」/空值走原删行与「请填写」路径不掺标签。
  *  编号按模板节序：默认 3、（谈判/询比/竞价/邀请——1 采购内容、2 最高限价在前），
  *  公开招标 4、（3 资格审查方式在前）。 */
+function withScheduleLabel(answers: AnnouncementDraft, labelNo: string): string | undefined {
+  if (answers.scheduleRequirementsType === 'none') return '';
+  const v = (answers.scheduleRequirements ?? '').trim();
+  if (!v) return answers.scheduleRequirements; // 空 → 「请填写工期及进度要求」高亮，不掺标签
+  if (/^\d+、工期及进度要求[:：]/.test(v)) return v;
+  return `${labelNo}、工期及进度要求：\n${v}`;
+}
 
 /** 公告里「开标时间／开标地点」两行的按方式取词（2026-12-16，术语基线第 8 节）：
  *  招标两份仍是「开标时间／开标地点」；谈判、询比、竞价写「开启时间／开启地点」；
- *  直接采购（SINGLE_SOURCE）与谈判采购区隔，写「商谈时间／商谈地点」。单模板共用的中标公告、
- *  流标公告据此切固定前缀与未填提示；采购公告族（邀请/公开招标、询比、竞价、谈判）只用得到
- *  前两档。返回 null ＝ 该方式不走这套切换（未带方式，或直接采购走了冻结的采购公告模板）。 */
+ *  直接采购（SINGLE_SOURCE）与谈判采购区隔，写「商谈时间／商谈地点」。未带方式（undefined）
+ *  一律按招标口径。单模板共用的中标公告、流标公告据此切固定前缀与未填提示；采购公告族
+ *  （邀请/公开招标、询比、竞价、谈判）只用得到前两档——直接采购公告走冻结的
+ *  buildSingleSourceAnnouncementPlan，不在这里取词。 */
 function resolveAnnouncementOpeningLabels(
   tenderType?: string,
 ): { isLegalTender: boolean; isNonTender: boolean; isSingleSource: boolean; openTime: string; openPlace: string } {
@@ -2813,13 +2822,6 @@ function resolveAnnouncementOpeningLabels(
     openTime: isNonTender ? '开启时间' : '开标时间',
     openPlace: isNonTender ? '开启地点' : '开标地点',
   };
-}
-function withScheduleLabel(answers: AnnouncementDraft, labelNo: string): string | undefined {
-  if (answers.scheduleRequirementsType === 'none') return '';
-  const v = (answers.scheduleRequirements ?? '').trim();
-  if (!v) return answers.scheduleRequirements; // 空 → 「请填写工期及进度要求」高亮，不掺标签
-  if (/^\d+、工期及进度要求[:：]/.test(v)) return v;
-  return `${labelNo}、工期及进度要求：\n${v}`;
 }
 
 export function buildInvitedBiddingAnnouncementPlan(
