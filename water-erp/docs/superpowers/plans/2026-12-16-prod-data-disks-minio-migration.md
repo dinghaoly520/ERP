@@ -156,6 +156,7 @@ cd /home/develop-back
 echo "--- 两块盘 ---"; lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT /dev/vdb /dev/vdc; blkid /dev/vdb /dev/vdc
 echo "--- 挂载点与 fstab ---"; ls -ld /data /data-bak; grep -n '/data' /etc/fstab
 echo "--- Docker ---"; systemctl list-unit-files 'docker*' --no-legend; systemctl is-active docker; docker-compose --version; echo "$SHELL"
+echo "--- 备份脚本要用的三个命令 ---"; command -v flock mountpoint docker
 echo "--- 旧数据卷 ---"; docker volume inspect water-erp-be-minio-data --format '{{.Mountpoint}}'
 echo "--- 编排里要改的两行各出现几次（都应是 1）---"
 grep -c -E '^\s*- water-erp-be-minio-data:/data$' docker-compose.backend-run.yml
@@ -168,6 +169,7 @@ Expected:
 - vdb 是 1000G、vdc 是 7T，TYPE 都是 `disk`，FSTYPE 和 MOUNTPOINT 为空；`blkid` 无输出。
 - `ls -ld` 报「没有那个文件或目录」；`grep` 无输出。
 - 有 `docker.service enabled`；`is-active` 是 `active`；docker-compose 是 1.x；shell 是 `/bin/bash`。
+- `command -v` 找得到 `flock`、`mountpoint`、`docker` 三个命令，docker 在 `/usr/bin` 下（定时任务的 PATH 找得到）。缺哪个就停；docker 在别的目录的话，Task 5 步骤 4 的定时那一行前面加 `PATH=/usr/bin:/bin:<docker 所在目录> `。
 - 挂载点是 `/var/lib/docker/volumes/water-erp-be-minio-data/_data`。
 - 三个数字依次是 1、1、0；容器数 8。
 
@@ -405,6 +407,8 @@ crontab -l | grep backup-databak
 ```
 
 Expected: 那一行在。此后每天 04:10 运行，日志进 `/var/log/water-erp-backup.log`，可用 `tail -5` 看最近一轮。
+
+第二天 04:10 之后执行 `tail -3 /var/log/water-erp-backup.log`，末行应是「备份完成」——定时任务的环境（PATH、HOME）与手工登录的不一样，第一次要确认它自己跑得通；不是就把那几行贴回来。
 
 - [ ] **Step 5（可选）: 还原演练**
 
