@@ -538,14 +538,14 @@ export class BidDecryptService {
       throw new BadRequestException({ error: '裁决原因必填（写入监督日志与审计）', code: 'REASON_REQUIRED' });
     }
     const project = await this.prisma.bidProject.findUnique({
-      where: { id: projectId }, select: { stage: true, name: true },
+      where: { id: projectId }, select: { stage: true, name: true, procurementMethod: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
     if (project.stage !== 'OPENING') {
       throw new BadRequestException({ error: '仅开标阶段可裁决解密失败归因', code: 'PROJECT_NOT_OPENING' });
     }
     // 惰性归因先跑一次（幂等）：主持端直接从待裁决清单进入时，UNKNOWN 标记可能尚未落库
-    await this.bidService.attributePendingDualSuppliers(projectId);
+    await this.bidService.attributePendingDualSuppliers(projectId, project.procurementMethod);
 
     const bidSupplier = await this.prisma.bidSupplier.findFirst({ where: { projectId, id: supplierId } });
     if (!bidSupplier) throw new BadRequestException({ error: '供应商投标记录不存在', code: 'NOT_FOUND' });
@@ -632,7 +632,7 @@ export class BidDecryptService {
       }
     });
     this.gateway?.notifyDecryptStatus(projectId, supplierId, supplierName, 'DANGER');
-    if (bidSupplier.supplierId) notifySupplierDecryptAttribution(this.prisma, this.notificationService, bidSupplier.supplierId, supplierName, projectId, attribution);
+    if (bidSupplier.supplierId) notifySupplierDecryptAttribution(this.prisma, this.notificationService, bidSupplier.supplierId, supplierName, projectId, attribution, project.procurementMethod);
     // 裁决完成=该供应商 DANGER 待办的「联系主持人」指引失效（2026-11-02 评审采纳：
     // 提前从事项自然终点消解，不必等项目终局；link 与创建点全等）
     this.notificationService

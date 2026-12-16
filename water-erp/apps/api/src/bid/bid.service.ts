@@ -1,7 +1,7 @@
 import { Injectable, BadRequestException, ConflictException, ForbiddenException, InternalServerErrorException, NotFoundException, Optional, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import * as crypto from 'crypto';
-import { GB_ARCHIVE_CATEGORIES, BID_CONFIRM_TIMEOUT_AFTER_WINDOW_MS, BID_SUBMIT_STATUS_LABEL, parseAmountToYuan, renderNotificationPayload, tenderDocumentLabel } from '@water-erp/shared';
+import { GB_ARCHIVE_CATEGORIES, BID_CONFIRM_TIMEOUT_AFTER_WINDOW_MS, BID_SUBMIT_STATUS_LABEL, parseAmountToYuan, renderNotificationPayload, tenderDocumentLabel, bidDocumentLabel } from '@water-erp/shared';
 import { resolveOpeningAmountUnitMap, formatAmountWithUnit, DUAL_V2_AMOUNT_UNIT } from './opening-amount-unit.util';
 import { isNoneEvaluation } from './none-evaluation.util';
 import { buildArchiveTemplate } from './archive-template';
@@ -2321,11 +2321,15 @@ export class BidService {
    *   行 4（双闸失败）由 decrypt-upload 落库时即时归因（T13），不在此重判。
    * 幂等：已有 dangerAttribution（含 UNKNOWN）的家不重算；BIDDER 终局经 updateMany 原子抢占防并发双写。
    */
-  async attributePendingDualSuppliers(projectId: string): Promise<void> { /* F1d：BidDecryptService（adjudicateDecryptFault 惰性归因）跨域调用 */
+  async attributePendingDualSuppliers(projectId: string, procurementMethod?: string | null): Promise<void> { /* F1d：BidDecryptService（adjudicateDecryptFault 惰性归因）跨域调用 */
     const session = await this.prisma.bidOpeningSession.findUnique({
       where: { projectId },
       select: { decryptWindowEnd: true },
     });
+    // 文件称谓按采购方式取词（2026-12-16）：由已加载项目的调用方传入；没传（缺失或为空）按招标口径，这里不另查库——
+    // 既有用例的 bidProject.findUnique 是 Once 链，多查一次会把后面的桩错位
+    const bidLabel = procurementMethod ? bidDocumentLabel(procurementMethod) : '投标文件';
+    const tenderLabel = procurementMethod ? tenderDocumentLabel(procurementMethod) : '招标文件';
     if (!session?.decryptWindowEnd) return;                            // 无窗口概念 → 旧流程，不动
     if (session.decryptWindowEnd.getTime() >= Date.now()) return;      // 窗口未过 → 供应商仍可自行解密
 
@@ -2380,11 +2384,11 @@ export class BidService {
       await this.prisma.bidSupervisionLog.create({
         data: {
           projectId, time: new Date(), role: '系统', target: s.supplierName,
-          action: '解密失败归因', result: `归因判定：BIDDER——${reason}，视为撤销投标文件，保证金依招标文件规定处理`, riskFlag: '高风险',
+          action: '解密失败归因', result: `归因判定：BIDDER——${reason}，视为撤销${bidLabel}，保证金依${tenderLabel}规定处理`, riskFlag: '高风险',
         },
       }).catch(() => {});
       this.gateway?.notifyDecryptStatus(projectId, s.id, s.supplierName, 'DANGER');
-      notifySupplierDecryptAttribution(this.prisma, this.notificationService, s.supplierId, s.supplierName, projectId, 'BIDDER');
+      notifySupplierDecryptAttribution(this.prisma, this.notificationService, s.supplierId, s.supplierName, projectId, 'BIDDER', procurementMethod);
     }
   }
 
