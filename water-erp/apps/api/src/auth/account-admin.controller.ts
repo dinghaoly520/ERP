@@ -15,7 +15,7 @@ import type { AuthenticatedUser } from './auth.types';
 import { AUTHENTICATED_ROLES, INTERNAL_ROLES } from './auth-scope';
 import { planSupplierCompanySync } from './supplier-company-sync.util';
 import { CompanyScopeService } from '../company/company-scope';
-import { UNLINK_BEFORE_DELETE_REFS, findUserBusinessDataHolders } from './account-delete-guard.util';
+import { DELETE_BEFORE_ACCOUNT_REFS, UNLINK_BEFORE_DELETE_REFS, findUserBusinessDataHolders } from './account-delete-guard.util';
 
 /**
  * 管理员「账号管理」（:3005 系统管理，2026-08-21）：
@@ -577,6 +577,14 @@ export class AccountAdminController {
             error: `该账号存在关联业务数据（${named}），无法删除；可改为「冻结」保留追溯`,
             code: 'ACCOUNT_HAS_DATA',
           });
+        }
+
+        // 先删本人提的改密、资料变更申请（本来随账号级联删除，终态不变）：与批准事务同一个加锁顺序——
+        // 申请行在前、账号行在后，不然两边互相等死
+        for (const ref of DELETE_BEFORE_ACCOUNT_REFS) {
+          await (tx as unknown as Record<string, {
+            deleteMany: (args: { where: Record<string, string> }) => Promise<unknown>;
+          }>)[ref.model].deleteMany({ where: { [ref.field]: id } });
         }
 
         // 断留痕链：审计行、匹配到本人的忘记密码申请都保留，只把账号 id 置空

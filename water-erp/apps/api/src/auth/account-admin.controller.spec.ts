@@ -7,7 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CompanyScopeService } from '../company/company-scope';
 import { openPii, isSealedFieldSm, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { decryptPasswordVault, encryptPasswordVault } from './password-vault.util';
-import { BUSINESS_DATA_REFS, PERSONAL_CASCADE_REFS, UNLINK_BEFORE_DELETE_REFS, findUserBusinessDataHolders } from './account-delete-guard.util';
+import { BUSINESS_DATA_REFS, DELETE_BEFORE_ACCOUNT_REFS, PERSONAL_CASCADE_REFS, UNLINK_BEFORE_DELETE_REFS, findUserBusinessDataHolders } from './account-delete-guard.util';
 
 /**
  * 掩码回声防御（2026-10-15）：
@@ -384,6 +384,19 @@ describe('账号关系登记（读 schema.prisma）', () => {
       expect([`${r.model}.${r.field}`, new RegExp(`^\\s+${r.field}\\s+String\\??\\s`, 'm').test(block)]).toEqual([`${r.model}.${r.field}`, true]);
     }
   });
+
+  // 2026-12-16 评审遗留小项：显式删与级联删等价——清单里的每一项都得是 schema 里随账号级联删除的关系
+  it('删号时先显式删掉的申请行：每一项都是 schema 里随账号级联删除的关系（显式删与级联删等价），且登记在个人数据那张表里', () => {
+    expect(DELETE_BEFORE_ACCOUNT_REFS).toEqual([
+      { model: 'passwordChangeRequest', field: 'userId' },
+      { model: 'profileChangeRequest', field: 'userId' },
+    ]);
+    for (const r of DELETE_BEFORE_ACCOUNT_REFS) {
+      expect(PERSONAL_CASCADE_REFS).toContainEqual(r);
+      const block = new RegExp(`^model ${r.model.charAt(0).toUpperCase() + r.model.slice(1)} \\{[\\s\\S]*?^\\}`, 'm').exec(schema)?.[0] ?? '';
+      expect(new RegExp(`^\\s+\\w+\\s+User\\s+@relation\\([^\\n]*fields: \\[${r.field}\\], references: \\[id\\], onDelete: Cascade\\)`, 'm').test(block)).toBe(true);
+    }
+  });
 });
 
 /**
@@ -411,6 +424,8 @@ describe('AccountAdminController — 删号：先查业务数据，再断审计�
       create: jest.fn().mockImplementation(async (args: unknown) => { order.push(['auditLog.create', args]); return {}; }),
     };
     tx.passwordResetRequest.updateMany = jest.fn().mockImplementation(async (args: unknown) => { order.push(['passwordResetRequest.updateMany', args]); return { count: 0 }; });
+    tx.passwordChangeRequest.deleteMany = jest.fn().mockImplementation(async (args: unknown) => { order.push(['passwordChangeRequest.deleteMany', args]); return { count: 0 }; });
+    tx.profileChangeRequest.deleteMany = jest.fn().mockImplementation(async (args: unknown) => { order.push(['profileChangeRequest.deleteMany', args]); return { count: 0 }; });
     prisma = {
       $transaction: jest.fn((fn: (t: unknown) => unknown) => fn(tx)),
       user: { create: jest.fn(), update: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn() },
@@ -442,6 +457,8 @@ describe('AccountAdminController — 删号：先查业务数据，再断审计�
     expect(tx.user.delete).not.toHaveBeenCalled();
     expect(tx.auditLog.updateMany).not.toHaveBeenCalled();
     expect(tx.passwordResetRequest.updateMany).not.toHaveBeenCalled();
+    expect(tx.passwordChangeRequest.deleteMany).not.toHaveBeenCalled(); // 拦下时一条申请都不删
+    expect(tx.profileChangeRequest.deleteMany).not.toHaveBeenCalled();
     expect(tx.auditLog.create).not.toHaveBeenCalled();
   });
 
@@ -450,6 +467,8 @@ describe('AccountAdminController — 删号：先查业务数据，再断审计�
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(order).toEqual([
+      ['passwordChangeRequest.deleteMany', { where: { userId: 'u1' } }],
+      ['profileChangeRequest.deleteMany', { where: { userId: 'u1' } }],
       ['auditLog.updateMany', { where: { userId: 'u1' }, data: { userId: null } }],
       ['passwordResetRequest.updateMany', { where: { matchedUserId: 'u1' }, data: { matchedUserId: null } }],
       'user.delete',
@@ -459,6 +478,19 @@ describe('AccountAdminController — 删号：先查业务数据，再断审计�
       } }],
     ]);
     expect(tx.user.delete).toHaveBeenCalledWith({ where: { id: 'u1' } });
+  });
+
+  // 2026-12-16 评审遗留小项：批准改密、批准资料变更的事务是「先占申请行、再改账号」；删号原先先锁账号行、
+  // 再级联到申请行，两边互相等死。现在删号事务先显式删本人提的这两类申请行
+  it('先删本人提的改密与资料变更申请（与批准事务同一个加锁顺序：申请行 → 账号行），再断审计链、删号', async () => {
+    await controller.remove('u1', ADMIN);
+
+    const at = (mark: string) => order.findIndex((o) => o === mark || (Array.isArray(o) && o[0] === mark));
+    expect(tx.passwordChangeRequest.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
+    expect(tx.profileChangeRequest.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
+    // 两类申请行都排在断审计链之前；断完留痕链才删账号行
+    expect(Math.max(at('passwordChangeRequest.deleteMany'), at('profileChangeRequest.deleteMany'))).toBeLessThan(at('auditLog.updateMany'));
+    expect(at('auditLog.updateMany')).toBeLessThan(at('user.delete'));
   });
 
   it('拦下时说清是哪几类业务数据（中文说法，至多列三项），并指引改用冻结', async () => {

@@ -92,6 +92,16 @@ export const UNLINK_BEFORE_DELETE_REFS: readonly UserRef[] = [
   { model: 'passwordResetRequest', field: 'matchedUserId' },
 ];
 
+/** 删账号行之前先显式删掉的申请行（2026-12-16 评审遗留小项）：本人提的改密、资料变更申请本来随账号级联删除
+ *  （登记在上面的个人数据那张表里），终态不变。提前到删账号行之前，是为了与批准事务（先占申请行、再改账号）
+ *  同一个加锁顺序——此前删号先锁账号行、再级联到申请行，与批准事务互相等死（数据库判成死锁、回滚一边）。
+ *  忘记密码申请不在其中：删号对它是先断「匹配到本人」的链、再删账号行，与它的批准事务顺序本来就一致。
+ *  这是个人数据那张表的子集，不是第四张登记表；新加「先占申请行、再改账号」的审批事务时要同步登记 */
+export const DELETE_BEFORE_ACCOUNT_REFS: readonly UserRef[] = [
+  { model: 'passwordChangeRequest', field: 'userId' },
+  { model: 'profileChangeRequest', field: 'userId' },
+];
+
 /** 查业务数据用得到的那部分事务客户端（任一 Prisma 客户端或事务都可以） */
 export type DeleteGuardTx = Prisma.TransactionClient;
 

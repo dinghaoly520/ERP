@@ -613,6 +613,84 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
       expect(removed.body.error).toContain('评标工作位');
       expect(await prisma.user.findUnique({ where: { id: created.body.id }, select: { id: true } })).toEqual({ id: created.body.id });
     });
+
+    /**
+     * 批准改密、批准资料变更都是「先占申请行、再改账号」的事务；删号事务原先先锁账号行、再级联到申请行——
+     * 两边各持一半互相等死（数据库判成死锁、回滚一边，用户看到 500）。现在删号先删本人提的这两类申请行。
+     */
+    const LOCK_ORDER = [
+      {
+        kind: '改密',
+        tag: 'change',
+        table: 'PasswordChangeRequest',
+        approvePath: (id: string) => `/api/auth/admin/password-change-requests/${id}/approve`,
+        mkRequest: (userId: string) =>
+          prisma.passwordChangeRequest.create({ data: { userId, requestedPasswordHash: hashSync(NEW_PASSWORD, 10) }, select: { id: true } }),
+        row: (id: string) => prisma.passwordChangeRequest.findUnique({ where: { id } }),
+      },
+      {
+        kind: '资料变更',
+        tag: 'profile',
+        table: 'ProfileChangeRequest',
+        approvePath: (id: string) => `/api/auth/admin/profile-change-requests/${id}/approve`,
+        mkRequest: (userId: string) =>
+          prisma.profileChangeRequest.create({ data: { userId, payload: { displayName: 'e2e-a06-加锁顺序' } }, select: { id: true } }),
+        row: (id: string) => prisma.profileChangeRequest.findUnique({ where: { id } }),
+      },
+    ];
+
+    it.each(LOCK_ORDER)('批准$kind停在「占了申请行、还没改账号」时删这个账号：不互相等死，删号照常成功', async (r) => {
+      const userId = await mkUser(`${PREFIX}lock-order-${r.tag}`, 'staff');
+      const req = await r.mkRequest(userId);
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      let locked = () => {};
+      const lockedP = new Promise<void>((resolve) => { locked = resolve; });
+      // 模拟一个停在两步之间的批准事务（与两个批准事务同一个加锁顺序：先占申请行，再改账号）
+      const approving = prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`UPDATE "${r.table}" SET "status" = 'APPROVED' WHERE "id" = $1`, req.id);
+        locked(); // 申请行占住了，告诉外面可以发删号
+        await gate; // 等外面发话，再走第二步
+        await tx.user.update({ where: { id: userId }, data: { displayName: 'e2e-a06-批准中' } });
+      }, { timeout: 15000 });
+      approving.catch(() => undefined); // 后面等不到锁而抛错时，别让它成了没人接的拒绝
+      await lockedP;
+
+      const deleting = request(app.getHttpServer()).delete(`/api/auth/admin/accounts/${userId}`)
+        .set('Cookie', adminCookie).set('X-Portal', 'web').then((res) => res); // 接上 then 请求才发得出去
+      try {
+        // 等删号真的在等锁（批准事务还占着申请行）。探针交回数字——eventually 等不到时要把最后取到的值拼进报错，
+        // 交回带 bigint 的行会让那句报错自己先抛「Do not know how to serialize a BigInt」
+        const waitingOnLock = () =>
+          prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
+            .then((rows) => Number(rows[0]?.n ?? 0));
+        await eventually(waitingOnLock, (n) => n >= 1, '删号在等锁');
+      } finally {
+        release();
+      }
+      // 批准事务的第二步（改账号）不该被删号挡住；它提交之后，删号接着做完
+      await approving;
+      const res = await deleting;
+      expect([res.status, res.body]).toEqual([200, { ok: true }]);
+      expect(await prisma.user.findUnique({ where: { id: userId } })).toBeNull();
+      expect(await r.row(req.id)).toBeNull();
+    }, 20000);
+
+    it.each(LOCK_ORDER)('护栏：同一账号「批准$kind」与「删号」同刻到达，连来 5 轮——两边都不回 500，终态自洽', async (r) => {
+      for (let round = 0; round < 5; round += 1) {
+        const userId = await mkUser(`${PREFIX}lock-race-${r.tag}-${round}`, 'staff');
+        const req = await r.mkRequest(userId);
+        const [approved, removed] = await Promise.all([
+          request(app.getHttpServer()).post(r.approvePath(req.id)).set('Cookie', adminCookie).set('X-Portal', 'web').send({}),
+          request(app.getHttpServer()).delete(`/api/auth/admin/accounts/${userId}`).set('Cookie', adminCookie).set('X-Portal', 'web'),
+        ]);
+        // 谁先谁后都行：批准可能是 201（先到）、400 已处理或 404（申请随账号没了）；删号最后总是成功——这个账号没有业务数据
+        expect([201, 400, 404]).toContain(approved.status);
+        expect(removed.status).toBe(200);
+        expect(await prisma.user.findUnique({ where: { id: userId } })).toBeNull();
+        expect(await r.row(req.id)).toBeNull();
+      }
+    }, 30000);
   });
 
   describe('口令副本只给供应商；个人资料密封', () => {
