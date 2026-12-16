@@ -195,9 +195,10 @@ Expected: `ps` 列表里有 `water-erp-be-minio`、`water-erp-be-api`、`water-e
 
 ```bash
 blkid /dev/vdc /dev/vdb; lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINT /dev/vdb /dev/vdc
+command -v parted partprobe mkfs.xfs blkid findmnt mountpoint
 ```
 
-Expected: `blkid` 无输出；两块盘 FSTYPE 为空。有输出就停。
+Expected: `blkid` 无输出；两块盘 FSTYPE 为空（有输出就停）；最后一行是六个路径，缺哪个就停。
 
 - [ ] **Step 2: 分区（每条只执行一次）**
 
@@ -221,22 +222,30 @@ Expected: 两次 `mkfs.xfs` 都正常结束；两串 UUID 非空且不同。有�
 
 - [ ] **Step 4: 写 fstab 并挂载**
 
+整段包在 `( … )` 里并带 `set -e`：任何一条不对就停在那里，后面的不再执行——UUID 取不到就不去写 fstab，fstab 有错就不去挂载。UUID 在这一段里重新取，不依赖上一步的变量。
+
 挂载点的目录要先建：`mount` 不会自己建目录，目录不存在时报 `mount point does not exist`。已经挂上了就不再挂：对着同一个目录再 `mount` 一次会叠一层。
 
 ```bash
+(
+set -e
+U_C=$(blkid -s UUID -o value /dev/vdc1); U_B=$(blkid -s UUID -o value /dev/vdb1)
+[[ -n "$U_C" && -n "$U_B" && "$U_C" != "$U_B" ]]
 mkdir -p /data /data-bak
 cp -p /etc/fstab /etc/fstab.bak-20261216
 printf '\n# 2026-12-16 业务数据盘 vdc 与备份盘 vdb\nUUID=%s /data    xfs defaults,nofail,x-systemd.device-timeout=30s 0 0\nUUID=%s /data-bak xfs defaults,nofail,x-systemd.device-timeout=30s 0 0\n' "$U_C" "$U_B" >> /etc/fstab
 tail -3 /etc/fstab
 systemctl daemon-reload
-findmnt --verify 2>&1 | grep -E '\[(E|F)\]' || echo "fstab 无错误"
+if findmnt --verify 2>&1 | grep -E '\[(E|F)\]'; then echo "fstab 有错——停在这里，不要往下做"; exit 1; fi
+echo "fstab 无错误"
 mountpoint -q /data || mount /data
 mountpoint -q /data-bak || mount /data-bak
 findmnt -no TARGET,SOURCE,FSTYPE /data; findmnt -no TARGET,SOURCE,FSTYPE /data-bak
 df -hT /data /data-bak
+)
 ```
 
-Expected: `tail` 显示两行 UUID 挂载；`fstab 无错误`；`findmnt` 两行依次是 `/data /dev/vdc1 xfs`、`/data-bak /dev/vdb1 xfs`；`df` 显示 `/data` 约 7T、`/data-bak` 约 1T，类型 xfs。`findmnt --verify` 列出 `[E]` 或 `[F]` 行就停（回滚：`cp -p /etc/fstab.bak-20261216 /etc/fstab && systemctl daemon-reload`）。
+Expected: `tail` 显示两行 UUID 挂载；`fstab 无错误`；`findmnt` 两行依次是 `/data /dev/vdc1 xfs`、`/data-bak /dev/vdb1 xfs`；`df` 显示 `/data` 约 7T、`/data-bak` 约 1T，类型 xfs。中途停了（最后一行不是 `df` 的那两行）或者出现「fstab 有错」，把输出贴回来；回滚：`cp -p /etc/fstab.bak-20261216 /etc/fstab && systemctl daemon-reload`。
 
 - [ ] **Step 5: 建目录**
 
@@ -581,4 +590,4 @@ Expected: 两行挂载；`active`；容器数 8；`200`。Docker 没起来的话
 - `docker` 在 **`/usr/local/bin`**，定时任务默认的 PATH 里没有它。不写在定时那一行里（那样只有手册守着它），改进脚本：PATH 里没有这个目录就补到最前；找不到 docker 时说「备份失败｜找不到 docker 命令」，不再说成「MinIO 镜像出错」。自测添了用例 17（定时任务的环境）、18（找不到 docker）：18 个用例 93 项，变异 38 条全部抓到。开发机照定时任务的环境对真的 MinIO 跑过两轮（按定时那一行的写法：日志一轮 6 行，第二轮增量 1 秒）。
 - 定时那一行改成输出追加进日志文件（原先不重定向）：开头两行和重定向之前的失败也落在同一个日志里，不依赖本机邮件。Task 5 步骤 4 加一条照定时任务环境的试跑。
 - Task 2 补四条只读检查（compose `ps`、docker 的位置、PATH、现有的 crontab），Task 5 步骤 1 的源文件路径改成分支上的（合回 main 之前主检出里没有这个文件）。
-- Task 3 步骤 4 补「先建挂载点目录」，并改成「已经挂上就不再挂」：原写法没有建目录，而 `/data`、`/data-bak` 在生产上还不存在，`mount` 会报 `mount point does not exist`（在一次性的命名空间里试出来的，用户执行之前就改了）。
+- Task 3 步骤 4 在用户执行之前改了三处（都是重读手册时发现的）：①补「先建挂载点目录」——原写法没有建目录，而 `/data`、`/data-bak` 在生产上还不存在，`mount` 会报 `mount point does not exist`（在一次性的命名空间里试出来的）；②挂载改成「已经挂上就不再挂」（对着同一个目录再 `mount` 一次会叠一层）；③整段包进带 `set -e` 的子 shell、UUID 在段内重新取——任何一条不对就停在那里，UUID 取不到不去写 fstab、fstab 有错不去挂载。步骤 1 补一行六个命令的位置检查。
