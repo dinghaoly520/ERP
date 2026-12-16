@@ -107,6 +107,9 @@ export interface ScoreStandardController {
   createItem(input: ScoreItemInput): Promise<boolean>;
   saveItemEdit(id: string, input: ScoreItemInput): Promise<boolean>;
   deleteItem(id: string): Promise<boolean>;
+  /** 清空当前设置（2026-12-16 用户裁定新增）：删除全部评分项（连带得分点）并作废校验标记；
+   *  live 逐项调删除接口、部分失败以服务端真值回刷，local 直接以空表回写草稿 */
+  clearAll(): Promise<boolean>;
   /** 应用模板后回写：以弹窗返回的整表替换 items，并回读详情同步校验态（应用可能作废已校验状态） */
   applyTemplateResult(updated: BidScoreItem[]): void;
   /** AI 生成结果采纳（预览确认后调用，一体化 spec §5）：与现有评分项同名的跳过，其余逐项写入 */
@@ -279,6 +282,24 @@ export function useLiveScoreStandard(opts: {
     }
   };
 
+  /** 清空当前设置（2026-12-16 用户裁定）：逐项删除（得分点随评分项级联）；中断/失败以服务端
+   *  真值回刷兜底（已删的不复活、漏删的不残留），全部成功后本地置空并作废校验标记 */
+  const clearAll = async (): Promise<boolean> => {
+    if (!bpId) return false;
+    try {
+      for (const it of items) await deleteScoreItem(bpId, it.id);
+      setItems([]);
+      setValidatedAt(null);
+      toast.success('已清空当前设置');
+      onChanged?.();
+      return true;
+    } catch (e) {
+      toast.error(userFacingMessage(e, '清空失败，已按服务器数据刷新'));
+      await reloadItems();
+      return false;
+    }
+  };
+
   const applyTemplateResult = (updated: BidScoreItem[]) => {
     setItems(updated);
     // 应用模板可能作废已校验状态，回读详情同步（视图仅在有 bpId 时挂载模板库弹窗，守卫只为类型收窄）
@@ -339,6 +360,7 @@ export function useLiveScoreStandard(opts: {
     createItem,
     saveItemEdit,
     deleteItem,
+    clearAll,
     applyTemplateResult,
     applyAiSnapshot,
   };
@@ -357,9 +379,13 @@ export function useLocalScoreStandard(opts: {
   const { value, onChange, viewOnly, onChanged } = opts;
   const items = useMemo(() => snapshotToViewItems(value), [value]);
   const locked = !!viewOnly;
+  /** 会话内校验标记（2026-12-16 用户裁定「校验按钮点击后显示为已校验」）：local 草稿无落库载体，
+   *  仅在前端预检通过后标记、任何写操作（commit）作废——刷新页面即回到未校验态。 */
+  const [localValidatedAt, setLocalValidatedAt] = useState<string | null>(null);
   const commit = useCallback(
     (nextItems: BidScoreItem[]) => {
       onChange(viewItemsToSnapshot(nextItems));
+      setLocalValidatedAt(null); // 修改作废已校验状态，需重新校验
       onChanged?.();
     },
     [onChange, onChanged],
@@ -425,7 +451,7 @@ export function useLocalScoreStandard(opts: {
   return {
     bpId: null,
     stage: '',
-    validatedAt: null,
+    validatedAt: localValidatedAt,
     loading: false,
     items,
     locked,
@@ -437,10 +463,15 @@ export function useLocalScoreStandard(opts: {
       /* 受控态无远端可刷：父级 onChange 回写即重渲染 */
     },
     handleValidate: async () => {
-      // local 预检（一体化 spec §4.2）：shared 校验器与后端同口径同文案，只提示不落库
+      // local 预检（一体化 spec §4.2）：shared 校验器与后端同口径同文案，只提示不落库；
+      // 通过后置会话内校验标记（2026-12-16 用户裁定：按钮显示为「已校验」）
       const verdict = validateScoringSnapshot(value);
-      if (verdict.ok) toast.success('评分标准校验通过');
-      else toast.error(verdict.problems[0].message);
+      if (verdict.ok) {
+        setLocalValidatedAt(new Date().toISOString());
+        toast.success('评分标准校验通过');
+      } else {
+        toast.error(verdict.problems[0].message);
+      }
     },
     createItem: async (input) => {
       const created: BidScoreItem = {
@@ -467,6 +498,11 @@ export function useLocalScoreStandard(opts: {
     deleteItem: async (id) => {
       commit(items.filter((it) => it.id !== id));
       toast.success('已删除');
+      return true;
+    },
+    clearAll: async () => {
+      commit([]);
+      toast.success('已清空当前设置');
       return true;
     },
     applyTemplateResult: (updated) => {

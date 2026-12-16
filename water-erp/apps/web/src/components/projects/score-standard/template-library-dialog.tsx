@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { FileSpreadsheet, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   listScoreTemplates,
@@ -25,13 +25,16 @@ interface Props {
    *  维度过滤 props 不传即全量列表（local 无项目维度）。
    *  返回是否成功：仅 true 才关闭弹窗，失败/抛错保持打开（与 live 路径一致） */
   onApplyLocal?: (tpl: ScoreTemplateRef) => Promise<boolean>;
+  /** 存为模板入口（2026-12-16 用户裁定：从评分项工具行移入本弹窗顶栏）——live 且有评分项时
+   *  由宿主传入（点击打开存为模板弹窗，叠于本弹窗之上）；local 草稿无 BP 语义不传 */
+  onSaveTemplate?: () => void;
   /** A-147：当前项目维度（宿主传入，与保存时服务端快照同源）；缺省则不过滤（现状全量） */
   procurementMethod?: string;
   projectCategory?: string;
 }
 
 export function TemplateLibraryDialog({
-  open, onClose, projectId, locked, onChanged, onApplyLocal, procurementMethod, projectCategory,
+  open, onClose, projectId, locked, onChanged, onApplyLocal, onSaveTemplate, procurementMethod, projectCategory,
 }: Props) {
   const [templates, setTemplates] = useState<ScoreTemplateRef[]>([]);
   const [loading, setLoading] = useState(false);
@@ -135,7 +138,13 @@ export function TemplateLibraryDialog({
           </span>
         }
       >
-        <div className="mb-3 flex items-center justify-end rounded-lg bg-[#f3f7fc] px-3 py-2">
+        <div className="mb-3 flex items-center justify-between rounded-lg bg-[#f3f7fc] px-3 py-2">
+          {/* 存为模板（2026-12-16 用户裁定：入口移入模板库弹窗顶栏）——live 有评分项时宿主传入 */}
+          {onSaveTemplate ? (
+            <button onClick={onSaveTemplate} className="neu-btn-xs gap-1.5">
+              <Save size={13} />存为模板
+            </button>
+          ) : <span />}
           <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-[#5a6d8a]">
             <input
               type="checkbox"
@@ -186,7 +195,7 @@ export function TemplateLibraryDialog({
                 return (
                   <div className="py-6 text-center text-sm text-[#8a96aa]">
                     {templates.length === 0
-                      ? (onApplyLocal ? '尚无可用模板。' : '尚无保存的模板。可在评分项页用「存为模板」创建。')
+                      ? (onApplyLocal ? '尚无可用模板。' : '尚无保存的模板。可先编制评分项，再点左上角「存为模板」保存为模板。')
                       : '当前筛选下无模板。'}
                   </div>
                 );
