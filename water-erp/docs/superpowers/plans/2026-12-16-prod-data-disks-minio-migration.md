@@ -384,11 +384,19 @@ Expected: 两边 sha256 相同。
 
 - [ ] **Step 2: 干跑**
 
+干跑不会起容器，先单独确认备份要用的镜像里有 `mc`：
+
+```bash
+docker run --rm --network none --entrypoint sh minio/minio:latest -c 'command -v mc'
+```
+
+Expected: `/usr/bin/mc`。没有输出或报错就停，把输出发回来。
+
 ```bash
 /home/develop-back/backup-databak.sh --dry-run --stdout
 ```
 
-Expected: 每个动作一行 `[干跑] …`，结尾 `备份完成｜…`；`/data-bak/water-erp` 下没有新东西。
+Expected: 每个动作一行 `[干跑] …`，结尾 `备份完成｜MinIO 对象 0｜附件文件 0｜耗时 0 秒`（数量是备份盘上现有的，第一次是 0）；`/data-bak/water-erp` 下没有新东西。结尾是「备份失败｜私钥目录不存在（…）」的话，说明 `/home/develop-back/data/api-data` 不在，把输出发回来。
 
 - [ ] **Step 3: 首跑**
 
@@ -397,7 +405,7 @@ Expected: 每个动作一行 `[干跑] …`，结尾 `备份完成｜…`；`/da
 find /data-bak/water-erp/minio -type f | wc -l
 ```
 
-Expected: 末行 `备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒`，文件数等于步骤 3（Task 4）里的对象数（另有别的桶时把各桶加起来）。
+Expected: 末行 `备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒`，文件数等于步骤 3（Task 4）里的对象数（另有别的桶时把各桶加起来）。末行带着「没备份：附件目录」就停下贴输出：`/data/water-erp/api-uploads` 应该在（Task 3 建过、Task 4 迁入）。
 
 - [ ] **Step 4: 加定时**
 
@@ -408,7 +416,9 @@ crontab -l | grep backup-databak
 
 Expected: 那一行在。此后每天 04:10 运行，日志进 `/var/log/water-erp-backup.log`，可用 `tail -5` 看最近一轮。
 
-第二天 04:10 之后执行 `tail -3 /var/log/water-erp-backup.log`，末行应是「备份完成」——定时任务的环境（PATH、HOME）与手工登录的不一样，第一次要确认它自己跑得通；不是就把那几行贴回来。
+第二天 04:10 之后执行 `tail -3 /var/log/water-erp-backup.log`，末行应是「备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒」——定时任务的环境（PATH、HOME）与手工登录的不一样，第一次要确认它自己跑得通；不是就把那几行贴回来。
+
+以后看这份日志只看末行：带「没备份：附件目录」是 `/data/water-erp/api-uploads` 不在；「备份失败｜…」按那句话查。其中「上一轮备份还没结束」连续出现，是有备份容器卡住、占着锁，用 `docker ps --filter ancestor=minio/minio:latest --format '{{.ID}}\t{{.Names}}\t{{.Command}}\t{{.Status}}'` 找出 `water-erp-be-minio` 以外的那一行，`docker rm -f <它的 ID>`。这套备份没有告警，失败只有日志里这一行。
 
 - [ ] **Step 5（可选）: 还原演练**
 
@@ -519,3 +529,18 @@ Expected: 两行挂载；`active`；容器数 8；`200`。Docker 没起来的话
 - [ ] **Step 3: 更新记忆**
 
 把 `minio-retention-and-prod-location.md` 改成迁移后的布局，索引行同步。
+
+---
+
+## 执行记录（2026-12-16）
+
+执行方式：Native（执行者逐项做，末尾一次全新评审）。Task 1、6 执行者做；Task 2–5、7 用户在生产上做。
+
+**Task 1 已完成。** 实际做法与本文件 Task 1 写法不同的地方，以这里为准：
+
+- 自测 16 个用例、81 项（上面写的是 9 个）。Step 2 的红：脚本不存在时通过 19 项、失败 52 项——「文件不在」「没有调用」这类反向断言天然成立，不是「通过 0 项」。
+- 脚本比 Step 3 多定了几种输入：复制私钥目录、附件目录、部署配置失败也以 1 退出（`备份失败｜复制…出错`）；锁文件打不开写「备份失败｜打不开锁文件」；不认识的参数报用法、退出 1；`--dry-run` 不写日志文件。
+- **私钥目录不存在 = 失败**（`备份失败｜私钥目录不存在（路径）`）。附件目录不存在 = 跳过，末行带「｜没备份：附件目录」。Step 3 原文「源不存在就记一句跳过」只对附件目录成立——评审指出，私钥丢了补不回来，不能静默缺项还报成功。
+- 验证：31 条改坏方式全部被自测抓到。开发机上对着真的 MinIO：3189 个对象 6–18 秒，`mc diff` 零差异；只让一部分对象拷不动时 `mc` 报错、脚本以 1 退出。
+- 评审（Task 1 区间）：严重 0、要紧 1（上面那条，已修）、小项 3 条没改——①日志文件打不开时脚本照常备份、这一轮的输出退回标准输出（没加「打不开日志就停」，那样比没日志更糟）；②干跑「不写任何东西」说得偏宽，锁文件照真建；③上面 Task 1 Step 2、Step 4 的期望文字没改。
+- 进度：Task 2–5 等用户在生产上执行；Task 6 等 Task 4 核对通过。
