@@ -6,6 +6,7 @@ import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { AnnouncementService } from '../src/announcement/announcement.service';
 import { isDeadlockError } from '../src/common/prisma-errors.util';
+import { describeException, userFacingReason } from '../src/common/filters/describe-exception.util';
 
 /**
  * 真死锁的形态、判法与出口（2026-12-16 遗留小项 Task 6、7）端到端。单测里的死锁是照着抓到的形态造的对象；
@@ -141,6 +142,10 @@ describe('真死锁的形态、判法与出口（2026-12-16 遗留小项）(e2e)
 
     expect([await setup.outside, await mine]).toEqual(['提交', '被中止']);
     expect(isDeadlockError(caught)).toBe(true);
+    // 出口闸（Task 7）：真·原始报错——消息里有源码路径、行号、驱动栈，一句都不对外
+    const shown = describeException(caught);
+    expect(shown.message).toBe('数据操作失败，请稍后重试。');
+    expect(userFacingReason(caught, '联动未完成，请联系管理员')).toBe('联动未完成，请联系管理员');
   }, 30000);
 
   it.each(LAST)('公告「锁项目行后执行」里撞上真死锁（$kind）→ 409 TX_CONFLICT；外部事务照常提交，这一边先写的没落下', async (last) => {
