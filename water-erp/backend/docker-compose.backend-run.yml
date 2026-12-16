@@ -99,6 +99,21 @@ services:
       postgres:
         condition: service_healthy
 
+  # 一次性任务：评分模板补灌（2026-12-16）——把 seed-data/ScoreTemplate.json 的公共评分模板
+  # 补进运行中的库（scripts/backfill-score-templates.ts）：按「name + createdById 为空」查重，
+  # 幂等只增不改不删，不碰用户自存模板。已有业务数据的库要补公共模板跑这个，勿跑 seed（会 TRUNCATE）。
+  score-template-backfill:
+    <<: [ *infra-common, *task-env ]
+    image: water-erp-api:1.0.0
+    container_name: water-erp-be-score-template-backfill
+    profiles: ["tools"]
+    restart: "no"
+    working_dir: /app/apps/api
+    command: ["npx", "tsx", "scripts/backfill-score-templates.ts"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     <<: *infra-common
     image: water-erp-api:1.0.0
