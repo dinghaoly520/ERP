@@ -34,7 +34,7 @@ import { SUPPLIER_WITHDRAW_LIMIT, isPasswordAcceptable, PASSWORD_POLICY_MESSAGE 
 import { PasswordField } from "@/components/registration/password-field";
 import { RegistrationField, RegistrationSection, RegistrationShell, type RegistrationStep } from "@/components/registration/registration-shell";
 import { SpButton, SpDialog, SpSwitch } from "@/components/ui";
-import { ENTERPRISE_TYPES, INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, qualTypeSelectOptions, CREDIT_REQUIRED_QUAL_TYPES, CREDIT_OPTIONAL_QUAL_TYPES, CONVERT_PAYLOAD_VERSION } from "@/constants/supplier";
+import { ENTERPRISE_TYPES, INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, COMPANY_PROFILE_MIN, qualTypeSelectOptions, CREDIT_REQUIRED_QUAL_TYPES, CREDIT_OPTIONAL_QUAL_TYPES, CONVERT_PAYLOAD_VERSION } from "@/constants/supplier";
 import { FilePreviewModal, type FilePreviewTarget } from "@/components/registration/file-preview-modal";
 import { formatCNYCaps, shiftDecimal } from "@/lib/currency-caps";
 import { sanitizePhoneInput } from "@/lib/phone-input";
@@ -797,6 +797,7 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
       if (!basic.registeredCapital.trim()) e.registeredCapital = "请输入注册资金（万元，数字）";
       else if (!/^\d+(\.\d{1,2})?$/.test(basic.registeredCapital.trim()) || Number(basic.registeredCapital) <= 0) e.registeredCapital = "注册资金须为正数字（最多两位小数）";
       if (!basic.companyProfile.trim()) e.companyProfile = "请输入企业简介";
+      else if (basic.companyProfile.trim().length < COMPANY_PROFILE_MIN) e.companyProfile = `企业简介不能少于 ${COMPANY_PROFILE_MIN} 字`;
       else if (basic.companyProfile.length > COMPANY_PROFILE_MAX) e.companyProfile = `企业简介不能超过 ${COMPANY_PROFILE_MAX} 字`;
       if (!basic.businessScope.trim()) e.businessScope = "请输入主要经营业务范围";
       if (!basic.legalPerson.trim()) e.legalPerson = "请输入法人姓名";
@@ -1498,7 +1499,7 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                 {item("companyProfile", "企业简介", (
                   <>
                     <textarea className="reg-inp" rows={4} maxLength={COMPANY_PROFILE_MAX} value={basic.companyProfile}
-                      placeholder="简介企业基本情况、主营业务、生产能力、资质荣誉等（1000 字以内）"
+                      placeholder="简介企业基本情况、主营业务、生产能力、资质荣誉等（不少于 50 字，1000 字以内）"
                       onChange={(e) => setBasic((b) => ({ ...b, companyProfile: e.target.value }))} />
                     <span className="reg-char-count">{basic.companyProfile.length}/{COMPANY_PROFILE_MAX}</span>
                   </>

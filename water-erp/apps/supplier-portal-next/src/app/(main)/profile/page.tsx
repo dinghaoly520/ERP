@@ -52,7 +52,7 @@ import { BusinessTagField, type BusinessTagOption } from "@/components/registrat
 import { authApi } from "@/lib/api/auth";
 import "@/styles/pages/register2.css";
 import { ContactPanel, ContactsTab } from "@/components/profile/contacts";
-import { INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, ENTERPRISE_TYPES } from "@/constants/supplier";
+import { INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, COMPANY_PROFILE_MIN, ENTERPRISE_TYPES } from "@/constants/supplier";
 import { summarizeChangeValue } from "@/lib/change-value";
 import "@/styles/pages/register2.css";
 import "@/styles/pages/profile.css";
@@ -473,6 +473,9 @@ export default function ProfilePage() {
 
   const crSubmit = async () => {
     if (!crHasChanges) { toast.warning("请至少修改一项资料"); return; }
+    if (crFieldChanged.includes("companyProfile") && crForm.companyProfile.trim().length < COMPANY_PROFILE_MIN) {
+      toast.warning(`企业简介不能少于 ${COMPANY_PROFILE_MIN} 字`); return;
+    }
     if (crMode === "bank" || crMode === "perf") {
       if (!crReason.trim()) { toast.warning("请填写变更原因"); return; }
       if (crMode === "bank") {
