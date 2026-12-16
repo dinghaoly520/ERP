@@ -245,7 +245,7 @@
 - [ ] **Step 3: 实现**
   - 脚本：解码成功之后先看有效期——`local ttl = redis.call('PTTL', KEYS[1])`，`if ttl <= 0 then redis.call('DEL', KEYS[1]) return -2 end`，放在比码之前；记错分支只留 `if attempts >= tonumber(ARGV[2]) then`。脚本上方的注释把 `-2` 补全：「没有在途验证码（含记录读不出来、在途键没有有效期——写键的入口恒带有效期，走到了按过期处理，对的码也不认）」。
   - `sendPasswordResetCode`：删掉写验证码之后那句 `await this.redis.set(this.resetCooldownKey(userId), '1', 'EX', COOLDOWN_TTL);`。
-- [ ] **Step 4: 跑绿**：Step 2 的两个命令全过（单测 29/29；e2e 这一段原 4 条照旧绿、5/5，整份 39/39；单测「短信发送失败 → 回滚…」那条断言了冷却保留，也照旧绿）。
+- [ ] **Step 4: 跑绿**：Step 2 的两个命令全过（单测 29/29；e2e 这一段原 4 条照旧绿、5/5，整份 41/41（Task 1 之后的 40 条加新增 1 条）；单测「短信发送失败 → 回滚…」那条断言了冷却保留，也照旧绿）。
 - [ ] **Step 5: 提交** `fix(verification): 忘记密码验证码——没有有效期的在途码按过期处理，去掉冗余的冷却键重置`
 
 ---
@@ -633,8 +633,8 @@
     ```
     第二条用例直接调服务里那个私有方法：编号用对不上任何项目的（那一把 `FOR UPDATE` 无行可锁，走的还是同一个事务壳）。收尾先 `app.close()` 再 `prisma.$disconnect()`（同一个 jest 进程里后面的套件还要连库）。
 - [ ] **Step 2: 跑红**
-  - Run: `./node_modules/.bin/jest src/common/prisma-errors.util.spec.ts src/announcement/announcement.service.spec.ts` → 新 spec 整套件跑不起来（TS2305：`isDeadlockError` 还没有导出）；公告 spec 2 不过——`it.each` 的后两种形态（抛出去的是原始的 Prisma 错误，不是 409）。护栏那条这时是绿的。
-  - Run（私有栈）: `./node_modules/.bin/jest --config test/jest-e2e.json db-deadlock` → 整套件跑不起来（TS2305）。加 `--transform '{"^.+\\.(t|j)s$":["ts-jest",{"isolatedModules":true}]}'` 逐条看：四条都红——第一条红在 `isDeadlockError(caught)`（函数不存在），第二条抛出去的是原始的 Prisma 错误、不是 `ConflictException`。
+  - Run: `./node_modules/.bin/jest src/common/prisma-errors.util.spec.ts src/announcement/announcement.service.spec.ts` → 新 spec 整套件跑不起来（TS2307：模块还不存在。隔离转译也救不了——运行时找不到模块；执行时先落一个只回 false 的桩才逐条看到红）；公告 spec 2 不过——`it.each` 的后两种形态（抛出去的是原始的 Prisma 错误，不是 409）。护栏那条这时是绿的。
+  - Run（私有栈）: `./node_modules/.bin/jest --config test/jest-e2e.json db-deadlock` → 整套件跑不起来（TS2307；隔离转译也一样是运行时找不到模块，同上先落桩）。加 `--transform '{"^.+\\.(t|j)s$":["ts-jest",{"isolatedModules":true}]}'` 逐条看：四条都红——第一条红在 `isDeadlockError(caught)`（桩只回 false），第二条抛出去的是原始的 Prisma 错误、不是 `ConflictException`。
 - [ ] **Step 3: 实现**
   - `prisma-errors.util.ts`：
     ```ts
@@ -751,16 +751,19 @@
       expect(tx.profileChangeRequest.deleteMany).toHaveBeenCalledWith({ where: { userId: { in: ['e1', 'e2'] } } });
       expect(tx.passwordResetRequest.updateMany).toHaveBeenCalledWith({ where: { matchedUserId: { in: ['e1', 'e2'] } }, data: { matchedUserId: null } });
       const at = (fn: jest.Mock) => fn.mock.invocationCallOrder[0];
-      // 两类申请行都在「匹配到本人」那条链之前，后者在审计链之前——都排在删账号行之前
-      expect(Math.max(at(tx.passwordChangeRequest.deleteMany), at(tx.profileChangeRequest.deleteMany))).toBeLessThan(at(tx.passwordResetRequest.updateMany));
-      expect(at(tx.passwordResetRequest.updateMany)).toBeLessThan(at(tx.auditLog.updateMany));
+      // 两类申请行排在最前；审计链与「匹配到本人」那条链的先后与删账号同序（UNLINK_BEFORE_DELETE_REFS：审计在前）
+      expect(Math.max(at(tx.passwordChangeRequest.deleteMany), at(tx.profileChangeRequest.deleteMany))).toBeLessThan(at(tx.auditLog.updateMany));
+      expect(at(tx.auditLog.updateMany)).toBeLessThan(at(tx.passwordResetRequest.updateMany));
       expect(at(tx.auditLog.updateMany)).toBeLessThan(at(tx.user.deleteMany));
     });
 
     it('先删的那两类申请行与删账号是同一份清单（读源码）：清空名单引用 account-delete-guard 的清单，不自己另列', () => {
       const source = stripComments(readFileSync(path.join(__dirname, 'expert-admin.service.ts'), 'utf8'));
       const start = source.indexOf('async clearExpertRoster(');
-      const body = source.slice(start, source.indexOf('PII 明文揭示', start));
+      const end = source.indexOf('REVEALABLE_EXPERT_FIELDS = [', start); // 下一个成员（代码里的锚点——注释已剥掉）
+      expect(start).toBeGreaterThan(-1);
+      expect(end).toBeGreaterThan(start);
+      const body = source.slice(start, end);
       expect(source).toContain("from '../auth/account-delete-guard.util'");
       expect(body).toContain('for (const ref of DELETE_BEFORE_ACCOUNT_REFS)');
       expect(body).toContain('tx.passwordResetRequest.updateMany');
@@ -775,6 +778,7 @@
      * 先断「匹配到本人」的忘记密码申请，再删账号行（清单与顺序同删账号）。
      */
     let resetSeq = 0;
+    // 各项的 mkRequest、row 回包按申请种类不同——要带显式类型标注（不带时 TS2339：联合类型上没有 matchedUserId）
     const APPROVAL_LOCKS = [
       {
         kind: '改密', tag: 'change', table: 'PasswordChangeRequest',
@@ -939,4 +943,54 @@
 
 ## 执行记录
 
-（执行后填）
+（2026-12-16，按你说的「开干 Native，新发现拉进这份计划」：同一个会话里逐任务做，每个任务先写用例、看红、再落实现、看绿；最后的整体评审与修复、拆栈记在本节末尾。脚本与日志都在 `/tmp/e2e-harness-audit06/`——这一轮执行的在 `dry/`（`u-*`、`e-*`、`w-*`、`tt-*`、`verify-exec.log`），浏览器那一轮的输出在 `results-exec/`、`results/`、`shots/`。）
+
+**提交（分支 `worktree-audit-batch1-06-account-password`，基点 `dbc42329c`，没有合、没有推）**
+
+| 任务 | 提交 | 先红后绿 |
+|---|---|---|
+| 按实际代码核实计划；并进三条 | `a3111fd17`、`cacf24963` | — |
+| Task 1 手机查重挪到建档之前 | `cb40b4610` | 单测 2 不过 92 过（红在「按名字建档被调过」，护栏那条绿）→ 94/94；e2e 两条都红在公司记录数多了 1 → 整份 40/40 |
+| Task 2 忘记密码验证码 | `f29f82e66` | 读源码 2 条红、行为那条旧代码上绿 → 29/29；e2e 红在第一段（`ATTEMPTS_EXCEEDED`）→ 整份 41/41 |
+| Task 3 删账号加锁顺序 | `dc5fbb857` | 单测整套件跑不起来（TS2305），隔离转译 3 不过 78 过 → 81/81；e2e 两条死锁用例都红（删号 500，`40P01` 出在 `tx.user.delete()`）→ 整份 45/45，死锁用例连跑 5 遍 |
+| Task 4 安全审批面板只认管理员 | `bd1c006d8` | 红在第一个断言 → 两份用例 16/16 |
+| Task 5 通知页处理窗 | `ca1e20ca0` | 单测两条红 → 17/17，工作台全量 541 过 0 不过 4 跳过；浏览器探针修前 6 过 4 不过 → 修后 10/10 |
+| Task 6 真死锁认得出 | `c0308ee6c` | 先落一个只回 false 的桩看红：判法 3 不过 1 过、公告那把锁 2 不过 229 过 → 235/235；e2e `db-deadlock` 4 条都红 → 4/4，连跑 3 遍 |
+| Task 7 出口闸 | `367ad99df` | 新 4 条里 3 不过 → 22/22，`common/filters` 66/66；e2e 模型查询那条红在对外消息是原始报错全文 → 4/4，连跑 3 遍 |
+| Task 8 清空专家名单 | `f61e3f6e1` | 单测 2 不过 14 过 → 16/16（把「断审计链」与「断忘记密码链」对调的变异体上顺序用例变红，还原后逐字一致）；e2e 三条真死锁用例红（清名单 500）→ 整份 20/20 |
+| Task 9 文档与本记录 | 本提交 | 见下面三段 |
+
+**全量验证（Task 9 Step 2）**
+
+- `pnpm verify`：30 步全绿。接口单测 484 套件 7408 用例；node:test——共享包 82、供应商门户 747、工作台 541（跳过 4）、信息门户 73、专家门户 151、开评标管理端 84、助手 2、大屏 15、移动驾驶舱 35，都是 0 不过；红牌、文案巡检、手写类颜色三道闸与它们各自的自测都过。
+- e2e（私有栈）：审计 45、auth 20、`db-deadlock` 4、`expert-roster-guard` 20——四个套件放进同一个 jest 进程（与 CI 同款），本机时区与 `TZ=UTC` 各一遍，都是 89/89。
+- `pnpm build:api` 0；接口 eslint 0 错 187 告警、工作台 eslint 0 错 987 告警（与干跑时相同）。
+
+**浏览器复验（Task 9 Step 1，按 Task 8 之后的代码重建接口）**
+
+- 四幕：工作台忘记密码 18/18、账号管理 22/22、安全审批与通知页 37/37、供应商门户 24/24；四个探针：角色回包慢 4/4、个人中心重复手机号 7/7、拒绝理由与本人撤回 9/9、两个人同时审批 12/12。白名单外写请求 0、页面异常 0，接口日志里 429 与 ERROR/FATAL 都是 0 行。
+- 通知页处理窗遇到已被别人办掉的申请（Task 5 的探针）：10/10。
+- 领导直达回归（Task 4）：领导打开 `/admin/accounts?tab=password&section=reset` 停在原处，页面只有父页面那句「当前账号不是管理员」，三张列表接口浏览器侧 0 次、接口日志 0 行；阳性对照（管理员打开同一个地址）浏览器侧 6 次、接口日志 6 行——对照数得到，领导那一次的「零次」才算数。
+
+**裁定（执行时定的，按先后；每条带错的代价）**
+
+1. Task 6：计划说逐条看红用 TS2305＋隔离转译；实际新模块不存在时是 TS2307，隔离转译也跑不起来（运行时找不到模块）——先落一个只回 false 的桩看红，再写实现。桩不进提交，红是在旧判法（只认 `P2034`）的行为上看到的。错的代价：没有，只影响「红」是怎么看到的。
+2. Task 8：e2e 的 `APPROVAL_LOCKS` 按计划原样不带类型时 TS2339（联合类型上没有 `matchedUserId`）——给数组补显式类型标注。计划漏了，行为不变。错的代价：没有。
+3. Task 8：计划 Step 1 的顺序断言写的是「忘记密码链在审计链之前」，与 Step 3 的实现顺序、删账号 `remove()` 的顺序（`UNLINK_BEFORE_DELETE_REFS`：审计链在前）相反——以 Step 3 与删账号为准，单测断言随实现订正。两种相对顺序都把申请行排在账号行之前，都不成环（e2e 忘记密码那条真死锁用例绿）。错的代价：只是钉住的相对顺序不同，功能上无差别。
+4. Task 8：读源码用例的尾界锚点计划写的是一句注释（去注释后找不到）——换成代码锚点 `REVEALABLE_EXPERT_FIELDS = [` 并断言找得到。错的代价：没有。
+5. Task 9：四幕第一轮 s3、s4 与两个探针连着失败，接口日志里 11 次 `POST /api/auth/login` 429——登录限流默认 10 次/分/IP，私有 `.env` 漏了「放宽登录限流」的两个键。补上（`THROTTLE_LOGIN_LIMIT=1000`、`THROTTLE_LIMIT=6000`），重灌种子、重启后重跑全过。错的代价：浏览器复验看不到限流，而限流本来就不在这一幕里验。
+6. Task 9：s1 那一条断言把密文钥号的首字母写死成开发回退钥（`sm1:d/…`）；私有 `.env` 带自己的 `FIELD_ENC_SECRET`，钥号首字母不是 d——断言改成与钥匙无关的判法（生效钥密封＋拆开等于账号预留手机）。原断言验的是「落的是密文」，新判法更严。错的代价：没有。
+7. Task 9：Task 5 的探针要求处理窗里只有它自己的申请，四幕会留下待审的资料变更申请——四幕之后直接跑是 6 过 4 不过（行为那几条都过，红的是「窗内只有本人一条」这类前置断言）。重灌种子后先跑它，10/10；四幕的数用重灌前那一轮，探针的数用重灌后那一轮，不在同一个库上。错的代价：没有，两边各自在干净的库上。
+8. Task 9：领导直达回归的探针补了一条阳性对照——第一版读接口日志那段按字符数切文件（文件大小是字节数），恒数到 0，「接口日志零次」是空过；对照把它跑了出来，改成按字节切之后对照数到 6 行、领导那一次 0 行。计划只写了「接口日志里三张列表接口零次」，没写对照。错的代价：没有，对照是加出来的。
+
+**计划里订正的地方（执行时发现的，正文已改）**
+
+1. Task 6 的跑红形态写成 TS2305＋隔离转译，实际是 TS2307、隔离转译也跑不起来——先落桩。
+2. Task 8 单测的顺序断言与 Step 3、删账号的顺序相反——按 Step 3 改（裁定 3）。
+3. Task 8 读源码用例的尾界锚点是一句注释——换成代码锚点（裁定 4）。
+4. Task 8 e2e 的数组要带显式类型（裁定 2）。
+5. Task 2 的整份数写成 39/39，执行时数的是 41/41（Task 1 的 40 条加新增 1 条）；上面「干跑记录」那一行是当时量到的数，没动。
+
+**最后评审与拆栈**
+
+（评审后填）
