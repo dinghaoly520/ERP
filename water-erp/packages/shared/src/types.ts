@@ -518,13 +518,13 @@ export interface Supplier {
   registeredCapital?: string | null;
   /** 所属行业 */
   industry?: string | null;
-  /** 法人联系电话 */
+  /** 法定代表人联系电话 */
   legalPersonPhone?: string | null;
   /** 公司邮箱 */
   companyEmail?: string | null;
   /** 公司官网地址 */
   companyWebsite?: string | null;
-  /** 企业注册成立日期（营业执照登记日期，2026-09-16 国资监管指标扩展） */
+  /** 成立日期（营业执照登记日期，2026-09-16 国资监管指标扩展） */
   establishedDate?: string | null;
   /** 企业简介（≤1000 字，2026-09-16 国资监管指标扩展） */
   companyProfile?: string | null;
@@ -532,7 +532,7 @@ export interface Supplier {
   socialInsuranceHeadcount?: number | null;
   /** 银行账户（注册第 3 部分，可多项） */
   bankAccounts?: SupplierBankAccount[];
-  /** 主体业绩（注册第 5 部分，可多项） */
+  /** 项目业绩（注册第 5 部分，可多项） */
   performances?: SupplierPerformance[];
 }
 
@@ -589,19 +589,19 @@ export interface SupplierBankAccount {
   updatedAt?: string;
 }
 
-/** 供应商主体业绩（注册 2.0，可多项，每项含证明材料） */
+/** 供应商项目业绩（注册 2.0，可多项，每项含证明材料） */
 export interface SupplierPerformance {
   id: string;
   supplierId?: string;
   /** 项目名称 */
   projectName: string;
-  /** 业主/客户名称 */
+  /** 客户名称 */
   clientName?: string | null;
   /** 合同金额 */
   contractAmount?: string | null;
   /** 签订日期 */
   signDate?: string | null;
-  /** 业绩描述 */
+  /** 项目描述 */
   description?: string | null;
   /** 证明材料 [{name,url}] */
   proofFiles?: FileLink[] | null;

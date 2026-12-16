@@ -60,13 +60,13 @@ describe('assertPerformanceChangeAcceptable — 新增业绩按注册口径，�
       throw new Error('应当拒绝');
     } catch (e) {
       expect(code(e)).toBe('INVALID_PERFORMANCES');
-      expect(message(e)).toBe('新增业绩「新增项目」还缺：业主/客户、合同金额、签订日期、业绩描述、合同首页、目录页、盖章签字页、银行汇款凭证或发票');
+      expect(message(e)).toBe('新增业绩「新增项目」还缺：客户名称、合同金额、签订日期、项目描述、合同首页、目录页、签字盖章页、银行汇款凭证或发票');
     }
     try {
       assertPerformanceChangeAcceptable([{ ...fullRow('新增项目'), proofFiles: [file('contract_first'), file('payment')] }], existing());
       throw new Error('应当拒绝');
     } catch (e) {
-      expect(message(e)).toBe('新增业绩「新增项目」还缺：目录页、盖章签字页');
+      expect(message(e)).toBe('新增业绩「新增项目」还缺：目录页、签字盖章页');
     }
   });
 

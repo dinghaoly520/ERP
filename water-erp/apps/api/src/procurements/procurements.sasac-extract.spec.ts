@@ -1,7 +1,7 @@
 import { ProcurementsService } from './procurements.service';
 import { sealPii } from '../common/crypto/sm-field-crypto';
 
-/** 国资监管数据提取（sasacExtract）供应商行——成立日期取供应商档案「企业注册成立日期」
+/** 国资监管数据提取（sasacExtract）供应商行——成立日期取供应商档案「成立日期」
  *  （2026-12-04 用户裁定：关联到 :3005 项目台账 → 国资委监管对接表格的「成立日期」列）。
  *  注册向导按 'YYYY-MM-DD' 入库为 UTC 零点，提取沿与服务内 d() 同款的 UTC 切片（与审批快照口径一致）。 */
 describe('ProcurementsService.sasacExtract — 供应商成立日期取档案（2026-12-04）', () => {

@@ -3,7 +3,7 @@ import { validateSync } from 'class-validator';
 import { RegisterSupplierDto } from './register-supplier.dto';
 
 /**
- * 注册端点必填契约（2026-12-04 用户裁定）：企业注册成立日期、企业简介为必填项。
+ * 注册端点必填契约（2026-12-04 用户裁定）：成立日期、企业简介为必填项。
  * 前端向导步骤 1 早已必填（validate 拦截），这里把 API 契约对齐——
  * 管理端 Excel 批量导入直调 service.register 不走校验管道，不受影响。
  * 2026-12-10 企业信用步：社保参保人数（正整数）同为必填。
@@ -28,7 +28,7 @@ describe('RegisterSupplierDto — 注册必填项（成立日期/企业简介/�
   });
 
   it.each<[Record<string, unknown>, string]>([
-    [{ ...base, establishedDate: undefined }, '缺企业注册成立日期'],
+    [{ ...base, establishedDate: undefined }, '缺成立日期'],
     [{ ...base, establishedDate: '' }, '成立日期为空串'],
     [{ ...base, establishedDate: '2016-13-99' }, '成立日期非合法日期'],
     [{ ...base, companyProfile: undefined }, '缺企业简介'],

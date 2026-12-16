@@ -49,7 +49,7 @@ test("上传走同一入口：注册用注册上传凭证，转正用登录态�
   assert.ok(wizard.includes("return await uploadFile(file, category);"), "转正模式走登录态上传口");
   assert.ok(wizard.includes("upload={uploadMaterial}"), "上传组件接上传入口");
   assert.ok(!wizard.includes("credentials={regUploadCredentials()}"), "不再向下传注册上传凭证");
-  assert.ok(wizard.includes("uploadMaterial(file, \"general\")"), "公司标志同走上传入口");
+  assert.ok(wizard.includes("uploadMaterial(file, \"general\")"), "企业标志同走上传入口");
   assert.ok(wizard.includes("if (!(error instanceof SilentUploadError))"), "登录态上传自带失败提示——不二次弹「上传失败」");
 });
 
@@ -72,7 +72,7 @@ test("转正预填：用临时注册时已有的企业信息、联系人、标�
 
 test("转正模式的企业名称锁定、自命中查重不走", () => {
   assert.ok(
-    wizard.includes('{item("name", "公司名称", isConvert ? ( <> {inp(basic.name, () => {}, \"营业执照上的企业全称\", { disabled: true })} <p className=\"reg-field-helper\">企业名称取自临时注册信息，如需更正请在转正后通过资料变更</p> </> ) : ('),
+    wizard.includes('{item("name", "企业名称", isConvert ? ( <> {inp(basic.name, () => {}, \"营业执照上的企业全称\", { disabled: true })} <p className=\"reg-field-helper\">企业名称取自临时注册信息，如需更正请在转正后通过资料变更</p> </> ) : ('),
     "企业名称只读并说明去向",
   );
   assert.ok(wizard.includes("{ onBlur: isConvert ? undefined : checkNameForCorrection }"), "公司名称失焦检测转正不走");

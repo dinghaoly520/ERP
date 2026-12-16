@@ -10,7 +10,7 @@ export interface SpContractFulfillment {
   amount?: number | null;
   status: "pending" | "done" | "exception";
   proofAssetId?: string | null;
-  /** 履约证明元数据（转主体业绩用）：url 由前端按 /api/upload/files/{id} 构造 */
+  /** 履约证明元数据（转项目业绩用）：url 由前端按 /api/upload/files/{id} 构造 */
   proofAsset?: { id: string; originalName: string | null } | null;
   note?: string | null;
 }

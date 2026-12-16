@@ -607,7 +607,7 @@
 .info-item-link:hover { text-decoration: underline; }
 .info-item-link:active { color: var(--brand-deep); }
 
-/* 展示块（银行账户 / 主体业绩） */
+/* 展示块（银行账户 / 项目业绩） */
 .prof-block { margin-top: 16px; padding: 22px 24px; }
 .prof-block-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline); }
 .prof-block-icon { width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; color: var(--brand); background: color-mix(in oklab, var(--brand) 10%, transparent); flex-shrink: 0; }
@@ -619,7 +619,7 @@
 .prof-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 30px 16px; color: var(--muted-foreground); }
 .prof-empty p { margin: 0; font-size: 13px; font-weight: 600; }
 
-/* 主体业绩卡片 */
+/* 项目业绩卡片 */
 .perf-grid { display: grid; gap: 12px; grid-template-columns: 1fr; }
 @media (min-width: 768px) { .perf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .perf-card { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border-radius: 12px; background: oklch(0.985 0.005 258); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.85), 2.5px 2.5px 5px oklch(0.55 0.03 258 / 0.10), -2px -2px 5px oklch(1 0 0 / 0.9); }
@@ -646,13 +646,13 @@
 .qual-attach-link:active { box-shadow: inset 1px 1px 2px oklch(0.55 0.03 258 / 0.12), inset -1px -1px 2px oklch(1 0 0 / 0.5); }
 .qc-attach { margin-top: 10px; padding-top: 8px; }
 
-/* ═══ 变更弹窗扩展（crp — logo / 银行账户 / 主体业绩） ═══ */
+/* ═══ 变更弹窗扩展（crp — logo / 银行账户 / 项目业绩） ═══ */
 .crp-panel { width: 720px; }
 .crp-logo-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .crp-logo-preview { width: 64px; height: 64px; border-radius: 10px; object-fit: contain; background: oklch(0.99 0.004 258); border: 1px solid oklch(0.78 0.03 258 / 0.4); padding: 3px; flex-shrink: 0; }
 .crp-logo-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--muted-foreground); font-size: 10px; font-weight: 600; box-shadow: inset 2px 2px 4px oklch(0.55 0.03 258 / 0.1), inset -2px -2px 4px oklch(1 0 0 / 0.7); }
 
-/* 聚合编辑行卡片（银行账户 / 主体业绩） */
+/* 聚合编辑行卡片（银行账户 / 项目业绩） */
 .crp-rows { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
 .crp-row-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 12px; background: oklch(0.985 0.005 258); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.85), 2px 2px 5px oklch(0.55 0.03 258 / 0.08), -2px -2px 5px oklch(1 0 0 / 0.9); }
 .crp-row-head { display: flex; align-items: center; gap: 8px; }
@@ -672,7 +672,7 @@
 .crp-file-x:active { transform: scale(0.9); }
 .crp-file-add { cursor: pointer; }
 .crp-opt { font-size: 10px; font-weight: 500; color: var(--muted-foreground); }
-/* 业绩证明材料页位（2026-12-10）：与注册向导同款——合同首页 / 目录页 / 盖章签字页各一个页位 */
+/* 业绩证明材料页位（2026-12-10）：与注册向导同款——合同首页 / 目录页 / 签字盖章页各一个页位 */
 .crp-perf-pages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .crp-perf-page { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 8px 10px; border-radius: 9px; background: color-mix(in oklab, var(--muted-foreground) 5%, transparent); }
 .crp-perf-page .crp-file-chip { max-width: 100%; }

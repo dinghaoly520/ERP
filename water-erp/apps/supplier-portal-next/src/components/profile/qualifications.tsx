@@ -36,7 +36,7 @@ import { RegSearchSelect } from '@/components/registration/unit-search-select';
 export const QUAL_TYPES = [...QUAL_TYPE_OPTIONS];
 
 /** 入驻必传材料（B4-2）：后端删除保护同款——前端直接不渲染删除按钮。
- *  2026-12-10 企业信用步的信用中国截图/纳税证明/社保缴纳证明同款纳入（词表取 constants 单源） */
+ *  2026-12-10 企业信用步的信用中国查询截图/纳税证明/社保缴纳证明同款纳入（词表取 constants 单源） */
 export const REQUIRED_QUAL_TYPES = new Set(["营业执照", "法定代表人身份证", ...CREDIT_REQUIRED_QUAL_TYPES]);
 
 export type QualTypeMeta = { token: string; value: string; icon: LucideIcon };

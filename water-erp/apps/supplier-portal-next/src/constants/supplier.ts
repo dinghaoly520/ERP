@@ -105,11 +105,17 @@ export function qualTypeSelectOptions(
   return [...rec.map((label) => ({ label, badge: "推荐" })), ...rest.map((label) => ({ label }))];
 }
 
-/** 企业信用步材料类型（2026-12-10 用户裁定）：必传三样 + 选传两样；随资质列表落库（type=材料名），
- *  与「法定代表人身份证」同款轨（后端删除保护同款，必传三样）；「社保参保人数」走
- *  Supplier.socialInsuranceHeadcount 列（API 字段同名）。 */
-export const CREDIT_REQUIRED_QUAL_TYPES = ['信用中国截图', '纳税证明', '社保缴纳证明'] as const;
-export const CREDIT_OPTIONAL_QUAL_TYPES = ['失信及严重违法查询截图', '无重大违法承诺书'] as const;
+/** 企业信用步材料类型（2026-12-10 用户裁定；2026-12-11 调整）：必传四样 + 选传一样；随资质列表落库
+ *  （type=材料名），与「法定代表人身份证」同款轨（后端删除保护同款，必传四样）；「社保参保人数」走
+ *  Supplier.socialInsuranceHeadcount 列（API 字段同名）。
+ *  2026-12-11：失信被执行人及严重违法失信查询截图由选传改必传（公开查询、成本低，央企平台准入有先例）；
+ *  无重大违法记录承诺不再强制上传盖章件，改为这一步的勾选声明（CREDIT_COMMITMENT_TEXT），上传件选传。 */
+export const CREDIT_REQUIRED_QUAL_TYPES = ['信用中国查询截图', '纳税证明', '社保缴纳证明', '失信被执行人及严重违法失信查询截图'] as const;
+export const CREDIT_OPTIONAL_QUAL_TYPES = ['无重大违法记录声明函'] as const;
+
+/** 无重大违法记录声明全文（企业信用步必须勾选）：对齐《政府采购法》第二十二条「参加政府采购活动前三年内，
+ *  在经营活动中没有重大违法记录」与财库〔2016〕125 号的三个名单。 */
+export const CREDIT_COMMITMENT_TEXT = "参加采购活动前三年内，在经营活动中没有重大违法记录，且未被列入失信被执行人、重大税收违法案件当事人名单、政府采购严重违法失信行为记录名单；如有不实，愿承担由此产生的一切责任。";
 
 /** 转正载荷版本（2026-12-10 用户裁定「转为正式供应商就必须提供完整数据」）：与后端
  *  CONVERT_PAYLOAD_VERSION 同值——服务端只对当前版本按完整口径校验；没有版本号的是转正弹窗时期的

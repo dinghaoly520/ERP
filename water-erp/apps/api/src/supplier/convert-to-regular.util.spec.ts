@@ -42,7 +42,7 @@ const fullPayload = () => ({
     proofFiles: [
       { name: '合同首页·a.pdf', url: '/api/upload/files/a', kind: 'contract_first' },
       { name: '目录页·b.pdf', url: '/api/upload/files/b', kind: 'contract_toc' },
-      { name: '盖章签字页·c.pdf', url: '/api/upload/files/c', kind: 'contract_sign' },
+      { name: '签字盖章页·c.pdf', url: '/api/upload/files/c', kind: 'contract_sign' },
       { name: '发票.pdf', url: '/api/upload/files/d', kind: 'payment' },
     ],
   })),
@@ -78,7 +78,7 @@ describe('validateConvertToRegularPayload — 完整口径（schemaVersion 2）'
     expect(out.data?.performances).toHaveLength(2);
   });
 
-  it('校验幂等：归一后的入库形态（注册资金带「万元」、证号已大写）再过一遍仍通过——审批复核读到的就是它', () => {
+  it('校验幂等：归一后的入库形态（注册资本带「万元」、证号已大写）再过一遍仍通过——审批复核读到的就是它', () => {
     const first = validateConvertToRegularPayload(fullPayload(), { allowLegacy: false }).data!;
     const again = validateConvertToRegularPayload({ ...first, schemaVersion: CONVERT_PAYLOAD_VERSION }, { allowLegacy: true });
     expect(again.legacy).toBe(false);
@@ -90,9 +90,9 @@ describe('validateConvertToRegularPayload — 完整口径（schemaVersion 2）'
     ['国别', (p) => ({ ...p, country: '  ' })],
     ['所属行政区域', (p) => ({ ...p, region: undefined })],
     ['详细地址', (p) => ({ ...p, detailedAddress: '' })],
-    ['所属的国民经济行业', (p) => ({ ...p, industry: '' })],
-    ['企业注册成立日期', (p) => ({ ...p, establishedDate: undefined })],
-    ['注册资金', (p) => ({ ...p, registeredCapital: '' })],
+    ['所属行业', (p) => ({ ...p, industry: '' })],
+    ['成立日期', (p) => ({ ...p, establishedDate: undefined })],
+    ['注册资本', (p) => ({ ...p, registeredCapital: '' })],
     ['企业简介', (p) => ({ ...p, companyProfile: '   ' })],
   ])('主档缺%s → INCOMPLETE_DATA 且文案点名', async (_label, mutate) => {
     const payload = mutate(fullPayload());
@@ -107,11 +107,11 @@ describe('validateConvertToRegularPayload — 完整口径（schemaVersion 2）'
   });
 
   it.each([
-    ['注册资金为 0', { registeredCapital: '0' }],
-    ['注册资金三位小数', { registeredCapital: '1.234' }],
+    ['注册资本为 0', { registeredCapital: '0' }],
+    ['注册资本三位小数', { registeredCapital: '1.234' }],
     ['成立日期不是日期', { establishedDate: '2001年' }],
     ['信用代码小写', { creditCode: '91510100cnvert0001' }],
-    ['法人身份证号 17 位', { legalPersonIdCard: '51010419900101123' }],
+    ['法定代表人身份证号 17 位', { legalPersonIdCard: '51010419900101123' }],
     ['企业简介超 1000 字', { companyProfile: '简'.repeat(1001) }],
   ])('%s → 拒', async (_label, patch) => {
     expect(await codeOf({ ...fullPayload(), ...patch }, { allowLegacy: false })).toBeTruthy();
@@ -177,13 +177,13 @@ describe('validateConvertToRegularPayload — 完整口径（schemaVersion 2）'
     });
   });
 
-  describe('主体业绩（至少 2 项、全字段必填、三张必传页 + 汇款/发票）', () => {
+  describe('项目业绩（至少 2 项、全字段必填、三张必传页 + 汇款/发票）', () => {
     it('只有 1 项 → 拒', async () => {
       const payload = fullPayload();
       payload.performances = payload.performances.slice(0, 1);
       expect(await codeOf(payload, { allowLegacy: false })).toBe('INCOMPLETE_DATA');
     });
-    it.each([['业主/客户', 'clientName'], ['合同金额', 'contractAmount'], ['签订日期', 'signDate'], ['业绩描述', 'description']] as const)('缺%s → 拒且点名', async (label, key) => {
+    it.each([['客户名称', 'clientName'], ['合同金额', 'contractAmount'], ['签订日期', 'signDate'], ['项目描述', 'description']] as const)('缺%s → 拒且点名', async (label, key) => {
       const payload = fullPayload();
       (payload.performances[0] as any)[key] = '';
       expect(messageOf(payload)).toContain(label);

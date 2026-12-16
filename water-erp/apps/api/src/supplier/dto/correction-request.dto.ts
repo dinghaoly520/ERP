@@ -43,7 +43,7 @@ export class CorrectionSubmitDto {
   /** 社保参保人数（2026-12-10 企业信用步；补正由前端必填，DTO 可选防旧壳无值） */
   @IsInt() @Min(1) @IsOptional()
   socialInsuranceHeadcount?: number;
-  @IsString() @IsOptional() @Matches(/^1[3-9]\d{9}$/, { message: '法人联系电话须为 11 位手机号' }) legalPersonPhone?: string;
+  @IsString() @IsOptional() @Matches(/^1[3-9]\d{9}$/, { message: '法定代表人联系电话须为 11 位手机号' }) legalPersonPhone?: string;
   @IsEmail() @IsOptional() companyEmail?: string;
   @IsString() @IsOptional() @MaxLength(200) companyWebsite?: string;
   @IsString() @IsOptional() @MaxLength(128) companyName?: string;

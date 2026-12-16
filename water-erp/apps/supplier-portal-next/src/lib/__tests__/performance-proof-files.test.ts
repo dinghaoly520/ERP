@@ -1,7 +1,7 @@
 /**
- * 主体业绩的表单行 ⇄ 入库载荷（2026-12-10 全链路核验后抽出共用）：
- * 注册向导（注册 / 补正 / 转正三条提交路）与企业资料「主体业绩」变更编辑器共用同一份拆合逻辑——
- * 三张必传页（合同首页 / 目录页 / 盖章签字页）各自一个页位、其他证明材料与汇款/发票各一个列表，
+ * 项目业绩的表单行 ⇄ 入库载荷（2026-12-10 全链路核验后抽出共用）：
+ * 注册向导（注册 / 补正 / 转正三条提交路）与企业资料「项目业绩」变更编辑器共用同一份拆合逻辑——
+ * 三张必传页（合同首页 / 目录页 / 签字盖章页）各自一个页位、其他证明材料与汇款/发票各一个列表，
  * 入库并进 proofFiles、用 kind 标记用途。纯函数，按行为测。
  */
 import assert from "node:assert/strict";
@@ -20,15 +20,15 @@ const file = (kind: string, n = 1) => ({ name: `${kind}${n}.pdf`, url: `/f/${kin
 const fullRow = (): PerformanceRow => ({
   projectName: "甲项目", clientName: "业主", contractAmount: "100 万元", signDate: "2025-01-01", description: "供货",
   contractFirstPage: { name: "合同首页·a.pdf", url: "/f/first" }, contractTocPage: { name: "目录页·b.pdf", url: "/f/toc" },
-  contractSignPage: { name: "盖章签字页·c.pdf", url: "/f/sign" },
+  contractSignPage: { name: "签字盖章页·c.pdf", url: "/f/sign" },
   extraProofs: [{ name: "验收单.pdf", url: "/f/extra" }], paymentProofs: [{ name: "发票.pdf", url: "/f/pay" }],
 });
 
-test("表单行 → 入库：三张页带 kind 且顺序固定（合同首页、目录页、盖章签字页、其他证明、汇款/发票）", () => {
+test("表单行 → 入库：三张页带 kind 且顺序固定（合同首页、目录页、签字盖章页、其他证明、汇款/发票）", () => {
   assert.deepEqual(performanceProofFilesOf(fullRow()), [
     { name: "合同首页·a.pdf", url: "/f/first", kind: "contract_first" },
     { name: "目录页·b.pdf", url: "/f/toc", kind: "contract_toc" },
-    { name: "盖章签字页·c.pdf", url: "/f/sign", kind: "contract_sign" },
+    { name: "签字盖章页·c.pdf", url: "/f/sign", kind: "contract_sign" },
     { name: "验收单.pdf", url: "/f/extra", kind: "proof" },
     { name: "发票.pdf", url: "/f/pay", kind: "payment" },
   ]);
@@ -67,8 +67,8 @@ test("整行全空判定：任何一项有内容就不算空", () => {
 test("新增业绩的注册口径检查：缺什么点名什么（字段 + 三张页 + 汇款/发票）", () => {
   assert.deepEqual(missingForNewPerformance(fullRow()), []);
   const empty = performanceRowFromStored({ projectName: "只有名称" });
-  assert.deepEqual(missingForNewPerformance(empty), ["业主/客户", "合同金额", "签订日期", "业绩描述", "合同首页", "目录页", "盖章签字页", "银行汇款凭证或发票"]);
-  assert.deepEqual(missingForNewPerformance(performanceRowFromStored({ projectName: "x", clientName: "c", contractAmount: "1", signDate: "2025-01-01", description: "d", proofFiles: [file("contract_first"), file("payment")] })), ["目录页", "盖章签字页"]);
+  assert.deepEqual(missingForNewPerformance(empty), ["客户名称", "合同金额", "签订日期", "项目描述", "合同首页", "目录页", "签字盖章页", "银行汇款凭证或发票"]);
+  assert.deepEqual(missingForNewPerformance(performanceRowFromStored({ projectName: "x", clientName: "c", contractAmount: "1", signDate: "2025-01-01", description: "d", proofFiles: [file("contract_first"), file("payment")] })), ["目录页", "签字盖章页"]);
 });
 
 test("两处消费面都从共用模块引入，不再各写一份", () => {

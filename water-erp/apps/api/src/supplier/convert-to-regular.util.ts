@@ -6,11 +6,11 @@ import { assertContactsArrayPhonesUnique, assertContactPhonesUnique, assertPrima
  * 临时供应商转正载荷校验（2026-12-10 用户裁定「转为正式供应商就必须提供完整数据」）。
  *
  * 完整口径 = 正式注册六步向导去掉「身份与账号」后的全部必填项（:3004 转正复用同一套向导）：
- *   企业与业务（国别/行政区域/详细地址/体制类型/行业/成立日期/注册资金/简介…）
+ *   企业与业务（国别/行政区域/详细地址/体制类型/行业/成立日期/注册资本/简介…）
  *   + 联系人（六项全必填、须且只能 1 名主要联系人）
  *   + 资质（营业执照必传、每项须有文件）
- *   + 主体业绩（≥2 项、全字段必填、合同首页/目录页/盖章签字页 + 汇款或发票）
- *   + 企业信用（信用中国截图/纳税证明/社保缴纳证明 + 社保参保人数）。
+ *   + 项目业绩（≥2 项、全字段必填、合同首页/目录页/签字盖章页 + 汇款或发票）
+ *   + 企业信用（信用中国查询截图/纳税证明/社保缴纳证明 + 社保参保人数）。
  * 提交（门户）与审批应用两处共用这一把尺：提交时不完整当场拒，审批时不完整不得通过。
  * 存量在审的旧形状记录（无 schemaVersion，只带旧弹窗那几项）审批时按旧口径放行——
  * 「在审的申请不用管」（同日裁定），别让旧记录卡死在审批里。
@@ -24,7 +24,7 @@ export const CONVERT_PAYLOAD_VERSION = 2;
 export const COMPANY_PROFILE_MIN_EFFECTIVE_FROM = new Date('2026-12-14T00:00:00+08:00');
 
 /** 完整口径下必须随转正提交的信用材料（与注册「企业信用」步同三名） */
-export const CONVERT_REQUIRED_CREDIT_QUAL_TYPES = ['信用中国截图', '纳税证明', '社保缴纳证明'] as const;
+export const CONVERT_REQUIRED_CREDIT_QUAL_TYPES = ['信用中国查询截图', '纳税证明', '社保缴纳证明', '失信被执行人及严重违法失信查询截图'] as const;
 /** 业绩证明材料必须覆盖的用途：三张必传页 + 汇款/发票 */
 const REQUIRED_PERF_PROOF_KINDS = ['contract_first', 'contract_toc', 'contract_sign', 'payment'] as const;
 
@@ -93,13 +93,13 @@ function assertFullPayload(payload: Row, opts?: { skipCompanyProfileMin?: boolea
     legalPerson: requiredText(payload, 'legalPerson', '法定代表人'),
     legalPersonIdCard: requiredText(payload, 'legalPersonIdCard', '法定代表人身份证号'),
     registeredAddress: requiredText(payload, 'registeredAddress', '注册地址'),
-    businessScope: requiredText(payload, 'businessScope', '主要经营业务范围'),
+    businessScope: requiredText(payload, 'businessScope', '经营范围'),
     creditCode: requiredText(payload, 'creditCode', '统一社会信用代码'),
     country: requiredText(payload, 'country', '国别'),
     region: requiredText(payload, 'region', '所属行政区域'),
     detailedAddress: requiredText(payload, 'detailedAddress', '详细地址'),
-    industry: requiredText(payload, 'industry', '所属的国民经济行业'),
-    establishedDate: dateText(payload.establishedDate, '企业注册成立日期'),
+    industry: requiredText(payload, 'industry', '所属行业'),
+    establishedDate: dateText(payload.establishedDate, '成立日期'),
     companyProfile: '',
     registeredCapital: '',
     logoUrl: text(payload.logoUrl) || null,
@@ -117,7 +117,7 @@ function assertFullPayload(payload: Row, opts?: { skipCompanyProfileMin?: boolea
   if (!/^[0-9A-Z]{18}$/.test(data.creditCode)) throw incomplete('统一社会信用代码格式不正确');
   if (!/^\d{17}[\dXx]$/.test(data.legalPersonIdCard)) throw incomplete('法定代表人身份证号格式不正确');
   data.legalPersonIdCard = data.legalPersonIdCard.toUpperCase();
-  if (data.legalPersonPhone && !/^1[3-9]\d{9}$/.test(data.legalPersonPhone)) throw incomplete('法人联系电话格式不正确');
+  if (data.legalPersonPhone && !/^1[3-9]\d{9}$/.test(data.legalPersonPhone)) throw incomplete('法定代表人联系电话格式不正确');
   if (data.companyEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.companyEmail)) throw incomplete('公司邮箱格式不正确');
 
   const profile = requiredText(payload, 'companyProfile', '企业简介');
@@ -128,7 +128,7 @@ function assertFullPayload(payload: Row, opts?: { skipCompanyProfileMin?: boolea
 
   // 入参是数字（向导口径）；审批复核时读到的是已归一的入库形态「数字万元」——两种都认（校验幂等）
   const capital = text(payload.registeredCapital).replace(/万元$/, '');
-  if (!/^\d+(\.\d{1,2})?$/.test(capital) || Number(capital) <= 0) throw incomplete('注册资金须为正数字（最多两位小数）');
+  if (!/^\d+(\.\d{1,2})?$/.test(capital) || Number(capital) <= 0) throw incomplete('注册资本须为正数字（最多两位小数）');
   data.registeredCapital = `${capital}万元`; // 与注册入库形态一致（DTO 自由文本，前端拼单位）
 
   const headcount = payload.socialInsuranceHeadcount;
@@ -189,10 +189,10 @@ function assertFullPayload(payload: Row, opts?: { skipCompanyProfileMin?: boolea
     if (byType(type).length === 0) throw incomplete(`缺少${type}`);
   }
 
-  // 主体业绩：至少 2 项、全字段必填、三张必传页 + 汇款/发票（kind 与注册入库同构）
+  // 项目业绩：至少 2 项、全字段必填、三张必传页 + 汇款/发票（kind 与注册入库同构）
   const performances = rows(payload.performances);
-  if (performances.length < 2) throw incomplete('须至少填写 2 项主体业绩');
-  const perfLabel: Record<string, string> = { clientName: '业主/客户', contractAmount: '合同金额', signDate: '签订日期', description: '业绩描述' };
+  if (performances.length < 2) throw incomplete('须至少填写 2 项项目业绩');
+  const perfLabel: Record<string, string> = { clientName: '客户名称', contractAmount: '合同金额', signDate: '签订日期', description: '项目描述' };
   data.performances = performances.map((p, i) => {
     const projectName = text(p.projectName);
     if (!projectName) throw incomplete(`第 ${i + 1} 项业绩缺少项目名称`);
@@ -203,7 +203,7 @@ function assertFullPayload(payload: Row, opts?: { skipCompanyProfileMin?: boolea
     const proofFiles = rows(p.proofFiles).map((f) => ({ name: text(f.name), url: text(f.url), ...(text(f.kind) ? { kind: text(f.kind) } : {}) })).filter((f) => f.url);
     const kinds = new Set(proofFiles.map((f) => f.kind));
     for (const kind of REQUIRED_PERF_PROOF_KINDS) {
-      if (!kinds.has(kind)) throw incomplete(`业绩「${projectName}」的证明材料不齐（须含合同首页、目录页、盖章签字页与银行汇款凭证或发票）`);
+      if (!kinds.has(kind)) throw incomplete(`业绩「${projectName}」的证明材料不齐（须含合同首页、目录页、签字盖章页与银行汇款凭证或发票）`);
     }
     return { projectName, clientName: text(p.clientName), contractAmount: text(p.contractAmount), signDate, description: text(p.description), proofFiles };
   });
@@ -262,7 +262,7 @@ export function validateConvertToRegularPayload(
 
 /**
  * 转正查重（提交与审批两处共用，提交时点即拦、审批时点复核——不信任提交后状态不漂移）：
- * - 法人身份证号：不得用于其他供应商（自排除本供应商——转正填的多半就是临时注册时的同一个证）；
+ * - 法定代表人身份证号：不得用于其他供应商（自排除本供应商——转正填的多半就是临时注册时的同一个证）；
  * - 联系人身份证号：不得用于其他供应商（自排除本供应商现有联系人）；
  * - 联系人手机号：数组内不重复、主联系人全局唯一、额外联系人供应商内唯一、主联系人 = 账号手机号；
  * - 信用代码：仅在转正修正了代码时查重（供应商侧 + 登录名占用），同值不动。

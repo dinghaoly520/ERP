@@ -55,7 +55,7 @@ function transformJson(fieldName: string, value: string, mode: 'seal' | 'open' |
     if ('legalPersonIdCard' in rec) {
       rec.legalPersonIdCard = applyMode(mode, rec.legalPersonIdCard, maskIdNumber);
     }
-    // 完整载荷（2026-12-10「转正必须提供完整数据」）新增的 PII 键：法人联系电话、公司邮箱、银行账号
+    // 完整载荷（2026-12-10「转正必须提供完整数据」）新增的 PII 键：法定代表人联系电话、公司邮箱、银行账号
     if ('legalPersonPhone' in rec) {
       rec.legalPersonPhone = applyMode(mode, rec.legalPersonPhone, maskPhone);
     }

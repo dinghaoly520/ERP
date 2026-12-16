@@ -21,7 +21,7 @@ test("summarizeChangeValue：performances 计数 + 证明材料份数，proofFil
       { projectName: "B", proofFiles: [] },
       { projectName: "C" }, // proofFiles 缺失
     ])),
-    "3 项主体业绩（整体更新，含证明材料 2 份）",
+    "3 项项目业绩（整体更新，含证明材料 2 份）",
   );
   assert.equal(summarizeChangeValue("performances", "[]"), "清空业绩");
 });

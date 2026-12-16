@@ -296,7 +296,7 @@ export default function RegisterTemporaryPage() {
         <RegistrationSection icon={Building2} title="企业与账号" hint="请按营业执照如实填写">
           <div className="reg-form-grid">
             {item("name", "企业名称", inp(form.name, (s) => set("name", s), "营业执照上的企业全称"), true)}
-            {item("creditCode", "统一社会信用代码", inp(form.creditCode, (s) => { set("creditCode", s.toUpperCase()); if (ccGuidance) setCcGuidance(null); }, "18 位代码，注册后与公司名称均可用于登录", { maxLength: 18, onBlur: checkCreditCodeDuplicate }), true, ccGuidance && (
+            {item("creditCode", "统一社会信用代码", inp(form.creditCode, (s) => { set("creditCode", s.toUpperCase()); if (ccGuidance) setCcGuidance(null); }, "18 位代码，注册后与企业名称均可用于登录", { maxLength: 18, onBlur: checkCreditCodeDuplicate }), true, ccGuidance && (
               <span className="reg-dup-guidance" data-kind={ccGuidance.kind} role="status">
                 {ccGuidance.message}
                 {ccGuidance.link && <Link className="reg-dup-guidance__link" href={ccGuidance.link.href}>{ccGuidance.link.label}</Link>}

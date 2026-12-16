@@ -41,7 +41,7 @@ export default function ContractsPage() {
   const [error, setError] = useState(false);
   const [items, setItems] = useState<SpContract[]>([]);
   const [proofTarget, setProofTarget] = useState<{ contract: SpContract; fulfillment: SpContractFulfillment } | null>(null);
-  // 转主体业绩（完成节点）：seed 非空即弹窗打开
+  // 转项目业绩（完成节点）：seed 非空即弹窗打开
   const [perfSeed, setPerfSeed] = useState<PerformanceTransferSeed | null>(null);
 
   const fetchList = async () => {
@@ -141,7 +141,7 @@ export default function ContractsPage() {
                                   {canAttachFulfillmentProof(c.status, f.status) && (
                                     <SpButton icon={RefreshCcw} onClick={() => setProofTarget({ contract: c, fulfillment: f })}>替换证明</SpButton>
                                   )}
-                                  {/* 完成节点的履约证明可转主体业绩（审批后投标可用）——异常/待办节点不算已履约 */}
+                                  {/* 完成节点的履约证明可转项目业绩（审批后投标可用）——异常/待办节点不算已履约 */}
                                   {f.status === "done" && (
                                     <SpButton
                                       icon={Trophy}

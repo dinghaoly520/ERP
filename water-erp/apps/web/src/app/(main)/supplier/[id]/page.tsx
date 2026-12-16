@@ -584,8 +584,8 @@ export default function SupplierDetailPage() {
             {/* 中：关键摘要 */}
             <div className="space-y-2.5">
               {[
-                { icon: Building2, label: '公司体制类型', value: normalizeEnterpriseType(supplier.enterpriseType) },
-                { icon: ShieldCheck, label: '法人姓名', value: supplier.legalPerson },
+                { icon: Building2, label: '企业类型', value: normalizeEnterpriseType(supplier.enterpriseType) },
+                { icon: ShieldCheck, label: '法定代表人', value: supplier.legalPerson },
                 { icon: MapPin, label: '注册地址', value: supplier.registeredAddress || '未登记' },
               ].map(item => (
                 <div key={item.label} className="flex items-center gap-2">
@@ -670,8 +670,8 @@ export default function SupplierDetailPage() {
 
               {/* 字段网格：分组竖点标题 + 4 列紧凑（2026-11-06 去瓷片，同专家详情口径） */}
               <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
-                <FieldGroup label="法人信息" />
-                <InfoField label="法人姓名" value={supplier.legalPerson} />
+                <FieldGroup label="法定代表人信息" />
+                <InfoField label="法定代表人" value={supplier.legalPerson} />
                 <InfoField label={<span className="inline-flex items-center">身份证号<PiiRevealBtn entity="supplier" field="legalPersonIdCard" /></span>} value={revealedPii["supplier::legalPersonIdCard"] ?? supplier.legalPersonIdCard} mono
                   copy={{ label: '身份证号', getText: async () => revealedPii["supplier::legalPersonIdCard"] ?? (await revealSupplierField(id, { entity: 'supplier', field: 'legalPersonIdCard' })).value }} />
                 <InfoField label={<span className="inline-flex items-center">联系电话<PiiRevealBtn entity="supplier" field="legalPersonPhone" /></span>} value={revealedPii["supplier::legalPersonPhone"] ?? supplier.legalPersonPhone} mono
@@ -679,8 +679,8 @@ export default function SupplierDetailPage() {
                 <InfoField label="国别" value={supplier.country} />
 
                 <FieldGroup label="注册与资质" />
-                <InfoField label="注册资金" value={supplier.registeredCapital} />
-                <InfoField label="企业注册成立日期" value={supplier.establishedDate ? new Date(supplier.establishedDate).toLocaleDateString('zh-CN') : null} />
+                <InfoField label="注册资本" value={supplier.registeredCapital} />
+                <InfoField label="成立日期" value={supplier.establishedDate ? new Date(supplier.establishedDate).toLocaleDateString('zh-CN') : null} />
                 <InfoField label="社保参保人数" value={supplier.socialInsuranceHeadcount != null ? String(supplier.socialInsuranceHeadcount) : null} />
                 <InfoField label="机构代码" value={supplier.organizationCode} mono copy={{ label: '机构代码' }} />
                 <InfoField label="所属行政区域" value={supplier.region} />
@@ -695,7 +695,7 @@ export default function SupplierDetailPage() {
                 <FieldGroup label="地址与业务" />
                 <InfoField label="注册地址" value={supplier.registeredAddress} />
                 <InfoField label="详细地址" value={supplier.detailedAddress} />
-                <InfoField label="主要经营业务范围" value={supplier.businessScope} full />
+                <InfoField label="经营范围" value={supplier.businessScope} full />
                 <InfoField label="企业简介" value={supplier.companyProfile} full />
               </div>
             </section>
@@ -747,15 +747,15 @@ export default function SupplierDetailPage() {
               )}
             </section>
 
-            {/* 主体业绩（注册 2.0） */}
+            {/* 项目业绩（注册 2.0） */}
             <section>
-              <SectionTitle icon={Trophy}>主体业绩</SectionTitle>
+              <SectionTitle icon={Trophy}>项目业绩</SectionTitle>
               {supplier.performances && supplier.performances.length > 0 ? (
                 <div className="neu-table-card overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="neu-table w-full min-w-[760px]">
                       <thead>
-                        <tr><th>项目</th><th>业主/客户</th><th>合同金额</th><th>签订日期</th><th>证明材料</th></tr>
+                        <tr><th>项目</th><th>客户名称</th><th>合同金额</th><th>签订日期</th><th>证明材料</th></tr>
                       </thead>
                       <tbody>
                         {supplier.performances.map(p => (
@@ -803,7 +803,7 @@ export default function SupplierDetailPage() {
               ) : (
                 <div className="neu-card-static !rounded-2xl py-8 text-center">
                   <Trophy size={24} className="mx-auto mb-2 text-[var(--muted-foreground)]/30" />
-                  <p className="text-sm text-[var(--muted-foreground)]">暂无主体业绩信息</p>
+                  <p className="text-sm text-[var(--muted-foreground)]">暂无项目业绩信息</p>
                 </div>
               )}
             </section>

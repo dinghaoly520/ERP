@@ -336,7 +336,7 @@ export class SupplierService {
       throw new BadRequestException({ error: '该统一社会信用代码已被注册为登录账号', code: 'DUPLICATE_USERNAME' });
     }
 
-    // 法定代表人身份证号查重（软约束：同一法人身份证号不允许重复注册）
+    // 法定代表人身份证号查重（软约束：同一法定代表人身份证号不允许重复注册）
     // F1（2026-10-14）：存量 REJECTED 壳（驳回清洗功能上线前被驳回、数据未清洗）的
     // legalPersonIdCardIdx 仍残存——查重须自排除壳自身，否则壳重开被自己的旧数据拦死。
     // 存量壳补清洗脚本：apps/api/scripts/purge-existing-rejected-suppliers.ts
@@ -852,7 +852,7 @@ export class SupplierService {
       });
       if (existingPhone) throw new BadRequestException({ error: '该手机号已绑定其他供应商账号，请更换', code: 'DUPLICATE_PHONE' });
     }
-    // 法定代表人身份证号查重（对齐正式注册：同一法人身份证号不允许重复注册）
+    // 法定代表人身份证号查重（对齐正式注册：同一法定代表人身份证号不允许重复注册）
     const legalIdCardIdx = blindIndexPii(dto.legalPersonIdCard.trim());
     if (legalIdCardIdx) {
       const existingLegal = await this.prisma.supplier.findFirst({ where: { legalPersonIdCardIdx: legalIdCardIdx }, select: { id: true } });
@@ -1751,7 +1751,7 @@ export class SupplierService {
     // 纵深防御：falsy token 进 assertRegistrationSession 会撞 hashToken(undefined) 的
     // crypto TypeError → 500（controller 已拦，此处兜住任何未来直调 service 的调用方）
     if (!token || !name || !creditCode) {
-      throw new BadRequestException({ error: '请提供补正 token、公司名称与统一社会信用代码', code: 'MISSING_CORRECTION_PARAMS' });
+      throw new BadRequestException({ error: '请提供补正 token、企业名称与统一社会信用代码', code: 'MISSING_CORRECTION_PARAMS' });
     }
     const { phone } = await this.verificationService.assertRegistrationSession(token);
     const supplier = await this.findReturnedSupplier(name, creditCode);
@@ -2075,7 +2075,7 @@ export class SupplierService {
 
   async withdrawSubmit(token: string, name: string, creditCode: string) {
     if (!token || !name || !creditCode) {
-      throw new BadRequestException({ error: '请提供撤回 token、公司名称与统一社会信用代码', code: 'MISSING_WITHDRAW_PARAMS' });
+      throw new BadRequestException({ error: '请提供撤回 token、企业名称与统一社会信用代码', code: 'MISSING_WITHDRAW_PARAMS' });
     }
     const { phone } = await this.verificationService.assertRegistrationSession(token);
     const supplier = await this.findWithdrawSessionSupplier(name, creditCode);
@@ -2118,7 +2118,7 @@ export class SupplierService {
 
   async getWithdrawDraft(token: string, name: string, creditCode: string) {
     if (!token || !name || !creditCode) {
-      throw new BadRequestException({ error: '请提供撤回 token、公司名称与统一社会信用代码', code: 'MISSING_WITHDRAW_PARAMS' });
+      throw new BadRequestException({ error: '请提供撤回 token、企业名称与统一社会信用代码', code: 'MISSING_WITHDRAW_PARAMS' });
     }
     const { phone } = await this.verificationService.assertRegistrationSession(token);
     const supplier = await this.prisma.supplier.findFirst({
@@ -3302,7 +3302,7 @@ export class SupplierService {
         data: {
           enterpriseType,
           legalPerson,
-          // B2-4：转正补全法人身份证号（注册必传口径）；国密密封 + 盲索引
+          // B2-4：转正补全法定代表人身份证号（注册必传口径）；国密密封 + 盲索引
           legalPersonIdCard: sealPii(String(legalPersonIdCard)) as string,
           legalPersonIdCardIdx: blindIndexPii(String(legalPersonIdCard)) ?? null,
           registeredAddress,
@@ -3382,7 +3382,7 @@ export class SupplierService {
 
   /**
    * 转正完整载荷落地（2026-12-10）：六步资料整体写回——主档全字段、联系人/资质/银行账户整体替换、
-   * 主体业绩新增、信用材料与参保人数随行，与正式注册入库同形（PII 落列处密封、日期转 Date）。
+   * 项目业绩新增、信用材料与参保人数随行，与正式注册入库同形（PII 落列处密封、日期转 Date）。
    * 查重与材料文件归属在事务内复核（提交后状态可能漂移），任一步失败整单回滚、记录仍是待审。
    */
   private async applyConvertFullData(change: { id: string; supplierId: string }, reviewerId: string, data: ConvertFullData) {
@@ -3487,7 +3487,7 @@ export class SupplierService {
         });
       }
 
-      // 5) 主体业绩（临时供应商没有历史业绩行，直接新增；recordType=performance 与注册入库同口径）
+      // 5) 项目业绩（临时供应商没有历史业绩行，直接新增；recordType=performance 与注册入库同口径）
       await tx.supplierPerformance.createMany({
         data: data.performances.map((p) => ({
           supplierId,

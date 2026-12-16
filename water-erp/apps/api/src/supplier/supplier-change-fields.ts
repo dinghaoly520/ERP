@@ -18,7 +18,7 @@ export const SUPPLIER_CHANGE_ALLOWED_FIELDS = [
   'name',
   'enterpriseType',
   'legalPerson',
-  // B2-4（2026-09-30）：法人身份证号随姓名可变更（注册必传字段；姓名可改而证件号
+  // B2-4（2026-09-30）：法定代表人身份证号随姓名可变更（注册必传字段；姓名可改而证件号
   // 永不可改会导致改名后证件与姓名失配）
   'legalPersonIdCard',
   'registeredAddress',
@@ -55,27 +55,27 @@ export type SupplierChangeAllowedField =
  *  改这里要与 :3004 profile 页的 CR_FIELD_LABELS 同步（supplier-change-fields.spec 逐字守）。 */
 export const SUPPLIER_CHANGE_FIELD_LABELS: Record<SupplierChangeAllowedField, string> = {
   creditCode: '统一社会信用代码',
-  name: '公司名称',
-  enterpriseType: '公司体制类型',
-  legalPerson: '法人姓名',
-  legalPersonIdCard: '法人身份证号',
+  name: '企业名称',
+  enterpriseType: '企业类型',
+  legalPerson: '法定代表人',
+  legalPersonIdCard: '法定代表人身份证号',
   registeredAddress: '注册地址',
-  businessScope: '主要经营业务范围',
+  businessScope: '经营范围',
   tags: '业务标签',
-  logoUrl: '公司标志',
+  logoUrl: '企业标志',
   country: '国别',
   region: '所属行政区域',
   detailedAddress: '详细地址',
-  registeredCapital: '注册资金',
-  industry: '所属的国民经济行业',
-  legalPersonPhone: '法人联系电话',
+  registeredCapital: '注册资本',
+  industry: '所属行业',
+  legalPersonPhone: '法定代表人联系电话',
   companyEmail: '公司邮箱',
   companyWebsite: '公司官网地址',
-  establishedDate: '企业注册成立日期',
+  establishedDate: '成立日期',
   companyProfile: '企业简介',
   socialInsuranceHeadcount: '社保参保人数',
   bankAccounts: '银行账户',
-  performances: '主体业绩',
+  performances: '项目业绩',
 };
 
 /** 裸英文标识符形态判定（^[A-Za-z][A-Za-z0-9_]*$）：存量/异构客户端曾把原始字段键

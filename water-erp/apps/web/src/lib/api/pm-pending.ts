@@ -13,6 +13,7 @@
 import { toApiError } from '@water-erp/client';
 import { apiFetch } from './api-fetch';
 import {
+  PM_PENDING_MAX_WAIT_MS,
   isPendingBody,
   pollPendingJobWith,
   resolvePendingBody,
@@ -20,6 +21,7 @@ import {
   type PendingPollOptions,
 } from './pm-pending-core';
 
+export { PM_PENDING_MAX_WAIT_MS };
 export type { PendingPollOptions };
 
 // 与 lib/api/project-management.ts 同口径：默认走 /api 代理

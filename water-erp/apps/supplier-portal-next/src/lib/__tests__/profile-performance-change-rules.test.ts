@@ -1,8 +1,8 @@
 /**
- * 企业资料「主体业绩」变更口径（2026-12-10 用户裁定：变更时新增的业绩按注册新口径，变更前已在库的存量不强制）。
+ * 企业资料「项目业绩」变更口径（2026-12-10 用户裁定：变更时新增的业绩按注册新口径，变更前已在库的存量不强制）。
  * 此前编辑器是旧口径——只填项目名称加一份证明的新业绩可以直接提交（全链路核验实录）。
  * - 草稿行换成注册向导的表单行（三张页位 + 其他证明 + 汇款/发票），拆合走共用模块 performance-proof-files；
- * - 新增业绩：全字段必填 + 合同首页 / 目录页 / 盖章签字页 + 银行汇款凭证或发票，缺什么点名什么；
+ * - 新增业绩：全字段必填 + 合同首页 / 目录页 / 签字盖章页 + 银行汇款凭证或发票，缺什么点名什么；
  * - 存量业绩：保持可用——改文字、补材料都行，不补也能提交（仍须有一份非汇款证明）；
  * - 提交后总数不得少于 2 项（注册口径）；库中原有不足 2 项的存量供应商不强制补，但不能再减少。
  * 页面带路由和接口，跑不了行为测试，照本目录其它用例的做法：读源码、按代码行断言；
@@ -28,7 +28,7 @@ test("草稿行 = 注册向导的表单行 + 是否本次新增；加载与组�
 });
 
 test("页位上传：三张页各自一个位，文件名带页别前缀（审核端平铺可辨）", () => {
-  for (const [slot, label] of [["contractFirstPage", "合同首页"], ["contractTocPage", "目录页"], ["contractSignPage", "盖章签字页"]]) {
+  for (const [slot, label] of [["contractFirstPage", "合同首页"], ["contractTocPage", "目录页"], ["contractSignPage", "签字盖章页"]]) {
     assert.ok(profile.includes(`["${slot}", "${label}"]`), `页位 ${label}`);
     assert.ok(profile.includes("`${label}·${name}`"), `${label} 的文件名前缀`);
   }
@@ -61,7 +61,7 @@ test("编辑器：新增行有标记与必填星，存量行不标必填并说�
   assert.ok(profile.includes('<span className={cn("crp-row-idx", p.isNew && "is-new")}>业绩 {i + 1}{p.isNew && " · 新增"}</span>'), "新增行标记");
   assert.ok(profile.includes('{p.isNew && <> <i>*</i></>}{!p.isNew && <span className="crp-opt">（选填）</span>}', ), "存量行的选填项仍标选填、新增行标必填");
   assert.ok(profile.includes("存量业绩不强制补传；补传后按页归类"), "存量行说明");
-  assert.ok(profile.includes("合同首页、目录页、盖章签字页均须上传"), "新增行说明");
-  assert.ok(profile.includes('placeholder="业主/客户名称"'), "占位符与注册同款");
+  assert.ok(profile.includes("合同首页、目录页、签字盖章页均须上传"), "新增行说明");
+  assert.ok(profile.includes('placeholder="客户名称"'), "占位符与注册同款");
   assert.ok(css.includes(".crp-perf-pages {"), "页位栅格样式");
 });

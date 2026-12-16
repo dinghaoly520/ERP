@@ -67,7 +67,7 @@ const CR_FIELDS = [
   // 2026-11-10 放开：统一社会信用代码可变更（后端四闸+审批落库联动登录名，见 supplier-change-fields.ts）
   "creditCode",
   "name", "enterpriseType", "legalPerson",
-  // B2-4（2026-09-30）：法人身份证号可随姓名变更（注册必传；后端白名单同步放行）
+  // B2-4（2026-09-30）：法定代表人身份证号可随姓名变更（注册必传；后端白名单同步放行）
   "legalPersonIdCard",
   "registeredAddress", "businessScope",
   // 注册 2.0 扩展字段
@@ -81,10 +81,10 @@ const CR_FIELDS = [
 const CR_FIELD_LABELS: Record<string, string> = {
   creditCode: "统一社会信用代码",
   // 2026-12-10 用户裁定：字段叫法统一为注册向导的叫法（供应商填表时看到什么，这里就是什么）
-  name: "公司名称", enterpriseType: "公司体制类型", legalPerson: "法人姓名", legalPersonIdCard: "法人身份证号", registeredAddress: "注册地址", businessScope: "主要经营业务范围", tags: "业务标签",
-  logoUrl: "公司标志", country: "国别", region: "所属行政区域", detailedAddress: "详细地址",
-  registeredCapital: "注册资金", industry: "所属的国民经济行业", legalPersonPhone: "法人联系电话", companyEmail: "公司邮箱", companyWebsite: "公司官网地址",
-  establishedDate: "企业注册成立日期", companyProfile: "企业简介",
+  name: "企业名称", enterpriseType: "企业类型", legalPerson: "法定代表人", legalPersonIdCard: "法定代表人身份证号", registeredAddress: "注册地址", businessScope: "经营范围", tags: "业务标签",
+  logoUrl: "企业标志", country: "国别", region: "所属行政区域", detailedAddress: "详细地址",
+  registeredCapital: "注册资本", industry: "所属行业", legalPersonPhone: "法定代表人联系电话", companyEmail: "公司邮箱", companyWebsite: "公司官网地址",
+  establishedDate: "成立日期", companyProfile: "企业简介",
   socialInsuranceHeadcount: "社保参保人数",
 };
 /** 基本资料弹窗中以多行文本呈现的字段 */
@@ -104,13 +104,13 @@ function changeLockHint(st: string): string {
   return "当前状态暂不能申请资料变更";
 }
 
-/* 银行账户 / 主体业绩 变更草稿（提交时 JSON.stringify 整体替换） */
+/* 银行账户 / 项目业绩 变更草稿（提交时 JSON.stringify 整体替换） */
 type BankDraft = { accountName: string; bankName: string; bankBranch: string; accountNo: string; isDefault: boolean };
 /** 业绩变更草稿 = 注册向导的表单行（三张页位 + 其他证明 + 汇款/发票，performance-proof-files）+ 是否本次新增
  *  （2026-12-10 用户裁定：变更时新增的业绩按注册新口径，变更前已在库的存量不强制） */
 type PerfDraft = PerformanceRow & { isNew?: boolean };
 type PerfPageSlot = "contractFirstPage" | "contractTocPage" | "contractSignPage";
-const PERF_PAGE_SLOTS: ReadonlyArray<readonly [PerfPageSlot, string]> = [["contractFirstPage", "合同首页"], ["contractTocPage", "目录页"], ["contractSignPage", "盖章签字页"]];
+const PERF_PAGE_SLOTS: ReadonlyArray<readonly [PerfPageSlot, string]> = [["contractFirstPage", "合同首页"], ["contractTocPage", "目录页"], ["contractSignPage", "签字盖章页"]];
 const perfPageName = (label: string, name: string) => `${label}·${name}`;
 const emptyBank = (): BankDraft => ({ accountName: "", bankName: "", bankBranch: "", accountNo: "", isDefault: false });
 const emptyPerf = (): PerfDraft => ({ ...performanceRowFromStored({}), isNew: true });
@@ -159,7 +159,7 @@ export default function ProfilePage() {
   const [crOrigContactCount, setCrOrigContactCount] = useState(0);
   const crQualSnapDone = useRef(false);
   const crContactSnapDone = useRef(false);
-  // 银行账户 / 主体业绩 聚合变更草稿（orig 为打开时的 JSON 快照，用于 dirty 比较）
+  // 银行账户 / 项目业绩 聚合变更草稿（orig 为打开时的 JSON 快照，用于 dirty 比较）
   const [crBanks, setCrBanks] = useState<BankDraft[]>([]);
   const [crBanksOrig, setCrBanksOrig] = useState("[]");
   const [crPerfs, setCrPerfs] = useState<PerfDraft[]>([]);
@@ -217,24 +217,24 @@ export default function ProfilePage() {
     if (!p) return [];
     return [
       { label: "统一社会信用代码", value: p.creditCode },
-      { label: "公司体制类型", value: p.enterpriseType },
-      { label: "法人姓名", value: p.legalPerson },
+      { label: "企业类型", value: p.enterpriseType },
+      { label: "法定代表人", value: p.legalPerson },
       // B2-4：注册必传口径的身份证号在基本信息可见（此前仅注册采集、维护端零展示）
-      { label: "法人身份证号", value: p.legalPersonIdCard },
+      { label: "法定代表人身份证号", value: p.legalPersonIdCard },
       { label: "注册时间", value: dayjs(p.createdAt).format("YYYY-MM-DD") },
       // 注册 2.0 扩展字段
       { label: "机构代码（统一社会信用代码）", value: p.creditCode ?? p.organizationCode },
       { label: "国别", value: p.country },
       { label: "所属行政区域", value: p.region },
-      { label: "注册资金", value: p.registeredCapital },
-      { label: "所属的国民经济行业", value: p.industry },
-      { label: "企业注册成立日期", value: p.establishedDate ? dayjs(p.establishedDate).format("YYYY-MM-DD") : null },
-      { label: "法人联系电话", value: p.legalPersonPhone },
+      { label: "注册资本", value: p.registeredCapital },
+      { label: "所属行业", value: p.industry },
+      { label: "成立日期", value: p.establishedDate ? dayjs(p.establishedDate).format("YYYY-MM-DD") : null },
+      { label: "法定代表人联系电话", value: p.legalPersonPhone },
       { label: "公司邮箱", value: p.companyEmail },
       { label: "公司官网地址", value: p.companyWebsite },
       { label: "注册地址", value: p.registeredAddress, wide: true },
       { label: "详细地址", value: p.detailedAddress, wide: true },
-      { label: "主要经营业务范围", value: p.businessScope, wide: true },
+      { label: "经营范围", value: p.businessScope, wide: true },
       { label: "企业简介", value: p.companyProfile, wide: true },
       // 企业信用步（2026-12-10）：社保参保人数（存量供应商未填为 null，不显示）
       { label: "社保参保人数", value: p.socialInsuranceHeadcount != null ? String(p.socialInsuranceHeadcount) : null },
@@ -309,7 +309,7 @@ export default function ProfilePage() {
     : crMode === "contacts" ? crHasContactChanges
     : crMode === "bank" ? crHasBankChanges
     : crHasPerfChanges;
-  /** 走审核的变更模式（基本资料 / 银行账户 / 主体业绩）均需填写变更原因 */
+  /** 走审核的变更模式（基本资料 / 银行账户 / 项目业绩）均需填写变更原因 */
   const crNeedsReason = crMode === "basic" || crMode === "bank" || crMode === "perf";
 
   const openCrDlg = () => {
@@ -347,7 +347,7 @@ export default function ProfilePage() {
     setCrOrigContactCount(contactsRef.current.length);
     crQualSnapDone.current = false;
     crContactSnapDone.current = false;
-    // 银行账户 / 主体业绩：以当前值初始化草稿并记录 JSON 快照（dirty 比较基准）
+    // 银行账户 / 项目业绩：以当前值初始化草稿并记录 JSON 快照（dirty 比较基准）
     const banks: BankDraft[] = (Array.isArray(p.bankAccounts) ? p.bankAccounts : []).map((b: any) => ({
       accountName: b.accountName ?? "", bankName: b.bankName ?? "", bankBranch: b.bankBranch ?? "",
       accountNo: b.accountNo ?? "", isDefault: !!b.isDefault,
@@ -389,8 +389,8 @@ export default function ProfilePage() {
     if (!f) return;
     // B3-3（2026-09-30）：与注册 logo 口径一致（5MB JPG/PNG）——原 image/* + 50MB 连 svg
     // 都放行，同源直开 SVG 有脚本执行面，且与注册通道（5MB png/jpg）两套规则互相矛盾
-    if (!/\.(jpe?g|png)$/i.test(f.name) || !f.type.startsWith("image/")) { toast.error("公司标志仅支持 JPG 或 PNG 图片"); return; }
-    if (f.size > 5 * 1024 * 1024) { toast.error("公司标志不能超过5MB"); return; }
+    if (!/\.(jpe?g|png)$/i.test(f.name) || !f.type.startsWith("image/")) { toast.error("企业标志仅支持 JPG 或 PNG 图片"); return; }
+    if (f.size > 5 * 1024 * 1024) { toast.error("企业标志不能超过5MB"); return; }
     setLogoUploading(true);
     try {
       const res = await uploadFile(f, "profile");
@@ -409,7 +409,7 @@ export default function ProfilePage() {
   const crBankSetDefault = (i: number) =>
     setCrBanks((rows) => rows.map((r, j) => ({ ...r, isDefault: j === i })));
 
-  /* 主体业绩草稿编辑 */
+  /* 项目业绩草稿编辑 */
   const crPerfPatch = (i: number, patch: Partial<PerfDraft>) =>
     setCrPerfs((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const crPerfAdd = () => setCrPerfs((rows) => [...rows, emptyPerf()]);
@@ -427,7 +427,7 @@ export default function ProfilePage() {
     } : r)));
   const crPerfSetPage = (i: number, slot: PerfPageSlot, file: PerformanceProofFile | null) =>
     setCrPerfs((rows) => rows.map((r, j) => (j === i ? { ...r, [slot]: file } : r)));
-  /** 页位上传（单文件）：合同首页 / 目录页 / 盖章签字页——文件名带页别前缀（审核端平铺展示可辨认，与注册同款） */
+  /** 页位上传（单文件）：合同首页 / 目录页 / 签字盖章页——文件名带页别前缀（审核端平铺展示可辨认，与注册同款） */
   const crPerfUploadPage = async (i: number, e: React.ChangeEvent<HTMLInputElement>, slot: PerfPageSlot) => {
     const f = e.target.files?.[0];
     e.target.value = "";
@@ -480,7 +480,7 @@ export default function ProfilePage() {
         if (rows.some((b) => !b.accountName || !b.bankName || !b.accountNo)) {
           toast.warning("银行账户的户名、开户银行、账号为必填项"); return;
         }
-        const dup = await findPendingChangeFields([crMode === "bank" ? "bankAccounts" : "performances"]); if (dup.length) { toast.error(`「${crMode === "bank" ? "银行账户" : "主体业绩"}」已有待审批的变更，请等待审批后再提交`); return; }
+        const dup = await findPendingChangeFields([crMode === "bank" ? "bankAccounts" : "performances"]); if (dup.length) { toast.error(`「${crMode === "bank" ? "银行账户" : "项目业绩"}」已有待审批的变更，请等待审批后再提交`); return; }
         if (!(await confirm({ message: `将提交「银行账户」整体变更（共 ${rows.length} 个账户），审批通过后现有账户将被本次提交替换。\n\n———\n变更原因：${crReason}` }))) return;
         setCrSub(true);
         try {
@@ -492,7 +492,7 @@ export default function ProfilePage() {
       } else {
         const rows = crPerfs.filter((p) => !(p.isNew && isPerformanceRowEmpty(p))).map(normPerf);
         if (rows.some((p) => !p.projectName)) { toast.warning("业绩项目名称为必填项"); return; }
-        // 2026-12-10 用户裁定：变更时新增的业绩按注册新口径（全字段必填 + 合同首页/目录页/盖章签字页 + 汇款或发票），
+        // 2026-12-10 用户裁定：变更时新增的业绩按注册新口径（全字段必填 + 合同首页/目录页/签字盖章页 + 汇款或发票），
         // 变更前已在库的存量业绩不强制补——此前只要求名称与一份证明，新增的业绩可以比注册口径简略
         for (const [i, p] of crPerfs.entries()) {
           if (p.isNew && !isPerformanceRowEmpty(p)) {
@@ -508,12 +508,12 @@ export default function ProfilePage() {
         // 总数下限（注册口径 2 项）：库中原有不足 2 项的存量供应商不强制补，但不能再减少
         const floor = Math.min(2, performances.length);
         if (rows.length < floor) { toast.warning(`提交后须至少保留 ${floor} 项业绩`); return; }
-        const dup = await findPendingChangeFields(["performances"]); if (dup.length) { toast.error("「主体业绩」已有待审批的变更，请等待审批后再提交"); return; }
-        if (!(await confirm({ message: `将提交「主体业绩」整体变更（共 ${rows.length} 项业绩，其中新增 ${crPerfs.filter((p) => p.isNew && !isPerformanceRowEmpty(p)).length} 项），审批通过后现有业绩将被本次提交替换。\n\n———\n变更原因：${crReason}` }))) return;
+        const dup = await findPendingChangeFields(["performances"]); if (dup.length) { toast.error("「项目业绩」已有待审批的变更，请等待审批后再提交"); return; }
+        if (!(await confirm({ message: `将提交「项目业绩」整体变更（共 ${rows.length} 项业绩，其中新增 ${crPerfs.filter((p) => p.isNew && !isPerformanceRowEmpty(p)).length} 项），审批通过后现有业绩将被本次提交替换。\n\n———\n变更原因：${crReason}` }))) return;
         setCrSub(true);
         try {
-          await supplierApi.createChangeRequest({ fieldName: "performances", fieldLabel: "主体业绩", newValue: JSON.stringify(rows), reason: crReason.trim() });
-          toast.success("已提交主体业绩变更申请");
+          await supplierApi.createChangeRequest({ fieldName: "performances", fieldLabel: "项目业绩", newValue: JSON.stringify(rows), reason: crReason.trim() });
+          toast.success("已提交项目业绩变更申请");
           setCrDlg(false);
         } catch { /* 错误提示已由 API 层统一弹出 */ }
         finally { setCrSub(false); }
@@ -534,7 +534,7 @@ export default function ProfilePage() {
       }
       // B2-4：身份证号格式守卫（18 位；仅在有值/有变更时拦截，存量空值走补填）
       if (crForm.legalPersonIdCard && !/^\d{17}[\dXx]$/.test(crForm.legalPersonIdCard.trim())) {
-        toast.warning("法人身份证号须为 18 位"); return;
+        toast.warning("法定代表人身份证号须为 18 位"); return;
       }
       // 统一社会信用代码守卫（2026-11-10 放开变更）：18 位大写字母/数字，与注册/后端同口径；
       // 按变更触发（清空也拦——信用代码不允许置空）
@@ -598,7 +598,7 @@ export default function ProfilePage() {
       <SpPageHero
         icon={Building2}
         title="企业信息"
-        sub="基本信息、联系人、银行账户、资质与主体业绩管理"
+        sub="基本信息、联系人、银行账户、资质与项目业绩管理"
         actions={(
           <span className="neu-btn-group">
             <SpButton variant="primary" water icon={PenLine} onClick={openCrDlg} disabled={changeLocked}>申请资料变更</SpButton>
@@ -638,7 +638,7 @@ export default function ProfilePage() {
             <Landmark size={13} strokeWidth={1.9} aria-hidden="true" />银行账户
           </button>
           <button type="button" className="neu-segment-btn" aria-pressed={activeTab === "perf"} onClick={() => setActiveTab("perf")}>
-            <Briefcase size={13} strokeWidth={1.9} aria-hidden="true" />主体业绩
+            <Briefcase size={13} strokeWidth={1.9} aria-hidden="true" />项目业绩
           </button>
         </div>
       </div>
@@ -764,14 +764,14 @@ export default function ProfilePage() {
             </>
           )}
 
-          {/* 主体业绩 Tab（独立页面，注册 2.0） */}
+          {/* 项目业绩 Tab（独立页面，注册 2.0） */}
           {activeTab === "perf" && (
             <>
-            {/* 主体业绩（注册 2.0） */}
+            {/* 项目业绩（注册 2.0） */}
             <div className="prof-card prof-block">
               <div className="prof-block-head">
                 <span className="prof-block-icon"><Briefcase size={16} strokeWidth={1.75} /></span>
-                <h3 className="prof-block-title">主体业绩</h3>
+                <h3 className="prof-block-title">项目业绩</h3>
                 <span className="prof-block-count">{performances.length} 项业绩</span>
               </div>
               {performances.length > 0 ? (
@@ -783,7 +783,7 @@ export default function ProfilePage() {
                         {p.contractAmount && <span className="perf-amount">{p.contractAmount}</span>}
                       </div>
                       <div className="perf-meta">
-                        <span className="perf-meta-item"><span className="perf-meta-l">业主/客户</span>{p.clientName || "—"}</span>
+                        <span className="perf-meta-item"><span className="perf-meta-l">客户名称</span>{p.clientName || "—"}</span>
                         <span className="perf-meta-item"><span className="perf-meta-l">签订日期</span>{p.signDate ? dayjs(p.signDate).format("YYYY-MM-DD") : "—"}</span>
                       </div>
                       {p.description && <p className="perf-desc">{p.description}</p>}
@@ -821,7 +821,7 @@ export default function ProfilePage() {
                   ))}
                 </div>
               ) : (
-                <div className="prof-empty"><Briefcase size={20} strokeWidth={1.5} /><p>暂无主体业绩</p></div>
+                <div className="prof-empty"><Briefcase size={20} strokeWidth={1.5} /><p>暂无项目业绩</p></div>
               )}
             </div>
             </>
@@ -917,7 +917,7 @@ export default function ProfilePage() {
               <div className="crp-bar">
                 <button type="button" className={cn("neu-tab", crMode === "basic" && "active", crMode === "basic" && "is-active")} onClick={() => crSwitch("basic")}>基本资料</button>
                 <button type="button" className={cn("neu-tab", crMode === "bank" && "active", crMode === "bank" && "is-active")} onClick={() => crSwitch("bank")}>银行账户</button>
-                <button type="button" className={cn("neu-tab", crMode === "perf" && "active", crMode === "perf" && "is-active")} onClick={() => crSwitch("perf")}>主体业绩</button>
+                <button type="button" className={cn("neu-tab", crMode === "perf" && "active", crMode === "perf" && "is-active")} onClick={() => crSwitch("perf")}>项目业绩</button>
                 <button type="button" className={cn("neu-tab", crMode === "quals" && "active", crMode === "quals" && "is-active")} onClick={() => crSwitch("quals")}>资质信息</button>
                 <button type="button" className={cn("neu-tab", crMode === "contacts" && "active", crMode === "contacts" && "is-active")} onClick={() => crSwitch("contacts")}>联系人信息</button>
               </div>
@@ -983,7 +983,7 @@ export default function ProfilePage() {
                             value={crForm[k]}
                             onChange={(e) => setCrForm((f) => ({ ...f, [k]: e.target.value }))}
                           >
-                            <option value="">请选择公司体制类型</option>
+                            <option value="">请选择企业类型</option>
                             {ENTERPRISE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                             {crOrig[k] && !ENTERPRISE_TYPES.includes(crOrig[k] as never) && (
                               <option value={crOrig[k]}>（原值）{crOrig[k]}</option>
@@ -1151,7 +1151,7 @@ export default function ProfilePage() {
                 </div>
               )}
 
-              {/* 主体业绩（聚合变更：整体替换，一条变更记录） */}
+              {/* 项目业绩（聚合变更：整体替换，一条变更记录） */}
               {crMode === "perf" && (
                 <div>
                   {crHasPerfChanges && (
@@ -1167,7 +1167,7 @@ export default function ProfilePage() {
                     {crPerfs.length === 0 && (
                       <div className="qc-e">
                         <div className="sp-empty-icon"><Briefcase size={22} strokeWidth={1.75} /></div>
-                        <p>暂无主体业绩</p>
+                        <p>暂无项目业绩</p>
                       </div>
                     )}
                     {crPerfs.map((p, i) => (
@@ -1184,8 +1184,8 @@ export default function ProfilePage() {
                             <input className="neu-input" value={p.projectName} onChange={(e) => crPerfPatch(i, { projectName: e.target.value })} placeholder="业绩项目名称" />
                           </div>
                           <div className="crp-cell">
-                            <label>业主/客户{p.isNew && <> <i>*</i></>}{!p.isNew && <span className="crp-opt">（选填）</span>}</label>
-                            <input className="neu-input" value={p.clientName} onChange={(e) => crPerfPatch(i, { clientName: e.target.value })} placeholder="业主/客户名称" />
+                            <label>客户名称{p.isNew && <> <i>*</i></>}{!p.isNew && <span className="crp-opt">（选填）</span>}</label>
+                            <input className="neu-input" value={p.clientName} onChange={(e) => crPerfPatch(i, { clientName: e.target.value })} placeholder="客户名称" />
                           </div>
                           <div className="crp-cell">
                             <label>合同金额{p.isNew && <> <i>*</i></>}{!p.isNew && <span className="crp-opt">（选填）</span>}</label>
@@ -1196,14 +1196,14 @@ export default function ProfilePage() {
                             <input className="neu-input" type="date" value={p.signDate} onChange={(e) => crPerfPatch(i, { signDate: e.target.value })} />
                           </div>
                           <div className="crp-cell crp-cell-wide">
-                            <label>业绩描述{p.isNew && <> <i>*</i></>}{!p.isNew && <span className="crp-opt">（选填）</span>}</label>
+                            <label>项目描述{p.isNew && <> <i>*</i></>}{!p.isNew && <span className="crp-opt">（选填）</span>}</label>
                             <textarea className="neu-input" rows={2} value={p.description} onChange={(e) => crPerfPatch(i, { description: e.target.value })} placeholder={p.isNew ? "供货范围/工程内容等" : "业绩简要描述"} />
                           </div>
                         </div>
-                        {/* 证明材料（2026-12-10 用户裁定）：与注册向导同款——合同首页 / 目录页 / 盖章签字页各一个页位 + 其他证明；
+                        {/* 证明材料（2026-12-10 用户裁定）：与注册向导同款——合同首页 / 目录页 / 签字盖章页各一个页位 + 其他证明；
                             新增业绩三张页必传，存量业绩不强制补传（补传后按页归类） */}
                         <div className="crp-cell crp-cell-wide">
-                          <label>证明材料 <i>*</i><span className="ml-1.5 text-[10px] font-normal text-[var(--muted-foreground)]">{p.isNew ? "合同首页、目录页、盖章签字页均须上传" : "存量业绩不强制补传；补传后按页归类"}</span></label>
+                          <label>证明材料 <i>*</i><span className="ml-1.5 text-[10px] font-normal text-[var(--muted-foreground)]">{p.isNew ? "合同首页、目录页、签字盖章页均须上传" : "存量业绩不强制补传；补传后按页归类"}</span></label>
                           <div className="crp-perf-pages">
                             {PERF_PAGE_SLOTS.map(([slot, label]) => (
                               <div key={slot} className="crp-perf-page">

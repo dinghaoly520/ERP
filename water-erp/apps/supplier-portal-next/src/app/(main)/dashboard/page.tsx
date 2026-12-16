@@ -154,7 +154,7 @@ export default function DashboardPage() {
       { key: "contacts", label: "联系人", ...cats.contacts, icon: Phone, color: "#0a5eb8" },
       { key: "qualifications", label: "资质材料", ...cats.qualifications, icon: Medal, color: "#059669" },
       ...(cats.bankAccounts ? [{ key: "bankAccounts", label: "银行账户", ...cats.bankAccounts, icon: Landmark, color: "#b45309" }] : []),
-      ...(cats.performances ? [{ key: "performances", label: "主体业绩", ...cats.performances, icon: Trophy, color: "#7c3aed" }] : []),
+      ...(cats.performances ? [{ key: "performances", label: "项目业绩", ...cats.performances, icon: Trophy, color: "#7c3aed" }] : []),
     ];
   }, [stats]);
 

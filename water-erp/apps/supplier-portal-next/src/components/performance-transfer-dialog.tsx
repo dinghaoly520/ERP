@@ -8,7 +8,7 @@ import { SpButton, SpDateInput, SpDialog, SpInput, SpTextarea } from "@/componen
 import { supplierApi } from "@/lib/api/supplier";
 
 /**
- * 履约资产 → 主体业绩 转入弹窗（2026-10-30，spec：
+ * 履约资产 → 项目业绩 转入弹窗（2026-10-30，spec：
  * 2026-10-30-supplier-own-archive-style-performance-transfer-design.md）。
  *
  * 两处入口共用：合同类自存档案卡「转入业绩」/ 平台合同履行台账完成节点「转入业绩」。
@@ -79,7 +79,7 @@ export function PerformanceTransferDialog({
         }));
       await supplierApi.createChangeRequest({
         fieldName: "performances",
-        fieldLabel: "主体业绩",
+        fieldLabel: "项目业绩",
         newValue: JSON.stringify([
           ...rows,
           {
@@ -106,7 +106,7 @@ export function PerformanceTransferDialog({
     <SpDialog
       open={seed !== null}
       onClose={onClose}
-      title="转入主体业绩"
+      title="转入项目业绩"
       subtitle="提交后将生成业绩变更申请，经采购中心审批后计入企业资料（投标可用）"
       icon={Trophy}
       width={560}

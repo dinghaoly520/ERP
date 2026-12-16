@@ -67,7 +67,7 @@ describe('SupplierService.approveChange(performances)——业绩变更口径', 
       newValue: JSON.stringify([{ projectName: '新增丙', proofFiles: [file('proof')] }]),
     });
     expect(out.code).toBe('INVALID_PERFORMANCES');
-    expect(out.error).toBe('新增业绩「新增丙」还缺：业主/客户、合同金额、签订日期、业绩描述、合同首页、目录页、盖章签字页、银行汇款凭证或发票');
+    expect(out.error).toBe('新增业绩「新增丙」还缺：客户名称、合同金额、签订日期、项目描述、合同首页、目录页、签字盖章页、银行汇款凭证或发票');
     expect(tx.supplierPerformance.deleteMany).not.toHaveBeenCalled();
     expect(tx.supplierPerformance.create).not.toHaveBeenCalled();
   });

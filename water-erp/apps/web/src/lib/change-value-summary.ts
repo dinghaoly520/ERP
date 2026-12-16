@@ -99,7 +99,7 @@ export function summarizeChangeValue(
       (n, x) => n + (Array.isArray((x as PerformanceRow).proofFiles) ? (x as PerformanceRow).proofFiles!.length : 0),
       0,
     );
-    return rows.length === 0 ? '清空业绩' : `${rows.length} 项主体业绩（整体更新，含证明材料 ${proofCount} 份）`;
+    return rows.length === 0 ? '清空业绩' : `${rows.length} 项项目业绩（整体更新，含证明材料 ${proofCount} 份）`;
   }
   if (F === 'bankAccounts') {
     const v = parseArray(raw);

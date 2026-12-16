@@ -24,7 +24,7 @@ import {
 
 /**
  * 供应商详情弹层（2026-11-23 用户裁定：对齐 :3005 supplier/[id] 的信息量）——
- * 五区 Chip 切换：基本信息（企业信息/联系方式/联系人/业务标签/银行账户/主体业绩）、关键节点
+ * 五区 Chip 切换：基本信息（企业信息/联系方式/联系人/业务标签/银行账户/项目业绩）、关键节点
  * （注册/审核/状态变更/绩效评价/参与项目合并时间轴，同 :3005 画像与动态）、资质材料、参与情况、履约评价。
  * 数据源 /supplier/:id（+ /timeline、/evaluations、/evaluation-projects），PII 管理端默认掩码直显；
  * 邀请回执为 :3005 操作面不载。调用方以 key=供应商 id 挂载——切换自然重置状态。
@@ -184,7 +184,7 @@ export function SupplierDetailSheet({
                   <Field label="机构代码" value={detail.organizationCode} mono />
                   <Field label="企业类型" value={entType} />
                   <Field label="法定代表人" value={detail.legalPerson} />
-                  <Field label="注册资金" value={detail.registeredCapital} />
+                  <Field label="注册资本" value={detail.registeredCapital} />
                   <Field label="成立日期" value={detail.establishedDate ? fmtDate(detail.establishedDate) : null} />
                   <Field label="行政区域" value={detail.region} />
                   <Field label="国别" value={detail.country} />
@@ -198,7 +198,7 @@ export function SupplierDetailSheet({
                   <Field label="公司官网" value={detail.companyWebsite} full />
                   <Field label="注册地址" value={detail.registeredAddress} full />
                   <Field label="详细地址" value={detail.detailedAddress} full />
-                  <Field label="主要经营业务范围" value={detail.businessScope} full />
+                  <Field label="经营范围" value={detail.businessScope} full />
                   <Field label="企业简介" value={detail.companyProfile} full />
                 </div>
               </Group>
@@ -249,7 +249,7 @@ export function SupplierDetailSheet({
                 )}
               </Group>
 
-              <Group title={`主体业绩${detail.performances?.length ? ` · ${detail.performances.length}` : ""}`}>
+              <Group title={`项目业绩${detail.performances?.length ? ` · ${detail.performances.length}` : ""}`}>
                 {detail.performances?.length ? (
                   <div className="space-y-1.5">
                     {detail.performances.map((p) => (
@@ -264,7 +264,7 @@ export function SupplierDetailSheet({
                     ))}
                   </div>
                 ) : (
-                  <div className="text-[13px] text-[var(--muted-foreground)]">暂无主体业绩</div>
+                  <div className="text-[13px] text-[var(--muted-foreground)]">暂无项目业绩</div>
                 )}
               </Group>
             </div>

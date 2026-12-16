@@ -5,7 +5,7 @@ import { sealPii } from '../common/crypto/sm-field-crypto';
 /**
  * 供应商门户「转为正式供应商」提交（2026-12-10 用户裁定「转为正式供应商就必须提供完整数据」）：
  * :3004 转正复用注册向导（去掉身份与账号步），提交完整载荷——服务端在提交时点就按完整口径校验，
- * 并把查重（信用代码/法人身份证号/联系人身份证号/主联系人与账号手机号）与材料文件归属一并前置，
+ * 并把查重（信用代码/法定代表人身份证号/联系人身份证号/主联系人与账号手机号）与材料文件归属一并前置，
  * 不留「提交成功、审批时才炸」的悬死记录。
  */
 const SELF_CODE = '91510100CNVERT0001';
@@ -68,7 +68,7 @@ describe('SupplierPortalService.convertToRegular — 完整数据口径', () => 
     Object.assign(service, { prisma, notifications: undefined });
   });
 
-  it('完整载荷 → 落变更记录：带版本号，PII（法人电话/公司邮箱/银行账号/联系人证号手机邮箱）在 JSON 内密封', async () => {
+  it('完整载荷 → 落变更记录：带版本号，PII（法定代表人联系电话/公司邮箱/银行账号/联系人证号手机邮箱）在 JSON 内密封', async () => {
     const payload = fullPayload();
     await service.convertToRegular('user-1', {
       ...payload,
@@ -106,7 +106,7 @@ describe('SupplierPortalService.convertToRegular — 完整数据口径', () => 
 
   it('修正后的信用代码已被他司占用 → DUPLICATE_CREDIT_CODE；被占用为登录名 → DUPLICATE_USERNAME；与现值相同则不查', async () => {
     const newCode = '91510100CNVERT0002';
-    // supplier.findFirst 同时服务法人身份证号查重与信用代码查重——只有带 creditCode 条件的那次命中
+    // supplier.findFirst 同时服务法定代表人身份证号查重与信用代码查重——只有带 creditCode 条件的那次命中
     prisma.supplier.findFirst.mockImplementation(async ({ where }: any) => (where.creditCode ? { id: 'sup-other' } : null));
     await expect(service.convertToRegular('user-1', { ...fullPayload(), creditCode: newCode } as any))
       .rejects.toMatchObject({ response: { code: 'DUPLICATE_CREDIT_CODE' } });
@@ -123,7 +123,7 @@ describe('SupplierPortalService.convertToRegular — 完整数据口径', () => 
     expect(prisma.supplier.findFirst).not.toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ creditCode: newCode }) }));
   });
 
-  it('法人身份证号 / 联系人身份证号已用于其他供应商 → 当场拒（自排除）', async () => {
+  it('法定代表人身份证号 / 联系人身份证号已用于其他供应商 → 当场拒（自排除）', async () => {
     prisma.supplier.findFirst.mockResolvedValue({ id: 'sup-other' });
     await expect(service.convertToRegular('user-1', fullPayload() as any)).rejects.toMatchObject({ response: { code: 'DUPLICATE_LEGAL_ID_CARD' } });
     expect(prisma.supplier.findFirst).toHaveBeenCalledWith(expect.objectContaining({

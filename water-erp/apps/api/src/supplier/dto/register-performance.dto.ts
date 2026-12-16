@@ -1,7 +1,7 @@
 import { IsString, IsNotEmpty, IsOptional, IsDateString, IsArray, MaxLength } from 'class-validator';
 import { EmptyAsUndefined } from '../../common/decorators/empty-as-undefined.decorator';
 
-/** 供应商注册/变更时的主体业绩入参（证明材料必传） */
+/** 供应商注册/变更时的项目业绩入参（证明材料必传） */
 export class RegisterPerformanceDto {
   @IsString() @IsNotEmpty() @MaxLength(200)
   projectName: string;

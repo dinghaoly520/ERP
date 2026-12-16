@@ -97,7 +97,7 @@ describe('SupplierService.registerTemporary business tags', () => {
       },
       supplier: {
         findUnique: jest.fn().mockResolvedValue(null),
-        findFirst: jest.fn().mockResolvedValue(null), // 2026-10-14 法人身份证号查重
+        findFirst: jest.fn().mockResolvedValue(null), // 2026-10-14 法定代表人身份证号查重
       },
       user: {
         findFirst: jest.fn().mockResolvedValue(null),

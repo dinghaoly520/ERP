@@ -5,9 +5,9 @@ import { stripComments } from "./__tests__/helpers/strip-comments";
 
 /**
  * 注册新增第 5 步「企业信用」（2026-12-10 用户裁定）在 :3005 的联动：
- * - 五类材料以资质行落库（SupplierQualification.type=材料名）：信用中国截图/纳税证明/社保缴纳证明
- *   必传 + 失信及严重违法查询截图/无重大违法承诺书选传；审核中心把它们从「资质证照」拆出到
- *   独立「企业信用」节（与「法定代表人身份证」拆出归法人信息节同款）；
+ * - 五类材料以资质行落库（SupplierQualification.type=材料名）：信用中国查询截图/纳税证明/社保缴纳证明
+ *   必传 + 失信被执行人及严重违法失信查询截图/无重大违法记录声明函选传；审核中心把它们从「资质证照」拆出到
+ *   独立「企业信用」节（与「法定代表人身份证」拆出归法定代表人信息节同款）；
  * - 「社保参保人数」随材料出在「企业信用」节（审批展示与注册填报同构——注册时它就在这一步），
  *   不混进「企业信息」节；供应商库详情的基本信息、审批留痕快照同步带出；
  * - 字段类型落在 @water-erp/shared 的 Supplier 接口（类型单一来源，web 的 lib/types.ts 只是转出），
@@ -26,7 +26,7 @@ const history = flatOf(read("../components/supplier/approval-change-history.tsx"
 const sharedTypes = flatOf(read("../../../../packages/shared/src/types.ts"));
 
 test("企业信用材料五类常量在模块顶层，逐字列出", () => {
-  const decl = "const CREDIT_QUAL_TYPES = ['信用中国截图', '纳税证明', '社保缴纳证明', '失信及严重违法查询截图', '无重大违法承诺书'];";
+  const decl = "const CREDIT_QUAL_TYPES = ['信用中国查询截图', '纳税证明', '社保缴纳证明', '失信被执行人及严重违法失信查询截图', '无重大违法记录声明函'];";
   assert.ok(modal.includes(decl), "模块顶层有 CREDIT_QUAL_TYPES 五类逐字常量");
   assert.ok(modal.indexOf(decl) < modal.indexOf("export function RegistrationMaterialSections"), "常量声明在分节组件之前（模块顶层）");
   assert.ok(reviewModal.includes(") : <RegistrationMaterialSections w={full as SupplierWithParts} />}"), "注册审批弹窗引用共用分节");
@@ -40,15 +40,15 @@ test("资质行拆分：信用材料进 creditQuals，otherQuals 同时排除信
   );
 });
 
-test("「企业信用」节位于「资质证照」之后、「主体业绩」之前，含空态与必传提示", () => {
+test("「企业信用」节位于「资质证照」之后、「项目业绩」之前，含空态与必传提示", () => {
   const iQu = modal.indexOf("资质证照");
   const iCredit = modal.indexOf("企业信用");
-  const iPerf = modal.indexOf("主体业绩");
+  const iPerf = modal.indexOf("项目业绩");
   assert.ok(iQu !== -1 && iCredit !== -1 && iPerf !== -1, "三个节的文案都在");
   assert.ok(iQu < iCredit, "企业信用节在资质证照节之后");
-  assert.ok(iCredit < iPerf, "企业信用节在主体业绩节之前");
+  assert.ok(iCredit < iPerf, "企业信用节在项目业绩节之前");
   assert.ok(modal.includes("未提交企业信用材料"), "空态文案「未提交企业信用材料」");
-  assert.ok(modal.includes("信用中国截图、纳税证明、社保缴纳证明为注册必传项"), "必传提示文案");
+  assert.ok(modal.includes("信用中国查询截图、纳税证明、社保缴纳证明为注册必传项"), "必传提示文案");
 });
 
 test("「社保参保人数」出在企业信用节内（不混进企业信息节）", () => {

@@ -141,7 +141,7 @@ export function OwnArchivesPanel({
   const [editing, setEditing] = useState<OwnArchive | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY);
   const [busy, setBusy] = useState(false);
-  // 转主体业绩（仅合同类）：seed 非空即弹窗打开
+  // 转项目业绩（仅合同类）：seed 非空即弹窗打开
   const [perfSeed, setPerfSeed] = useState<PerformanceTransferSeed | null>(null);
   const { confirm, dialog } = useConfirm();
   const formId = useId();

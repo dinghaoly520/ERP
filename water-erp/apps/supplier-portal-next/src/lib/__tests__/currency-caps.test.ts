@@ -45,7 +45,7 @@ test('formatCNYCaps 财务口径', () => {
   assert.equal(formatCNYCaps('1.234'), '');
 });
 
-test('注册资金万元口径组合：输入万元数 → 右移 4 位再转大写', () => {
+test('注册资本万元口径组合：输入万元数 → 右移 4 位再转大写', () => {
   // 5000 万元 = 50000000 元
   assert.equal(formatCNYCaps(shiftDecimal('5000', 4)), '人民币伍仟万元整');
   // 5000.5 万元 = 50005000 元

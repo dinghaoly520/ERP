@@ -7,7 +7,7 @@ import { BadRequestException } from '@nestjs/common';
  * 审批也只做最小校验。提交（门户与直连两条路由）和审批共用这一把尺，口径只有这一份
  * （与供应商门户前端 lib/performance-proof-files 的 missingForNewPerformance 同规则）：
  * - 每一行：项目名称必填，至少一份非汇款证明；
- * - 新增行：全字段必填 + 合同首页 / 目录页 / 盖章签字页 + 银行汇款凭证或发票，缺什么点名什么；
+ * - 新增行：全字段必填 + 合同首页 / 目录页 / 签字盖章页 + 银行汇款凭证或发票，缺什么点名什么；
  * - 提交后总数不少于 2 项；库里原有不足 2 项的不强制补，但不能再减少。
  *
  * 「存量」= 变更提交那一刻已在库的业绩。提交时点查库；审批时点读变更记录的原值快照（提交时由
@@ -69,13 +69,13 @@ export function assertPerformanceChangeAcceptable(rows: PerformanceChangeRow[], 
     if (!([...kinds].some((kind) => kind !== 'payment'))) throw invalid('业绩须包含证明材料，银行汇款凭证不作为证明材料');
     if (!existing || existing.names.has(name)) continue; // 存量行（或判不出的老记录）：不强制补
     const missing: string[] = [];
-    if (!text(row.clientName)) missing.push('业主/客户');
+    if (!text(row.clientName)) missing.push('客户名称');
     if (!text(row.contractAmount)) missing.push('合同金额');
     if (!text(row.signDate)) missing.push('签订日期');
-    if (!text(row.description)) missing.push('业绩描述');
+    if (!text(row.description)) missing.push('项目描述');
     if (!kinds.has('contract_first')) missing.push('合同首页');
     if (!kinds.has('contract_toc')) missing.push('目录页');
-    if (!kinds.has('contract_sign')) missing.push('盖章签字页');
+    if (!kinds.has('contract_sign')) missing.push('签字盖章页');
     if (!kinds.has('payment')) missing.push('银行汇款凭证或发票');
     if (missing.length > 0) throw invalid(`新增业绩「${name}」还缺：${missing.join('、')}`);
   }

@@ -26,9 +26,9 @@ test("SingleFile 预览按钮在无本地副本时禁用并给出提示", () => 
   assert.ok(registerSource.includes("重新上传后可预览"));
 });
 
-test("注册资金输入：数字清洗含前导零剥离 + 正数字校验", () => {
+test("注册资本输入：数字清洗含前导零剥离 + 正数字校验", () => {
   assert.ok(registerSource.includes('replace(/^0+(?=\\d)/, "")'));
-  assert.ok(registerSource.includes("注册资金须为正数字（最多两位小数）"));
+  assert.ok(registerSource.includes("注册资本须为正数字（最多两位小数）"));
 });
 
 test("身份证正反面：fileUrl=人像面 + attachments=国徽面 双必传", () => {

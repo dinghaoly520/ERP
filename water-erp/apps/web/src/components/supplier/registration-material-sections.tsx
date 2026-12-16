@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * 注册申请资料分节（2026-11-20 用户裁定：审批展示与注册填报同构——企业信息→法人信息→公司联系方式→
- * 业务标签→联系人→银行账户→资质证照→企业信用→主体业绩；材料图片直接平铺，点击放大/旋转）。
+ * 注册申请资料分节（2026-11-20 用户裁定：审批展示与注册填报同构——企业信息→法定代表人信息→公司联系方式→
+ * 业务标签→联系人→银行账户→资质证照→企业信用→项目业绩；材料图片直接平铺，点击放大/旋转）。
  * 两个消费面共用同一份：注册审批的右栏详情，以及「资料变更」审批里临时转正申请的资料查看
  * （2026-12-10 用户裁定「转为正式供应商就必须提供完整数据」——转正载荷映射成同一形状后走这里，
  * 审批人看到的与注册审批一模一样，不另写一套）。
@@ -21,8 +21,8 @@ export type SupplierWithParts = Supplier & {
 };
 
 /** 企业信用材料类型（2026-12-10 注册第 5 步「企业信用」）：这五类资质行从「资质证照」拆出到独立
- *  「企业信用」节（与「法定代表人身份证」拆出归法人信息节同款）；前三类注册必传、后两类选传 */
-const CREDIT_QUAL_TYPES = ['信用中国截图', '纳税证明', '社保缴纳证明', '失信及严重违法查询截图', '无重大违法承诺书'];
+ *  「企业信用」节（与「法定代表人身份证」拆出归法定代表人信息节同款）；前四类注册必传、声明函选传 */
+const CREDIT_QUAL_TYPES = ['信用中国查询截图', '纳税证明', '社保缴纳证明', '失信被执行人及严重违法失信查询截图', '无重大违法记录声明函'];
 
 /** 业绩证明文件的兜底标签（2026-12-09 注册业绩大改联动）：注册端三张必传页与汇款/发票带
     kind 且文件名自带页别前缀，文件名缺失时按 kind 给名；旧数据无 kind 一律「证明材料」 */
@@ -31,7 +31,7 @@ function perfFileLabel(f: { name?: string | null; kind?: string | null }): strin
   if (f.kind === 'payment') return '汇款凭证 / 发票';
   if (f.kind === 'contract_first') return '合同首页';
   if (f.kind === 'contract_toc') return '目录页';
-  if (f.kind === 'contract_sign') return '盖章签字页';
+  if (f.kind === 'contract_sign') return '签字盖章页';
   return '证明材料';
 }
 
@@ -57,7 +57,7 @@ function RCField({ k, v, full }: { k: string; v?: string | null; full?: boolean 
 /** 注册申请资料分节：w = 供应商主档 + 联系人/资质/银行账户/业绩等子表 */
 export function RegistrationMaterialSections({ w }: { w: SupplierWithParts }) {
   const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleDateString('zh-CN') : null);
-  // 身份证行拆出归「法人信息」节（注册时在法人信息区上传），企业信用材料拆出归
+  // 身份证行拆出归「法定代表人信息」节（注册时在法定代表人信息区上传），企业信用材料拆出归
   // 「企业信用」节（2026-12-10 注册第 5 步），其余资质按原序留在「资质证照」
   const quals = w.qualifications ?? [];
   const legalIdQual = quals.find(q => q.type === '法定代表人身份证');
@@ -74,29 +74,29 @@ export function RegistrationMaterialSections({ w }: { w: SupplierWithParts }) {
       <div className="rc-section-label">企业信息</div>
       <dl className="rc-field-grid">
         <RCField k="国别 / 所属行政区域" v={[w.country, w.region].filter(Boolean).join(' · ')} />
-        <RCField k="公司体制类型" v={normalizeEnterpriseType(w.enterpriseType || '')} />
-        <RCField k="所属的国民经济行业" v={w.industry} />
-        <RCField k="注册资金（万元）" v={w.registeredCapital} />
-        <RCField k="企业注册成立日期" v={fmtDate(w.establishedDate)} />
+        <RCField k="企业类型" v={normalizeEnterpriseType(w.enterpriseType || '')} />
+        <RCField k="所属行业" v={w.industry} />
+        <RCField k="注册资本（万元）" v={w.registeredCapital} />
+        <RCField k="成立日期" v={fmtDate(w.establishedDate)} />
         <RCField k="归属公司" v={w.companyName} />
         <RCField k="注册地址" v={w.registeredAddress} full />
         <RCField k="详细地址" v={w.detailedAddress} full />
-        <RCField k="主要经营业务范围" v={w.businessScope} full />
+        <RCField k="经营范围" v={w.businessScope} full />
         <RCField k="企业简介" v={w.companyProfile} full />
       </dl>
       {w.logoUrl && (
         <div className="mt-2.5">
-          <div className="mb-1 text-[10px] font-bold text-[var(--muted-foreground)]">公司标志</div>
-          <MediaThumb url={w.logoUrl} name="公司标志" caption="公司标志" />
+          <div className="mb-1 text-[10px] font-bold text-[var(--muted-foreground)]">企业标志</div>
+          <MediaThumb url={w.logoUrl} name="企业标志" caption="企业标志" />
         </div>
       )}
     </div>
 
-    {/* 法人信息（对应注册「法人信息」：身份证正反面平铺展示） */}
+    {/* 法定代表人信息（对应注册「法定代表人信息」：身份证正反面平铺展示） */}
     <div className="rc-section">
-      <div className="rc-section-label">法人信息</div>
+      <div className="rc-section-label">法定代表人信息</div>
       <dl className="rc-field-grid">
-        <RCField k="法人姓名" v={w.legalPerson} />
+        <RCField k="法定代表人" v={w.legalPerson} />
         <RCField k="身份证号" v={w.legalPersonIdCard} />
         <RCField k="联系电话" v={w.legalPersonPhone} />
       </dl>
@@ -211,7 +211,7 @@ export function RegistrationMaterialSections({ w }: { w: SupplierWithParts }) {
     {/* 企业信用（注册第 5 步，2026-12-10 新增：信用/纳税/社保材料与参保人数独立成节，结构同「资质证照」） */}
     <div className="rc-section">
       <div className="rc-section-label">企业信用
-        <span className="ml-1.5 font-normal normal-case tracking-normal">信用中国截图、纳税证明、社保缴纳证明为注册必传项</span>
+        <span className="ml-1.5 font-normal normal-case tracking-normal">信用中国查询截图、纳税证明、社保缴纳证明、失信被执行人及严重违法失信查询截图为注册必传项，无重大违法记录声明函选传</span>
       </div>
       {/* 社保参保人数随材料出在本节：注册填报时它就在企业信用这一步（审批展示与填报同构） */}
       <dl className="rc-field-grid">
@@ -239,16 +239,16 @@ export function RegistrationMaterialSections({ w }: { w: SupplierWithParts }) {
       ) : <span className="text-[10px] text-[var(--muted-foreground)]">未提交企业信用材料</span>}
     </div>
 
-    {/* 主体业绩（注册第 4 部分：证明材料平铺） */}
+    {/* 项目业绩（注册第 4 部分：证明材料平铺） */}
     <div className="rc-section">
-      <div className="rc-section-label">主体业绩</div>
+      <div className="rc-section-label">项目业绩</div>
       {perfs.length > 0 ? (
         <div className="flex flex-col gap-2">
           {perfs.map(p => (
             <div key={p.id} className="rounded-xl p-2.5" style={{ background: 'oklch(0.965 0.012 258 / 0.55)' }}>
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[10px] leading-4">
                 <span className="font-bold text-[var(--foreground)]">{p.projectName}</span>
-                {p.clientName && <span className="text-[var(--muted-foreground)]">业主：{p.clientName}</span>}
+                {p.clientName && <span className="text-[var(--muted-foreground)]">客户：{p.clientName}</span>}
                 {p.contractAmount && <span className="tabular-nums text-[var(--muted-foreground)]">合同金额 {p.contractAmount}</span>}
                 {p.signDate && <span className="font-mono tabular-nums text-[var(--muted-foreground)]">{new Date(p.signDate).toLocaleDateString('zh-CN')} 签订</span>}
               </div>
@@ -263,7 +263,7 @@ export function RegistrationMaterialSections({ w }: { w: SupplierWithParts }) {
             </div>
           ))}
         </div>
-      ) : <span className="text-[10px] text-[var(--muted-foreground)]">未登记主体业绩</span>}
+      ) : <span className="text-[10px] text-[var(--muted-foreground)]">未登记项目业绩</span>}
     </div>
   </>);
 }

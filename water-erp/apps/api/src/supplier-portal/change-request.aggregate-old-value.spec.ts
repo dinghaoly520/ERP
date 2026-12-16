@@ -49,7 +49,7 @@ describe('SupplierPortalService 资料变更·聚合字段原值快照', () => {
   it('performances：原值=当前自报业绩行快照（与客户端 newValue 同形状），新值原样落库', async () => {
     await service.createChangeRequest('sup-1', 'user-1', {
       fieldName: 'performances',
-      fieldLabel: '主体业绩',
+      fieldLabel: '项目业绩',
       newValue: JSON.stringify([
         { projectName: '存量业绩一', clientName: '甲公司', contractAmount: '100', signDate: '2026-01-05', description: '', proofFiles: [{ name: '证明.pdf', url: '/api/upload/files/p1' }] },
         // 存量行不强制补三张页，但与页面口径一致须有一份证明（2026-12-10 接口侧同尺）
@@ -59,7 +59,7 @@ describe('SupplierPortalService 资料变更·聚合字段原值快照', () => {
           proofFiles: [
             { name: '合同首页·a.pdf', url: '/api/upload/files/f1', kind: 'contract_first' },
             { name: '目录页·b.pdf', url: '/api/upload/files/f2', kind: 'contract_toc' },
-            { name: '盖章签字页·c.pdf', url: '/api/upload/files/f3', kind: 'contract_sign' },
+            { name: '签字盖章页·c.pdf', url: '/api/upload/files/f3', kind: 'contract_sign' },
             { name: '验收单.pdf', url: '/api/upload/files/x' },
             { name: '发票.pdf', url: '/api/upload/files/p', kind: 'payment' },
           ] },
@@ -76,7 +76,7 @@ describe('SupplierPortalService 资料变更·聚合字段原值快照', () => {
       { projectName: '存量业绩二', clientName: '', contractAmount: '', signDate: '', description: '说明', proofFiles: [] },
     ]);
     expect(data.newValue).toContain('合同验收');
-    expect(data.fieldLabel).toBe('主体业绩'); // 服务端词表归一（2026-12-10 起与门户「主体业绩」同叫法）
+    expect(data.fieldLabel).toBe('项目业绩'); // 服务端词表归一（2026-12-10 起与门户「项目业绩」同叫法）
   });
 
   it('bankAccounts：原值=当前账户行快照（密封 accountNo 透传不再二次密封）', async () => {

@@ -2,7 +2,7 @@
 
 /**
  * 供应商资料向导（注册与转正共用，2026-12-10）：
- * 1 身份与账号  2 企业与业务  3 联系人  4 资质与履历  5 企业信用  6 确认提交
+ * 1 身份与账号  2 企业与业务  3 联系人  4 资质与业绩  5 企业信用  6 确认提交
  *
  * mode="register"：游客正式注册（/register），六步全走。
  * mode="convert"：临时供应商转为正式（/convert，用户裁定「转为正式供应商就必须提供完整数据」）——
@@ -34,7 +34,7 @@ import { SUPPLIER_WITHDRAW_LIMIT, isPasswordAcceptable, PASSWORD_POLICY_MESSAGE 
 import { PasswordField } from "@/components/registration/password-field";
 import { RegistrationField, RegistrationSection, RegistrationShell, type RegistrationStep } from "@/components/registration/registration-shell";
 import { SpButton, SpDialog, SpSwitch } from "@/components/ui";
-import { ENTERPRISE_TYPES, INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, COMPANY_PROFILE_MIN, qualTypeSelectOptions, CREDIT_REQUIRED_QUAL_TYPES, CREDIT_OPTIONAL_QUAL_TYPES, CONVERT_PAYLOAD_VERSION } from "@/constants/supplier";
+import { ENTERPRISE_TYPES, INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, COMPANY_PROFILE_MIN, qualTypeSelectOptions, CREDIT_REQUIRED_QUAL_TYPES, CREDIT_OPTIONAL_QUAL_TYPES, CREDIT_COMMITMENT_TEXT, CONVERT_PAYLOAD_VERSION } from "@/constants/supplier";
 import { FilePreviewModal, type FilePreviewTarget } from "@/components/registration/file-preview-modal";
 import { formatCNYCaps, shiftDecimal } from "@/lib/currency-caps";
 import { sanitizePhoneInput } from "@/lib/phone-input";
@@ -58,18 +58,18 @@ const STEPS = [
   { label: "身份与账号", description: "验证登录身份" },
   { label: "企业与业务", description: "登记主体与业务方向" },
   { label: "联系人", description: "维护业务联系人" },
-  { label: "资质与履历", description: "补充账户、证照与业绩" },
+  { label: "资质与业绩", description: "补充账户、证照与业绩" },
   { label: "企业信用", description: "信用与合规材料" },
   { label: "确认提交", description: "核对资料并提交审核" },
 ] satisfies RegistrationStep[];
 
 /* 企业信用步材料说明（2026-12-10 用户裁定）：每个上传块的一行说明文案，键=CREDIT_*_QUAL_TYPES 材料名 */
 const CREDIT_QUAL_HINTS: Record<string, string> = {
-  信用中国截图: "creditchina.gov.cn 查询结果的截图",
+  信用中国查询截图: "「信用中国」网站（creditchina.gov.cn）本企业信用信息查询结果",
   纳税证明: "近一年纳税证明",
   社保缴纳证明: "社保经办机构出具的缴纳证明（与所填参保人数互为印证）",
-  失信及严重违法查询截图: "失信被执行人与政府采购严重违法失信查询结果",
-  无重大违法承诺书: "企业盖章的无重大违法记录承诺函",
+  失信被执行人及严重违法失信查询截图: "「信用中国」「中国政府采购网」查询结果：失信被执行人、重大税收违法案件当事人名单、政府采购严重违法失信行为记录名单",
+  无重大违法记录声明函: "法定代表人签字并加盖公章的声明函（选传）",
 };
 // B3-1：词表收敛至 constants/supplier 单一来源（旧本地表把「职业健康安全管理体系认证」
 // 误写为「职业健康管理体系认证」入库）；营业执照为首行 type 固定的必填资质行，下拉不重复提供
@@ -270,6 +270,8 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
      材料随资质列表落库（type=材料名，与法定代表人身份证同款轨），人数走 socialInsuranceHeadcount */
   const [creditUploads, setCreditUploads] = useState<Record<string, string>>({});
   const [headcount, setHeadcount] = useState("");
+  // 无重大违法记录声明（2026-12-11）：必须勾选才能进下一步；不进本机草稿——声明要当次亲自勾
+  const [creditDeclared, setCreditDeclared] = useState(false);
 
   const [agree, setAgree] = useState(false);
   const [creditCodeDuplicate, setCreditCodeDuplicate] = useState(false);
@@ -614,11 +616,11 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
   }
 
   async function startCorrection() {
-    if (!correction.name || !correction.creditCode) { toast.warning("请先填写完整的公司名称与统一社会信用代码"); return; }
+    if (!correction.name || !correction.creditCode) { toast.warning("请先填写完整的企业名称与统一社会信用代码"); return; }
     setCorrectionSending(true);
     try {
       const res = await authApi.requestCorrection(correction.name, correction.creditCode);
-      if (!res.maskedPhone) { toast.error("未找到待补正的申请，请核对公司名称与信用代码"); return; }
+      if (!res.maskedPhone) { toast.error("未找到待补正的申请，请核对企业名称与信用代码"); return; }
       setCorrection((c) => ({ ...c, maskedPhone: res.maskedPhone }));
       toast.success("验证码已发送至注册时验证的手机号");
       setCorrectionCooldown(60);
@@ -654,7 +656,7 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
   /* 撤回壳回填发码（2026-11-25 spec / 2026-11-30 修订）：撤销申请入口已迁至登录页进度查询；
      此处只服务已撤回壳的数据回填——供应商填注册手机号，与主联系人一致才发码 */
   async function startWithdrawCode() {
-    if (!correction.name || !correction.creditCode) { toast.warning("请先填写完整的公司名称与统一社会信用代码"); return; }
+    if (!correction.name || !correction.creditCode) { toast.warning("请先填写完整的企业名称与统一社会信用代码"); return; }
     const phone = withdrawPhone.trim();
     if (!/^1[3-9]\d{9}$/.test(phone)) { toast.warning("请输入注册时的 11 位手机号"); return; }
     if (withdrawSendInFlight.current) return;
@@ -790,22 +792,22 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
       if (!basic.country.trim()) e.country = "请输入国别";
       if (!basic.region.trim()) e.region = "请输入所属行政区域";
       if (!basic.detailedAddress.trim()) e.detailedAddress = "请输入详细地址";
-      if (!basic.enterpriseType) e.enterpriseType = "请选择公司体制类型";
+      if (!basic.enterpriseType) e.enterpriseType = "请选择企业类型";
       if (!basic.registeredAddress.trim()) e.registeredAddress = "请输入注册地址";
-      if (!basic.establishedDate) e.establishedDate = "请选择企业注册成立日期";
-      if (!basic.industry) e.industry = "请选择所属的国民经济行业";
-      if (!basic.registeredCapital.trim()) e.registeredCapital = "请输入注册资金（万元，数字）";
-      else if (!/^\d+(\.\d{1,2})?$/.test(basic.registeredCapital.trim()) || Number(basic.registeredCapital) <= 0) e.registeredCapital = "注册资金须为正数字（最多两位小数）";
+      if (!basic.establishedDate) e.establishedDate = "请选择成立日期";
+      if (!basic.industry) e.industry = "请选择所属行业";
+      if (!basic.registeredCapital.trim()) e.registeredCapital = "请输入注册资本（万元，数字）";
+      else if (!/^\d+(\.\d{1,2})?$/.test(basic.registeredCapital.trim()) || Number(basic.registeredCapital) <= 0) e.registeredCapital = "注册资本须为正数字（最多两位小数）";
       if (!basic.companyProfile.trim()) e.companyProfile = "请输入企业简介";
       else if (basic.companyProfile.trim().length < COMPANY_PROFILE_MIN) e.companyProfile = `企业简介不能少于 ${COMPANY_PROFILE_MIN} 字`;
       else if (basic.companyProfile.length > COMPANY_PROFILE_MAX) e.companyProfile = `企业简介不能超过 ${COMPANY_PROFILE_MAX} 字`;
-      if (!basic.businessScope.trim()) e.businessScope = "请输入主要经营业务范围";
-      if (!basic.legalPerson.trim()) e.legalPerson = "请输入法人姓名";
-      if (!basic.legalPersonIdCard.trim()) e.legalPersonIdCard = "请输入法人身份证号";
-      else if (!/^\d{17}[\dXx]$/.test(basic.legalPersonIdCard.trim())) e.legalPersonIdCard = "法人身份证号须为 18 位";
+      if (!basic.businessScope.trim()) e.businessScope = "请输入经营范围";
+      if (!basic.legalPerson.trim()) e.legalPerson = "请输入法定代表人姓名";
+      if (!basic.legalPersonIdCard.trim()) e.legalPersonIdCard = "请输入法定代表人身份证号";
+      else if (!/^\d{17}[\dXx]$/.test(basic.legalPersonIdCard.trim())) e.legalPersonIdCard = "法定代表人身份证号须为 18 位";
       if (!legalIdFront) e.legalIdFront = "请上传法定代表人身份证正面（人像面）";
       if (!legalIdBack) e.legalIdBack = "请上传法定代表人身份证反面（国徽面）";
-      if (basic.legalPersonPhone && !/^1[3-9]\d{9}$/.test(basic.legalPersonPhone.trim())) e.legalPersonPhone = "法人电话须为11位手机号";
+      if (basic.legalPersonPhone && !/^1[3-9]\d{9}$/.test(basic.legalPersonPhone.trim())) e.legalPersonPhone = "法定代表人联系电话须为11位手机号";
       if (basic.companyEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(basic.companyEmail.trim())) e.companyEmail = "公司邮箱格式不正确";
       const normalizedTags = [...new Set(tags.map((t) => t.trim()).filter(Boolean))];
       if (normalizedTags.length < 2) e.tags = "请至少选择 2 个业务标签";
@@ -857,24 +859,25 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
         if (!q.fileUrl) e[`qual-${i}-fileUrl`] = "请上传资质文件";
         if (q.validFrom && q.validTo && q.validFrom > q.validTo) e[`qual-${i}-validTo`] = "有效期止须晚于有效期起";
       });
-      // 2026-12-09 用户裁定：业绩大改——至少 2 项、各项信息均必填；证明材料须含合同首页/目录页/盖章签字页；银行汇款凭证或发票至少 1 份
+      // 2026-12-09 用户裁定：业绩大改——至少 2 项、各项信息均必填；证明材料须含合同首页/目录页/签字盖章页；银行汇款凭证或发票至少 1 份
       if (perfs.filter((p) => !isPerfRowEmpty(p)).length < 2) e.perfs = "请至少填写 2 项业绩";
       perfs.forEach((p, i) => {
         if (isPerfRowEmpty(p)) return; // 全空行提交时过滤
         if (!p.projectName.trim()) e[`perf-${i}-projectName`] = "请输入项目名称";
-        if (!p.clientName.trim()) e[`perf-x-${i}-client`] = "请输入业主/客户";
+        if (!p.clientName.trim()) e[`perf-x-${i}-client`] = "请输入客户名称";
         if (!p.contractAmount.trim()) e[`perf-x-${i}-amount`] = "请输入合同金额";
         if (!p.signDate) e[`perf-x-${i}-date`] = "请选择签订日期";
-        if (!p.description.trim()) e[`perf-x-${i}-desc`] = "请输入业绩描述";
+        if (!p.description.trim()) e[`perf-x-${i}-desc`] = "请输入项目描述";
         if (!p.contractFirstPage) e[`perf-${i}-contractFirst`] = "请上传合同首页";
         if (!p.contractTocPage) e[`perf-${i}-contractToc`] = "请上传合同目录页";
-        if (!p.contractSignPage) e[`perf-${i}-contractSign`] = "请上传合同盖章签字页";
+        if (!p.contractSignPage) e[`perf-${i}-contractSign`] = "请上传合同签字盖章页";
         if (p.paymentProofs.length === 0) e[`perf-${i}-paymentProofs`] = "请至少上传 1 份银行汇款凭证或发票";
       });
     }
     if (targetStep === 4) {
       // 企业信用（2026-12-10 用户裁定）：必传三样材料 + 社保参保人数必填正整数（选传两样不设闸）
       CREDIT_REQUIRED_QUAL_TYPES.forEach((t) => { if (!creditUploads[t]) e[`credit-${t}`] = `请上传${t}`; });
+      if (!creditDeclared) e.creditDeclared = "请勾选无重大违法记录声明";
       if (!headcount.trim()) e.headcount = "请填写社保参保人数";
       else if (!/^\d+$/.test(headcount.trim()) || Number(headcount) < 1) e.headcount = "社保参保人数须为正整数";
     }
@@ -920,7 +923,7 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
 
   /* 资质材料软提醒（2026-12-10 用户裁定）：供应商常只上传营业执照、其余资质不上传，
      影响数据完整性——提交时若除营业执照外没有任何资质材料，先弹确认提醒，不硬拦：
-     「仍要提交」放行继续提交流程，「去补充资质」跳回资质与履历步；关窗/遮罩视为不提交 */
+     「仍要提交」放行继续提交流程，「去补充资质」跳回资质与业绩步；关窗/遮罩视为不提交 */
   const [qualReminderOpen, setQualReminderOpen] = useState(false);
   const qualReminderResolve = useRef<((v: boolean) => void) | null>(null);
   function settleQualReminder(v: boolean) {
@@ -1338,7 +1341,7 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
       {/* 2 · 企业与业务 */}
       <div className="reg-step-pane" hidden={step !== 1}>
         <div className="reg-form">
-          {/* 退回补正 / 驳回重注册 横幅（2026-10-14）：公司名称失焦检测触发 */}
+          {/* 退回补正 / 驳回重注册 横幅（2026-10-14）：企业名称失焦检测触发 */}
           {correction.status === "RETURNED" && (
             <div className="reg-correction-banner warning" role="status">
               <strong>检测到贵司有退回补正中的注册申请</strong>
@@ -1423,9 +1426,9 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
           )}
           <RegistrationSection icon={Building2} title="企业信息" hint="请按营业执照如实填写">
                 <div className="reg-item">
-                  <label className="reg-label">公司标志</label>
+                  <label className="reg-label">企业标志</label>
                   <button type="button" className="reg-logo-drop" onClick={() => logoInputRef.current?.click()}
-                    aria-label={basic.logoUrl ? "更换公司标志" : "上传公司标志"}>
+                    aria-label={basic.logoUrl ? "更换企业标志" : "上传企业标志"}>
                     {logoPreviewUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={logoPreviewUrl} alt="公司 logo 本地预览" className="reg-logo-preview" />
@@ -1433,7 +1436,7 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                       <span className="reg-logo-ph"><ImagePlus size={22} strokeWidth={1.75} /></span>
                     )}
                     <span className="reg-logo-meta">
-                      <strong>{basic.logoUrl ? "已上传，点击更换" : "点击上传公司标志"}</strong>
+                      <strong>{basic.logoUrl ? "已上传，点击更换" : "点击上传企业标志"}</strong>
                       <span>支持 JPG / PNG，≤5MB</span>
                     </span>
                   </button>
@@ -1442,7 +1445,7 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
 
                 <div className="reg-form-grid">
                   {/* 转正模式：企业名称取自临时注册信息、只读（更名走转正后的资料变更）；退回/驳回等状态检测也不走 */}
-                  {item("name", "公司名称", isConvert ? (
+                  {item("name", "企业名称", isConvert ? (
                     <>
                       {inp(basic.name, () => {}, "营业执照上的企业全称", { disabled: true })}
                       <p className="reg-field-helper">企业名称取自临时注册信息，如需更正请在转正后通过资料变更</p>
@@ -1450,26 +1453,26 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                   ) : (
                     inp(basic.name, (s) => setBasic((b) => ({ ...b, name: s })), "营业执照上的企业全称", { onBlur: isConvert ? undefined : checkNameForCorrection })
                   ), true)}
-                  {item("creditCode", "统一社会信用代码", inp(basic.creditCode, (s) => setBasic((b) => ({ ...b, creditCode: s.toUpperCase() })), "18 位代码，注册后与公司名称均可用于登录", { maxLength: 18, onBlur: isConvert ? undefined : checkCreditCode, disabled: correction.status === "RETURNED" && !!correction.token }), true)}
+                  {item("creditCode", "统一社会信用代码", inp(basic.creditCode, (s) => setBasic((b) => ({ ...b, creditCode: s.toUpperCase() })), "18 位代码，注册后与企业名称均可用于登录", { maxLength: 18, onBlur: isConvert ? undefined : checkCreditCode, disabled: correction.status === "RETURNED" && !!correction.token }), true)}
                   {item("country", "国别", inp(basic.country, (s) => setBasic((b) => ({ ...b, country: s })), "中国"), true)}
                   {item("region", "所属行政区域", inp(basic.region, (s) => setBasic((b) => ({ ...b, region: s })), "如：四川省/成都市/双流区"), true)}
-                  {item("enterpriseType", "公司体制类型", (
+                  {item("enterpriseType", "企业类型", (
                     <RegSearchSelect value={basic.enterpriseType} onChange={(v) => setBasic((b) => ({ ...b, enterpriseType: v }))}
-                      placeholder="请选择公司体制类型" searchPlaceholder="搜索体制类型…" ariaLabel="选择公司体制类型"
+                      placeholder="请选择企业类型" searchPlaceholder="搜索体制类型…" ariaLabel="选择企业类型"
                       options={ENTERPRISE_TYPES.map((t) => ({ label: t }))} />
                   ), true)}
-                  {item("industry", "所属的国民经济行业", (
+                  {item("industry", "所属行业", (
                     <RegSearchSelect value={basic.industry} onChange={(v) => setBasic((b) => ({ ...b, industry: v }))}
                       placeholder="请选择国民经济行业大类（GB/T 4754）" searchPlaceholder="搜索行业（如：土木）…" ariaLabel="选择国民经济行业"
                       options={INDUSTRY_GROUPS.flatMap((g) => g.items.map((it) => ({ label: it, group: g.category })))} />
                   ), true)}
                   {item("registeredAddress", "注册地址", inp(basic.registeredAddress, (s) => setBasic((b) => ({ ...b, registeredAddress: s })), "营业执照登记地址"), true)}
-                  {item("establishedDate", "企业注册成立日期", (
+                  {item("establishedDate", "成立日期", (
                     <input type="date" className="reg-date" value={basic.establishedDate}
                       max={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)}
                       onChange={(e) => setBasic((b) => ({ ...b, establishedDate: e.target.value }))} />
                   ), true)}
-                  {item("registeredCapital", "注册资金（万元）", (
+                  {item("registeredCapital", "注册资本（万元）", (
                     <div>
                       <input className="reg-inp" inputMode="decimal" autoComplete="off" value={basic.registeredCapital}
                         placeholder="请输入数字，如：5000"
@@ -1493,8 +1496,8 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                   ), true)}
                 </div>
                 {item("detailedAddress", "详细地址", inp(basic.detailedAddress, (s) => setBasic((b) => ({ ...b, detailedAddress: s })), "实际办公/经营详细地址"), true)}
-                {item("businessScope", "主要经营业务范围", (
-                  <textarea className="reg-inp" rows={3} value={basic.businessScope} placeholder="请按营业执照填写主要经营业务范围" onChange={(e) => setBasic((b) => ({ ...b, businessScope: e.target.value }))} />
+                {item("businessScope", "经营范围", (
+                  <textarea className="reg-inp" rows={3} value={basic.businessScope} placeholder="请按营业执照填写经营范围" onChange={(e) => setBasic((b) => ({ ...b, businessScope: e.target.value }))} />
                 ), true)}
                 {item("companyProfile", "企业简介", (
                   <>
@@ -1506,9 +1509,9 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                 ), true)}
           </RegistrationSection>
 
-          <RegistrationSection icon={ShieldCheck} title="法人信息" hint="须与营业执照登记一致">
+          <RegistrationSection icon={ShieldCheck} title="法定代表人信息" hint="须与营业执照登记一致">
                 <div className="reg-grid-3">
-                  {item("legalPerson", "法人姓名", inp(basic.legalPerson, (s) => setBasic((b) => ({ ...b, legalPerson: s })), "法定代表人姓名"), true)}
+                  {item("legalPerson", "法定代表人", inp(basic.legalPerson, (s) => setBasic((b) => ({ ...b, legalPerson: s })), "法定代表人姓名"), true)}
                   {item("legalPersonIdCard", "身份证号", inp(basic.legalPersonIdCard, (s) => setBasic((b) => ({ ...b, legalPersonIdCard: s })), "18位身份证号", { maxLength: 18, onBlur: isConvert ? undefined : checkLegalIdCard }), true)}
                   {item("legalPersonPhone", "联系电话", inp(basic.legalPersonPhone, (s) => setBasic((b) => ({ ...b, legalPersonPhone: sanitizePhoneInput(s) })), "11位手机号"))}
                 </div>
@@ -1598,7 +1601,7 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
               </div>
             </div>
 
-            {/* 4 · 资质与履历 */}
+            {/* 4 · 资质与业绩 */}
             <div className="reg-step-pane" hidden={step !== 3}>
               <div className="reg-form reg-stage-stack">
               <section className="reg-block">
@@ -1638,10 +1641,10 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                 ))}
               </section>
 
-            {/* 资质 / 代理证书等材料（2026-09-29）：类型放开 + 每项必传文件 */}
+            {/* 资质证书等材料（2026-09-29）：类型放开 + 每项必传文件 */}
               <section className="reg-block">
                 <div className="reg-block-head">
-                  <h2 className="reg-block-title">资质 / 代理证书等材料</h2>
+                  <h2 className="reg-block-title">资质证书等材料</h2>
                   <span className="reg-hint">营业执照必填；其余材料建议尽量上传（资质证书、体系认证、代理证书等），资质越全越有利于采购匹配与审核；每项均须上传文件</span>
                   <button type="button" className="reg-btn reg-btn--ghost-sm"
                     onClick={() => setQuals((qs) => [...qs, { type: "", name: "", fileUrl: "", attachments: [], validFrom: "", validTo: "", permanent: false }])}>
@@ -1664,7 +1667,7 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                             placeholder="请选择资质类型" searchPlaceholder="搜索资质类型…" ariaLabel={`选择资质 ${i + 1} 类型`} options={qualTypeOptions} />
                         </div>
                       )}
-                      <input id={`qual-${i}-name`} className={`reg-inp reg-row-input${errCls(`qual-${i}-name`)}`} aria-label={`材料 ${i + 1} 名称`} aria-invalid={Boolean(errors[`qual-${i}-name`])} aria-describedby={errors[`qual-${i}-name`] || (i === 0 && errors.license) ? `qual-${i}-errors` : undefined} placeholder={i === 0 ? "营业执照名称（必填）" : "材料名称（如：XX品牌代理证书）"} value={q.name}
+                      <input id={`qual-${i}-name`} className={`reg-inp reg-row-input${errCls(`qual-${i}-name`)}`} aria-label={`材料 ${i + 1} 名称`} aria-invalid={Boolean(errors[`qual-${i}-name`])} aria-describedby={errors[`qual-${i}-name`] || (i === 0 && errors.license) ? `qual-${i}-errors` : undefined} placeholder={i === 0 ? "营业执照名称（必填）" : "证书名称（如：XX品牌代理证书）"} value={q.name}
                         onChange={(e) => setQuals((qs) => qs.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
                       <input type="date" className="reg-date reg-row-date" value={q.validFrom} aria-label="有效期起" onChange={(e) => setQuals((qs) => qs.map((x, j) => (j === i ? { ...x, validFrom: e.target.value } : x)))} />
                       <input id={`qual-${i}-validTo`} type="date" className={`reg-date reg-row-date${errCls(`qual-${i}-validTo`)}`} value={q.validTo} aria-label="有效期止" aria-invalid={Boolean(errors[`qual-${i}-validTo`])} aria-describedby={errors[`qual-${i}-validTo`] ? `qual-${i}-errors` : undefined} disabled={!!q.permanent} onChange={(e) => setQuals((qs) => qs.map((x, j) => (j === i ? { ...x, validTo: e.target.value } : x)))} />
@@ -1703,11 +1706,11 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                 ))}
               </section>
 
-            {/* 主体业绩（2026-12-09 用户裁定大改：至少 2 项、各项信息均必填，三张必传页 + 汇款/发票至少 1 份） */}
+            {/* 项目业绩（2026-12-09 用户裁定大改：至少 2 项、各项信息均必填，三张必传页 + 汇款/发票至少 1 份） */}
               <section className="reg-block">
                 <div className="reg-block-head">
-                  <h2 className="reg-block-title">主体业绩</h2>
-                  <span className="reg-hint">须至少填写 2 项业绩，各项信息均必填；证明材料须上传合同首页、目录页、盖章签字页，银行汇款凭证或发票至少 1 份</span>
+                  <h2 className="reg-block-title">项目业绩</h2>
+                  <span className="reg-hint">须至少填写 2 项业绩，各项信息均必填；证明材料须上传合同首页、目录页、签字盖章页，银行汇款凭证或发票至少 1 份</span>
                   <button type="button" className="reg-btn reg-btn--ghost-sm"
                     onClick={() => setPerfs((ps) => [...ps, { projectName: "", clientName: "", contractAmount: "", signDate: "", description: "", contractFirstPage: null, contractTocPage: null, contractSignPage: null, extraProofs: [], paymentProofs: [] }])}>
                     <Plus size={13} />添加业绩
@@ -1730,17 +1733,17 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                     </div>
                     <div className="reg-form-grid">
                       {item(`perf-${i}-projectName`, "项目名称", inp(p.projectName, (s) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, projectName: s } : x))), "如：XX水库泵站设备供货项目"), true)}
-                      {item(`perf-x-${i}-client`, "业主/客户", inp(p.clientName, (s) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, clientName: s } : x))), "业主/客户名称"), true)}
+                      {item(`perf-x-${i}-client`, "客户名称", inp(p.clientName, (s) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, clientName: s } : x))), "客户名称"), true)}
                       {item(`perf-x-${i}-amount`, "合同金额", inp(p.contractAmount, (s) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, contractAmount: s } : x))), "如：940 万元"), true)}
                       {item(`perf-x-${i}-date`, "签订日期", <input type="date" className="reg-inp" value={p.signDate} onChange={(e) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, signDate: e.target.value } : x)))} />, true)}
                     </div>
-                    {item(`perf-x-${i}-desc`, "业绩描述", (
+                    {item(`perf-x-${i}-desc`, "项目描述", (
                       <textarea className="reg-inp" rows={2} value={p.description} placeholder="供货范围/工程内容等"
                         onChange={(e) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)))} />
                     ), true)}
                     {/* 证明材料三张必传页（2026-12-09 用户裁定）：独立上传口，页别前缀进文件名（审核端平铺展示可辨认） */}
                     <div className={`reg-item${errors[`perf-${i}-contractFirst`] || errors[`perf-${i}-contractToc`] || errors[`perf-${i}-contractSign`] ? " has-error" : ""}`}>
-                      <label className="reg-label">证明材料（合同首页、目录页、盖章签字页均须上传） <i className="not-italic text-danger">*</i></label>
+                      <label className="reg-label">证明材料（合同首页、目录页、签字盖章页均须上传） <i className="not-italic text-danger">*</i></label>
                       <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
                         <div>
                           <p className="mb-1 text-[11px] font-semibold" style={{ color: "var(--reg-ink, #1e293b)" }}>合同首页 <i className="not-italic text-danger">*</i></p>
@@ -1763,11 +1766,11 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                           {errors[`perf-${i}-contractToc`] && <span className="reg-error-text" role="alert">{errors[`perf-${i}-contractToc`]}</span>}
                         </div>
                         <div>
-                          <p className="mb-1 text-[11px] font-semibold" style={{ color: "var(--reg-ink, #1e293b)" }}>盖章签字页 <i className="not-italic text-danger">*</i></p>
+                          <p className="mb-1 text-[11px] font-semibold" style={{ color: "var(--reg-ink, #1e293b)" }}>签字盖章页 <i className="not-italic text-danger">*</i></p>
                           <SingleFile
                             url={p.contractSignPage?.url ?? ""}
                             upload={uploadMaterial}
-                            onPicked={(a) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, contractSignPage: a ? { name: `盖章签字页·${a.originalName}`, url: a.url } : null } : x)))}
+                            onPicked={(a) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, contractSignPage: a ? { name: `签字盖章页·${a.originalName}`, url: a.url } : null } : x)))}
                             onPreview={(t) => setFilePreview(t)}
                           />
                           {errors[`perf-${i}-contractSign`] && <span className="reg-error-text" role="alert">{errors[`perf-${i}-contractSign`]}</span>}
@@ -1808,9 +1811,9 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                 材料随资质列表落库（type=材料名，与法定代表人身份证同款轨），人数走 socialInsuranceHeadcount */}
             <div className="reg-step-pane" hidden={step !== 4}>
               <div className="reg-form">
-                <RegistrationSection icon={ShieldCheck} title="企业信用" hint="三项材料与参保人数必传，另两项材料选传">
+                <RegistrationSection icon={ShieldCheck} title="企业信用" hint="四项材料、参保人数与无重大违法记录声明为必填项，声明函选传">
                   <div className={`reg-item${CREDIT_REQUIRED_QUAL_TYPES.some((t) => errors[`credit-${t}`]) ? " has-error" : ""}`}>
-                    <label className="reg-label">信用与合规材料（以下三项必传） <i className="not-italic text-danger">*</i></label>
+                    <label className="reg-label">信用与合规材料（以下四项必传） <i className="not-italic text-danger">*</i></label>
                     <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
                       {CREDIT_REQUIRED_QUAL_TYPES.map((t) => (
                         <div key={t}>
@@ -1827,8 +1830,22 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                       ))}
                     </div>
                   </div>
+                  {/* 无重大违法记录声明（2026-12-11）：不强制上传盖章件，必须勾选——同样有约束力、摩擦最小。
+                      声明全文与财库〔2016〕125 号的三个名单对齐 */}
+                  <div className={`reg-item${errors.creditDeclared ? " has-error" : ""}`}>
+                    <label className="reg-agree-check inline-flex items-start gap-2 cursor-pointer" id="register-creditDeclared">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 h-4 w-4 accent-[var(--brand)]"
+                        checked={creditDeclared}
+                        onChange={(e) => setCreditDeclared(e.target.checked)}
+                      />
+                      <span className="reg-agree-text">本单位声明：{CREDIT_COMMITMENT_TEXT}</span>
+                    </label>
+                    {errors.creditDeclared && <span className="reg-error-text" role="alert">{errors.creditDeclared}</span>}
+                  </div>
                   <div className="reg-item">
-                    <label className="reg-label">信用与合规材料（以下两项选传）</label>
+                    <label className="reg-label">信用与合规材料（以下一项选传）</label>
                     <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
                       {CREDIT_OPTIONAL_QUAL_TYPES.map((t) => (
                         <div key={t}>
@@ -1870,11 +1887,11 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                   <img src={logoPreviewUrl} alt="公司 logo 本地预览" className="reg-logo-preview reg-ov-logo" />
                 )}
                 <dl className="reg-ov-grid">
-                  <div className="reg-ov-item"><dt>公司名称</dt><dd>{basic.name || "未填写"}</dd></div>
+                  <div className="reg-ov-item"><dt>企业名称</dt><dd>{basic.name || "未填写"}</dd></div>
                   <div className="reg-ov-item"><dt>统一社会信用代码</dt><dd className="reg-mono">{basic.creditCode || "未填写"}</dd></div>
                   <div className="reg-ov-item"><dt>国别 / 行政区域</dt><dd>{basic.country || "未填写"} / {basic.region || "未填写"}</dd></div>
                   <div className="reg-ov-item"><dt>注册地址</dt><dd>{basic.registeredAddress || "未填写"}{basic.detailedAddress ? `（${basic.detailedAddress}）` : ""}</dd></div>
-                  <div className="reg-ov-item"><dt>注册资金 / 国民经济行业</dt><dd>{basic.registeredCapital ? `${basic.registeredCapital}万元` : "未填写"} / {basic.industry || "未填写"}</dd></div>
+                  <div className="reg-ov-item"><dt>注册资本 / 国民经济行业</dt><dd>{basic.registeredCapital ? `${basic.registeredCapital}万元` : "未填写"} / {basic.industry || "未填写"}</dd></div>
                   <div className="reg-ov-item"><dt>体制类型</dt><dd>{basic.enterpriseType || "未填写"}</dd></div>
                   <div className="reg-ov-item"><dt>法人</dt><dd>{basic.legalPerson || "未填写"}{basic.legalPersonPhone ? ` · ${basic.legalPersonPhone}` : ""}</dd></div>
                   <div className="reg-ov-item"><dt>公司邮箱 / 官网</dt><dd>{basic.companyEmail || "未填写"} / {basic.companyWebsite || "未填写"}</dd></div>
@@ -1888,20 +1905,20 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                 ))}
               </div>
               <div className="reg-ov-sec">
-                <h4>资质与履历 · 银行账户（{banks.length}）</h4>
+                <h4>资质与业绩 · 银行账户（{banks.length}）</h4>
                 {banks.length === 0 ? <p className="reg-ov-line">未填写</p> : banks.map((b, i) => (
                   <p key={i} className="reg-ov-line">{b.accountName} · {b.bankName}{b.bankBranch ? ` ${b.bankBranch}` : ""} · {b.accountNo}{b.isDefault ? " · 默认" : ""}</p>
                 ))}
               </div>
               <div className="reg-ov-sec">
-                <h4>资质与履历 · 资质/代理证书等材料（{quals.filter((q) => q.name.trim()).length}）</h4>
+                <h4>资质与业绩 · 资质/代理证书等材料（{quals.filter((q) => q.name.trim()).length}）</h4>
                 <p className="reg-ov-line">法定代表人身份证（正/反）{legalIdFront && legalIdBack ? " · 均已上传" : legalIdFront || legalIdBack ? " · 缺一面" : " · 未上传"}</p>
                 {quals.filter((q) => q.name.trim()).map((q, i) => (
                   <p key={i} className="reg-ov-line">{q.type} · {q.name}{q.fileUrl ? " · 已上传" : ""}{q.attachments.length ? ` · 附加 ${q.attachments.length} 份` : ""}</p>
                 ))}
               </div>
               <div className="reg-ov-sec">
-                <h4>资质与履历 · 主体业绩（{perfs.filter((p) => p.projectName.trim()).length}）</h4>
+                <h4>资质与业绩 · 项目业绩（{perfs.filter((p) => p.projectName.trim()).length}）</h4>
                 {perfs.length === 0 ? <p className="reg-ov-line">未填写</p> : perfs.filter((p) => p.projectName.trim()).map((p, i) => (
                   <p key={i} className="reg-ov-line">{p.projectName}{p.clientName ? ` · ${p.clientName}` : ""}{p.contractAmount ? ` · ${p.contractAmount}` : ""} · 证明 {[p.contractFirstPage, p.contractTocPage, p.contractSignPage].filter(Boolean).length + p.extraProofs.length} 份 · 汇款/发票 {p.paymentProofs.length} 份</p>
                 ))}
@@ -1940,7 +1957,7 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
         )}
       >
         <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">资质材料目前仅有营业执照，资质不全将影响数据完整性与后续匹配。</p>
-        <p className="mt-1 text-sm leading-relaxed text-[var(--muted-foreground)]">建议在「资质与履历」中补充：资质证书、体系认证、代理证书、检验检测报告等材料。</p>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--muted-foreground)]">建议在「资质与业绩」中补充：资质证书、体系认证、代理证书、检验检测报告等材料。</p>
       </SpDialog>
     </RegistrationShell>
   );

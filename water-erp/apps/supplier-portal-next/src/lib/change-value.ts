@@ -10,7 +10,7 @@ export function summarizeChangeValue(fieldName: string | undefined, raw: string 
       if (F === "bankAccounts") return Array.isArray(v) ? `${v.length} 个银行账户（整体更新）` : String(raw);
       if (F === "performances") {
         if (!Array.isArray(v)) return String(raw);
-        return v.length === 0 ? "清空业绩" : `${v.length} 项主体业绩（整体更新，含证明材料 ${v.reduce((n: number, x: any) => n + (Array.isArray(x.proofFiles) ? x.proofFiles.length : 0), 0)} 份）`;
+        return v.length === 0 ? "清空业绩" : `${v.length} 项项目业绩（整体更新，含证明材料 ${v.reduce((n: number, x: any) => n + (Array.isArray(x.proofFiles) ? x.proofFiles.length : 0), 0)} 份）`;
       }
       if (F === "tags") return Array.isArray(v) ? v.join("、") || "（空）" : String(raw);
       if (F === "convertToRegular") {

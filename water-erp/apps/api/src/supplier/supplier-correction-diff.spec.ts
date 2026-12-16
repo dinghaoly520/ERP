@@ -57,13 +57,13 @@ describe('getCorrectionDiff + 快照补字段（2026-11-24 spec）', () => {
     const { prisma, svc } = mkSvc({ ...SUP(), registeredCapital: '500万元' });
     const live = await (svc as any).buildApprovalSnapshot('sup-1');
     prisma.supplierApprovalRecord.findFirst.mockResolvedValue({
-      createdAt: new Date('2026-11-20T08:00:00.000Z'), reason: '请修正注册资金',
+      createdAt: new Date('2026-11-20T08:00:00.000Z'), reason: '请修正注册资本',
       snapshot: { ...live, registeredCapital: '100万元' },
     });
     const r = await svc.getCorrectionDiff('sup-1');
     expect(r.hasRound).toBe(true);
     expect(r.sections[0].items).toContainEqual(
-      { kind: 'modified', rowLabel: '注册资金', oldValue: '100万元', newValue: '500万元' });
+      { kind: 'modified', rowLabel: '注册资本', oldValue: '100万元', newValue: '500万元' });
   });
 
   it('终局态（APPROVED/REJECTED/DISABLED/BLACKLIST）→ hasRound=false', async () => {

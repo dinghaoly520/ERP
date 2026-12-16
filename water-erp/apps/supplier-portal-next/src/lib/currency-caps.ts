@@ -1,5 +1,5 @@
 /* =====================================================================
-   人民币金额大写（注册资金输入实时显示，2026-10-09）
+   人民币金额大写（注册资本输入实时显示，2026-10-09）
    --------------------------------------------------------------------
    财务口径：整数四位分级（万/亿/万亿），零的压缩与组间补零，角分精确到分。
    纯函数、零依赖，便于 node:test 单测复用。
@@ -55,7 +55,7 @@ export function integerToCaps(n: string): string {
 /** 十进制小数点右移（字符串精确运算，避开浮点误差）：shiftDecimal('5000.5', 4) → '50005000' */
 export function shiftDecimal(v: string, places: number): string {
   if (!/^\d+(\.\d+)?$/.test(v)) return '';
-  const neg = false; // 注册资金无负数
+  const neg = false; // 注册资本无负数
   const [int, dec = ''] = v.split('.');
   const digits = int + dec;
   const fracLen = dec.length;

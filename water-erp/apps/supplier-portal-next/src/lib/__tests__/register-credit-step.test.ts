@@ -1,7 +1,7 @@
 /**
- * 企业信用步（2026-12-10 用户裁定）：注册向导五步变六步——「企业信用」插在「资质与履历」
- * 之后、「确认提交」之前。必传三样材料（信用中国截图/纳税证明/社保缴纳证明）+ 社保参保
- * 人数必填正整数；两样选传（失信及严重违法查询截图/无重大违法承诺书）。材料随资质列表
+ * 企业信用步（2026-12-10 用户裁定）：注册向导五步变六步——「企业信用」插在「资质与业绩」
+ * 之后、「确认提交」之前。必传三样材料（信用中国查询截图/纳税证明/社保缴纳证明）+ 社保参保
+ * 人数必填正整数；两样选传（失信被执行人及严重违法失信查询截图/无重大违法记录声明函）。材料随资质列表
  * 落库（type=材料名，与法定代表人身份证同款轨），人数走 API 字段 socialInsuranceHeadcount。
  * 注册页带路由与接口，跑不了行为测试，照本目录其它用例的做法：读源码、按代码行断言。
  */
@@ -13,12 +13,12 @@ import { stripComments } from "./helpers/strip-comments";
 const flat = stripComments(readFileSync(new URL("../../components/registration/registration-wizard.tsx", import.meta.url), "utf8")).replace(/\s+/g, " ");
 const flatConstants = stripComments(readFileSync(new URL("../../constants/supplier.ts", import.meta.url), "utf8")).replace(/\s+/g, " ");
 
-test("STEPS 六步：「企业信用」在「资质与履历」之后、「确认提交」之前", () => {
+test("STEPS 六步：「企业信用」在「资质与业绩」之后、「确认提交」之前", () => {
   assert.ok(flat.includes('{ label: "企业信用", description: "信用与合规材料" }'), "新步骤条目");
-  const iQual = flat.indexOf('label: "资质与履历"');
+  const iQual = flat.indexOf('label: "资质与业绩"');
   const iCredit = flat.indexOf('label: "企业信用"');
   const iConfirm = flat.indexOf('label: "确认提交"');
-  assert.ok(iQual >= 0 && iCredit > iQual && iConfirm > iCredit, "顺序：资质与履历 → 企业信用 → 确认提交");
+  assert.ok(iQual >= 0 && iCredit > iQual && iConfirm > iCredit, "顺序：资质与业绩 → 企业信用 → 确认提交");
   assert.ok(flat.includes("hidden={step !== 5}"), "确认提交面板随六步改为第 6 步");
   assert.ok(flat.includes("分六步完成完整资料入库"), "页头副题按六步表述");
 });
@@ -73,14 +73,38 @@ test("确认提交总览：企业信用段（参保人数 + 五样材料上传�
   );
 });
 
-test("常量单源（constants/supplier.ts）：三必传/两选传逐字正确，页面从单源引入", () => {
+test("常量单源（constants/supplier.ts）：四必传/一选传逐字正确，页面从单源引入", () => {
   assert.ok(
-    flatConstants.includes("export const CREDIT_REQUIRED_QUAL_TYPES = ['信用中国截图', '纳税证明', '社保缴纳证明'] as const;"),
-    "必传三样",
+    flatConstants.includes("export const CREDIT_REQUIRED_QUAL_TYPES = ['信用中国查询截图', '纳税证明', '社保缴纳证明', '失信被执行人及严重违法失信查询截图'] as const;"),
+    "必传四样（2026-12-11 用户裁定：失信被执行人及严重违法失信查询截图由选传改必传）",
   );
   assert.ok(
-    flatConstants.includes("export const CREDIT_OPTIONAL_QUAL_TYPES = ['失信及严重违法查询截图', '无重大违法承诺书'] as const;"),
-    "选传两样",
+    flatConstants.includes("export const CREDIT_OPTIONAL_QUAL_TYPES = ['无重大违法记录声明函'] as const;"),
+    "选传一样（无重大违法记录声明函改为勾选声明，上传件选传）",
   );
   assert.ok(flat.includes("CREDIT_REQUIRED_QUAL_TYPES, CREDIT_OPTIONAL_QUAL_TYPES"), "注册页从 constants 引入（不自建词表）");
+});
+
+test("无重大违法记录声明：这一步必须勾选，声明全文取自常量；上传件选传", () => {
+  // 2026-12-11：承诺书不强制上传盖章件，改成勾选声明——同样有约束力、摩擦最小
+  assert.ok(flatConstants.includes("export const CREDIT_COMMITMENT_TEXT ="), "声明全文在常量单源");
+  assert.ok(
+    flatConstants.includes("参加采购活动前三年内，在经营活动中没有重大违法记录，且未被列入失信被执行人、重大税收违法案件当事人名单、政府采购严重违法失信行为记录名单"),
+    "声明内容对齐政府采购法第二十二条与财库〔2016〕125 号的三个名单",
+  );
+  assert.ok(flat.includes("const [creditDeclared, setCreditDeclared] = useState(false);"), "勾选状态");
+  assert.ok(flat.includes('if (!creditDeclared) e.creditDeclared = "请勾选无重大违法记录声明";'), "未勾选不能进下一步");
+  assert.ok(flat.includes("{CREDIT_COMMITMENT_TEXT}"), "页面展示的声明全文取自常量");
+  assert.ok(flat.includes('aria-describedby="register-creditDeclared-error"') || flat.includes('id="register-creditDeclared"'), "勾选框有可定位的 id");
+  assert.ok(flat.includes('信用与合规材料（以下四项必传）'), "必传块标题按四项表述");
+  assert.ok(flat.includes('信用与合规材料（以下一项选传）'), "选传块标题按一项表述");
+  assert.ok(flat.includes("四项材料、参保人数与无重大违法记录声明为必填项，声明函选传"), "小节提示");
+});
+
+test("材料说明：失信查询截图点明三个名单与查询网站", () => {
+  assert.ok(
+    flat.includes('失信被执行人及严重违法失信查询截图: "「信用中国」「中国政府采购网」查询结果：失信被执行人、重大税收违法案件当事人名单、政府采购严重违法失信行为记录名单",'),
+    "失信查询截图的说明",
+  );
+  assert.ok(flat.includes('信用中国查询截图: "「信用中国」网站（creditchina.gov.cn）本企业信用信息查询结果",'), "信用中国截图的说明");
 });

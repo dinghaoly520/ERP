@@ -21,7 +21,7 @@ describe('buildCorrectionDiff（补正变更清单，2026-11-24 spec）', () => 
     expect(sections).toHaveLength(1);
     expect(sections[0].key).toBe('main');
     expect(sections[0].items).toEqual([
-      { kind: 'modified', rowLabel: '注册资金', oldValue: '100万元', newValue: '500万元' },
+      { kind: 'modified', rowLabel: '注册资本', oldValue: '100万元', newValue: '500万元' },
     ]);
   });
 
@@ -49,7 +49,7 @@ describe('buildCorrectionDiff（补正变更清单，2026-11-24 spec）', () => 
     expect(qualsSec.items).toEqual([{ kind: 'modified', rowLabel: '营业执照', fieldLabel: '证照原件', fileReplaced: true }]);
   });
 
-  it('银行账户/主体业绩行修改与删除', () => {
+  it('银行账户/项目业绩行修改与删除', () => {
     const o = { ...baseSnap(),
       bankAccounts: [{ id: 'b1', accountName: '对公账户', bankName: '工商银行', bankBranch: null, accountNo: '6222************1111', isDefault: true }],
       performances: [{ id: 'p1', projectName: 'X水库维修', clientName: '某水务局', contractAmount: '300万元', signDate: '2025-01-01', description: null, proofFiles: [] }],

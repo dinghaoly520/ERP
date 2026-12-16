@@ -982,7 +982,7 @@ describe('SupplierPortalController — 供应商合同发布边界', () => {
           fulfillments: [{ id: 'legacy-internal-node', proofAssetId: 'legacy-proof' }],
         }]),
       },
-      // proofAsset 反查（2026-10-30 转主体业绩用）：脏数据带 proofAssetId → 走 fileAsset.findMany
+      // proofAsset 反查（2026-10-30 转项目业绩用）：脏数据带 proofAssetId → 走 fileAsset.findMany
       fileAsset: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const controller = Object.create(SupplierPortalController.prototype) as SupplierPortalController;

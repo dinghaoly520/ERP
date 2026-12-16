@@ -241,7 +241,7 @@ export class SupplierController {
   @ApiOperation({ summary: '退回补正：凭 token 拉取已填资料（解封回填）+ 退回原因' })
   async getCorrectionDraft(@Query('token') token?: string, @Query('name') name?: string, @Query('creditCode') creditCode?: string) {
     if (!token || !name || !creditCode) {
-      throw new BadRequestException({ error: '请提供补正 token、公司名称与统一社会信用代码', code: 'MISSING_CORRECTION_PARAMS' });
+      throw new BadRequestException({ error: '请提供补正 token、企业名称与统一社会信用代码', code: 'MISSING_CORRECTION_PARAMS' });
     }
     return this.supplierService.getCorrectionDraft(token, name, creditCode);
   }
@@ -286,7 +286,7 @@ export class SupplierController {
   @ApiOperation({ summary: '撤销申请：凭 token 拉取撤回前已填资料（解封回填）' })
   async getWithdrawDraft(@Query('token') token?: string, @Query('name') name?: string, @Query('creditCode') creditCode?: string) {
     if (!token || !name || !creditCode) {
-      throw new BadRequestException({ error: '请提供撤回 token、公司名称与统一社会信用代码', code: 'MISSING_WITHDRAW_PARAMS' });
+      throw new BadRequestException({ error: '请提供撤回 token、企业名称与统一社会信用代码', code: 'MISSING_WITHDRAW_PARAMS' });
     }
     return this.supplierService.getWithdrawDraft(token, name, creditCode);
   }

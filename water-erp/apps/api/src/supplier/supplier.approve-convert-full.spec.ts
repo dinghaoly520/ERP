@@ -163,7 +163,7 @@ describe('SupplierService.approveChange(convertToRegular)——完整载荷落�
     expect(tx.supplierChangeRecord.updateMany).not.toHaveBeenCalled();
   });
 
-  it('审批时点法人身份证号已被他司占用 → DUPLICATE_LEGAL_ID_CARD，不写任何数据', async () => {
+  it('审批时点法定代表人身份证号已被他司占用 → DUPLICATE_LEGAL_ID_CARD，不写任何数据', async () => {
     await boot(JSON.stringify(fullData()));
     tx.supplier.findFirst.mockResolvedValue({ id: 'sup-other' });
     await expect(service.approveChange('chg-1', 'reviewer-1')).rejects.toMatchObject({ response: { code: 'DUPLICATE_LEGAL_ID_CARD' } });

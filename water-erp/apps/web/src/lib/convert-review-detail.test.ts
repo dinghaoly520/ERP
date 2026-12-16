@@ -26,7 +26,7 @@ const fullPayload = {
   qualifications: [
     { type: "营业执照", name: "营业执照", fileUrl: "/api/upload/files/f-license", attachments: [] },
     { type: "法定代表人身份证", name: "张三·身份证扫描件（人像面）", fileUrl: "/api/upload/files/f-front", attachments: [{ name: "国徽面", url: "/api/upload/files/f-back" }] },
-    { type: "信用中国截图", name: "信用中国截图", fileUrl: "/api/upload/files/f-c0", attachments: [] },
+    { type: "信用中国查询截图", name: "信用中国查询截图", fileUrl: "/api/upload/files/f-c0", attachments: [] },
     { type: "资质证书", name: "水利水电工程施工总承包二级", fileUrl: "/api/upload/files/f-qual", attachments: [], validFrom: "2025-01-01", validTo: "2027-12-31" },
   ],
   bankAccounts: [{ accountName: "甲公司", bankName: "中国银行", bankBranch: "成都支行", accountNo: "6222***********0123", isDefault: true }],
@@ -49,7 +49,7 @@ test("完整载荷 → 注册审批同一展示形状（主档/联系人六项/�
   assert.equal(w.legalPersonPhone, "139****0001");
   assert.deepEqual(w.tags, ["工程施工", "勘测设计"]);
   assert.deepEqual(w.contacts, [{ id: "contact-0", name: "李四", gender: "男", phone: "138****0001", idCard: "5101**********2345", email: "l***@example.com", position: "工程部", isPrimary: true }]);
-  assert.deepEqual(w.qualifications?.map((q) => q.type), ["营业执照", "法定代表人身份证", "信用中国截图", "资质证书"]);
+  assert.deepEqual(w.qualifications?.map((q) => q.type), ["营业执照", "法定代表人身份证", "信用中国查询截图", "资质证书"]);
   assert.deepEqual(w.qualifications?.[1].attachments, [{ name: "国徽面", url: "/api/upload/files/f-back" }]);
   assert.deepEqual(w.qualifications?.[3], { ...w.qualifications?.[3], validFrom: "2025-01-01", validTo: "2027-12-31" });
   assert.equal(w.bankAccounts?.[0].accountNo, "6222***********0123");
@@ -90,7 +90,7 @@ test("分节单源：注册审批与转正资料查看共用同一组件，注�
   assert.ok(modal.includes(") : <RegistrationMaterialSections w={full as SupplierWithParts} />}"), "注册审批引用共用分节");
   assert.ok(modal.includes("import { RegistrationMaterialSections, type SupplierWithParts } from './registration-material-sections';"), "从共用文件引入");
   assert.ok(sections.includes("export function RegistrationMaterialSections({ w }: { w: SupplierWithParts })"), "分节组件导出");
-  for (const marker of ["企业信用", "主体业绩", "资质证照", "联系人", "银行账户", "法人信息"]) {
+  for (const marker of ["企业信用", "项目业绩", "资质证照", "联系人", "银行账户", "法定代表人信息"]) {
     assert.ok(sections.includes(`rc-section-label">${marker}`) || sections.includes(`>${marker}<`), `分节里有「${marker}」`);
     assert.equal(modal.split(`rc-section-label">${marker}`).length - 1, 0, `注册审批弹窗不再自带「${marker}」节的实现`);
   }

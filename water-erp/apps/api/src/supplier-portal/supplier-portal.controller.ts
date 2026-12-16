@@ -387,7 +387,7 @@ export class SupplierPortalController {
         id: true,
         contractCode: true,
         projectCode: true,
-        companyName: true, // 转主体业绩预填客户名（采购人=归属公司）
+        companyName: true, // 转项目业绩预填客户名（采购人=归属公司）
         contractType: true,
         status: true,
         amount: true,
@@ -413,7 +413,7 @@ export class SupplierPortalController {
         },
       },
     });
-    // 履约证明文件名（2026-10-30 转主体业绩用）：ContractFulfillment 无 proofAsset 关系
+    // 履约证明文件名（2026-10-30 转项目业绩用）：ContractFulfillment 无 proofAsset 关系
     // （裸 proofAssetId 列），此处批量反查补 proofAsset 元数据——业绩证明文件列表需真实文件名
     const proofIds = [...new Set(contracts.flatMap(c => c.fulfillments.map(f => f.proofAssetId).filter((v): v is string => !!v)))];
     const proofAssets = proofIds.length

@@ -1253,8 +1253,9 @@ export class SupplierPortalService {
     }
     // B4-2（2026-09-30）：注册必传材料删除保护——资质修改不走审核（即删即生效），
     // 此前营业执照/法人身份证扫描件可一键删除，且「法定代表人身份证」不在维护端词表、删后永不可补
-    // 2026-12-10 企业信用步必传材料同款保护（信用中国截图/纳税证明/社保缴纳证明）
-    if (['营业执照', '法定代表人身份证', '信用中国截图', '纳税证明', '社保缴纳证明'].includes(qualification.type)) {
+    // 2026-12-10 企业信用步必传材料同款保护（信用中国查询截图/纳税证明/社保缴纳证明；
+    // 2026-12-11 起失信被执行人及严重违法失信查询截图同样必传、同款保护）
+    if (['营业执照', '法定代表人身份证', '信用中国查询截图', '纳税证明', '社保缴纳证明', '失信被执行人及严重违法失信查询截图'].includes(qualification.type)) {
       throw new BadRequestException({
         error: `「${qualification.type}」为入驻必传材料，不可删除；如需更新请上传新件后联系管理员替换`,
         code: 'REQUIRED_QUAL_PROTECTED',
@@ -4643,11 +4644,11 @@ export class SupplierPortalService {
 
   /**
    * 注册 2.0 口径的资料完整度（满分 100）：
-   *   基本信息 45（17 项：含 logo/机构代码/国别/区域/详细地址/注册资本/行业/法人电话/邮箱/官网）
+   *   基本信息 45（17 项：含 logo/机构代码/国别/区域/详细地址/注册资本/行业/法定代表人联系电话/邮箱/官网）
    *   联系人 15（至少 1 个完整联系人 + 主要联系人 + 联系人身份证 + 性别）
    *   银行账户 10（至少 1 个户名/开户银行/账号齐全的账户）
    *   资质信息 20（营业执照 12 + 其他资质 ≥1 项 4 + 附加材料 4）
-   *   主体业绩 10（至少 1 项业绩）
+   *   项目业绩 10（至少 1 项业绩）
    */
   private calculateProfileCompleteness(supplier: any): {
     score: number;
@@ -4669,21 +4670,21 @@ export class SupplierPortalService {
     const basicTotal = 17;
     let basicFilled = 0;
     const basicItems: Array<[string, any, number]> = [
-      ['公司名称', supplier.name, 3],
+      ['企业名称', supplier.name, 3],
       ['统一社会信用代码', supplier.creditCode, 3],
       ['机构代码', supplier.organizationCode, 3],
-      ['公司体制类型', supplier.enterpriseType, 2],
-      ['法人姓名', supplier.legalPerson, 2],
-      ['法人身份证号', supplier.legalPersonIdCard, 2],
-      ['法人联系电话', supplier.legalPersonPhone, 3],
+      ['企业类型', supplier.enterpriseType, 2],
+      ['法定代表人', supplier.legalPerson, 2],
+      ['法定代表人身份证号', supplier.legalPersonIdCard, 2],
+      ['法定代表人联系电话', supplier.legalPersonPhone, 3],
       ['注册地址', supplier.registeredAddress, 2],
       ['详细地址', supplier.detailedAddress, 3],
-      ['主要经营业务范围', supplier.businessScope, 2],
-      ['公司标志', supplier.logoUrl, 3],
+      ['经营范围', supplier.businessScope, 2],
+      ['企业标志', supplier.logoUrl, 3],
       ['国别', supplier.country, 3],
       ['所属行政区域', supplier.region, 3],
-      ['注册资金', supplier.registeredCapital, 2],
-      ['所属的国民经济行业', supplier.industry, 3],
+      ['注册资本', supplier.registeredCapital, 2],
+      ['所属行业', supplier.industry, 3],
       ['公司邮箱', supplier.companyEmail, 3],
       ['公司官网地址', supplier.companyWebsite, 3],
     ];
@@ -4736,13 +4737,13 @@ export class SupplierPortalService {
     if (allHaveAttachments) qualScore += 4; else qualMissing.push('资质附加材料');
     missing.push(...qualMissing);
 
-    // 主体业绩（10 分）
+    // 项目业绩（10 分）
     let perfScore = 0;
     const perfMax = 10;
     const perfs: any[] = supplier.performances || [];
     const perfCount = perfs.length;
     const perfMissing: string[] = [];
-    if (perfCount > 0) perfScore += 10; else perfMissing.push('主体业绩');
+    if (perfCount > 0) perfScore += 10; else perfMissing.push('项目业绩');
     missing.push(...perfMissing);
 
     const score = basicScore + contactScore + bankScore + qualScore + perfScore;

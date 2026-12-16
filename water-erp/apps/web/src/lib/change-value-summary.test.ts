@@ -40,12 +40,12 @@ test('performances 既新增又移除 → 调整口径摘要；仅移除 → 移
 test('performances 存量记录无原值 → 整体更新摘要含证明材料份数', () => {
   assert.equal(
     summarizeChangeValue('performances', j([ROW_A, ROW_NEW])),
-    '2 项主体业绩（整体更新，含证明材料 3 份）',
+    '2 项项目业绩（整体更新，含证明材料 3 份）',
   );
   // 原值解析失败（脏数据）同口径回退
   assert.equal(
     summarizeChangeValue('performances', j([ROW_NEW]), 'not-json'),
-    '1 项主体业绩（整体更新，含证明材料 2 份）',
+    '1 项项目业绩（整体更新，含证明材料 2 份）',
   );
 });
 
@@ -53,7 +53,7 @@ test('performances 仅说明文字改动（指纹不变）→ 整体更新口径
   const edited = { ...ROW_A, description: '改了说明' };
   assert.equal(
     summarizeChangeValue('performances', j([edited]), j([ROW_A])),
-    '1 项主体业绩（整体更新，含证明材料 1 份）',
+    '1 项项目业绩（整体更新，含证明材料 1 份）',
   );
 });
 
