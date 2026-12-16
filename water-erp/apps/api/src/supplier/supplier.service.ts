@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, ConflictException, ForbiddenException,
 import { hashSync } from 'bcryptjs';
 import { Prisma, ExpertLevel, SupplierStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { buildSubjectCode, BID_DEADLINE_BEFORE_OPENING_MS, BID_SUBMIT_STATUS_LABEL, SUPPLIER_STATUS_LABEL } from '@water-erp/shared';
+import { buildSubjectCode, BID_DEADLINE_BEFORE_OPENING_MS, SUPPLIER_STATUS_LABEL } from '@water-erp/shared';
 import { encryptPasswordVault } from '../auth/password-vault.util';
 import { NotificationService } from '../notification/notification.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -4254,7 +4254,7 @@ export class SupplierService {
     }
 
     // #2.6 邀请与回执（InvitationRsvpLog 全轨迹：收到邀请/自答/代回应/超时弃权）
-    const rsvpStatusCn = (s: string | null) => (s === 'ACCEPTED' ? '确认参加' : s === 'DECLINED' ? '拒绝参加' : '待回执');
+    const rsvpStatusCn = (s: string | null) => (s === 'ACCEPTED' ? '确认参加' : s === 'DECLINED' ? '无法参加' : '待回执');
     for (const l of rsvpLogs) {
       const title = l.rsvp?.title || '采购邀请';
       if (l.action === 'NOTIFIED') {
@@ -4270,10 +4270,10 @@ export class SupplierService {
     }
     // #2.7 参与意向与确认未投递事故（履约黑点）
     for (const bi of bidIntents) {
-      events.push({ type: 'bid_intent', label: '确认参与', detail: `${bi.project.name}（${bi.project.projectCode}）`, at: bi.confirmedAt.toISOString() });
+      events.push({ type: 'bid_intent', label: '确认参与意向', detail: `${bi.project.name}（${bi.project.projectCode}）`, at: bi.confirmedAt.toISOString() });
     }
     for (const ns of noShows) {
-      events.push({ type: 'bid_noshow', label: '确认参与未投递', detail: `${ns.project.name}（${ns.project.projectCode}）· ${ns.track === 'INTENT' ? '拟参与' : '回执确认'}${ns.legacy ? ' · 存量标记' : ''}`, at: ns.detectedAt.toISOString() });
+      events.push({ type: 'bid_noshow', label: '确认参与未投递', detail: `${ns.project.name}（${ns.project.projectCode}）· ${ns.track === 'INTENT' ? '公开意向' : '回执确认'}${ns.legacy ? ' · 存量标记' : ''}`, at: ns.detectedAt.toISOString() });
     }
 
     // #3 绩效评价：评价表为准（带评价人）。评价记录与审计日志是两次独立写入、毫秒级时差，
@@ -4300,8 +4300,7 @@ export class SupplierService {
 
     // #4 参与项目（投标/合作）+ 获取采购文件（lastDownloadAt=最近一次，近似口径）
     for (const bs of bidSuppliers) {
-      // 出字经共享包（已提交→已投递，与工作台同词）；「待提交」不带后缀的判断仍用库里的原值
-      const statusText = bs.submitStatus !== '待提交' ? ` · ${BID_SUBMIT_STATUS_LABEL[bs.submitStatus] ?? bs.submitStatus}` : '';
+      const statusText = bs.submitStatus === '已提交' ? ' · 已投标' : bs.submitStatus !== '待提交' ? ` · ${bs.submitStatus}` : '';
       const detail = `${bs.project.name}（${bs.project.projectCode}）${statusText}`;
       events.push({ type: 'bid', label: '参与项目', detail, at: bs.createdAt.toISOString() });
       if (bs.lastDownloadAt) {
@@ -4326,7 +4325,7 @@ export class SupplierService {
           : (s.bidPrice ? openField(s.bidPrice, process.env.KMS_SECRET!) : null);
         price = formatAmountWithUnit(raw, isDualTrack ? '万元' : null);
       }
-      events.push({ type: 'bid_submitted', label: '投递', detail: `${s.project.name}（${s.project.projectCode}）${price ? ` · 报价 ${price}` : ''}`, at: at.toISOString() });
+      events.push({ type: 'bid_submitted', label: '投递标书', detail: `${s.project.name}（${s.project.projectCode}）${price ? ` · 报价 ${price}` : ''}`, at: at.toISOString() });
     }
     // #4.6 多轮报价（BidQuote 单位=元）。金额只在报价开标后出：报价提交即密封（status=sealed），
     //     主持端「公布报价」才置 opened——未公布的只记事件、不带金额（与供应商端只见已公布报价同口径）
@@ -4988,7 +4987,7 @@ export class SupplierService {
       if (configDelivered && prev?.deadline && prev.deadline.getTime() < Date.now()
           && prev.deadline.getTime() !== newDeadline.getTime()) {
         throw new ConflictException({
-          error: `投标截止时间已固化（${prev.deadline.toISOString()}），不可变更；如需调整请走再次采购开新轮`,
+          error: `截标时间已固化（${prev.deadline.toISOString()}），不可变更；如需调整请走再次采购开新轮`,
           code: 'DEADLINE_FROZEN',
         });
       }
@@ -5091,7 +5090,7 @@ export class SupplierService {
       项目编号: project.projectCode,
       采购方式: project.procurementMethod,
       招标范围与采购内容: project.scope || '（未填写）',
-      资格要求: project.qualification || '（未填写）',
+      资质要求: project.qualification || '（未填写）',
       质量要求: project.qualityRequirement || '（未填写）',
       预算: project.budget ? `¥${project.budget}` : '（未填写）',
       风险提示: project.riskNote || '（无）',
@@ -5102,7 +5101,7 @@ export class SupplierService {
       邀请通知原文: notification || '（无）',
     };
 
-    const sys = `你是采购项目说明助手。基于提供的项目数据，为供应商生成一段融合性项目概览，必须涵盖：招标范围与采购内容（综合招标范围/资格要求/质量/预算）、关键时间安排（采购文件获取窗口、开标时间）、注意事项（下载模式、风险提示、联系人）。用流畅的中文段落表达，关键时间用具体日期，不要编造数据中不存在的信息。输出纯文本，2-3 段，不要 markdown 标题或列表符号。`;
+    const sys = `你是采购项目说明助手。基于提供的项目数据，为投标供应商生成一段融合性项目概览，必须涵盖：招标范围与采购内容（综合招标范围/资质/质量/预算）、关键时间安排（采购文件获取窗口、开标时间）、注意事项（下载模式、风险提示、联系人）。用流畅的中文段落表达，关键时间用具体日期，不要编造数据中不存在的信息。输出纯文本，2-3 段，不要 markdown 标题或列表符号。`;
     let overview = '';
     try {
       overview = await this.llm.chat(sys, JSON.stringify(context, null, 2), 0.3);

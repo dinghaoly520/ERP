@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { LEVEL_LABEL, STAGE_COLOR, STAGE_LABEL } from "@water-erp/shared";
-import { BID_SUBMIT_STATUS_LABEL } from "@water-erp/shared";
 import { BottomSheet } from "./bottom-sheet";
 import { Chip } from "./chip";
 import { Skeleton } from "./skeleton";
@@ -319,7 +318,7 @@ export function SupplierDetailSheet({
                       </div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
                         <span className="text-[var(--muted-foreground)]">下载 <span className="font-semibold text-[var(--foreground)]">{b.downloadStatus || "—"}</span></span>
-                        <span className="text-[var(--muted-foreground)]">投递 <span className={`font-semibold ${b.submitStatus === "已提交" ? "text-[var(--success)]" : "text-[var(--foreground)]"}`}>{BID_SUBMIT_STATUS_LABEL[b.submitStatus] || b.submitStatus || "—"}</span></span>
+                        <span className="text-[var(--muted-foreground)]">投递 <span className={`font-semibold ${b.submitStatus === "已提交" ? "text-[var(--success)]" : "text-[var(--foreground)]"}`}>{b.submitStatus || "—"}</span></span>
                         <span className="text-[var(--muted-foreground)]">解密 <span className="font-semibold text-[var(--foreground)]">{b.decryptStatus || "—"}</span></span>
                         {r ? (
                           <>

@@ -714,11 +714,11 @@ function SupplierRepositoryPageInner() {
           footer={
             <>
               <button onClick={() => setBatchModal(null)} className="neu-btn-soft">取消</button>
-              <button onClick={handleBatch} disabled={batchLoading || !batchReason.trim()} className="neu-btn-soft is-warning">{batchLoading ? '处理中…' : '确认'}</button>
+              <button onClick={handleBatch} disabled={batchLoading || !batchReason.trim()} className="neu-btn-soft is-warning">{batchLoading ? '处理中...' : '确认'}</button>
             </>
           }
         >
-          <textarea value={batchReason} onChange={e => setBatchReason(e.target.value)} placeholder="请填写原因…" className="neu-input w-full h-24 resize-none text-sm" />
+          <textarea value={batchReason} onChange={e => setBatchReason(e.target.value)} placeholder="请填写原因..." className="neu-input w-full h-24 resize-none text-sm" />
         </Modal>
       )}
 
@@ -732,11 +732,11 @@ function SupplierRepositoryPageInner() {
           footer={
             <>
               <button onClick={() => setStatusModal(null)} className="neu-btn-soft">取消</button>
-              <button onClick={handleStatusAction} disabled={statusLoading || !statusReason.trim()} className={`neu-btn-soft ${statusModal.type === 'restore' ? 'is-success' : 'is-danger'}`}>{statusLoading ? '处理中…' : '确认'}</button>
+              <button onClick={handleStatusAction} disabled={statusLoading || !statusReason.trim()} className={`neu-btn-soft ${statusModal.type === 'restore' ? 'is-success' : 'is-danger'}`}>{statusLoading ? '处理中...' : '确认'}</button>
             </>
           }
         >
-          <textarea value={statusReason} onChange={e => setStatusReason(e.target.value)} placeholder="请填写原因…" className="neu-input w-full h-24 resize-none text-sm" />
+          <textarea value={statusReason} onChange={e => setStatusReason(e.target.value)} placeholder="请填写原因..." className="neu-input w-full h-24 resize-none text-sm" />
         </Modal>
       )}
 

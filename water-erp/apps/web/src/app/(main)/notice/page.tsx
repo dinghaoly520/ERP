@@ -654,6 +654,29 @@ function ParticipantsModal({ announcement, onClose }: { announcement: Announceme
       onClose={onClose}
       size="3xl"
       title="投标情况"
+      headerExtra={
+        // 导出数据（2026-12-16 用户裁定：仅此列表弹窗加，详情页区块不加；同日二次裁定移至标题栏右侧）：
+        // exceljs 全量导出弹窗所见内容；加载失败与导出中禁用（标题栏动作常驻，不随内容态消失）
+        <button
+          type="button"
+          className="neu-btn-xs"
+          disabled={!result || exporting}
+          onClick={async () => {
+            if (!result) return;
+            setExporting(true);
+            try {
+              const name = await exportParticipantsToExcel(result, { id: announcement.id, title: announcement.title });
+              toast.success(`已导出：${name}`);
+            } catch (err) {
+              toast.error(userFacingMessage(err, '导出失败，请重试'));
+            } finally {
+              setExporting(false);
+            }
+          }}
+        >
+          <Download size={13} /> 导出数据
+        </button>
+      }
     >
       {loading ? (
         <div className="flex flex-col items-center gap-3 py-12">
@@ -713,28 +736,6 @@ function ParticipantsModal({ announcement, onClose }: { announcement: Announceme
                 </div>
               )}
             </div>
-          </div>
-
-          {/* 导出数据（2026-12-16 用户裁定：仅此列表弹窗加，详情页区块不加）：exceljs 全量导出弹窗所见内容 */}
-          <div className="flex justify-end">
-            <button
-              type="button"
-              className="neu-btn-xs"
-              disabled={!result || exporting}
-              onClick={async () => {
-                setExporting(true);
-                try {
-                  const name = await exportParticipantsToExcel(result, { id: announcement.id, title: announcement.title });
-                  toast.success(`已导出：${name}`);
-                } catch (err) {
-                  toast.error(userFacingMessage(err, '导出失败，请重试'));
-                } finally {
-                  setExporting(false);
-                }
-              }}
-            >
-              <Download size={13} /> 导出数据
-            </button>
           </div>
 
           {/* 供应商表格 */}

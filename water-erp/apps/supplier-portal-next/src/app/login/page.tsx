@@ -22,11 +22,11 @@ import { CaLoginCard } from '@/components/ca-login-card';
  */
 const STATUS_TEXT: Record<string, string> = {
   PENDING: "待审核：您的注册申请正在审核中，请耐心等待。",
-  RETURNED: "退回补正：申请被退回，请按原因补充材料后重新提交；如需放弃本次申请，可在下方撤回后重新注册。",
+  RETURNED: "退回补正：申请被退回，请按原因补充材料后重新提交；如需放弃本次申请，可在下方撤销后重新注册。",
   APPROVED: "已通过：账号已激活，请使用注册账号登录。",
   DISABLED: "已停用：账号已被停用，如有疑问请联系采购中心。",
   BLACKLIST: "账号已列入不良供应商名单，如有异议请联系采购中心申诉。",
-  WITHDRAWN: "已撤回：本次申请已撤回，可重新注册；注册时填写公司名称可加载撤回前填写的资料。",
+  WITHDRAWN: "已撤回：本次申请已撤销，可重新注册；注册时填写公司名称可加载撤回前填写的资料。",
 };
 
 // 时间线紧凑级名（全称带括号说明太长）
@@ -452,7 +452,7 @@ function LoginForm() {
                               onClick={() => setWithdrawOpen((v) => !v)}
                             >
                               <Undo2 size={13} strokeWidth={2} aria-hidden="true" />
-                              撤回申请
+                              撤销申请
                             </button>
                             {(queryResult?.withdrawCount ?? 0) > 0 && (
                               <span className="lp-query__withdraw-count">已撤回 {queryResult?.withdrawCount}/{SUPPLIER_WITHDRAW_LIMIT}</span>
@@ -491,7 +491,7 @@ function LoginForm() {
                                         inputMode="numeric"
                                         autoComplete="one-time-code"
                                         placeholder="6 位验证码"
-                                        aria-label="撤回申请短信验证码"
+                                        aria-label="撤销申请短信验证码"
                                         disabled={withdrawBusy}
                                         onChange={(e) => setWithdrawCode(e.target.value.replace(/\D/g, ""))}
                                         onKeyDown={(e) => { if (e.key === "Enter" && withdrawCode.length === 6) void handleWithdrawConfirm(); }}

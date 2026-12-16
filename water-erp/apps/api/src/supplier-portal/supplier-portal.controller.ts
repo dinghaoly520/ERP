@@ -505,14 +505,14 @@ export class SupplierPortalController {
   // 确认参与意向（2026-11-12 履约闭环）：仅公开项目；幂等；开标前 24 小时前可取消（2026-12-11）
   // 公告带资格条件条款时，首次确认须带逐条勾选（2026-12-11）；不带 body 的旧调用照旧可用
   @Post('bid-projects/:id/confirm-intent')
-  @ApiOperation({ summary: '确认参与（公告带资格条件条款时须带逐条勾选）' })
+  @ApiOperation({ summary: '确认参与意向（公告带资格条件条款时须带逐条勾选）' })
   async confirmBidIntent(@Request() req: any, @Param('id') id: string, @Body() body: ConfirmIntentDto) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.confirmBidIntent(supplierId, id, getClientIp(req), body?.clauseAcks);
   }
 
   @Post('bid-projects/:id/cancel-intent')
-  @ApiOperation({ summary: '取消参与（开标前 24 小时前、未投递）' })
+  @ApiOperation({ summary: '取消参与意向（开标前 24 小时前、未投递标书）' })
   async cancelBidIntent(@Request() req: any, @Param('id') id: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.cancelBidIntent(supplierId, id);
@@ -533,7 +533,7 @@ export class SupplierPortalController {
   }
 
   @Get('bid-projects/:id/bid-document')
-  @ApiOperation({ summary: '采购文件信息' })
+  @ApiOperation({ summary: '招标文件信息' })
   async getBidProjectDocument(@Request() req: any, @Param('id') id: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.getBidProjectDocument(id, supplierId);
@@ -609,7 +609,7 @@ export class SupplierPortalController {
 
   // A-94：递交在草稿字段之上增加双信封 v2 信封与证书签名（服务层验签）
   @Post('bid-submissions/:projectId/submit')
-  @ApiOperation({ summary: '投递标书／响应文件' })
+  @ApiOperation({ summary: '递交投标文件' })
   async submitBid(
     @Request() req: any,
     @Param('projectId') projectId: string,
@@ -639,7 +639,7 @@ export class SupplierPortalController {
   /** dual-v3 补传锚点下发（阶段2.5 T1）——roles 明文哈希+sealedFields 自版本快照 */
   /** dual-v3 补传（阶段2.5 T2）：六闸+CAS 版本推进+解密状态重置 */
   @Post('bid-submissions/:projectId/reupload-v3')
-  @ApiOperation({ summary: '补传标书／响应文件（双信封）' })
+  @ApiOperation({ summary: '补传投标文件（dual-v3）' })
   @Roles('supplier')
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   async reuploadV3(@Param('projectId') projectId: string, @Body() body: { operationId?: string; signatureFormat?: string; signP7?: string; baseRevision?: number }, @Request() req: any) {
@@ -816,27 +816,27 @@ export class SupplierPortalController {
   // 招标文件（加密 + 受控下载）
 
   @Get('bid-documents/:announcementId')
-  @ApiOperation({ summary: '采购文件信息（加密）' })
+  @ApiOperation({ summary: '招标文件信息（加密）' })
   async getBidDocument(@Request() req: any, @Param('announcementId') announcementId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.bidDocumentService.getForSupplier(announcementId, supplierId);
   }
 
   @Post('bid-documents/:announcementId/pay')
-  @ApiOperation({ summary: '支付采购文件费用' })
+  @ApiOperation({ summary: '支付招标文件费用' })
   async payBidDocument(@Request() req: any, @Param('announcementId') announcementId: string, @Body() body: { paymentRef?: string }) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.bidDocumentService.initiatePayment(announcementId, supplierId, body.paymentRef);
   }
 
   @Get('bid-documents/:announcementId/download')
-  @ApiOperation({ summary: '下载采购文件' })
+  @ApiOperation({ summary: '下载招标文件' })
   async downloadBidDocument(@Request() req: any, @Param('announcementId') announcementId: string, @Query('password') password: string | undefined, @Res() res: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     // W9-②（A-215）：黑名单主体禁止下载招标文件
     const self = await this.prisma.supplier.findUnique({ where: { id: supplierId }, select: { status: true } });
     if (self?.status === 'BLACKLIST') {
-      throw new ForbiddenException({ error: '贵单位已被列入黑名单，无法获取采购文件', code: 'SUPPLIER_BLACKLISTED' });
+      throw new ForbiddenException({ error: '贵单位已被列入黑名单，无法获取招标文件', code: 'SUPPLIER_BLACKLISTED' });
     }
     const { buffer, fileName, mimeType } = await this.bidDocumentService.downloadForSupplier(announcementId, supplierId, password, getClientIp(req));
     res.setHeader('Content-Type', mimeType || 'application/octet-stream');
@@ -876,7 +876,7 @@ export class SupplierPortalController {
   // P2c: 多轮报价(供应商端)
 
   @Get('projects/:projectId/my-bid-supplier')
-  @ApiOperation({ summary: '我的投标信息' })
+  @ApiOperation({ summary: '我的投标供应商信息' })
   async getMyBidSupplier(@Request() req: any, @Param('projectId') projectId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     const bs = await this.prisma.bidSupplier.findFirst({

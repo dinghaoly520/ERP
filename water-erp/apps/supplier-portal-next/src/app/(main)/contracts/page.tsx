@@ -27,7 +27,7 @@ import "@/styles/pages/objections.css";
 
 /** C2/C3（GB/T 43711 7.5.4/7.6）：供应商侧——查看采购合同、登记履行节点证明材料。 */
 const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
-  approved_for_signing: { label: "内审通过·待签署", cls: "st-open" },
+  approved_for_signing: { label: "内审已通过·待签署", cls: "st-open" },
   signed: { label: "已签署", cls: "st-answered" },
   performing: { label: "履行中", cls: "st-answered" },
   accepted: { label: "已验收", cls: "st-closed" },

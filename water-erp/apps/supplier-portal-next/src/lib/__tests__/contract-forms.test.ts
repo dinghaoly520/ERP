@@ -49,5 +49,5 @@ test("supplier contract page labels approved contracts as awaiting signature", (
     "utf8",
   );
   assert.match(source, /approved_for_signing/);
-  assert.match(source, /内审通过·待签署/);
+  assert.match(source, /内审已通过·待签署/);
 });

@@ -16,7 +16,7 @@ const detailPage = stripComments(readFileSync(new URL('../../app/(main)/notice/[
 const modalStart = noticePage.indexOf('function ParticipantsModal(');
 const modalSrc = modalStart >= 0 ? noticePage.slice(modalStart) : '';
 
-test('列表弹窗：明细表上方挂「导出数据」按钮，调用 exportParticipantsToExcel，加载失败与导出中都禁用', () => {
+test('列表弹窗：标题栏右侧（headerExtra）挂「导出数据」按钮，调用 exportParticipantsToExcel，加载失败与导出中都禁用', () => {
   assert.ok(modalStart >= 0, '应存在 ParticipantsModal');
   assert.ok(
     noticePage.includes("import { exportParticipantsToExcel } from '@/lib/participants-export';"),
@@ -31,10 +31,12 @@ test('列表弹窗：明细表上方挂「导出数据」按钮，调用 exportP
   assert.ok(modalSrc.includes('await exportParticipantsToExcel(result, { id: announcement.id, title: announcement.title })'), '应 await 导出并带公告 id/标题');
   assert.ok(modalSrc.includes("userFacingMessage(err, '导出失败，请重试')"), '失败提示应经 userFacingMessage 兜底');
   assert.ok(modalSrc.includes('toast.success(`已导出：${name}`)'), '成功提示带文件名');
-  // 位置：明细表上方一行、右对齐
+  // 位置：标题栏右侧（2026-12-16 二次裁定）——经 Modal 的 headerExtra 槽位挂载（关闭按钮左侧）；
+  // 源序上先于供应商明细表（按钮在 Modal 调用的 props 里，表格在 children 里）
+  assert.ok(modalSrc.includes('headerExtra='), '按钮应经 headerExtra 挂在标题栏右侧');
   const btnAt = modalSrc.indexOf('导出数据');
   const tableAt = modalSrc.indexOf('<table');
-  assert.ok(btnAt >= 0 && tableAt >= 0 && btnAt < tableAt, '按钮应在供应商明细表上方');
+  assert.ok(btnAt >= 0 && tableAt >= 0 && btnAt < tableAt, '按钮应在供应商明细表之前（标题栏）');
   assert.ok(modalSrc.includes('className="neu-btn-xs"'), '按钮用 neu-btn-xs');
   assert.ok(/<Download size=\{\d+\} \/>/.test(modalSrc), '按钮带 Download 图标');
 });

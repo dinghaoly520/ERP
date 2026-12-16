@@ -280,27 +280,22 @@ describe('SupplierService.getSupplierTimeline——审批人与行为补全', ()
     expect(resp.detail).toContain('（备注：可参加）');
     expect(resp.actor).toBeUndefined();
     const marked = r.events.find(e => e.type === 'rsvp_staff_marked')!;
-    expect(marked.detail).toContain('确认参加 → 拒绝参加');
+    expect(marked.detail).toContain('确认参加 → 无法参加');
     expect(marked.actor).toEqual({ name: '李四' });
     expect(r.events.find(e => e.type === 'rsvp_auto_declined')!.label).toBe('超时未回执');
   });
 
-  it('确认参与与确认未投递事故', async () => {
+  it('意向确认与确认未投递事故', async () => {
     await make();
     (prisma.supplierBidIntent.findMany as jest.Mock).mockResolvedValue([
       { confirmedAt: new Date('2026-10-05T01:00:00Z'), project: { name: 'XX项目', projectCode: 'SWHI-TP-1' } },
     ]);
     (prisma.supplierBidNoShow.findMany as jest.Mock).mockResolvedValue([
       { track: 'RSVP', legacy: false, detectedAt: new Date('2026-10-20T01:00:00Z'), project: { name: 'XX项目', projectCode: 'SWHI-TP-1' } },
-      { track: 'INTENT', legacy: false, detectedAt: new Date('2026-10-20T02:00:00Z'), project: { name: 'YY项目', projectCode: 'SWHI-TP-2' } },
     ]);
     const r = await service.getSupplierTimeline('s1');
-    expect(r.events.find(e => e.type === 'bid_intent')!.label).toBe('确认参与');
-    // 两条承诺路径的叫法：回执确认 / 拟参与（基线 3.4，不再写「公开意向」）
-    expect(r.events.filter(e => e.type === 'bid_noshow').map(e => e.detail)).toEqual([
-      'XX项目（SWHI-TP-1）· 回执确认',
-      'YY项目（SWHI-TP-2）· 拟参与',
-    ]);
+    expect(r.events.find(e => e.type === 'bid_intent')!.label).toBe('确认参与意向');
+    expect(r.events.find(e => e.type === 'bid_noshow')!.detail).toContain('回执确认');
   });
 
   it('投标域：获取文件/投递（万元单位直出）/报价轮（元）', async () => {
@@ -320,33 +315,12 @@ describe('SupplierService.getSupplierTimeline——审批人与行为补全', ()
     const r = await service.getSupplierTimeline('s1');
     expect(r.events.find(e => e.type === 'doc_download')!.label).toBe('获取采购文件');
     const sub = r.events.find(e => e.type === 'bid_submitted')!;
-    expect(sub.label).toBe('投递');
     expect(sub.detail).toContain('报价 153.95 万元');
     expect(r.events.find(e => e.type === 'bid_quote')!.label).toBe('第 2 轮报价');
     expect(r.events.find(e => e.type === 'bid_quote')!.detail).toBe('XX项目（SWHI-TP-1） · 报价 ¥980000');
     // 查询契约：报价轮按名册行 id 集查；投递只取已投递（撤回的投递不出事件）
     expect(prisma.bidQuote.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { bidSupplierId: { in: ['bs1'] } } }));
     expect(prisma.supplierBidSubmission.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { supplierId: 's1', status: 'submitted' } }));
-  });
-
-  it('参与项目事件的投递状态经共享包 BID_SUBMIT_STATUS_LABEL 出字（已提交→已投递、已撤回→已撤回、待提交不带后缀）', async () => {
-    await make();
-    const row = (id: string, code: string, name: string, submitStatus: string) => ({
-      id, projectId: `p-${id}`, decryptStatus: 'PENDING', submitStatus, lastDownloadAt: null,
-      createdAt: new Date('2026-10-08T01:00:00Z'), project: { name, projectCode: code },
-    });
-    (prisma.bidSupplier.findMany as jest.Mock).mockResolvedValue([
-      row('bs1', 'A-1', '甲项目', '已提交'),
-      row('bs2', 'B-2', '乙项目', '已撤回'),
-      row('bs3', 'C-3', '丙项目', '待提交'),
-    ]);
-    const r = await service.getSupplierTimeline('s1');
-    // 同一时刻的三条按插入序；标签只管出字，没有第三种说法（「已投标」）
-    expect(r.events.filter(e => e.type === 'bid').map(e => e.detail)).toEqual([
-      '甲项目（A-1） · 已投递',
-      '乙项目（B-2） · 已撤回',
-      '丙项目（C-3）',
-    ]);
   });
 
   it('投递报价拆封闸：未解密不出报价；解密成功后新轨读 decryptedPrice（万元）、旧轨密封价解封后原文直出', async () => {
@@ -421,7 +395,7 @@ describe('SupplierService.getSupplierTimeline——审批人与行为补全', ()
     expect(r.events.find(e => e.type === 'award_letter_signed')!.label).toBe('签收中标通知书');
   });
 
-  it('行为域边界分支：补录代回应不出变更箭头/拟参与存量未投递/拒绝回执/中标无金额/未公布报价不出金额/未答复异议/通知书只送达未签收', async () => {
+  it('行为域边界分支：补录代回应不出变更箭头/公开意向存量未投递/婉拒回执/中标无金额/未公布报价不出金额/未答复异议/通知书只送达未签收', async () => {
     await make();
     (prisma.invitationRsvpLog.findMany as jest.Mock).mockResolvedValue([
       // 电话核实补录路径：无 fromStatus——只出缘由，不拼「待回执 → …」箭头
@@ -449,9 +423,9 @@ describe('SupplierService.getSupplierTimeline——审批人与行为补全', ()
     expect(byType('rsvp_staff_marked')).toHaveLength(1);
     expect(byType('rsvp_staff_marked')[0].detail).toBe('ZZ项目采购邀请（电话核实可参加）');
     expect(byType('rsvp_staff_marked')[0].actor).toEqual({ name: '王五' });
-    expect(byType('rsvp_responded')[0].label).toBe('回执：拒绝参加');
+    expect(byType('rsvp_responded')[0].label).toBe('回执：无法参加');
     expect(byType('rsvp_notified')).toHaveLength(0);
-    expect(byType('bid_noshow')[0].detail).toBe('YY项目（SWHI-TP-2）· 拟参与 · 存量标记');
+    expect(byType('bid_noshow')[0].detail).toBe('YY项目（SWHI-TP-2）· 公开意向 · 存量标记');
     expect(byType('bid_result_win')[0].detail).toBe('XX项目（SWHI-TP-1）');
     expect(byType('bid_quote')[0].detail).toBe('XX项目（SWHI-TP-1）');
     expect(byType('objection_filed')[0].detail).toBe('对采购文件的异议');

@@ -1377,7 +1377,7 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                 {correction.status === "PENDING" ? "您的申请正在审核中。" : "您的申请处于退回补正中。"}
                 不想继续本次申请？请到
                 <Link href="/login" className="mx-1 underline underline-offset-2">登录页「查询审核进度」</Link>
-                中撤回后重新填报。
+                中撤销后重新填报。
               </span>
             </div>
           )}
@@ -1918,7 +1918,7 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
 
               <div className="reg-notice">
                 <Info size={18} strokeWidth={1.7} aria-hidden="true" />
-                <span>提交注册后，平台将自动进入审核流程。审核通过后您将获得完整的使用权限。</span>
+                <span>提交注册后，系统将自动进入审核流程。审核通过后您将获得完整的使用权限。</span>
               </div>
               <RegisterAgreement value={agree} onChange={setAgree} />
             </div>
