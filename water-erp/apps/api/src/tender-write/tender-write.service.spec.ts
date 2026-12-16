@@ -1169,24 +1169,33 @@ describe('采购文件时间／地点行未填提示按方式出词', () => {
     expect(hit(neg, '开标地点')).toMatchObject({ replacementText: '', highlight: false });
   });
 
-  it('真实模板渲染：询比、竞价填值后落「开启时间：」，招标两份落「开标时间：」；地点行模板仍是「地　　点：」', async () => {
-    const filled = { projectName: 'x', responseSubmissionTime: '2026年12月20日9时30分', bidOpeningPlace: '1号开标室' } as any;
+  // 真实模板渲染按模板拆成轻用例（2026-12-16 校验修复）：一份采购文件模板 1.5～2 MB，解压 + 渲染
+  // 空载约 2 秒/份；原先一条用例连渲三份，机器负载一高就冲破 jest 默认 20 秒超时（干净检出上跑
+  // verify-ci-local 实录）。每条只渲一份，并显式给 120 秒——慢机器上稳过，不靠默认值。
+  const REAL_TEMPLATE_TIMEOUT_MS = 120_000;
+  const filled = { projectName: 'x', responseSubmissionTime: '2026年12月20日9时30分', bidOpeningPlace: '1号开标室' } as any;
+
+  it('真实模板渲染：询比填值后落「开启时间：」，地点行仍是「地　　点：」', async () => {
     const inquiryXml = await loadTemplateXml(INQUIRY_PURCHASE_TEMPLATE_FILE);
     const inquiryText = xmlText(renderTemplateXml(inquiryXml, buildInquiryPurchaseReplacementPlan(filled)));
     expect(inquiryText).toContain('开启时间：2026年12月20日9时30分。');
     expect(inquiryText).toContain('地        点：1号开标室。');
     expect(inquiryText).not.toContain('开标时间：');
+  }, REAL_TEMPLATE_TIMEOUT_MS);
 
+  it('真实模板渲染：竞价填值后落「开启时间：」，不出「开标时间：」', async () => {
     const internalXml = await loadTemplateXml(INTERNAL_BIDDING_TEMPLATE_FILE);
     const internalText = xmlText(renderTemplateXml(internalXml, buildInternalBiddingReplacementPlan(filled, { tenderType: 'INTERNAL_BIDDING' })));
     expect(internalText).toContain('开启时间：2026年12月20日9时30分。');
     expect(internalText).not.toContain('开标时间：');
+  }, REAL_TEMPLATE_TIMEOUT_MS);
 
+  it('真实模板渲染：邀请招标填值后仍「开标时间：」，不出「开启时间：」', async () => {
     const invitedXml = await loadTemplateXml(INVITED_BIDDING_TEMPLATE_FILE);
     const invitedText = xmlText(renderTemplateXml(invitedXml, buildInternalBiddingReplacementPlan(filled, { tenderType: 'INVITED_BIDDING' })));
     expect(invitedText).toContain('开标时间：2026年12月20日9时30分。');
     expect(invitedText).not.toContain('开启时间：');
-  });
+  }, REAL_TEMPLATE_TIMEOUT_MS);
 
   it('真实模板渲染：直接采购填值后落「商谈时间：」「递交和商谈地点：」，前附表两格同词', async () => {
     const directXml = await loadTemplateXml(SINGLE_SOURCE_TEMPLATE_FILE);
@@ -1201,5 +1210,5 @@ describe('采购文件时间／地点行未填提示按方式出词', () => {
     expect(directText).toContain('商谈时间2026年12月20日9时30分');
     expect(directText).not.toContain('开标时间');
     expect(directText).not.toContain('递交截止及商谈时间');
-  });
+  }, REAL_TEMPLATE_TIMEOUT_MS);
 });
