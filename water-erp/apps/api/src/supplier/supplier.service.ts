@@ -3253,8 +3253,10 @@ export class SupplierService {
     }
     // 2026-12-10 用户裁定「转为正式供应商就必须提供完整数据」：当前版本载荷在审批时点按完整口径
     // 逐项复核（不信任提交时点），通过则六步资料整体落地；存量在审的旧形状记录（无 schemaVersion，
-    // 只带旧弹窗那几项）按旧口径放行——「在审的申请不用管」，别让旧记录卡死在审批里
-    const validation = validateConvertToRegularPayload(payload, { allowLegacy: true });
+    // 只带旧弹窗那几项）按旧口径放行——「在审的申请不用管」，别让旧记录卡死在审批里。
+    // 2026-12-16 用户裁定「照旧可批」：企业简介 ≥50 下限只对裁定生效前提交的在审记录豁免——以记录的
+    // 提交时点为准；裁定日后的新记录提交与审批同尺
+    const validation = validateConvertToRegularPayload(payload, { allowLegacy: true, submittedAt: change.createdAt });
     if (!validation.legacy) {
       await this.applyConvertFullData(change, reviewerId, validation.data!);
       return this.finishConvertToRegular(change, reviewerId);

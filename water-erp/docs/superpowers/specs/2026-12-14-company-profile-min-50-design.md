@@ -13,7 +13,7 @@
 ## 落点（五处）
 
 1. **注册**：`apps/api/src/supplier/dto/register-supplier.dto.ts` 的 `companyProfile` 在既有 `@IsNotEmpty`/`@Matches(/\S/)`/`@MaxLength(1000)` 上加 **trim 后 ≥50** 的下限校验（错误文案「企业简介不能少于 50 字」）；向导（`registration-wizard.tsx` 第 2 步）校验加 `trim().length < 50` 同文案，textarea 提示/placeholder 写明「不少于 50 字」（既有 x/1000 字数计数保留）。
-2. **转正**：`apps/api/src/supplier/convert-to-regular.util.ts` 对 `companyProfile` 在 `requiredText`（非空）之外加同尺长度校验——提交与审批同一把尺自动覆盖。**在审的转正记录照旧可批**（2026-12-10 先例：校验发生在提交时）；新提交按新尺。
+2. **转正**：`apps/api/src/supplier/convert-to-regular.util.ts` 对 `companyProfile` 在 `requiredText`（非空）之外加同尺长度校验——提交与审批同一把尺自动覆盖。**在审的转正记录照旧可批**——审批对提交于 2026-12-14 裁定前的记录豁免 ≥50（`COMPANY_PROFILE_MIN_EFFECTIVE_FROM`），裁定日后的新记录提交与审批同尺（用户裁定 2026-12-16）；新提交按新尺。
 3. **补正**：`apps/api/src/supplier/dto/correction-request.dto.ts` 的 `companyProfile` 从「可选仅限 1000」改为「可选、**提供了就须 trim 后 ≥50**」。
 4. **资料变更**：两条提交路由（:3004 门户 `/supplier-portal/change-requests`、直连 `/supplier/:id/change-requests`）对企业简介**新值**卡同尺；:3004 资料变更编辑器（`profile/page.tsx` crForm）同步加前端校验与提示。
 5. **:3005 审批端**：不改——提交侧已卡住，审批读面照显原文。

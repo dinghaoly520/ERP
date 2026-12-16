@@ -18,6 +18,11 @@ import { assertContactsArrayPhonesUnique, assertContactPhonesUnique, assertPrima
 
 export const CONVERT_PAYLOAD_VERSION = 2;
 
+/** 企业简介 ≥50 字下限的生效时点（2026-12-14 用户裁定「全链同尺」，北京时间当日零点）。
+ *  转正审批对提交于该时点之前的在审记录豁免下限（2026-12-16 用户裁定「照旧可批」——待审期间不能重提、
+ *  只能驳回，不豁免就把这批记录卡死在审批里）；该时点起新提交的记录，提交与审批两时点同尺。 */
+export const COMPANY_PROFILE_MIN_EFFECTIVE_FROM = new Date('2026-12-14T00:00:00+08:00');
+
 /** 完整口径下必须随转正提交的信用材料（与注册「企业信用」步同三名） */
 export const CONVERT_REQUIRED_CREDIT_QUAL_TYPES = ['信用中国截图', '纳税证明', '社保缴纳证明'] as const;
 /** 业绩证明材料必须覆盖的用途：三张必传页 + 汇款/发票 */
@@ -82,7 +87,7 @@ function dateText(v: unknown, label: string): string {
 }
 
 /** 完整口径校验：逐项归一后返回可直接落库的数据 */
-function assertFullPayload(payload: Row): ConvertFullData {
+function assertFullPayload(payload: Row, opts?: { skipCompanyProfileMin?: boolean }): ConvertFullData {
   const data = {
     enterpriseType: requiredText(payload, 'enterpriseType', '企业类型'),
     legalPerson: requiredText(payload, 'legalPerson', '法定代表人'),
@@ -116,7 +121,8 @@ function assertFullPayload(payload: Row): ConvertFullData {
   if (data.companyEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.companyEmail)) throw incomplete('公司邮箱格式不正确');
 
   const profile = requiredText(payload, 'companyProfile', '企业简介');
-  if (profile.length < 50) throw incomplete('企业简介不能少于 50 字');
+  // ≥50 下限（2026-12-14）：审批对裁定生效前提交的在审记录豁免（见 COMPANY_PROFILE_MIN_EFFECTIVE_FROM）；>1000 恒在
+  if (!opts?.skipCompanyProfileMin && profile.length < 50) throw incomplete('企业简介不能少于 50 字');
   if (profile.length > 1000) throw incomplete('企业简介不能超过 1000 字');
   data.companyProfile = profile;
 
@@ -235,14 +241,17 @@ function assertLegacyPayload(payload: Row): void {
  * 转正载荷校验入口。
  * - schemaVersion 为当前版本：按完整口径逐项校验并归一；
  * - 否则视为旧形状：allowLegacy（审批）时按旧口径放行，不允许（提交）时拒——新提交必须是完整数据。
+ * - submittedAt（审批路径传记录的提交时点）：早于 COMPANY_PROFILE_MIN_EFFECTIVE_FROM 的在审记录豁免
+ *   企业简介 ≥50 下限；不传（提交路径）或该时点起的不豁免。
  */
 export function validateConvertToRegularPayload(
   payload: unknown,
-  opts: { allowLegacy: boolean },
+  opts: { allowLegacy: boolean; submittedAt?: Date | null },
 ): ConvertValidationResult {
   const rec = (payload && typeof payload === 'object' ? payload : {}) as Row;
   if (rec.schemaVersion === CONVERT_PAYLOAD_VERSION) {
-    return { legacy: false, data: assertFullPayload(rec) };
+    const skipCompanyProfileMin = !!opts.submittedAt && opts.submittedAt < COMPANY_PROFILE_MIN_EFFECTIVE_FROM;
+    return { legacy: false, data: assertFullPayload(rec, { skipCompanyProfileMin }) };
   }
   if (!opts.allowLegacy) {
     throw new BadRequestException({ error: '转正资料不完整：转为正式供应商须提供完整资料，请刷新页面后重新填写', code: 'INCOMPLETE_DATA' });

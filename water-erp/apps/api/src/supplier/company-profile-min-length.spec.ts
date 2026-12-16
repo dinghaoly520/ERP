@@ -105,17 +105,41 @@ describe('企业简介 ≥50 字（全链同尺，2026-12-14）', () => {
       })),
     });
 
-    it('49 字 → 抛 incomplete「企业简介不能少于 50 字」', () => {
-      let msg = '';
+    /** 错误说明（Nest BadRequestException 的 message 恒为 "Bad Request Exception"，业务文案在 response.error） */
+    const errorOf = (payload: unknown, opts: { allowLegacy: boolean; submittedAt?: Date | null }): string => {
       try {
-        validateConvertToRegularPayload({ ...fullPayload(), companyProfile: '简'.repeat(49) } as any, { allowLegacy: false });
+        validateConvertToRegularPayload(payload, opts);
+        return '';
       } catch (e: any) {
-        msg = String(e?.response?.error ?? '');
+        return String(e?.response?.error ?? '');
       }
-      expect(msg).toContain('企业简介不能少于 50 字');
+    };
+    /** 豁免口径（2026-12-16 用户裁定「照旧可批」）：审批以记录的提交时点为准——裁定生效（北京时间
+     *  2026-12-14 零点）前提交的在审记录不卡 ≥50，裁定日起的新记录提交与审批同尺；提交路径不传
+     *  submittedAt（新记录一律卡）。时刻一律带 +08:00 字面量，与运行时区无关（CI 跑在 UTC 下）。 */
+    const BEFORE = new Date('2026-12-13T23:59:59+08:00');
+    const FROM = new Date('2026-12-14T00:00:00+08:00');
+    const AFTER = new Date('2026-12-14T09:00:00+08:00');
+
+    it('49 字、不传 submittedAt（提交路径）→ 抛「企业简介不能少于 50 字」', () => {
+      expect(errorOf({ ...fullPayload(), companyProfile: '简'.repeat(49) }, { allowLegacy: false })).toContain('企业简介不能少于 50 字');
+    });
+    it('49 字、submittedAt 早于裁定生效点（裁定前提交的在审记录审批）→ 不抛（照旧可批）', () => {
+      expect(errorOf({ ...fullPayload(), companyProfile: '简'.repeat(49) }, { allowLegacy: true, submittedAt: BEFORE })).toBe('');
+    });
+    it('49 字、submittedAt 不早于裁定生效点 → 抛；恰在生效点零点亦不豁免（严格早于才免）', () => {
+      expect(errorOf({ ...fullPayload(), companyProfile: '简'.repeat(49) }, { allowLegacy: true, submittedAt: AFTER })).toContain('企业简介不能少于 50 字');
+      expect(errorOf({ ...fullPayload(), companyProfile: '简'.repeat(49) }, { allowLegacy: true, submittedAt: FROM })).toContain('企业简介不能少于 50 字');
+    });
+    it('豁免只免下限：裁定前提交的 1001 字 → 仍抛「企业简介不能超过 1000 字」（上限恒在）', () => {
+      expect(errorOf({ ...fullPayload(), companyProfile: '简'.repeat(1001) }, { allowLegacy: true, submittedAt: BEFORE })).toContain('企业简介不能超过 1000 字');
     });
     it('50 字 → 通过（企业简介不再抛 incomplete）', () => {
       expect(() => validateConvertToRegularPayload({ ...fullPayload(), companyProfile: '简'.repeat(50) } as any, { allowLegacy: false })).not.toThrow();
+    });
+    it('审批路径把记录提交时点传给校验（读源码）——不传则裁定前提交的在审记录会被新尺卡住', () => {
+      const src = stripComments(readFileSync(join(__dirname, './supplier.service.ts'), 'utf8')).replace(/\s+/g, ' ');
+      expect(src).toContain('validateConvertToRegularPayload(payload, { allowLegacy: true, submittedAt: change.createdAt })');
     });
   });
 
