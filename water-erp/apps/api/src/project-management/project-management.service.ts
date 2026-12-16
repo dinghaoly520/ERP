@@ -5573,15 +5573,16 @@ ${JSON.stringify(algorithmResult, null, 2)}
     // 投标单位格式化：用顿号分隔的单位列表
     if (project.biddingUnits) {
       const units = project.biddingUnits.split(/[、,\n]/).filter((u: string) => u.trim());
-      lines.push(`  投标单位：共 ${units.length} 家单位`);
+      // 归档 TXT 是人读的，称谓随术语基线（投标人／中标人）；解析端同时认旧键，接口键（extractedInfo）不动
+      lines.push(`  投标人：共 ${units.length} 家单位`);
       for (const unit of units) {
         lines.push(`    ${unit.trim()}`);
       }
     } else {
-      lines.push(`  投标单位：暂缺`);
+      lines.push(`  投标人：暂缺`);
     }
 
-    lines.push(`  中标单位：${project.awardedSupplier || '暂缺'}`);
+    lines.push(`  中标人：${project.awardedSupplier || '暂缺'}`);
     lines.push(`  合同金额：${contractAmountStr}`);
 
     for (let i = 0; i < stages.length; i++) {

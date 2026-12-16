@@ -6,6 +6,11 @@
  * summary/archiveHook），供 serveArchiveFile 预览与回流比对使用。
  */
 
+/** 归档 TXT 键的别名（2026-12-16 术语基线）：写入端已改叫「投标人／中标人」，存量归档 TXT 仍是「投标单位／中标单位」——
+ *  两套键都认，映射到前后端约定的接口键（extractedInfo 的键名不动）。 */
+const TXT_KEY_ALIASES: Record<string, string> = { 投标人: '投标单位', 中标人: '中标单位' };
+const normalizeKey = (raw: string): string => TXT_KEY_ALIASES[raw] ?? raw;
+
 export function parseArchiveTxt(content: string) {
   const lines = content.split('\n');
   const basicInfo: Record<string, string> = {};
@@ -65,7 +70,7 @@ export function parseArchiveTxt(content: string) {
       // Parse "  项目名称：xxx" format
       const match = trimmedLine.match(/^[　\s]*(.+?)[：:]\s*(.*)$/);
       if (match && match[2]) {
-        const key = match[1].replace(/\s/g, '');
+        const key = normalizeKey(match[1].replace(/\s/g, ''));
         const value = match[2].trim();
         // For multi-line fields like 专家信息/投标单位, skip count-only values like "共 5 位专家"
         if (['专家信息', '投标单位'].includes(key)) {
@@ -93,7 +98,7 @@ export function parseArchiveTxt(content: string) {
     if (currentSection === 'extractedInfo') {
       const match = trimmedLine.match(/^[　\s]*(.+?)[：:]\s*(.*)$/);
       if (match) {
-        const key = match[1].replace(/\s/g, '');
+        const key = normalizeKey(match[1].replace(/\s/g, ''));
         const value = match[2].trim();
         // For multi-line fields, skip count-only values
         if (['专家信息', '投标单位'].includes(key)) {
