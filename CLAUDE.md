@@ -558,6 +558,7 @@ In non-interactive environments, use `prisma migrate dev --create-only` → `pri
 4. **每完成一个小步骤即提交**，不留大跨度未提交状态；提交信息注明所属规范（如 `feat(43711):` / `feat(compliance):`）。
 5. 冲突已发生时：外科手术只摘除自己的片段（按块精确匹配），不回滚对方改动，向用户报告。
 6. **改 `schema.prisma` 后提交前必须 `cd apps/api && npx prisma validate`**——校验失败时 `prisma generate` 会静默失败、client 停在旧版，连锁一批"字段不存在"假报错（2026-08-26 实录：反向关系锚点空格不匹配的 no-op 导致）。脚本插入 schema 字段后必须 grep 验证插入成功。
+7. **临时索引摘块提交后必须让真实索引对齐新 HEAD**（`git reset -q -- <这些路径>`，或干脆把补丁 `git apply --cached` 到真实索引再不带路径提交）——否则真实索引里这些路径仍是提交前的旧 blob，git 把它们当成「已暂存的反向改动」，对方下一次不带路径的 `git commit` 就把旧 blob 写回树里，整段提交凭空消失（2026-12-16 实录：`a5cabf10a` 的 19 个文件被 `d570b9b8d` 整体回退、守卫用例被删，半天后才发现，重新落库 `d034d1d69`）。提交完当场核 `git diff --cached --stat` 为空、`git log -1 --stat` 的文件数对得上；同理，`reset --soft` 撤回自己的提交后别忘了重提（丁那批在暂存区躺了半天）。
 
 会话 B 的 C3 暂存件：`docs/superpowers/plans/2026-08-26-c3-non-tender-deal-pending.md`（含设计+测试代码，恢复时按文档落地）。
 ## 项目管理慢接口「处理中」契约（2026-11-25）
