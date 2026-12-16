@@ -73,7 +73,7 @@ export class SupplierController {
 
   @Get('admin/tags')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '管理端：业务标签列表（可按状态过滤；公司隔离，admin 可 ?companyId= 切公司）' })
+  @ApiOperation({ summary: '采购管理工作台：业务标签列表（可按状态过滤；公司隔离，admin 可 ?companyId= 切公司）' })
   async listTags(@Query('status') status?: 'PENDING' | 'APPROVED' | 'REJECTED', @Query('companyId') companyId?: string, @Request() req: any = {}) {
     return this.supplierService.listBusinessTags(status, req.user, companyId);
   }
@@ -179,7 +179,7 @@ export class SupplierController {
   @Get(':id/participation')
   @UseGuards(SupplierScopeGuard)
   @Roles('admin', 'leader', 'staff') // 参与情况（履约）：供应商库读口径，同 :id/approval-history
-  @ApiOperation({ summary: '供应商参与情况（履约闭环）：意向/回执/投递/未投递事故聚合（2026-11-12）' })
+  @ApiOperation({ summary: '供应商参与情况（履约闭环）：拟参与/回执/投递/未投递事故聚合（2026-11-12）' })
   async getParticipation(@Param('id') id: string) {
     return this.intentOversight.getParticipation(id);
   }
@@ -259,7 +259,7 @@ export class SupplierController {
   @Post('register/withdraw/request')
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  @ApiOperation({ summary: '撤销申请：凭公司名+信用代码+注册手机号核验后向该手机发验证码（不符不发码、同形响应）' })
+  @ApiOperation({ summary: '撤回申请：凭公司名+信用代码+注册手机号核验后向该手机发验证码（不符不发码、同形响应）' })
   async requestWithdraw(@Body() dto: WithdrawRequestDto, @Request() req: any) {
     return this.supplierService.requestWithdraw(dto.name, dto.creditCode, dto.phone, req.ip ?? '');
   }
@@ -267,7 +267,7 @@ export class SupplierController {
   @Post('register/withdraw/verify')
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: '撤销申请：校验验证码换发一次性撤回 token' })
+  @ApiOperation({ summary: '撤回申请：校验验证码换发一次性撤回 token' })
   async verifyWithdraw(@Body() dto: CorrectionVerifyDto) {
     return this.supplierService.verifyWithdraw(dto.name, dto.creditCode, dto.code);
   }
@@ -275,7 +275,7 @@ export class SupplierController {
   @Post('register/withdraw/submit')
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: '撤销申请：确认撤回（PENDING/RETURNED → WITHDRAWN，计数+1）' })
+  @ApiOperation({ summary: '撤回申请：确认撤回（PENDING/RETURNED → WITHDRAWN，计数+1）' })
   async submitWithdraw(@Body() dto: WithdrawSubmitDto) {
     return this.supplierService.withdrawSubmit(dto.token, dto.name, dto.creditCode);
   }
@@ -472,14 +472,14 @@ export class SupplierController {
 
   @Post('negotiation-config')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '谈判采购配置下发（时间/附件/下载方式 → Redis，供应商端读取）' })
+  @ApiOperation({ summary: '谈判采购配置下发（时间/附件/下载方式 → Redis，供应商门户读取）' })
   async sendNegotiationConfig(@Body() dto: NegotiationConfigDto) {
     return this.supplierService.sendNegotiationConfig(dto);
   }
 
   @Get('negotiation-config/:projectId')
   @Roles('supplier')
-  @ApiOperation({ summary: '供应商端读取谈判采购配置' })
+  @ApiOperation({ summary: '供应商门户读取谈判采购配置' })
   async getNegotiationConfig(@Param('projectId') projectId: string) {
     return this.supplierService.getNegotiationConfig(projectId);
   }
@@ -546,7 +546,7 @@ export class SupplierController {
 
   @Get('enterprise-type-distribution')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '企业类型分布（后端聚合，供看板；公司隔离）' })
+  @ApiOperation({ summary: '企业类型分布（系统聚合，供看板；公司隔离）' })
   async getEnterpriseTypeDistribution(@Query('companyId') companyId?: string, @Request() req: any = {}) {
     return this.supplierService.getEnterpriseTypeDistribution(req.user, companyId);
   }

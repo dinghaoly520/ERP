@@ -117,11 +117,11 @@ function ApprovalRow({ record: r, expanded, onToggle }: { record: ApprovalRecord
             {/* 代审徽标（A 方案 2026-10-08；2026-10-09 扩）：公司无在编 leader→admin 代复审、
                 无在编 staff→leader 代初审、无在编办公账号→admin 代初审 */}
             {r.stage === 'LEADER' && r.reviewer?.role === 'admin' && (
-              <span className="rounded-full bg-[color-mix(in_oklch,var(--accent)_14%,transparent)] px-1.5 py-px text-[9px] font-bold text-[var(--accent)]" title="归属公司无在编 leader，平台 admin 代复审">代复审</span>
+              <span className="rounded-full bg-[color-mix(in_oklch,var(--accent)_14%,transparent)] px-1.5 py-px text-[9px] font-bold text-[var(--accent)]" title="归属公司无在编领导，平台管理员代复审" /* copy-lint-allow: 代审徽标是两个字的紧凑标签，完整说明放悬浮提示；原行在基线，本次只改角色叫法 */>代复审</span>
             )}
             {r.stage === 'STAFF' && (r.reviewer?.role === 'leader' || r.reviewer?.role === 'admin') && (
               <span className="rounded-full bg-[color-mix(in_oklch,var(--accent)_14%,transparent)] px-1.5 py-px text-[9px] font-bold text-[var(--accent)]"
-                title={r.reviewer?.role === 'leader' ? '归属公司无在编 staff，同公司 leader 代初审' : '归属公司无在编办公账号，平台 admin 代初审'}>代初审</span>
+                title={r.reviewer?.role === 'leader' ? '归属公司无在编员工，同公司领导代初审' : '归属公司无在编办公账号，平台管理员代初审'}>代初审</span>
             )}
           </div>
           <div className="mt-0.5 text-xs text-[var(--muted-foreground)]">

@@ -50,14 +50,14 @@ const STEPS = [
   { num: 1, label: '供应商选择', desc: '选业务标签与资格条件，AI 智能推荐' },
   { num: 2, label: '审核候选', desc: '查看 AI 推荐，构建候选名单' },
   { num: 3, label: '确认通知', desc: '发送通知给候选供应商' },
-  { num: 4, label: '供应商确认', desc: '跟踪候选供应商确认参与意向' },
+  { num: 4, label: '供应商确认', desc: '跟踪候选供应商确认参加' },
 ] as const;
 const NEGOTIATION_STEPS = [
   { num: 1, label: '供应商选择', desc: '选业务标签与资格条件，AI 智能推荐' },
   { num: 2, label: '审核候选', desc: '查看 AI 推荐，构建候选名单' },
   { num: 3, label: '确认通知', desc: '发送通知给候选供应商' },
   { num: 4, label: '附件选择', desc: '上传谈判所需附件供供应商下载' },
-  { num: 5, label: '供应商确认', desc: '跟踪候选供应商确认参与意向' },
+  { num: 5, label: '供应商确认', desc: '跟踪候选供应商确认参加' },
 ] as const;
 // 直接采购（2026-11-18 用户裁定）：与标准流程一致——先选择供应商、确认通知、供应商确认，
 // 不再跳过选取直达通知步；拟定供应商自动预填候选名单（见 auto-inject），用户可增删调整
@@ -1021,7 +1021,7 @@ export function SupplierSelectionPage({
     if (project?.projectReason && !isCovered(project.projectReason)) ctx['立项事由'] = project.projectReason;
     if (project?.supplierRequirements && !isCovered(project.supplierRequirements)) ctx['供方要求'] = project.supplierRequirements;
     if (project?.projectOverview && !isCovered(project.projectOverview)) ctx['采购内容'] = project.projectOverview;
-    if (project?.biddingUnits && !isCovered(project.biddingUnits)) ctx['投标单位'] = project.biddingUnits;
+    if (project?.biddingUnits && !isCovered(project.biddingUnits)) ctx['参与的供应商'] = project.biddingUnits;
 
     // 文件分析摘要来自 docx 解析，用户需求文本中不包含 → 始终传入
     if (fileAnalysisContext) ctx['文件分析摘要'] = fileAnalysisContext;
@@ -1579,7 +1579,7 @@ export function SupplierSelectionPage({
         downloadPassword: downloadMode === 'encrypted' ? downloadPassword : undefined,
       });
       setConfigSent(true);
-      toast.success('谈判配置已下发，供应商可在供应商端查看');
+      toast.success('谈判配置已下发，供应商可在供应商门户查看');
     } catch (e: any) {
       toast.error(userFacingMessage(e, '配置下发失败'));
     }
@@ -1874,7 +1874,7 @@ export function SupplierSelectionPage({
             {contact ? ` · ${contact.name} ${contact.phone}` : ''}
             {/* 回执时间（2026-10-21 用户口径：代变更不覆盖原回执——供应商自答时刻与代变更时刻一并记录） */}
             {rsvpItem?.respondentType === 'STAFF' && rsvpItem.supplierRespondedAt
-              ? ` · 供应商自答于 ${new Date(rsvpItem.supplierRespondedAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}（原${rsvpItem.supplierStatus === 'ACCEPTED' ? '确认参加' : '无法参加'}）· 代变更于 ${rsvpItem.respondedAt ? new Date(rsvpItem.respondedAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'}`
+              ? ` · 供应商自答于 ${new Date(rsvpItem.supplierRespondedAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}（原${rsvpItem.supplierStatus === 'ACCEPTED' ? '确认参加' : '拒绝参加'}）· 代变更于 ${rsvpItem.respondedAt ? new Date(rsvpItem.respondedAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'}`
               : rsvpItem?.respondedAt ? ` · 回执于 ${new Date(rsvpItem.respondedAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}
             {/* 作答方标注：工作人员代回应 / 超时自动弃权（无标注=供应商链接自答） */}
             {rsvpItem?.respondentType === 'STAFF' && (
@@ -1983,7 +1983,7 @@ export function SupplierSelectionPage({
                   NOTIFIED: '邀请通知已发送', RESPONDED: '供应商回执', STAFF_MARKED: '工作人员代变更', AUTO_DECLINED: '超时自动弃权',
                 };
                 const actorLabel = t.actorType === 'STAFF' ? `（${t.actorName || '工作人员'}）` : '';
-                const statusCn = (s: string | null) => (s === 'ACCEPTED' ? '确认参加' : s === 'DECLINED' ? '无法参加' : '待回执');
+                const statusCn = (s: string | null) => (s === 'ACCEPTED' ? '确认参加' : s === 'DECLINED' ? '拒绝参加' : '待回执');
                 const changeLabel = t.fromStatus && t.toStatus && t.fromStatus !== t.toStatus
                   ? `：${statusCn(t.fromStatus)} → ${statusCn(t.toStatus)}`
                   : '';
@@ -2549,7 +2549,7 @@ export function SupplierSelectionPage({
                         <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]" />
                         <input value={manualSearch} onChange={e => { setManualSearch(e.target.value); if (!e.target.value.trim()) { setManualSuppliers([]); setManualTotal(0); } }}
                           onKeyDown={e => { if (e.key === 'Enter' && !(e.nativeEvent as KeyboardEvent).isComposing) handleManualSearch(); }}
-                          placeholder="搜索供应商名称、标签或经营范围..." className="workbench-input w-full !pl-9 !pr-8 text-sm" />
+                          placeholder="搜索供应商名称、标签或经营范围…" className="workbench-input w-full !pl-9 !pr-8 text-sm" />
                         {manualSearch && (
                           <button type="button" onClick={() => { setManualSearch(''); setManualSuppliers([]); setManualTotal(0); }}
                             className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--muted-foreground)]/50 transition hover:text-[var(--muted-foreground)]">
@@ -3324,7 +3324,7 @@ export function SupplierSelectionPage({
                           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]" />
                           <input value={rerunManualSearch} onChange={e => { setRerunManualSearch(e.target.value); if (!e.target.value.trim()) { setRerunManualSuppliers([]); } }}
                             onKeyDown={e => { if (e.key === 'Enter') handleRerunManualSearch(); }}
-                            placeholder="搜索供应商名称、标签或经营范围..." className="workbench-input w-full !pl-9 !pr-8 text-sm" />
+                            placeholder="搜索供应商名称、标签或经营范围…" className="workbench-input w-full !pl-9 !pr-8 text-sm" />
                           {rerunManualSearch && (
                             <button type="button" onClick={() => { setRerunManualSearch(''); setRerunManualSuppliers([]); }}
                               className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--muted-foreground)]/50 transition hover:text-[var(--muted-foreground)]">
@@ -3486,7 +3486,7 @@ export function SupplierSelectionPage({
                       <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]" />
                       <input value={rerunManualSearch} onChange={e => { setRerunManualSearch(e.target.value); if (!e.target.value.trim()) { setRerunManualSuppliers([]); } }}
                         onKeyDown={e => { if (e.key === 'Enter') handleRerunManualSearch(); }}
-                        placeholder="搜索供应商名称、标签或经营范围..." className="workbench-input w-full !pl-9 !pr-8 text-sm" />
+                        placeholder="搜索供应商名称、标签或经营范围…" className="workbench-input w-full !pl-9 !pr-8 text-sm" />
                         {rerunManualSearch && (
                           <button type="button" onClick={() => { setRerunManualSearch(''); setRerunManualSuppliers([]); }}
                             className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--muted-foreground)]/50 transition hover:text-[var(--muted-foreground)]">
@@ -4202,7 +4202,7 @@ export function SupplierSelectionPage({
               </span>
               <span className="text-[var(--muted-foreground)]">→</span>
               <span className="text-[12px] font-bold" style={{ color: proxyMark.target === 'ACCEPTED' ? 'var(--success)' : 'var(--danger)' }}>
-                {proxyMark.target === 'ACCEPTED' ? '确认参加' : '无法参加'}
+                {proxyMark.target === 'ACCEPTED' ? '确认参加' : '拒绝参加'}
               </span>
             </div>
             {proxyMark.current === 'confirmed' && proxyMark.target === 'DECLINED' && (

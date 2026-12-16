@@ -61,7 +61,7 @@ import "@/styles/pages/shared.css"; // 分段切换 .neu-segment（与「我的�
 
 /* 常量 */
 const STATUS_TEXT: Record<string, string> = {
-  PENDING: "待审核", APPROVED: "已入库", REJECTED: "不通过", RETURNED: "退回补正", DISABLED: "已停用", BLACKLIST: "黑名单",
+  PENDING: "待审核", APPROVED: "已入库", REJECTED: "审核不通过", RETURNED: "已退回补正", DISABLED: "已停用", BLACKLIST: "黑名单", WITHDRAWN: "已撤回",
 };
 const CR_FIELDS = [
   // 2026-11-10 放开：统一社会信用代码可变更（后端四闸+审批落库联动登录名，见 supplier-change-fields.ts）

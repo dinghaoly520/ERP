@@ -750,11 +750,11 @@ function RegistrationPanel({ myRole, onChanged, preselectId }: { myRole?: string
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-[11px] font-bold text-[var(--foreground)]">{meta.label}</span>
                               {rec && rec.stage === 'LEADER' && rec.reviewer?.role === 'admin' && (
-                                <span className="rounded-full bg-[color-mix(in_oklch,var(--accent)_14%,transparent)] px-1.5 py-px text-[9px] font-bold text-[var(--accent)]" title="归属公司无在编 leader，平台 admin 代复审">代复审</span>
+                                <span className="rounded-full bg-[color-mix(in_oklch,var(--accent)_14%,transparent)] px-1.5 py-px text-[9px] font-bold text-[var(--accent)]" title="归属公司无在编领导，平台管理员代复审" /* copy-lint-allow: 代审徽标是两个字的紧凑标签，完整说明放悬浮提示；原行在基线，本次只改角色叫法 */>代复审</span>
                               )}
                               {rec && rec.stage === 'STAFF' && (rec.reviewer?.role === 'leader' || rec.reviewer?.role === 'admin') && (
                                 <span className="rounded-full bg-[color-mix(in_oklch,var(--accent)_14%,transparent)] px-1.5 py-px text-[9px] font-bold text-[var(--accent)]"
-                                  title={rec.reviewer?.role === 'leader' ? '归属公司无在编 staff，同公司 leader 代初审' : '归属公司无在编办公账号，平台 admin 代初审'}>代初审</span>
+                                  title={rec.reviewer?.role === 'leader' ? '归属公司无在编员工，同公司领导代初审' : '归属公司无在编办公账号，平台管理员代初审'}>代初审</span>
                               )}
                               {current && <span className="rc-cur-badge">当前级</span>}
                               {rejectedHere && <span className="text-[9px] font-bold text-[var(--danger)]">在此级被驳回</span>}
