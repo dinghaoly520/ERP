@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FileCheck2, ShieldCheck, Undo2 } from "lucide-react";
 import { toast } from "sonner";
+import { bidDocumentLabel } from "@water-erp/shared";
 import { SpDialog, SpButton } from "./ui";
 import { cn } from "@/lib/utils";
 import {
@@ -28,6 +29,7 @@ type BidIntentDialogProps = {
   open: boolean;
   projectId: string;
   projectName?: string | null;
+  procurementMethod?: string | null;
   onClose: () => void;
   onConfirmed: (state: IntentState) => void;
 };
@@ -43,17 +45,18 @@ export function BidIntentDialog(props: BidIntentDialogProps) {
   return <BidIntentDialogSession {...props} />;
 }
 
-function BidIntentDialogSession({ projectId, projectName, onClose, onConfirmed }: BidIntentDialogProps) {
+function BidIntentDialogSession({ projectId, projectName, procurementMethod, onClose, onConfirmed }: BidIntentDialogProps) {
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState<"warn" | "clause">("warn");
   const [clauses, setClauses] = useState<QualificationClauseItem[]>([]);
   const [checkedIds, setCheckedIds] = useState<ReadonlySet<string>>(new Set());
   const [check, setCheck] = useState<QualificationClauseCheckResult | null>(null);
   const [checking, setChecking] = useState(false);
+  const bidDoc = bidDocumentLabel(procurementMethod);
 
   async function finalConfirm(acks?: ClauseAckInput[]) {
     const r = await bidApi.confirmIntent(projectId, acks);
-    toast.success("已确认参与意向");
+    toast.success("已确认参与");
     onConfirmed(r);
     onClose();
   }
@@ -108,7 +111,7 @@ function BidIntentDialogSession({ projectId, projectName, onClose, onConfirmed }
     <SpDialog
       open
       onClose={onClose}
-      title={stage === "warn" ? "确认参与意向" : "资格条件确认"}
+      title={stage === "warn" ? "确认拟参与" : "资格条件确认"}
       subtitle={projectName ?? undefined}
       icon={stage === "warn" ? FileCheck2 : ShieldCheck}
       width={stage === "warn" ? 440 : 520}
@@ -133,9 +136,9 @@ function BidIntentDialogSession({ projectId, projectName, onClose, onConfirmed }
     >
       {stage === "warn" ? (
         <>
-          <p className="sp-intent-warn">若多次确认投标意向却未参与，则可能会被移入黑名单。</p>
-          <p className="sp-intent-warn">请确认本单位的营业范围是否与该项目匹配，若涉嫌非正常参与或投递标书，将可能被移入黑名单。</p>
-          <p className="sp-intent-note">开标前 24 小时前可随时取消参与意向，此后不可取消；确认参与意向后方可投递标书。</p>
+          <p className="sp-intent-warn">若多次确认拟参与却未参与，则可能会被移入黑名单。</p>
+          <p className="sp-intent-warn">请确认本单位的营业范围是否与该项目匹配，若涉嫌非正常参与或投递{bidDoc}，将可能被移入黑名单。</p>
+          <p className="sp-intent-note">开标前 24 小时前可随时取消参与，此后不可取消；确认拟参与后方可投递{bidDoc}。</p>
         </>
       ) : (
         <BidIntentClauseStage
@@ -219,23 +222,25 @@ export function BidIntentClauseStage({ clauses, checkedIds, results, checking, d
 /** 取消参与意向弹窗（2026-12-09 允许取消、2026-12-11 窗口改为开标前 24 小时）。说清取消后的去向——
  *  截标时间前可以重新确认，已截标就不能了。成功后 toast + onCancelled（带服务端返回的意向状态）。 */
 export function BidIntentCancelDialog({
-  open, projectId, projectName, deadlinePassed, onClose, onCancelled,
+  open, projectId, projectName, procurementMethod, deadlinePassed, onClose, onCancelled,
 }: {
   open: boolean;
   projectId: string;
   projectName?: string | null;
+  procurementMethod?: string | null;
   /** 投标截止时间已过：取消后不能再重新确认（提示语随之改） */
   deadlinePassed: boolean;
   onClose: () => void;
   onCancelled: (state: BidIntentState) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const bidDoc = bidDocumentLabel(procurementMethod);
 
   async function doCancel() {
     setBusy(true);
     try {
       const r = await bidApi.cancelIntent(projectId);
-      toast.success("已取消参与意向");
+      toast.success("已取消参与");
       onCancelled(r);
       onClose();
     } catch {
@@ -249,7 +254,7 @@ export function BidIntentCancelDialog({
     <SpDialog
       open={open}
       onClose={onClose}
-      title="取消参与意向"
+      title="取消参与"
       subtitle={projectName ?? undefined}
       icon={Undo2}
       width={440}
@@ -261,7 +266,7 @@ export function BidIntentCancelDialog({
       }
     >
       <p className="sp-intent-warn">
-        取消后不能投递标书；{deadlinePassed ? "投标截止时间已过，不能再重新确认参与意向。" : "如需继续参与，请在投标截止时间前重新确认参与意向。"}
+        取消后不能投递{bidDoc}；{deadlinePassed ? "投标截止时间已过，不能再重新确认拟参与。" : "如需继续参与，请在投标截止时间前重新确认拟参与。"}
       </p>
     </SpDialog>
   );

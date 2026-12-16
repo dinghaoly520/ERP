@@ -247,12 +247,12 @@ export function CaBidReuploadCard({ projectId, recheck = 0, onReuploaded }: {
           <>
             <SpButton variant="soft" disabled={stage === 'running'} onClick={() => setOpen(false)}>取消</SpButton>
             <SpButton variant="primary" disabled={!canSubmit} loading={stage === 'running'} onClick={submit}>
-              {stage === 'running' ? (note || '补传中...') : '重封并补传'}
+              {stage === 'running' ? (note || '补传中…') : '重封并补传'}
             </SpButton>
           </>
         }
       >
-        <p className="text-sm font-medium text-[var(--fg-1)]">重新上传原始标书文件</p>
+        <p className="text-sm font-medium text-[var(--fg-1)]">重新上传原始投递文件</p>
         <p className="mt-1 text-xs text-[var(--fg-2)]">文件须与投递时一致，报价不变</p>
         {ctx?.roles.map((r) => (
           <div key={r.role} className="mt-3">

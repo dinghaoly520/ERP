@@ -5,7 +5,7 @@ import dayjs from "dayjs";
 import { toast } from "sonner";
 import { FileQuestion, RefreshCw } from "lucide-react";
 import { bidApi } from "@/lib/api/bid";
-import { CLARIFY_ASK_MIN_DAYS_BEFORE_DEADLINE } from "@water-erp/shared";
+import { CLARIFY_ASK_MIN_DAYS_BEFORE_DEADLINE, tenderDocumentLabel } from "@water-erp/shared";
 
 /**
  * W1 澄清与修改（CTS A-80~A-86，供应商侧）：
@@ -18,6 +18,7 @@ export function TenderClarificationCard({
   projectId,
   stage,
   deadline,
+  procurementMethod,
   className,
 }: {
   projectId: string;
@@ -25,9 +26,12 @@ export function TenderClarificationCard({
   stage?: string | null;
   /** 投标截止时间；缺省视为窗口未判，交由后端闸门兜底 */
   deadline?: string | Date | null;
+  /** 项目采购方式：用于切换「招标文件 / 采购文件」 */
+  procurementMethod?: string | null;
   /** 追加根容器类（如 bottom-grid 内 col-span-full 跨列） */
   className?: string;
 }) {
+  const tenderDoc = tenderDocumentLabel(procurementMethod);
   const [data, setData] = useState<Awaited<ReturnType<typeof bidApi.listTenderClarifications>> | null>(null);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
@@ -70,7 +74,7 @@ export function TenderClarificationCard({
     try {
       const r = await bidApi.downloadTenderClarificationDoc(projectId, docId);
       if (r.fileUrl) window.open(r.fileUrl, "_blank");
-      toast.success("下载成功，已递交回执");
+      toast.success("下载成功，已提交回执");
       await reload();
     } catch {
       // B4-1：失败已由全局 API 层统一 toast
@@ -83,7 +87,7 @@ export function TenderClarificationCard({
     <div className={`neu-card bottom-card${className ? ` ${className}` : ""}`}>
       <div className="bc-hd flex items-center justify-between">
         <span className="inline-flex items-center gap-1.5">
-          <FileQuestion size={14} /> 澄清与修改（就招标文件提问 / 澄清文件下载）
+          <FileQuestion size={14} /> 澄清与修改（就{tenderDoc}提问 / 澄清文件下载）
         </span>
         <button onClick={() => void reload()} className="text-[var(--muted-foreground)] hover:opacity-70" title="刷新">
           <RefreshCw size={13} />
@@ -97,7 +101,7 @@ export function TenderClarificationCard({
             onChange={(e) => setQuestion(e.target.value)}
             rows={3}
             maxLength={2000}
-            placeholder="就招标文件提出澄清问题——最迟投标截止前 10 日，须已获取招标文件"
+            placeholder={`就${tenderDoc}提出澄清问题——最迟投标截止前 10 日，须已获取${tenderDoc}`}
             className="w-full resize-none rounded-[14px] border border-[color-mix(in_oklch,var(--foreground)_10%,transparent)] bg-[var(--surface)] p-3 text-[13px] outline-none focus:border-[var(--accent)]"
           />
           <div className="flex justify-end">

@@ -9,6 +9,7 @@
  * 平台暂时收不了那句大厅多「刷新页面」一步（见 `platformNotReadyBody`）。
  */
 import dayjs from 'dayjs';
+import { bidDocumentLabel } from '@water-erp/shared';
 import { getActiveCaBinding, getSigningCertFingerprint, isSigningCertExpired } from './ca-binding';
 
 /** 就绪：投递要用的四样东西 */
@@ -49,7 +50,7 @@ export interface SubmitBlock {
 export const UKEY_PAGE_NAME = '证书与U盾';
 
 /** 「证书已过期」这句话的两半：为什么不能用、接下来怎么做。提交页和开标大厅的补传入口共用——两处说的是同一件事（2026-12-02 用户裁定） */
-const CERT_EXPIRED_WHY = '标书需要用贵司 U盾 里的证书签名，这张证书已经过了有效期';
+const CERT_EXPIRED_WHY = '投递文件需要用贵司 U盾 里的证书签名，这张证书已经过了有效期';
 const CERT_EXPIRED_FIX = `请换发新证书，再到「${UKEY_PAGE_NAME}」页重新绑定`;
 
 /**
@@ -65,12 +66,12 @@ const platformNotReadyBody = (verb: string, afterRecovery = '') => `请联系平
 
 export const SUBMIT_BLOCK_COPY: Record<SubmitBlockKind, SubmitBlock> = {
   'need-bind': {
-    title: '尚未绑定 CA 证书，暂时无法提交标书',
-    body: `标书需要用贵司 U盾 里的证书加密、签名，请先到「${UKEY_PAGE_NAME}」页把证书绑定到贵司账号，再回到本页投递；在此之前可以先填写内容并保存草稿。`,
+    title: '尚未绑定 CA 证书，暂时无法投递',
+    body: `投递文件需要用贵司 U盾 里的证书加密、签名，请先到「${UKEY_PAGE_NAME}」页把证书绑定到贵司账号，再回到本页投递；在此之前可以先填写内容并保存草稿。`,
     goToUkey: '前往绑定',
   },
   'cert-expired': {
-    title: '绑定的证书已过期，暂时无法提交标书',
+    title: '绑定的证书已过期，暂时无法投递',
     body: `${CERT_EXPIRED_WHY}。${CERT_EXPIRED_FIX}；在此之前可以先填写内容并保存草稿。`,
     // 人已经绑过：按钮不能还叫「前往绑定」
     goToUkey: '前往重新绑定',
@@ -81,7 +82,7 @@ export const SUBMIT_BLOCK_COPY: Record<SubmitBlockKind, SubmitBlock> = {
     title: '供应商身份信息加载失败，请刷新重试',
   },
   'platform-not-ready': {
-    title: '平台暂时无法接收标书',
+    title: '平台暂时无法接收投递文件',
     body: platformNotReadyBody('投递'),
   },
   'load-failed': {
@@ -130,17 +131,17 @@ export function submitBlockFor(readiness: SubmitReadiness): SubmitBlock | null {
  * 大厅页没有表单可填，所以不带「可以先填写内容并保存草稿」那半句。
  */
 export const REUPLOAD_CERT_EXPIRED_COPY: SubmitBlock = {
-  title: '绑定的证书已过期，暂时无法补传标书',
+  title: '绑定的证书已过期，暂时无法补传',
   body: `${CERT_EXPIRED_WHY}。${CERT_EXPIRED_FIX}。`,
   goToUkey: '前往重新绑定',
 };
 
 /**
- * 平台暂时收不了标书：证书有效而平台没有在用的加密证书。这里没有证书的事可做，所以没有去证书页的按钮。
- * 标题与提交页同一句（只把「标书」换成「补传的标书」）；正文是同一句话，只多「刷新页面」这一步——两处的写法见 `platformNotReadyBody`。
+ * 平台暂时收不了投递文件：证书有效而平台没有在用的加密证书。这里没有证书的事可做，所以没有去证书页的按钮。
+ * 标题与提交页同一句（只把「投递文件」换成「补传的投递文件」）；正文是同一句话，只多「刷新页面」这一步——两处的写法见 `platformNotReadyBody`。
  */
 export const REUPLOAD_PLATFORM_NOT_READY_COPY: SubmitBlock = {
-  title: '平台暂时无法接收补传的标书',
+  title: '平台暂时无法接收补传的投递文件',
   body: platformNotReadyBody('补传', '刷新页面'),
 };
 
@@ -181,10 +182,12 @@ export function reuploadBlockFor(readiness: SubmitReadiness): SubmitBlock | null
  * 时间格式与同页上方「投标截止：…」提醒一致（浏览器本地时区）。
  */
 export function cannotSubmitTitle(project: unknown, nowMs: number): string {
-  const deadlineRaw = (project as { deadline?: unknown } | null | undefined)?.deadline;
+  const proj = project as { deadline?: unknown; procurementMethod?: string | null } | null | undefined;
+  const doc = bidDocumentLabel(proj?.procurementMethod);
+  const deadlineRaw = proj?.deadline;
   const deadline = typeof deadlineRaw === 'string' ? new Date(deadlineRaw).getTime() : Number.NaN;
   if (!Number.isNaN(deadline) && deadline <= nowMs) {
-    return `投标截止时间已过（${dayjs(deadline).format('YYYY年MM月DD日 HH:mm')}），不能再提交标书`;
+    return `投标截止时间已过（${dayjs(deadline).format('YYYY年MM月DD日 HH:mm')}），不能再投递${doc}`;
   }
-  return '该项目当前不在投标阶段，不能提交标书';
+  return `该项目当前不在投标阶段，不能投递${doc}`;
 }

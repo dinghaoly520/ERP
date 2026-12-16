@@ -21,15 +21,13 @@ import { assertSecureContext, buildDecryptProofCanonical, pickShieldByFingerprin
 import { getDefaultCryptoEngine } from '@/utils/crypto-engine';
 import { canonicalJson, computeV3FieldsCommit, sm4Decrypt } from '@water-erp/ukey';
 import type { V3Fields, V3Role } from '@water-erp/ukey';
+import { bidDocumentLabel } from '@water-erp/shared';
 import { SpButton, SpDialog } from '@/components/ui';
 
 interface PkgFile { role: V3Role; innerAsset: string; downloadUrl: string; innerSha256: string; innerBytes: number; kself: { format: string; recipientCertFingerprint: string; value: string } }
 
 const hexToBytes = (h: string): Uint8Array =>
   Uint8Array.from((h.match(/.{2}/g) ?? []).map((x) => parseInt(x, 16)));
-
-/** 解密相位取消文案（置旗 + terminate 引擎后 catch 优先展示——弹窗回初始态可重试） */
-const DECRYPT_CANCEL_MSG = '已取消解密，标书未提交，可重新解密';
 
 /** 纯函数：解密相位进度行——已知总量走百分比（向下取整+封顶 100），
  *  无 Content-Length（total=0）只报已下载量 */
@@ -41,12 +39,17 @@ export function decryptProgressNote(role: string, doneBytes: number, totalBytes:
   return `正在解密 ${role}（已下载 ${(doneBytes / 1024 / 1024).toFixed(1)}MB）…`;
 }
 
-export function CaOpeningDecryptCard({ projectId, onDecrypted, done }: {
+export function CaOpeningDecryptCard({ projectId, procurementMethod, onDecrypted, done }: {
   projectId: string;
+  /** 项目采购方式：按方式切换「标书 / 响应文件」，缺省按通称「投递文件」 */
+  procurementMethod?: string | null;
   onDecrypted?: (outcome: { decryptStatus: string }) => void;
   /** 已解密：显示禁用态按钮（状态可见性优于隐藏——2026-10-14 用户裁定） */
   done?: boolean;
 }) {
+  const bidDoc = procurementMethod ? bidDocumentLabel(procurementMethod) : '投递文件';
+  /** 解密相位取消文案（置旗 + terminate 引擎后 catch 优先展示——弹窗回初始态可重试） */
+  const decryptCancelMsg = `已取消解密，${bidDoc}未提交，可重新解密`;
   const [open, setOpen] = useState(false);
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
@@ -65,7 +68,7 @@ export function CaOpeningDecryptCard({ projectId, onDecrypted, done }: {
   // 站内跳转不丢——本卡没有卸载清理，解密与上传会在后台跑完。所以这句只劝人留在本页等完，不说「会丢失」
   // （2026-12-03 用户裁定：让用户等待、不要离开；验收时定稿为不带问句的一句——弹窗的按钮已是「取消」「确认」）
   // 2026-11-06 起守卫改样式化弹窗确认，须渲染返回的弹窗节点（done 早退分支 busy 恒 false，弹窗不可能弹出）
-  const { leaveGuardDialog } = useLeaveGuard(busy, '正在解密/上传标书，请在本页等待完成，不要离开。');
+  const { leaveGuardDialog } = useLeaveGuard(busy, `正在解密/上传${bidDoc}，请在本页等待完成，不要离开。`);
 
   if (done) {
     return (
@@ -105,7 +108,7 @@ export function CaOpeningDecryptCard({ projectId, onDecrypted, done }: {
         // 角色边界取消哨兵（F5 修复波）：盾解封（unwrapSccaKey）是主线程原子段不可中断，
         // 点击取消后若恰无流式解密在途（如恰在盾操作/两角色间隙），置旗无 pending 可拒
         // 会静默继续走完上传——此处按角色边界拦停（与提交页文件边界哨兵同模式）
-        if (cancelRef.current) throw new Error(DECRYPT_CANCEL_MSG);
+        if (cancelRef.current) throw new Error(decryptCancelMsg);
         setNote(`正在解密 ${f.role}（${(f.innerBytes / 1024 / 1024).toFixed(1)}MB）…`);
         const dekJson = await scca.unwrapSccaKey(shield.container, f.kself.value);
         const dek = JSON.parse(dekJson) as { k: string; iv: string };
@@ -149,13 +152,13 @@ export function CaOpeningDecryptCard({ projectId, onDecrypted, done }: {
       fd.append('signP7', signP7);
       const result = await supplierApi.caDecryptUpload(projectId, fd, (pct) => setNote(`上传明文 ${pct}%`));
 
-      toast.success('开标解密完成，明文与解密证明已提交。请查看唱标表并确认');
+      toast.success('开标解密完成，明文与解密证明已提交。请查看开标记录并确认');
       setOpen(false);
       setPin('');
       onDecrypted?.({ decryptStatus: result?.decryptStatus ?? 'SUCCESS' });
     } catch (e: any) {
       // 取消走专用文案（terminate 的 reject/后续失败归并）——留在弹窗可重试
-      setError(cancelRef.current ? DECRYPT_CANCEL_MSG : ukeyErrorMessage(e, '解密没有成功，请重试'));
+      setError(cancelRef.current ? decryptCancelMsg : ukeyErrorMessage(e, '解密没有成功，请重试'));
     } finally {
       setBusy(false);
       setNote('');
@@ -172,18 +175,18 @@ export function CaOpeningDecryptCard({ projectId, onDecrypted, done }: {
       <SpDialog
         open={open}
         onClose={() => !busy && setOpen(false)}
-        title="开标解密（投标文件内层）"
+        title={`开标解密（${bidDoc}内层）`}
         width={440}
         footer={
           <>
             <SpButton variant="soft" disabled={busy} onClick={() => setOpen(false)}>取消</SpButton>
             <SpButton variant="primary" disabled={!pin || busy} loading={busy} onClick={start}>
-              {busy ? (note || '解密中...') : '解密并上传'}
+              {busy ? (note || '解密中…') : '解密并上传'}
             </SpButton>
           </>
         }
       >
-        <p className="text-sm font-medium text-[var(--fg-1)]">输入 U盾 PIN 解密标书</p>
+        <p className="text-sm font-medium text-[var(--fg-1)]">输入 U盾 PIN 解密{bidDoc}</p>
         <p className="mt-1 text-xs text-[var(--fg-2)]">大文件约需 1 分钟，请勿关闭页面</p>
         <div className="mt-3">
           <label className="mb-1 block text-sm font-medium">U盾 PIN</label>

@@ -77,7 +77,7 @@ export function CaBindingWizard({ onBound, nowMs }: {
       setStep('probing');
       const online = await scca.probeScca();
       if (actionId !== actionIdRef.current) return;
-      if (!online) { setStep('failed'); setError('未检测到 U盾——请插入四川CA办理的 U 盾，并打开证书助手后重试'); return; }
+      if (!online) { setStep('failed'); setError('未检测到 U盾——请插入四川CA办理的 U盾，并打开证书助手后重试'); return; }
       const list = await scca.listSccaCerts();
       if (actionId !== actionIdRef.current) return;
       if (!list.length) { setStep('failed'); setError(NO_CERT_MESSAGE); return; }
@@ -169,7 +169,7 @@ export function CaBindingWizard({ onBound, nowMs }: {
         </span>
         <div>
           <div className="text-sm font-semibold text-[var(--ink)]">CA 证书绑定</div>
-          <div className="text-[11px] text-[var(--fg-2)]">使用四川CA签发的 U 盾（含签名证书和加密证书）——绑定后可用 CA 证书登录</div>
+          <div className="text-[11px] text-[var(--fg-2)]">使用四川CA签发的 U盾（含签名证书和加密证书）——绑定后可用 CA 证书登录</div>
         </div>
       </div>
 

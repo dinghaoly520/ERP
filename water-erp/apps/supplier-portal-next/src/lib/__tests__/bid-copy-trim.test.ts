@@ -26,7 +26,7 @@ const detail = flatOf(read(DETAIL_PAGE));
 const quote = flatOf(read(QUOTE_PAGE));
 
 /** 检查表里靠重新填写能解决的必填项（与提交页里那份名单一致，下面有断言） */
-const FIXABLE = new Set(['投标报价', '交货工期', '完整标书文件', '拆分标书文件', '投标保证金凭证']);
+const FIXABLE = new Set(['投标报价', '交货工期', '完整标书', '拆分标书', '完整响应文件', '拆分响应文件', '投标保证金凭证']);
 
 /** 源码里一份写死的名单：取 `open` 到 `close` 之间所有的双引号串 */
 const readStringList = (src: string, open: string, close: string) => {
@@ -57,8 +57,8 @@ const readChecklist = (raw: string) => {
 
 test('提交前检查未通过：都是能靠重新填写解决的——只点名是哪几项', () => {
   assert.equal(
-    preflightFailTitle({ failedLabels: ['交货工期', '完整标书文件'], fixableLabels: FIXABLE, hasOptionalFailed: false }),
-    '以下必填项未通过：交货工期、完整标书文件。',
+    preflightFailTitle({ failedLabels: ['交货工期', '完整标书'], fixableLabels: FIXABLE, hasOptionalFailed: false }),
+    '以下必填项未通过：交货工期、完整标书。',
   );
 });
 
@@ -132,7 +132,7 @@ test('提交页·提交前检查：没通过出红条（取自纯函数、入参
   );
   // 「能修复」的名单：截止与资质不在里面，所以会被当作不可修复点名
   assert.ok(
-    submit.includes('const PREFLIGHT_FIXABLE = new Set(["投标报价", "交货工期", "完整标书文件", "拆分标书文件", "投标保证金凭证"]);'),
+    submit.includes('const PREFLIGHT_FIXABLE = new Set(["投标报价", "交货工期", "完整标书", "拆分标书", "完整响应文件", "拆分响应文件", "投标保证金凭证"]);'),
     '能修复的名单按代码行断言',
   );
   for (const old of ['存在未通过的必填项', '请完善后重新提交', '请检查以上必填项', '随后开始双层加密与盾签名']) {

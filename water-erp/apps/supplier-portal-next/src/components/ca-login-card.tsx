@@ -39,7 +39,7 @@ export function CaLoginCard({ redirect, autoStart, onClose }: { redirect?: strin
     try {
       const online = await scca.probeScca();
       if (actionId !== actionIdRef.current) return;
-      if (!online) { setStep('failed'); setError('未检测到 U盾——请插入四川CA办理的 U 盾，并打开证书助手后重试'); return; }
+      if (!online) { setStep('failed'); setError('未检测到 U盾——请插入四川CA办理的 U盾，并打开证书助手后重试'); return; }
       const list = await scca.listSccaCerts();
       if (actionId !== actionIdRef.current) return;
       if (!list.length) { setStep('failed'); setError(NO_CERT_MESSAGE); return; }
@@ -47,7 +47,7 @@ export function CaLoginCard({ redirect, autoStart, onClose }: { redirect?: strin
       setStep('select-cert');
     } catch (e: any) {
       if (actionId !== actionIdRef.current) return;
-      setStep('failed'); setError(ukeyErrorMessage(e, '检测 U 盾失败，请稍后重试'));
+      setStep('failed'); setError(ukeyErrorMessage(e, '检测 U盾失败，请稍后重试'));
     }
   }, []);
 
@@ -137,7 +137,7 @@ export function CaLoginCard({ redirect, autoStart, onClose }: { redirect?: strin
         </span>
         <div>
           <div className="text-sm font-semibold text-[var(--ink)]">CA 证书登录</div>
-          <div className="text-[11px] text-[var(--fg-2)]">使用四川CA办理的 U 盾登录</div>
+          <div className="text-[11px] text-[var(--fg-2)]">使用四川CA办理的 U盾登录</div>
         </div>
       </div>
 

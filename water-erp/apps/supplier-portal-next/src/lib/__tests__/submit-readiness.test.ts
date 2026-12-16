@@ -192,20 +192,20 @@ test('「证书已过期」：说这张证书不能用了、去哪重新绑定�
   assert.equal(block.goToUkey, '前往重新绑定');
 });
 
-test('开标大厅的「开标期补传」遇到证书过期：和提交页说同一句——只把「提交标书」换成「补传标书」；大厅页没有表单，不带「可以先存草稿」那半句', () => {
+test('开标大厅的「开标期补传」遇到证书过期：和提交页说同一句——只把「投递」换成「补传」；大厅页没有表单，不带「可以先存草稿」那半句', () => {
   const submit = SUBMIT_BLOCK_COPY['cert-expired'];
   const reupload = REUPLOAD_CERT_EXPIRED_COPY;
   assert.ok(reupload.body, '有正文');
-  assert.equal(reupload.title, submit.title.replace('提交标书', '补传标书'));
+  assert.equal(reupload.title, submit.title.replace('投递', '补传'));
   assert.equal(reupload.body, (submit.body ?? '').replace(/；在此之前可以先填写内容并保存草稿。$/, '。'));
   assert.equal(reupload.goToUkey, submit.goToUkey, '按钮与提交页同名');
 });
 
-test('开标大厅的补传入口遇到「平台暂时收不了」：标题和提交页同一句（只把「标书」换成「补传的标书」）；正文是一句更短的话——去掉第一句，只说找平台管理员、恢复后刷新页面才能补传；没有去证书页的按钮', () => {
+test('开标大厅的补传入口遇到「平台暂时收不了」：标题和提交页同一句（只把「投递文件」换成「补传的投递文件」）；正文是一句更短的话——去掉第一句，只说找平台管理员、恢复后刷新页面才能补传；没有去证书页的按钮', () => {
   // 2026-12-03 用户裁定「大厅：……去掉第一句并优化精简」：大厅这句不带「不是贵司证书的问题」（标题已经在说平台的事），
   // 「及时」和第二个「平台」一并去掉。同日用户说「提交页那句也改」，提交页照同样的写法改了——两处又是同一句话（见下面那条用例）。
   const platform = SUBMIT_BLOCK_COPY['platform-not-ready'];
-  assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.title, platform.title.replace('接收标书', '接收补传的标书'));
+  assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.title, platform.title.replace('接收投递文件', '接收补传的投递文件'));
   // 两处是同一句话：大厅只多「刷新页面」这一步（用户先让大厅那句去掉第一句，接着说「提交页那句也改」）。
   // 这一条不认措辞——以后两处一起换词，只改下面那句字面
   assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.body, (platform.body ?? '').replace('即可投递', '刷新页面即可补传'), '大厅那句＝提交页那句＋「刷新页面」');
@@ -292,7 +292,7 @@ test('「平台暂时收不了」这句话在提交页（2026-12-03 用户裁定
   // 大厅那句先按「去掉第一句并优化精简」改了，用户接着说「提交页那句也改」——照同样的写法：不带「不是贵司证书的问题」
   // （标题已经在说平台的事），不说「及时」、不重复「平台」。提交页是表单，不带「刷新页面」（第五批用户裁定只加在大厅那句）
   const block = SUBMIT_BLOCK_COPY['platform-not-ready'];
-  assert.equal(block.title, '平台暂时无法接收标书');
+  assert.equal(block.title, '平台暂时无法接收投递文件');
   // 字面锁住：这是改写稿，改动一个词都得是有意的
   assert.equal(block.body, '请联系平台管理员，恢复后即可投递。');
   // 下面三条守的是用户要的三件事，不认具体措辞（与大厅那条用例同样的三条）
@@ -400,26 +400,29 @@ test('绑定向导、U盾页从这个模块取判据，不再各自读字段；�
 
 // ── 「不能投标」的原因 ──
 
-test('过了截止时间：标题说出截止时间和后果', () => {
+test('过了截止时间：标题说出截止时间和后果（按采购方式取词）', () => {
   const project = { stage: 'SUBMIT', deadline: '2025-09-28T07:50:00.000Z' };
   const title = cannotSubmitTitle(project, new Date('2026-12-02T02:00:00.000Z').getTime());
-  assert.match(title, /^投标截止时间已过（\d{4}年\d{2}月\d{2}日 \d{2}:\d{2}），不能再提交标书$/);
+  assert.match(title, /^投标截止时间已过（\d{4}年\d{2}月\d{2}日 \d{2}:\d{2}），不能再投递响应文件$/);
   // 与同一页上方「投标截止：…」提示同一个时间格式（页面本地时区）
-  assert.equal(title, `投标截止时间已过（${formatLocal('2025-09-28T07:50:00.000Z')}），不能再提交标书`);
+  assert.equal(title, `投标截止时间已过（${formatLocal('2025-09-28T07:50:00.000Z')}），不能再投递响应文件`);
+  const tenderTitle = cannotSubmitTitle({ ...project, procurementMethod: '公开招标' }, new Date('2026-12-02T02:00:00.000Z').getTime());
+  assert.equal(tenderTitle, `投标截止时间已过（${formatLocal('2025-09-28T07:50:00.000Z')}），不能再投递标书`);
 });
 
 test('截止那一刻起就算过；截止之前不算', () => {
   const at = new Date('2025-09-28T07:50:00.000Z').getTime();
   const project = { stage: 'SUBMIT', deadline: '2025-09-28T07:50:00.000Z' };
   assert.match(cannotSubmitTitle(project, at), /^投标截止时间已过/);
-  assert.equal(cannotSubmitTitle(project, at - 1), '该项目当前不在投标阶段，不能提交标书');
+  assert.equal(cannotSubmitTitle(project, at - 1), '该项目当前不在投标阶段，不能投递响应文件');
+  assert.equal(cannotSubmitTitle({ ...project, procurementMethod: '邀请招标' }, at - 1), '该项目当前不在投标阶段，不能投递标书');
 });
 
 test('没到截止时间、没有截止时间或截止时间读不出来：说「不在投标阶段」，不编时间', () => {
-  assert.equal(cannotSubmitTitle({ stage: 'OPENING', deadline: '2099-01-01T00:00:00.000Z' }, 0), '该项目当前不在投标阶段，不能提交标书');
-  assert.equal(cannotSubmitTitle({ stage: 'SUBMIT' }, 0), '该项目当前不在投标阶段，不能提交标书');
-  assert.equal(cannotSubmitTitle({ stage: 'SUBMIT', deadline: '不是时间' }, 0), '该项目当前不在投标阶段，不能提交标书');
-  assert.equal(cannotSubmitTitle(null, 0), '该项目当前不在投标阶段，不能提交标书');
+  assert.equal(cannotSubmitTitle({ stage: 'OPENING', deadline: '2099-01-01T00:00:00.000Z' }, 0), '该项目当前不在投标阶段，不能投递响应文件');
+  assert.equal(cannotSubmitTitle({ stage: 'SUBMIT' }, 0), '该项目当前不在投标阶段，不能投递响应文件');
+  assert.equal(cannotSubmitTitle({ stage: 'SUBMIT', deadline: '不是时间' }, 0), '该项目当前不在投标阶段，不能投递响应文件');
+  assert.equal(cannotSubmitTitle(null, 0), '该项目当前不在投标阶段，不能投递响应文件');
 });
 
 /** 页面上方截止提醒的格式：YYYY年MM月DD日 HH:mm，按运行环境的本地时区 */

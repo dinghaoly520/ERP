@@ -92,7 +92,7 @@ export function CaClarificationSignDialog({ open, onClose, projectId, clarificat
         <>
           <SpButton variant="soft" disabled={busy} onClick={close}>取消</SpButton>
           <SpButton variant="primary" disabled={!pin || busy} loading={busy} onClick={doSign}>
-            {busy ? (note || '签署中...') : '盾签名并提交'}
+            {busy ? (note || '签署中…') : '盾签名并提交'}
           </SpButton>
         </>
       }

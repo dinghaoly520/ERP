@@ -108,13 +108,13 @@ export function buildSupplierTasks(input: BuildSupplierTasksInput): SupplierTask
     if (project.mySubmissionStatus === "draft") {
       tasks.push({
         id: `bid-draft:${project.id}`, kind: "bid-draft", title: `继续完成投标：${project.name}`,
-        description: "已有未提交草稿，请在截止前检查文件、签名并正式递交。", source: "投标草稿",
+        description: "已有未提交草稿，请在截止前检查文件、签名并正式投递。", source: "投标草稿",
         href: `/bids/${project.id}/submit`, dueAt, urgency,
       });
     } else if (urgency !== "normal") {
       tasks.push({
         id: `bid-deadline:${project.id}`, kind: "bid-deadline", title: `投标即将截止：${project.name}`,
-        description: "尚未识别到已递交状态，请核对投标材料。", source: "采购项目",
+        description: "尚未识别到已投递状态，请核对投标材料。", source: "采购项目",
         href: `/bids/${project.id}`, dueAt, urgency,
       });
     }
@@ -134,7 +134,7 @@ export function buildSupplierTasks(input: BuildSupplierTasksInput): SupplierTask
   for (const award of input.awards ?? []) {
     if (award.signedAt || !award.letterAssetId) continue;
     tasks.push({
-      id: `award:${award.id}`, kind: "award-letter", title: "查看并签收成交通知书",
+      id: `award:${award.id}`, kind: "award-letter", title: "查看并签收中标通知书",
       description: "通知书文件已送达，请下载核对后完成签收。", source: "成交结果",
       href: "/award-letters", dueAt: null, urgency: "critical",
     });

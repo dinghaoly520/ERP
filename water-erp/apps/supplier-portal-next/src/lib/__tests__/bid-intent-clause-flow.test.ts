@@ -162,12 +162,12 @@ const apiCode = flatOf(readFileSync(new URL("../api/bid.ts", import.meta.url), "
 
 test("阶段一没动：三段警示与两个按钮原样在，警示文案里是现行口径", () => {
   for (const frag of [
-    '<p className="sp-intent-warn">若多次确认投标意向却未参与，则可能会被移入黑名单。</p>',
-    '<p className="sp-intent-warn">请确认本单位的营业范围是否与该项目匹配，若涉嫌非正常参与或投递标书，将可能被移入黑名单。</p>',
-    '<p className="sp-intent-note">开标前 24 小时前可随时取消参与意向，此后不可取消；确认参与意向后方可投递标书。</p>',
+    '<p className="sp-intent-warn">若多次确认拟参与却未参与，则可能会被移入黑名单。</p>',
+    '<p className="sp-intent-warn">请确认本单位的营业范围是否与该项目匹配，若涉嫌非正常参与或投递{bidDoc}，将可能被移入黑名单。</p>',
+    '<p className="sp-intent-note">开标前 24 小时前可随时取消参与，此后不可取消；确认拟参与后方可投递{bidDoc}。</p>',
     '<SpButton variant="soft" onClick={onClose}>取消</SpButton>',
     '<SpButton variant="primary" loading={busy} onClick={doConfirm}>确认参与</SpButton>',
-    'title={stage === "warn" ? "确认参与意向" : "资格条件确认"}',
+    'title={stage === "warn" ? "确认拟参与" : "资格条件确认"}',
   ]) {
     assert.ok(dialogCode.includes(frag), `阶段一原样：${frag}`);
   }
@@ -186,7 +186,7 @@ test("先读条款集再定走哪条路：没带条款（含接口没有这一�
   );
   assert.ok(dialogCode.includes("if (list.length === 0) { await finalConfirm(); return; }"), "没带条款：走原来的直接确认，不带勾选记录");
   assert.ok(dialogCode.includes("if (check === null) void runCheck();"), "带了条款：进阶段二并做一次 AI 检验（已有结论的不自动重跑）");
-  assert.ok(dialogCode.includes('toast.success("已确认参与意向")'), "确认成功的提示没动");
+  assert.ok(dialogCode.includes('toast.success("已确认参与")'), "确认成功的提示没动");
 });
 
 test("AI 检验只作提示：任何失败一律按「暂不可用」处理、不走全局提示；一次只跑一个", () => {
@@ -314,7 +314,7 @@ test("弹窗打开时先是阶段一；关着什么都不渲染", () => {
     createElement(BidIntentDialog, { open: true, projectId: "p1", projectName: "某项目", onClose: () => {}, onConfirmed: () => {} }),
   );
   assert.ok(html.includes("sp-intent-warn"), "阶段一的警示");
-  assert.ok(html.includes("确认参与意向"), "阶段一的标题");
+  assert.ok(html.includes("确认拟参与"), "阶段一的标题");
   assert.ok(!html.includes("sp-clause-"), "没读条款集之前不出阶段二");
   const closed = renderToStaticMarkup(
     createElement(BidIntentDialog, { open: false, projectId: "p1", onClose: () => {}, onConfirmed: () => {} }),

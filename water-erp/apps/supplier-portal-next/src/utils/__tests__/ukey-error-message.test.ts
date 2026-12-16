@@ -85,7 +85,7 @@ test("ukeyErrorText：给不出说明时返回 null，由调用方决定要不�
   assert.equal(ukeyErrorText(new Error("本地给的一句话")), "本地给的一句话");
 });
 
-test("「U 盾里没有证书」在各个用到 U 盾的界面是同一句话", () => {
-  // 写明「四川CA」：平台只认这一家签发的 U 盾，只说「CA 办理的」会让人拿别家的来试
-  assert.equal(NO_CERT_MESSAGE, "U盾里没有找到证书——请插入四川CA办理的 U 盾，并打开证书助手后重试");
+test("「U盾里没有证书」在各个用到 U盾的界面是同一句话", () => {
+  // 写明「四川CA」：平台只认这一家签发的 U盾，只说「CA 办理的」会让人拿别家的来试
+  assert.equal(NO_CERT_MESSAGE, "U盾里没有找到证书——请插入四川CA办理的 U盾，并打开证书助手后重试");
 });

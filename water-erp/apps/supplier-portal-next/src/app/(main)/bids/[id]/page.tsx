@@ -27,7 +27,8 @@ import { ProjectNotFound, PROJECT_LIST_HREF } from "@/components/project-not-fou
 import { SpButton, SpInput, SpDialog, LoadingBlock } from "@/components/ui";
 import { HelpTip } from "@/components/help-tip";
 import { ServerClock } from "@/components/server-clock";
-import { serverNowMs } from "@water-erp/shared";
+import { STAGE_LABEL, bidDocumentLabel, serverNowMs, tenderDocumentLabel } from "@water-erp/shared";
+import { userFacingMessage } from '@water-erp/client';
 import "@/styles/pages/bids.css";
 
 /** el-alert 的原生等价（EP 四色调 + show-icon） */
@@ -49,18 +50,15 @@ function BAlert({ type, title, children, style }: {
   );
 }
 
-import { STAGE_LABEL } from "@water-erp/shared";
-import { userFacingMessage } from '@water-erp/client';
-
 const STAGES = ["DOWNLOAD", "SUBMIT", "OPENING", "EVALUATING", "ARCHIVED"] as const;
 // X-P2-03：label 收敛 @water-erp/shared STAGE_LABEL（消除「已归档/资料归档」漂移），补 ABORTED（流标徽标不再空白）
-const stageMap: Record<string, { label: string; color: string; guide: string }> = {
-  DOWNLOAD: { label: STAGE_LABEL.DOWNLOAD, color: "var(--bid-stage-download)", guide: "可下载采购文件、查看项目范围与资质要求，提前准备投标材料。" },
-  SUBMIT: { label: STAGE_LABEL.SUBMIT, color: "var(--bid-stage-submit)", guide: "标书已开放投递，请在截止时间前完成标书文件加密上传与提交。" },
-  OPENING: { label: STAGE_LABEL.OPENING, color: "var(--bid-stage-opening)", guide: "项目已进入开标流程，届时可在线参与开标确认，核实开标信息。" },
-  EVALUATING: { label: STAGE_LABEL.EVALUATING, color: "var(--bid-stage-evaluating)", guide: "评标委员会正在对标书进行综合评审，请耐心等候评标结果公示。" },
-  ABORTED: { label: STAGE_LABEL.ABORTED, color: "var(--danger)", guide: "本项目已流标，请留意平台后续公告或联系采购中心。" },
-  ARCHIVED: { label: STAGE_LABEL.ARCHIVED, color: "var(--bid-stage-archived)", guide: "招投标流程已完成并归档，可查看最终评标结果与中标公示。" },
+const stageMap: Record<string, { label: string; color: string; guide: (tenderDoc: string, bidDoc: string) => string }> = {
+  DOWNLOAD: { label: STAGE_LABEL.DOWNLOAD, color: "var(--bid-stage-download)", guide: (t) => `可下载${t}、查看项目范围与资格要求，提前准备投标材料。` },
+  SUBMIT: { label: STAGE_LABEL.SUBMIT, color: "var(--bid-stage-submit)", guide: (_t, b) => `${b}已开放投递，请在投标截止时间前完成${b === "标书" ? "标书文件" : b}加密上传与投递。` },
+  OPENING: { label: STAGE_LABEL.OPENING, color: "var(--bid-stage-opening)", guide: () => "项目已进入开标流程，届时可在线参与开标确认，核实开标信息。" },
+  EVALUATING: { label: STAGE_LABEL.EVALUATING, color: "var(--bid-stage-evaluating)", guide: (_t, b) => `评标委员会正在对${b}进行综合评审，请耐心等候评标结果。` },
+  ABORTED: { label: STAGE_LABEL.ABORTED, color: "var(--danger)", guide: () => "本项目已流标，请留意平台后续公告或联系采购中心。" },
+  ARCHIVED: { label: STAGE_LABEL.ARCHIVED, color: "var(--bid-stage-archived)", guide: () => "采购流程已完成并归档，可查看最终评标结果与中标公告。" },
 };
 
 function fmtBudget(raw: any): string {
@@ -215,8 +213,8 @@ function BidDetailInner() {
     intentCancellable: !!intentNow.intentCancellable,
     intentCancelDeadline: intentNow.intentCancelDeadline,
   }, serverNowMs());
-  // 采购口径（2026-11-03）：招标不得泛指——仅方式名含「招标」用「招标」措辞（邀请招标本就无此按钮，实际命中=公开招标）
-  const intentLabel = `拟参与本次${(project?.procurementMethod || "").includes("招标") ? "招标" : "采购"}`;
+  const tenderDoc = tenderDocumentLabel(project?.procurementMethod);
+  const bidDocName = bidDocumentLabel(project?.procurementMethod);
   // B4-1（2026-09-30）：去掉 Math.max 兜底——ABORTED（-1）曾被吞成 0，进度条把「下载中」
   // 点亮为当前阶段，与同卡下方 stage-msg 的「本项目已流标」自相矛盾；流标时各步全灰更准确
   const stageIdx = STAGES.indexOf((project?.stage || "DOWNLOAD") as (typeof STAGES)[number]);
@@ -242,7 +240,7 @@ function BidDetailInner() {
     // 区间直出（2026-11-26 同步公告中心 2026-11-24 二次裁定）：新公告存区间（downloadPeriod）
     // 优先、旧公告止点兜底；值是已格式化中文串，不走日期解析（防「待定」）
     if (m.downloadDeadline || m.downloadPeriod) {
-      fields.push({ label: "采购文件下载截止", value: String(m.downloadPeriod ?? m.downloadDeadline), kind: 'date' });
+      fields.push({ label: `${tenderDoc}下载截止`, value: String(m.downloadPeriod ?? m.downloadDeadline), kind: 'date' });
     }
     // 口径修正（2026-09-14）：投标截止以项目截标时间（BidProject.deadline）为准；
     // 公告 metadata.deadline 实为公示期止，仅项目无截标时间时兜底展示
@@ -259,7 +257,7 @@ function BidDetailInner() {
       });
     }
     if (m.contact) fields.push({ label: "联系方式", value: m.contact, kind: 'plain' });
-    if (m.downloadMode) fields.push({ label: "采购文件下载方式", value: m.downloadMode === "encrypted" ? "解密下载" : m.downloadMode === "paid" ? "付费下载" : "免费下载", kind: 'plain' });
+    if (m.downloadMode) fields.push({ label: `${tenderDoc}下载方式`, value: m.downloadMode === "encrypted" ? "解密下载" : m.downloadMode === "paid" ? "付费下载" : "免费下载", kind: 'plain' });
     return fields;
   })();
 
@@ -393,7 +391,7 @@ function BidDetailInner() {
 
   function goToSubmit() {
     if (!profile || profile?.status !== "APPROVED") {
-      toast.warning("只有已入库供应商可以提交标书");
+      toast.warning(`只有已入库供应商可以投递${bidDocName}`);
       return;
     }
     // 履约闸引导（2026-11-12）：未确认意向先弹确认，确认后直跳投递页（后端 INTENT_REQUIRED 兜底）
@@ -534,7 +532,7 @@ function BidDetailInner() {
                     <>
                       <Lock size={13} strokeWidth={1.75} />
                       {!isApproved ? "供应商资料未审核通过，暂不可投标"
-                        : !["DOWNLOAD", "SUBMIT"].includes(project?.stage || "") ? "项目不在投标期内（下载/递交阶段）"
+                        : !["DOWNLOAD", "SUBMIT"].includes(project?.stage || "") ? "项目不在投标期内（文件下载与投递阶段）"
                         : `投标截止时间已过（${dayjs(project.deadline).format("MM-DD HH:mm")} 截止）`}
                     </>
                   )}
@@ -553,7 +551,7 @@ function BidDetailInner() {
                         disabled={intentButton === "confirmed"}
                         onClick={() => { intentThenSubmitRef.current = false; setIntentOpen(true); }}
                       >
-                        {intentButton === "confirm" ? intentLabel : "已确认参与"}
+                        {intentButton === "confirm" ? "拟参与" : "已确认参与"}
                       </button>
                     )
                   )}
@@ -568,7 +566,7 @@ function BidDetailInner() {
                       : canSubmit
                         ? <Upload size={14} strokeWidth={1.75} />
                         : <Lock size={14} strokeWidth={1.75} />}
-                    {submitted ? "查看已提交标书" : canSubmit ? "提交标书" : "不可投标"}
+                    {submitted ? `查看已投递${bidDocName}` : canSubmit ? `投递${bidDocName}` : "不可投标"}
                   </button>
                   {/* 2c: 多轮报价入口——仅谈判采购（roundMode=negotiation）；竞价采购 sealed_auction 为单轮唱标模式。
                       B4-1（2026-09-30）：加成员/参与门槛——非参与供应商点了只会看到 403 空态 */}
@@ -592,7 +590,7 @@ function BidDetailInner() {
                   </div>
                   <div className="stage-msg" style={{ "--sc": stageMap[project.stage]?.color || "var(--brand)" } as React.CSSProperties}>
                     <span className="sm-badge"><span className="sm-dot" />{stageMap[project.stage]?.label}</span>
-                    <span className="sm-text">{stageMap[project.stage]?.guide || ""}</span>
+                    <span className="sm-text">{stageMap[project.stage]?.guide(tenderDoc, bidDocName) || ""}</span>
                   </div>
                 </div>
               )}
@@ -606,7 +604,7 @@ function BidDetailInner() {
                     {openDelayed && <em className="open-delayed-tag" title={`原 ${dayjs(openSnapIso).format("YYYY-MM-DD HH:mm")}`}>{openDelayedLabel}</em>}
                   </span>
                   <span>保证金<strong>{project.bondRequired && project.bondAmount ? "¥" + Number(project.bondAmount).toLocaleString() : "无"}</strong></span>
-                  {showSupplierCount && <span>投标方<strong>{supplierCount} 家</strong></span>}
+                  {showSupplierCount && <span>投标人<strong>{supplierCount} 家</strong></span>}
                   {/* A-98：服务器标准时间常显（截止预检/倒计时同源 /api/time） */}
                   <span className="ml-auto"><ServerClock /></span>
                 </div>
@@ -692,7 +690,7 @@ function BidDetailInner() {
                       </div>
                     )}
                     <p className="cc-inv-note">
-                      请按邀请函要求参与本项目；报价与文件投递以本页时间为准。
+                      请按采购邀请书要求参与本项目；报价与文件投递以本页时间为准。
                       <HelpTip text="如需再次确认或修改回执，可从消息通知中的邀请链接进入。" className="ml-1" />
                     </p>
                   </div>
@@ -756,7 +754,7 @@ function BidDetailInner() {
                     </span>
                   </div>
                   {outcome.outcome === "ABORTED" ? (
-                    <p className="cc-inv-note">该项目已流标归档，无中标结果。可前往「信息门户 → 公告」查看相关流标公示。</p>
+                    <p className="cc-inv-note">该项目已流标归档，无中标结果。可前往「信息门户 → 公告」查看相关流标公告。</p>
                   ) : (
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                       <div>
@@ -798,7 +796,7 @@ function BidDetailInner() {
                 <div className="bottom-grid">
                   {/* 招标文件（谈判采购：走谈判配置变体——窗口/下载模式/文件数；其余走公告 BidDocument） */}
                   <div className="neu-card bottom-card">
-                    <div className="bc-hd">采购文件</div>
+                    <div className="bc-hd">{tenderDoc}</div>
                     {nego ? (
                       <>
                         <div className="bdoc">
@@ -840,7 +838,7 @@ function BidDetailInner() {
                               {bidDoc.needPassword && <BAlert type="warning" title="需输入下载密码" />}
                               {bidDoc.needPassword && <SpButton variant="soft" onClick={() => setPwdDialog(true)}>输入下载密码</SpButton>}
                               {bidDoc.canDownload && (
-                                <SpButton variant="primary" disabled={downloading} icon={Download} onClick={doDownload}>下载采购文件</SpButton>
+                                <SpButton variant="primary" disabled={downloading} icon={Download} onClick={doDownload}>下载{tenderDoc}</SpButton>
                               )}
                             </>
                           )}
@@ -853,10 +851,10 @@ function BidDetailInner() {
                     )}
                   </div>
 
-                  {/* 澄清答疑（投标阶段只读；评标中寻址本司的澄清经「评标澄清答复」在线签名答复，A-143） */}
+                  {/* 澄清说明（投标阶段只读；评标中寻址本司的澄清经「评标澄清答复」在线签名答复，A-143） */}
                   <div className="neu-card bottom-card">
                     <div className="bc-hd flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5">澄清答疑</span>
+                      <span className="inline-flex items-center gap-1.5">澄清说明</span>
                       {["EVALUATING", "ARCHIVED"].includes(project.stage) && (
                         <Link href={`/bids/${projectId}/clarifications`} className="b-tag b-tag--warning">
                           评标澄清答复
@@ -866,7 +864,7 @@ function BidDetailInner() {
                     {notice ? (
                       <div className="cq-notice" dangerouslySetInnerHTML={{ __html: notice }} />
                     ) : (
-                      <p className="cq-desc">如需获取信息，请按采购文件载明的方式联系招标联系人（电话或书面来函）。</p>
+                      <p className="cq-desc">如需获取信息，请按{tenderDoc}载明的方式联系项目联系人（电话或书面来函）。</p>
                     )}
                     {objectionContact && (
                       <div className="cq-notice mt-2 rounded-[12px] px-3 py-2.5" style={{ background: 'color-mix(in oklch, var(--accent, #064ea2) 6%, transparent)' }}>
@@ -879,7 +877,7 @@ function BidDetailInner() {
                         {project.clarifications.map((c: any) => (
                           <div key={c.id} className="cq-item">
                             <div className="cq-head">
-                              <span className={`b-tag ${c.type === "question" ? "b-tag--info" : "b-tag--warning"}`}>{c.type === "question" ? "答疑" : "澄清"}</span>
+                              <span className={`b-tag ${c.type === "question" ? "b-tag--info" : "b-tag--warning"}`}>{c.type === "question" ? "提问" : "澄清"}</span>
                               <span className="cq-issuer">{c.issuer}</span>
                               <span className="cq-time">{dayjs(c.createdAt).format("MM-DD HH:mm")}</span>
                             </div>
@@ -891,16 +889,17 @@ function BidDetailInner() {
                         ))}
                       </div>
                     ) : (
-                      <div className="bc-empty">暂无澄清/答疑记录</div>
+                      <div className="bc-empty">暂无澄清记录</div>
                     )}
                   </div>
 
-                  {/* W1（A-80~86）：澄清与修改——提问 + 澄清文件下载（区别于上方评标澄清答疑只读区）；
+                  {/* W1（A-80~86）：澄清与修改——提问 + 澄清文件下载（区别于上方评标澄清只读区）；
                       未投递时右侧投标回执不渲染，本卡横跨整行（提问框与问答列表放开宽度） */}
                   <TenderClarificationCard
                     projectId={projectId}
                     stage={project?.stage}
                     deadline={project?.deadline}
+                    procurementMethod={project?.procurementMethod}
                     className={submission?.status === "submitted" ? undefined : "col-span-full"}
                   />
 
@@ -928,7 +927,7 @@ function BidDetailInner() {
                           <span className="cc-meta-value mono">{submission.receiptNo || "待生成"}</span>
                         </div>
                         <div className="cc-meta-item">
-                          <span className="cc-meta-label">递交时间</span>
+                          <span className="cc-meta-label">投递时间</span>
                           <span className="cc-meta-value strong">{fmtTime(submission.submittedAt)}</span>
                         </div>
                         {/* 服务端权威提交时间（审计信任锚点）：与递交时间同源同刻，显性化防争议——争议时以本列为准 */}
@@ -1013,7 +1012,7 @@ function BidDetailInner() {
                                 </SpButton>
                               </div>
                               <div className="mt-1 !whitespace-normal opacity-[0.62]">
-                                字段对照：projectId 是本项目编号，supplierId 是贵司的平台标识，filesCommit 是投标文件集的校验值（SHA-256），submissionId 对应回执编号 {submission.receiptNo || "—"}
+                                字段对照：projectId 是本项目编号，supplierId 是贵司的平台标识，filesCommit 是所投递{bidDocName}的校验值（SHA-256），submissionId 对应回执编号 {submission.receiptNo || "—"}
                               </div>
                             </>
                           )}
@@ -1076,6 +1075,7 @@ function BidDetailInner() {
         open={intentOpen}
         projectId={projectId}
         projectName={project?.name}
+        procurementMethod={project?.procurementMethod}
         onClose={() => { setIntentOpen(false); intentThenSubmitRef.current = false; }}
         onConfirmed={({ confirmedAt, ...intent }) => {
           setIntentLive({ ...intent, confirmedAt });
@@ -1085,11 +1085,12 @@ function BidDetailInner() {
           }
         }}
       />
-      {/* 取消参与意向弹窗（2026-12-11）：开标前 24 小时前可取消 */}
+      {/* 取消参与弹窗（2026-12-11）：开标前 24 小时前可取消 */}
       <BidIntentCancelDialog
         open={intentCancelOpen}
         projectId={projectId}
         projectName={project?.name}
+        procurementMethod={project?.procurementMethod}
         deadlinePassed={!!project?.deadline && new Date(project.deadline).getTime() <= serverNowMs()}
         onClose={() => setIntentCancelOpen(false)}
         // 取消后回到未确认：能否重新确认看接口返回（截标前可以）

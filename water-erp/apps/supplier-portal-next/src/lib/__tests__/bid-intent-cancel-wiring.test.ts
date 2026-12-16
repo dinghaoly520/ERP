@@ -19,9 +19,9 @@ const detail = flatOf(read("../../app/(main)/bids/[id]/page.tsx"));
 const list = flatOf(read("../../app/(main)/bids/page.tsx"));
 const api = flatOf(read("../api/bid.ts"));
 
-const OLD_NO_SHOW = '<p className="sp-intent-warn">若多次确认投标意向却未参与，则可能会被移入黑名单。</p>';
-const SCOPE_WARN = '<p className="sp-intent-warn">请确认本单位的营业范围是否与该项目匹配，若涉嫌非正常参与或投递标书，将可能被移入黑名单。</p>';
-const WINDOW_NOTE = '<p className="sp-intent-note">开标前 24 小时前可随时取消参与意向，此后不可取消；确认参与意向后方可投递标书。</p>';
+const OLD_NO_SHOW = '<p className="sp-intent-warn">若多次确认拟参与却未参与，则可能会被移入黑名单。</p>';
+const SCOPE_WARN = '<p className="sp-intent-warn">请确认本单位的营业范围是否与该项目匹配，若涉嫌非正常参与或投递{bidDoc}，将可能被移入黑名单。</p>';
+const WINDOW_NOTE = '<p className="sp-intent-note">开标前 24 小时前可随时取消参与，此后不可取消；确认拟参与后方可投递{bidDoc}。</p>';
 
 test("确认弹窗：营业范围警示加在原有警示之后、取消窗口说明之前，旧说法「确认后不可撤回」不再有", () => {
   assert.ok(dialog.includes(SCOPE_WARN), "营业范围警示原句在");
@@ -37,16 +37,16 @@ test("确认弹窗：营业范围警示加在原有警示之后、取消窗口�
 });
 
 test("取消弹窗：标题、两个按钮、调取消接口；截止前后的两句去向说明各一句", () => {
-  assert.ok(dialog.includes('title="取消参与意向"'), '标题「取消参与意向」');
+  assert.ok(dialog.includes('title="取消参与"'), '标题「取消参与」');
   assert.ok(dialog.includes("bidApi.cancelIntent(projectId)"), "调取消接口");
   assert.ok(dialog.includes("<SpButton variant=\"soft\" onClick={onClose}>暂不取消</SpButton>"),
     "返回按钮叫「暂不取消」——不与「取消参与」撞词");
   assert.ok(dialog.includes("<SpButton variant=\"primary\" loading={busy} onClick={doCancel}>确认取消</SpButton>"), "确认按钮写明是取消");
   assert.ok(
-    dialog.includes('取消后不能投递标书；{deadlinePassed ? "投标截止时间已过，不能再重新确认参与意向。" : "如需继续参与，请在投标截止时间前重新确认参与意向。"}'),
+    dialog.includes('取消后不能投递{bidDoc}；{deadlinePassed ? "投标截止时间已过，不能再重新确认拟参与。" : "如需继续参与，请在投标截止时间前重新确认拟参与。"}'),
     "取消后的去向：已截止就不能再确认、未截止请在截止前重新确认",
   );
-  assert.ok(dialog.includes('toast.success("已取消参与意向")'), "取消成功有提示");
+  assert.ok(dialog.includes('toast.success("已取消参与")'), "取消成功有提示");
 });
 
 test("接口封装：确认返回里带取消窗口，另有取消接口", () => {

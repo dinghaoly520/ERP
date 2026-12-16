@@ -10,7 +10,7 @@ import { TriangleAlert, Check, X, Upload, Plus, Trash2, FolderPlus, CircleCheck,
 import { api } from "@/lib/api";
 import { bidApi } from "@/lib/api/bid";
 import { supplierApi } from "@/lib/api/supplier";
-import { submissionStatusLabel, showSaveDraft, WITHDRAWN_BID_HINT } from "@/lib/bid-submission-status";
+import { submissionStatusLabel, showSaveDraft, withdrawnBidHint } from "@/lib/bid-submission-status";
 import { preflightFailTitle } from "@/lib/submit-preflight-copy";
 import { ignoreStepKeys } from "@/lib/ignore-step-keys";
 import {
@@ -24,7 +24,7 @@ import { SubmittedBidSummary, intentGateBlocks, isSealedSubmission } from "@/com
 import type { SubmittedBidRecord } from "@/components/submitted-bid-summary";
 import { ProjectNotFound, PROJECT_LIST_HREF } from "@/components/project-not-found";
 import { SpButton, SpInput, SpDialog, SpProgress, LoadingBlock } from "@/components/ui";
-import { serverNowMs, syncServerClock, formatBidPrice } from "@water-erp/shared";
+import { serverNowMs, syncServerClock, formatBidPrice, bidDocumentLabel, tenderDocumentLabel } from "@water-erp/shared";
 import * as scca from "@/utils/scca-ukey";
 import { NO_CERT_MESSAGE, ukeyErrorText } from "@/utils/ukey-error-message";
 import { encryptAndUploadV3, nextRevisionContext } from "@/utils/dual-v3-client";
@@ -340,7 +340,7 @@ function BidSubmitInner() {
     // 先读投递记录再判（禅道 #136）：已提交者进本页只是看已递交的标书，不拦——与详情页同一判定。
     // 读不到投递记录时照拦（后端到提交那一步才校验意向，放进来的话输完 PIN、传完文件才被拒）
     if (intentGateBlocks(p, subLocal)) {
-      toast.warning("请先确认参与意向，再投递标书");
+      toast.warning(`请先确认拟参与，再投递${bidDocumentLabel(p?.procurementMethod)}`);
       router.push(`/bids/${projectId}`);
       return;
     }
@@ -424,6 +424,9 @@ function BidSubmitInner() {
   }
 
   const isApproved = profile?.status === "APPROVED";
+  const bidDocName = bidDocumentLabel(project?.procurementMethod);
+  const bidFileLabel = bidDocName === "标书" ? "标书文件" : "响应文件";
+  const tenderDocName = tenderDocumentLabel(project?.procurementMethod);
   const canSubmit = !!project && isApproved
     && ["DOWNLOAD", "SUBMIT"].includes(project.stage)
     && new Date(project.deadline).getTime() > nowMs;
@@ -494,7 +497,7 @@ function BidSubmitInner() {
       { label: "投标报价", detail: form.bidPrice ? formatBidPrice(form.bidPrice, { prefix: "", unitHint: "万元" }) : "未填写", ok: !!form.bidPrice, required: true },
       { label: "交货工期", detail: form.deliveryPeriod || "未填写", ok: !!form.deliveryPeriod, required: true },
       { label: "质量承诺", detail: form.qualityCommitment || "未填写", ok: !!form.qualityCommitment, required: false },
-      { label: submissionMode === "full" ? "完整标书文件" : "拆分标书文件", detail: fileDetail, ok: fileOk, required: true },
+      { label: submissionMode === "full" ? (bidDocName === "标书" ? "完整标书" : "完整响应文件") : (bidDocName === "标书" ? "拆分标书" : "拆分响应文件"), detail: fileDetail, ok: fileOk, required: true },
     ];
     if (project?.bondRequired) {
       items.push({ label: "投标保证金凭证", detail: bondFile ? "已选择" : "未选择", ok: !!bondFile, required: true });
@@ -509,7 +512,7 @@ function BidSubmitInner() {
   const failedRequiredLabels = preflightItems.filter((i) => i.required && !i.ok).map((i) => i.label);
   // 评审建议（2026-11-12）：失败项含「投标截止/供应商资质」等不可修复项时「请完善」是失真指令
   // （截止已过/未过审，重填永不成功）——那几项点名原因、不说「请完善」（说法见 submit-preflight-copy）
-  const PREFLIGHT_FIXABLE = new Set(["投标报价", "交货工期", "完整标书文件", "拆分标书文件", "投标保证金凭证"]);
+  const PREFLIGHT_FIXABLE = new Set(["投标报价", "交货工期", "完整标书", "拆分标书", "完整响应文件", "拆分响应文件", "投标保证金凭证"]);
 
   /** 第一步（提交前检查）「确认提交」→ 检查通过后收起检查表、弹出第二步 U盾 PIN 验证。
    *  PIN 不再出现在检查弹窗内——两步流与旧版一致：检查（无 PIN）→ PIN → 加密提交。 */
@@ -593,7 +596,7 @@ function BidSubmitInner() {
               uploadOuter: (role, blob, filename) => {
                 ensureNotCancelled(); // 上传相位点取消——止步于下一文件边界
                 const idx = ++fileIdx;
-                setSubmitNote(`正在双层加密并上传标书文件 ${idx}/${roleFiles.length}…`);
+                setSubmitNote(`正在双层加密并上传${bidFileLabel} ${idx}/${roleFiles.length}…`);
                 setSubmitProgress(0);
                 return supplierApi.caUploadEncryptedOuter(projectId, blob, filename, (pct) => {
                   setSubmitProgress(pct);
@@ -633,13 +636,13 @@ function BidSubmitInner() {
       draft.clearDraft();
       // 标书已落库，这一跳不再拦：已暂存的文件与 PIN 要到 finally 才清，不先放行会被自己弹的离开确认挡住
       releaseLeaveGuard();
-      toast.success("标书提交成功");
+      toast.success(`${bidDocName}投递成功`);
       router.push("/my-bids");
     } catch (err: any) {
       // 意向未确认（2026-11-12）：后端 INTENT_REQUIRED → 回详情页先确认（详情页 goToSubmit 会弹确认弹窗）
       const errCode = (err as any)?.code ?? ((err as any)?.data as Record<string, unknown> | undefined)?.code;
       if (errCode === "INTENT_REQUIRED") {
-        toast.warning("请先确认参与意向，再投递标书");
+        toast.warning(`请先确认拟参与，再投递${bidDocumentLabel(project?.procurementMethod)}`);
         router.push(`/bids/${projectId}`);
         return;
       }
@@ -693,7 +696,7 @@ function BidSubmitInner() {
                     <SpButton variant="xs" onClick={acceptRecovery}>恢复草稿</SpButton>
                     <SpButton variant="xs" onClick={discardRecovery}>丢弃</SpButton>
                     {/* 小字不带弱化的辅助色（本地票 136i）：绿色底上只有 3.66:1，继承提示条的常规文字色 */}
-                    <span className="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span>
+                    <span className="text-xs">草稿仅含报价等文字信息，{bidFileLabel}需重新选择</span>
                   </div>
                 </BAlert>
               )}
@@ -710,15 +713,15 @@ function BidSubmitInner() {
 
               <SpPageHero title={project.name} />
 
-              {/* 已撤回的标书不能另存草稿（2026-12-02 用户裁定）：进页面就说明下一步。
-                  已截止、不可投时不出——那时「直接重新提交」做不到，上方另有不可投标的提示 */}
+              {/* 已撤回的投递不能另存草稿（2026-12-02 用户裁定）：进页面就说明下一步。
+                  已截止、不可投时不出——那时「直接重新投递」做不到，上方另有不可投标的提示 */}
               {canSubmit && existingSubmission?.status === "withdrawn" && (
-                <BAlert type="info" className="mt-5" title={WITHDRAWN_BID_HINT} />
+                <BAlert type="info" className="mt-5" title={withdrawnBidHint(project.procurementMethod)} />
               )}
 
               <div className="neu-card detail-card">
                 <div className="card-header">
-                  <span className="card-title">标书信息</span>
+                  <span className="card-title">{bidDocName}信息</span>
                   {existingSubmission && (
                     <span className={`b-tag ${existingSubmission.status === "submitted" ? "b-tag--success" : "b-tag--info"}`}>
                       {submissionStatusLabel(existingSubmission.status)}
@@ -731,6 +734,7 @@ function BidSubmitInner() {
                     submission={existingSubmission}
                     deadline={project.deadline}
                     nowMs={nowMs}
+                    procurementMethod={project.procurementMethod}
                     onBackToDetail={backToDetail}
                     onGoMyBids={() => router.push("/my-bids")}
                   />
@@ -767,7 +771,7 @@ function BidSubmitInner() {
                     <div className="b-form-item">
                       <label>质量承诺</label>
                       <div className="b-form-content">
-                        <SpInput value={form.qualityCommitment} disabled={formDisabled} onChange={(e) => updateForm({ qualityCommitment: e.target.value })} placeholder="选填，如：满足招标文件要求，一次验收合格" />
+                        <SpInput value={form.qualityCommitment} disabled={formDisabled} onChange={(e) => updateForm({ qualityCommitment: e.target.value })} placeholder={`选填，如：满足${tenderDocName}要求，一次验收合格`} />
                       </div>
                     </div>
 
@@ -777,19 +781,19 @@ function BidSubmitInner() {
                       <div className="b-form-content">
                         <div className="mode-selector">
                           {/* SUP-P3-01：切换时清另一模式残留——完整/拆分互斥，避免残留文件被信封漏带 */}
-                          <button type="button" className={`neu-tab mode-tab ${submissionMode === "full" ? "active is-active" : ""}`} onClick={() => { if (submissionMode !== "full") { setSubmissionMode("full"); setSplitCats({ tech: { ...EMPTY_SPLIT_CATS.tech }, biz: { ...EMPTY_SPLIT_CATS.biz }, other: { ...EMPTY_SPLIT_CATS.other } }); } }}>完整标书</button>
+                          <button type="button" className={`neu-tab mode-tab ${submissionMode === "full" ? "active is-active" : ""}`} onClick={() => { if (submissionMode !== "full") { setSubmissionMode("full"); setSplitCats({ tech: { ...EMPTY_SPLIT_CATS.tech }, biz: { ...EMPTY_SPLIT_CATS.biz }, other: { ...EMPTY_SPLIT_CATS.other } }); } }}>完整{bidDocName}</button>
                           <button type="button" className={`neu-tab mode-tab ${submissionMode === "split" ? "active is-active" : ""}`} onClick={() => { if (submissionMode !== "split") { setSubmissionMode("split"); setFullBidFile(null); } }}>拆分文件</button>
                         </div>
                       </div>
                     </div>
 
-                    {/* 完整标书：单个文件（本地暂存——提交时统一双层加密） */}
+                    {/* 完整文件：单个文件（本地暂存——提交时统一双层加密） */}
                     {submissionMode === "full" && (
                       <div className="b-form-item">
-                        <label className="b-required">标书文件</label>
+                        <label className="b-required">{bidFileLabel}</label>
                         <div className="b-form-content">
                           <div className="file-area">
-                            <UploadZone accept=".pdf,.zip,.rar" disabled={formDisabled} onFile={handleFullBidStage} label="上传完整标书" />
+                            <UploadZone accept=".pdf,.zip,.rar" disabled={formDisabled} onFile={handleFullBidStage} label={`上传完整${bidDocName}`} />
                             <span className="file-hint">PDF/ZIP（Office 请先转 PDF），≤{maxUploadSizeMB}MB · 提交时由 U盾双层加密</span>
                             {fullBidFile && (
                               <span className="file-chip">
@@ -900,7 +904,7 @@ function BidSubmitInner() {
                       onClick={() => setSubmitDialogVisible(true)}
                       title="提交时需输入 U盾 PIN"
                     >
-                      {submitting ? "提交中..." : "正式提交标书"}
+                      {submitting ? "投递中…" : `正式投递${bidDocName}`}
                     </SpButton>
                   </div>
                 )}
@@ -973,7 +977,7 @@ function BidSubmitInner() {
         }
       >
         <p className="text-sm leading-relaxed text-[var(--fg-2)]">
-          将删除服务器端保存的草稿并清空当前表单，操作不可恢复。已正式提交的标书不可删除（撤回请在「我的投标」中操作）。
+          将删除服务器端保存的草稿并清空当前表单，操作不可恢复。已正式投递的{bidDocName}不可删除（撤回请在「我的投标」中操作）。
         </p>
       </SpDialog>
       {leaveGuardDialog}

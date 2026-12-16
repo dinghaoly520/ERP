@@ -73,13 +73,13 @@ export function CaReceiptSignButton({ projectId, submissionId, onSigned }: {
           <>
             <SpButton variant="soft" disabled={busy} onClick={() => setOpen(false)}>取消</SpButton>
             <SpButton variant="primary" disabled={!pin || busy} loading={busy} onClick={doSign}>
-              {busy ? (note || '签署中...') : '盾签名'}
+              {busy ? (note || '签署中…') : '盾签名'}
             </SpButton>
           </>
         }
       >
         <p className="text-sm leading-relaxed text-[var(--fg-2)]">
-          对投标回执进行 P7 电子签名（含报价承诺哈希、递交时间、回执编号），签署后不可撤销。
+          对投标回执进行 P7 电子签名（含报价承诺哈希、投递时间、回执编号），签署后不可撤销。
         </p>
         <div className="mt-3">
           <label className="mb-1 block text-sm font-medium">U盾 PIN</label>

@@ -200,7 +200,7 @@ export function PasswordResetRequestDialog({ open, onClose, initialUsername = ""
                 onClick={sendCode}
                 disabled={isSendCodeDisabled}
               >
-                {sendingCode ? "发送中..." : codeCooldown ? `${codeCooldown}s` : "获取验证码"}
+                {sendingCode ? "发送中…" : codeCooldown ? `${codeCooldown}s` : "获取验证码"}
               </button>
             </div>
           </label>
