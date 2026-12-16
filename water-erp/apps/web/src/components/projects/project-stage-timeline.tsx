@@ -104,7 +104,6 @@ export function ProjectStageTimeline({
   archiveStepState,
   onArchive,
   canArchive,
-  onOpenScoreStandard,
   onViewScoreStandard,
   onViewBidConfirm,
   roundHasBidProject,
@@ -128,12 +127,9 @@ export function ProjectStageTimeline({
   /** 归档卡内「确认归档」动作（READY 态显示，与阶段卡操作按钮同款设计） */
   onArchive?: () => void;
   canArchive?: boolean;
-  /** 03 采购文件步骤的评分标准配置状态（按轮查；undefined=该轮无此步骤或数据未就绪）。
-   *  2026-09-24 定稿：03 卡原「采购文件修改」按钮位改为「评分标准」入口，点击弹出评分标准面板。 */
-  /** 打开评分标准面板（round=被点 03 行轮次）；仅 03 步骤进行中可开——完成后隐藏，与「采购文件编写」一致（2026-09-28） */
-  onOpenScoreStandard?: (round: number) => void;
   /** U1（2026-11-23）：只读查看评分标准——03 步骤已完成卡的「查看评分标准」入口（面板 viewOnly 态：
-   *  全部写入口收起、不走 ensure 建链）。完成后 :3005 此前无任何回看途径，重开步骤警告过重。 */
+   *  全部写入口收起、不走 ensure 建链）。完成后 :3005 此前无任何回看途径，重开步骤警告过重。
+   *  2026-12-16 用户裁定：进行中卡的「评分标准」独立入口已删（编制走 03 完成向导 Step2）。 */
   onViewScoreStandard?: (round: number) => void;
   /** 2026-12-14：03 采购文件前移唱标字段配置入口（首投/开标前可编，锁定/历史轮只读查看） */
   onOpenOpeningFields?: (round: number, viewOnly: boolean) => void;
@@ -424,7 +420,7 @@ export function ProjectStageTimeline({
                             {entry.statusLabel}
                           </div>
                         </div>
-                        {/* items-stretch（2026-09-26 用户裁定）：列内操作按钮等宽（如 03 卡「采购文件编写/评分标准」），
+                        {/* items-stretch（2026-09-26 用户裁定）：列内操作按钮等宽（如 03 卡「采购文件编写/查看评分标准」），
                             按钮自身 justify-content:center → 文字居中；单按钮卡无副作用（容器宽=内容宽） */}
                         <div className="flex flex-col items-stretch gap-1.5">
                           {/* 步骤操作按钮仅对"进行中"步骤开放（2026-09-09 拍板）——
@@ -440,20 +436,8 @@ export function ProjectStageTimeline({
                               {actionLabel}
                             </span>
                           )}
-                          {/* 评分标准入口（2026-09-24 定稿：原「采购文件修改」按钮位）——
-                              点击弹出评分标准面板。显隐与「采购文件编写」一致（2026-09-28 裁定）：
-                              仅进行中显示，标记完成后自动隐藏（重开步骤可再入） */}
-                          {stageKey === 'TENDER_DOCUMENT' && !isDirectTender && entry.isInProgress && onOpenScoreStandard && (
-                            <span
-                              role="button"
-                              tabIndex={0}
-                              onClick={(e) => { e.stopPropagation(); onOpenScoreStandard(entry.round); }}
-                              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); onOpenScoreStandard(entry.round); } }}
-                              className="pm-stage-action-btn shrink-0"
-                            >
-                              评分标准
-                            </span>
-                          )}
+                          {/* 2026-12-16 用户裁定：进行中卡的「评分标准」独立入口删除——编制走 03 完成向导
+                              Step2「对照确认评分标准」（内嵌卡片进入即绑定直达配置态） */}
                           {/* U1（2026-11-23）：已完成卡的只读回看入口——完成后的「想看不能看」
                               只能靠重开步骤（警告「后续步骤全部重置」过重）或去 :3007 现场端。 */}
                           {stageKey === 'TENDER_DOCUMENT' && !isDirectTender && entry.isCompleted && onViewScoreStandard && (

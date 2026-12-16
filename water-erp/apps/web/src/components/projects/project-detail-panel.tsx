@@ -722,12 +722,10 @@ export function ProjectDetailPanel({
     return 'ok';
   }, [bpRefs, bpDetails, bpScoreItems]);
 
+  // 评分标准面板（2026-12-16 用户裁定：03 进行中卡「评分标准」独立入口删除，编制走完成向导 Step2
+  // 对照确认——面板仅剩 U1〔2026-11-23〕已完成卡「查看评分标准」只读入口，恒 viewOnly）
   const [scorePanelRound, setScorePanelRound] = useState<number | null>(null);
-  // U1（2026-11-23）：查看模式标记——「查看评分标准」入口（步骤已完成卡）置 true；
-  // 进行中卡「评分标准」入口置 false。关闭面板一并复位。
-  const [scorePanelViewOnly, setScorePanelViewOnly] = useState(false);
-  const closeScorePanel = () => { setScorePanelRound(null); setScorePanelViewOnly(false); };
-  const openScorePanel = (round: number, viewOnly: boolean) => { setScorePanelRound(round); setScorePanelViewOnly(viewOnly); };
+  const closeScorePanel = () => setScorePanelRound(null);
   // 2026-12-14：03 采购文件前移唱标字段配置面板（z-[500] overlay，首位供应商提交或开标后自动转只读查看）
   const [openingFieldsPanelRound, setOpeningFieldsPanelRound] = useState<number | null>(null);
   const [openingFieldsPanelViewOnly, setOpeningFieldsPanelViewOnly] = useState(false);
@@ -1909,8 +1907,7 @@ export function ProjectDetailPanel({
               archiveStepState={archiveStepState}
               onArchive={() => void archiveProject()}
               canArchive={canArchive}
-              onOpenScoreStandard={actionsDisabled ? undefined : (round) => openScorePanel(round, false)}
-              onViewScoreStandard={(round) => openScorePanel(round, true)}
+              onViewScoreStandard={(round) => setScorePanelRound(round)}
               onOpenOpeningFields={openOpeningFieldsPanel}
               isOpeningFieldsEditable={isOpeningFieldsEditable}
               onViewBidConfirm={(round) => {
@@ -3151,8 +3148,9 @@ export function ProjectDetailPanel({
         onRestarted={() => { handleUpdated(); setBpDataTick((t) => t + 1); }}
       />
 
-      {/* 评分标准与评标办法面板（2026-09-24 定稿：03 卡「评分标准」按钮弹出；开标确认面板同款
-          z-[500] overlay——内部 workbench Modal z-[600] 盖过；任何阶段可开，锁定态由子块自理） */}
+      {/* 评分标准与评标办法面板（2026-09-24 定稿：03 卡按钮弹出；2026-12-16 起「评分标准」独立
+          入口删除，仅剩已完成卡「查看评分标准」只读打开；开标确认面板同款 z-[500] overlay——
+          内部 workbench Modal z-[600] 盖过；任何阶段可开，锁定态由子块自理） */}
       {scorePanelRound != null && (() => {
         const panelRef = bpRefs.find((r) => r.round === scorePanelRound) ?? null;
         // 价格类评分项数（供公式区「暂不参与计分」提示；数据未就绪=undefined 不提示）
@@ -3166,7 +3164,7 @@ export function ProjectDetailPanel({
             <div className="relative z-10 mx-5 my-5 wb-overlay-panel">
               <div className="flex shrink-0 items-center justify-between gap-3 px-6 py-4 wb-overlay-panel-header">
                 <h2 className="text-base font-semibold tracking-[-0.02em] text-[var(--foreground)]">
-                  评分标准与评标办法{scorePanelRound > 1 ? `（第 ${scorePanelRound} 轮）` : ''}{scorePanelViewOnly ? '（查看）' : ''}
+                  评分标准与评标办法{scorePanelRound > 1 ? `（第 ${scorePanelRound} 轮）` : ''}（查看）
                 </h2>
                 <button type="button" onClick={closeScorePanel} className="neu-btn-xs" title="关闭">
                   <X size={16} />
@@ -3179,7 +3177,7 @@ export function ProjectDetailPanel({
                   bidProject={panelRef ? { ...panelRef, publishTime: null } : null}
                   detail={panelRef ? (bpDetails[panelRef.id] ?? null) : null}
                   priceItemCount={priceItemCount}
-                  viewOnly={scorePanelViewOnly}
+                  viewOnly
                   tenderCandidates={localItem.stages.find(
                     (s) => s.stageKey === 'TENDER_DOCUMENT' && (s.round ?? 1) === scorePanelRound,
                   )?.attachments ?? []}
