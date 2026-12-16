@@ -19,7 +19,7 @@ export class PerformanceController {
   }
 
   @Post('evaluations')
-  @ApiOperation({ summary: '登记项目评分卡（质量/效率/合规，服务端加权）' })
+  @ApiOperation({ summary: '登记项目评分卡（质量/效率/合规，系统加权）' })
   createEvaluation(@Request() req: any, @Body() dto: any) {
     return this.performanceService.createEvaluation(dto, { userId: req.user.sub, username: req.user.username });
   }

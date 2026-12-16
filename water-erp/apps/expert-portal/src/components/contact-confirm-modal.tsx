@@ -154,9 +154,9 @@ export default function ContactConfirmModal({ initialPhone, initialEmail, displa
         <hr className="wb-section-rule !mx-6" />
         <div className="p-6 pt-4">
           <button onClick={handleConfirm} disabled={saving} className="neu-btn-primary !h-11 w-full">
-            {saving ? '确认中...' : '确认联系方式'}
+            {saving ? '确认中…' : '确认联系方式'}
           </button>
-          <p className="mt-3 text-center text-xs text-[var(--muted-foreground)]">确认后将用于评审通知与身份核验</p>
+          <p className="mt-3 text-center text-xs text-[var(--muted-foreground)]">确认后将用于评标通知与身份核验</p>
         </div>
       </div>
     </div>

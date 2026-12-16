@@ -539,7 +539,7 @@ export default function TenderWritePage() {
     if (isScoringRequiredType(selectedType)) {
       const { snapshot } = ensureScoringSnapshotV2((currentDraft as { scoringItems?: unknown }).scoringItems);
       if (!snapshot || !hasMeaningfulScoringSnapshot(snapshot)) {
-        setErrorMessage("综合评分法评审标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再导出");
+        setErrorMessage("综合评分法的评分标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再导出");
         setTimeout(() => setErrorMessage(null), 4000);
         return;
       }
@@ -661,16 +661,16 @@ export default function TenderWritePage() {
                   <Mail size={14} />通知书
                 </button>
                 <button type="button" onClick={() => void handleClearCurrent()} disabled={clearing} className="neu-btn-soft is-danger">
-                  <Eraser size={14} />{clearing ? "清除中..." : "一键清除"}
+                  <Eraser size={14} />{clearing ? "清除中…" : "一键清除"}
                 </button>
                 <button type="button" onClick={() => void handleSaveCurrent()} disabled={savingHistory} className="neu-btn-soft">
-                  <Save size={14} />{savingHistory ? "保存中..." : "保存当前"}
+                  <Save size={14} />{savingHistory ? "保存中…" : "保存当前"}
                 </button>
                 <button type="button" onClick={() => setShowHistoryDialog(true)} className="neu-btn-soft">
                   <History size={14} />历史记录
                 </button>
                 <button type="button" onClick={handleExportClick} disabled={exporting || selectedMeta?.availability !== "ready"} className="neu-btn-soft is-primary">
-                  <FileDown size={14} />{exporting ? "导出中..." : "导出采购文件"}
+                  <FileDown size={14} />{exporting ? "导出中…" : "导出采购文件"}
                 </button>
               </div>
             </div>
@@ -700,7 +700,7 @@ export default function TenderWritePage() {
             <div className="flex flex-1 items-center justify-center wb-panel">
               <div className="flex flex-col items-center gap-3">
                 <div className="h-8 w-8 animate-spin rounded-full border-2 border-[rgba(96,139,239,0.3)] border-t-[rgba(96,139,239,1)]" />
-                <span className="text-sm text-[color:var(--muted-foreground)]">正在加载...</span>
+                <span className="text-sm text-[color:var(--muted-foreground)]">正在加载…</span>
               </div>
             </div>
           )}

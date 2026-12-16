@@ -24,6 +24,7 @@ export const PUBLIC_ROUTE_PREFIXES = [
   '/api/auth/departments',
   '/api/auth/password-change-requests',
   '/api/auth/password-reset-requests',
+  '/api/auth/password-reset-code',
   '/api/user-settings',
   '/api/notification',
   '/api/operation-log',
@@ -126,13 +127,13 @@ export function checkPortRouteAccess(
   // :3007 (bid) 调用 :3005 独占路径 → 拒绝（评标现场所需的个别只读端点例外）
   if (portal === 'bid' && WEB_EXCLUSIVE_PREFIXES.some(p => path.startsWith(p))) {
     if (BID_ALLOWED_WITHIN_WEB_EXCLUSIVE.some(re => re.test(path))) return null;
-    return '该接口仅在采购管理端(:3005)可用';
+    return '该接口仅在采购管理工作台可用';
   }
 
   // :3005 (web) 调用 :3007 独占路径 → 拒绝（归档收尾所需的个别只读端点例外）
   if (portal === 'web' && BID_EXCLUSIVE_PATTERNS.some(re => re.test(path))) {
     if (WEB_ALLOWED_WITHIN_BID_EXCLUSIVE.some(re => re.test(path))) return null;
-    return '该操作仅在开评标管理端(:3007)可用';
+    return '该操作仅在开评标管理端可用';
   }
 
   return null;

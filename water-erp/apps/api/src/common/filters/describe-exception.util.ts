@@ -109,7 +109,7 @@ const UNIQUE_COLUMN_LABEL_ZH: Record<string, string> = {
   // 项目与轮次
   projectId: '项目', projectCode: '项目编号', projectManagementItemId: '项目管理项',
   bidProjectId: '开评标项目', procurementProjectId: '采购项目',
-  procurementRoundId: '采购轮次', roundId: '评审轮次', roundNo: '轮次号', round: '轮次',
+  procurementRoundId: '采购轮次', roundId: '报价轮次', roundNo: '轮次号', round: '轮次',
   stage: '阶段', stageKey: '阶段', stageCode: '阶段编码', phase: '阶段',
   // 公告与文档
   announcementId: '公告', attachmentId: '附件', documentId: '文档', docId: '文档',
@@ -118,7 +118,7 @@ const UNIQUE_COLUMN_LABEL_ZH: Record<string, string> = {
   // 专家与评分
   expertId: '专家', pointId: '评分点', scoreItemId: '评分项',
   // 投标
-  bidSupplierId: '投标供应商记录', submissionId: '投标递交', fileRole: '文件角色',
+  bidSupplierId: '投标人记录', submissionId: '投递记录', fileRole: '文件角色',
   // CA 证书
   certSn: '证书序列号', certificateId: '证书', bindingId: '证书绑定记录', usage: '用途',
   // 编号类
@@ -354,6 +354,11 @@ export function describeException(exception: unknown): ExceptionDescription {
     message = '数据库服务异常，请稍后重试或联系管理员。';
     code = 'DB_ERROR';
     logCode = code;
+  } else if (exception instanceof Prisma.PrismaClientUnknownRequestError) {
+    // Prisma 没归类的错误（事务里撞死锁、驱动层报错……）：消息是整段原始报错，带源码路径与行号——只进日志
+    // （rawMessage 留着），对外给通用句。不能落到下面按「有没有汉字」判的那一道：路径里有汉字（本机工作区在
+    // 「桌面」下）就整段放行了（2026-12-16 遗留小项）。不带业务码，响应码照旧按状态码取
+    message = '数据操作失败，请稍后重试。';
   } else if (exception instanceof Error) {
     // http-errors 形态（body-parser 413 等）：按异常自带状态码响应，别一律裸 500
     const st = numStatusOf(exception);
@@ -415,6 +420,8 @@ const NEUTRAL_REASON = '操作未完成，请稍后重试';
 export function userFacingReason(exception: unknown, fallback: string): string {
   const safeFallback = fallback === '' || HAS_CJK.test(fallback) ? fallback : NEUTRAL_REASON;
   if (exception instanceof HttpException) return describeException(exception).message;
+  // Prisma 没归类的错误同理：原始报错不进 200 响应、不落库——它的消息带源码路径，路径里有汉字就会被当成「已本地化」
+  if (exception instanceof Prisma.PrismaClientUnknownRequestError) return safeFallback;
   const own = exception instanceof Error ? exception.message : typeof exception === 'string' ? exception : '';
   const text = own.trim();
   return text && HAS_CJK.test(text) ? text : safeFallback;

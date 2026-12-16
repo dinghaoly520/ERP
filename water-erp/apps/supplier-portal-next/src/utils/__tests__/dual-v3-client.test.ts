@@ -320,7 +320,7 @@ test('pickShieldByFingerprint：指纹全不匹配 → 抛「插错盾」并点�
   const fpOther = await sha256Hex(new TextEncoder().encode('OTHER'));
   await assert.rejects(
     pickShieldByFingerprint(mkShieldCerts(), fpOther),
-    (e: Error) => /插错 U 盾.*盾甲.*盾乙/.test(e.message) && e.message.includes('投递本标') && !e.message.includes('指纹'),
+    (e: Error) => /插错 U盾.*盾甲.*盾乙/.test(e.message) && e.message.includes('投递本标') && !e.message.includes('指纹'),
   );
 });
 

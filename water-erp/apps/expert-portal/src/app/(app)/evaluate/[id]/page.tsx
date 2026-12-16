@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { useExpertWebSocket } from '@/hooks/use-expert-websocket';
 import { LiveStatusBoard } from '@/components/live-status-board';
 import type { ExpertProjectDetail, DecryptedDocuments, AssistData, EvaluationReport } from '@/lib/types';
-import { isPassFailCategory, CATEGORY_LABEL, CATEGORY_COLOR, DECRYPT_LABEL, tenderDocumentLabel } from '@water-erp/shared';
+import { isPassFailCategory, CATEGORY_LABEL, CATEGORY_COLOR, DECRYPT_LABEL, tenderDocumentLabel, bidDocumentLabel } from '@water-erp/shared';
 import { validateSupplierScores, buildFullPoints, committedRecordFor, filterScorableItems, isQualificationShortCircuited, buildServerMentionedEntries, buildPostSubmitSlotPayload, type ScoreEntry } from '@/lib/score-validation';
 import { useScoreDraftSync } from '@/hooks/use-score-draft-sync';
 import { ArrowLeft, Check, ShieldCheck, ShieldAlert, FileText, Sparkles, Edit3, BarChart3, Lock, Unlock, Download, AlertTriangle, Clock, CheckCircle, Lightbulb, Key, Clipboard, ClipboardList, Gavel, MessageSquare, X, Scale, StickyNote, History, Info, Smartphone, UserRoundCog, Hourglass } from 'lucide-react';
@@ -42,12 +42,12 @@ import { userFacingMessage } from '@water-erp/client';
 type Step = 'verify' | 'documents' | 'assist' | 'compare' | 'scoring' | 'verify-score' | 'report';
 const STEPS: { key: Step; label: string; Icon: React.ComponentType<{ size?: number; strokeWidth?: number }> }[] = [
   { key: 'verify', label: '身份核验', Icon: ShieldCheck },
-  { key: 'documents', label: '标书获取', Icon: FileText },
+  { key: 'documents', label: '响应文件获取', Icon: FileText },
   { key: 'assist', label: '辅助评标', Icon: Sparkles },
   { key: 'compare', label: '条款响应核对', Icon: Scale },
   { key: 'scoring', label: '专家打分', Icon: Edit3 },
   { key: 'verify-score', label: '核对', Icon: CheckCircle },
-  { key: 'report', label: '评审报告', Icon: BarChart3 },
+  { key: 'report', label: '评标报告', Icon: BarChart3 },
 ];
 
 /** TAB-SYNC-01：draft-merge 的 ScoreEntry.passed 允许 null（服务端形状），本页
@@ -161,13 +161,13 @@ export default function ExpertEvaluatePage() {
       loadProject();
     },
     onScoringReopened: (d) => {
-      if (!d.expertId) toast.info('评审确认已被重开，您可修改评分并重新确认报告');
+      if (!d.expertId) toast.info('评标报告确认已被重开，您可修改评分并重新确认');
       loadProject();
     },
     onExpertPresence: (d) => {
       // EXP-P2-02：本人候补→正选转正（或互换）即时刷新——myExpertRecord.expertRole 变化解锁签到
       if (d.milestone === 'role_changed') {
-        toast.info('评审专家名单已变更，正在刷新…');
+        toast.info('评标专家名单已变更，正在刷新…');
         loadProject();
       }
     },
@@ -175,7 +175,7 @@ export default function ExpertEvaluatePage() {
       setAggregatePresence(d);
       // notify when all experts have confirmed reports
       if (d.reportConfirmedCount === d.totalExperts && d.totalExperts > 0) {
-        toast.success('所有专家已完成评审报告确认');
+        toast.success('所有专家已完成评标报告确认');
       }
     },
     onDecryptStatus: (d: any) => {
@@ -525,8 +525,8 @@ export default function ExpertEvaluatePage() {
 
   /** 争议文本（与类别路由 buildInsertText 同款格式） */
   const disputeText = useCallback((dsp: LinkedDispute) => {
-    const clause = dsp.content?.trim() ? dsp.content.slice(0, 40) : '(原文缺失)';
-    const body = dsp.note?.trim() ? dsp.note : (dsp.content?.trim() ? dsp.content : '(原文缺失)');
+    const clause = dsp.content?.trim() ? dsp.content.slice(0, 40) : '（原文缺失）';
+    const body = dsp.note?.trim() ? dsp.note : (dsp.content?.trim() ? dsp.content : '（原文缺失）');
     return `【★条款：${clause}】${body}`;
   }, []);
 
@@ -635,6 +635,8 @@ export default function ExpertEvaluatePage() {
   const tenderDocLabel = project?.tenderDocument?.source === 'negotiation'
     ? '采购文件'
     : tenderDocumentLabel(project?.procurementMethod);
+  // 投标方提交的文件：招标项目叫「标书」、其余叫「响应文件」（shared 单源词表）
+  const bidDocLabel = bidDocumentLabel(project?.procurementMethod);
 
   // 未签到期间 10s 静默轮询（silent 防整页卸载）：host 待核验登记（2026-09-20 §4.2）/ self 态 :3007 R9 手动确认
   // 签到 / 口令待验（2026-09-20 §4）/ 启动前待命 OPENING 等 stage 翻转（2026-10-21 启动闸，WS 为主断连兜底）
@@ -828,7 +830,7 @@ export default function ExpertEvaluatePage() {
       // 空确认/申报确认均无反馈——统一成功 toast（含 0 冲突申报口径）
       toast.success(conflictedSupplierIds.size > 0
         ? `回避声明已确认（${conflictedSupplierIds.size} 家冲突申报）`
-        : '回避声明已确认：与全部投标单位无利益冲突');
+        : '回避声明已确认：与全部投标人无利益冲突');
       await loadProject(); // 等 refresh 落库后再放开按钮，避免「已确认」态闪回可点击
     }
     catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); }
@@ -854,7 +856,7 @@ export default function ExpertEvaluatePage() {
       const data = await api.get<DecryptedDocuments>(`/expert/projects/${projectId}/documents/${sid}`);
       if (seq === docSeqRef.current || sharedSeq !== undefined) setDocuments(prev => ({ ...prev, [sid]: data }));
     }
-    catch (e: any) { if (seq === docSeqRef.current || sharedSeq !== undefined) toast.error(userFacingMessage(e, '加载标书失败')); }
+    catch (e: any) { if (seq === docSeqRef.current || sharedSeq !== undefined) toast.error(userFacingMessage(e, `加载${bidDocLabel}失败`)); }
   };
 
   const loadAllDocuments = async () => {
@@ -941,7 +943,7 @@ export default function ExpertEvaluatePage() {
 
   const handleSubmitScores = async () => {
     if (!project || !activeSupplier) return;
-    if (expert?.reportConfirmed) { toast.warning('评审报告已确认，评分已锁定'); return; }
+    if (expert?.reportConfirmed) { toast.warning('评标报告已确认，评分已锁定'); return; }
     const activeSupplierRecord = project.suppliers.find(s => s.id === activeSupplier);
     const supplierName = activeSupplierRecord?.supplierName || '';
     const canScoreActiveSupplier = activeSupplierRecord?.decryptStatus === 'SUCCESS' && activeSupplierRecord?.submitStatus !== '已撤回'
@@ -951,7 +953,7 @@ export default function ExpertEvaluatePage() {
     // block if supplier is currently 废标 (invalid) —— 已投过票者例外（改票可恢复误废标）
     && (!invalidSupplierIds.has(activeSupplier) || hasCommittedScoresFor(activeSupplier));
     if (!canScoreActiveSupplier) {
-      toast.warning('该投标单位未解密成功、已撤回或已废标，不能评分');
+      toast.warning('该投标人未解密成功、已撤回或已废标，不能评分');
       return;
     }
     // 评分完整性校验（与平板端共用 validateSupplierScores）
@@ -1041,7 +1043,7 @@ export default function ExpertEvaluatePage() {
         await api.post(`/expert/projects/${projectId}/report/confirm`, { comment: '确认完成评审' });
         loadProject();
         loadReport(); // 同步刷新 report——canConfirm 翻 false、按钮即时消失
-        toast.success('评审报告已确认');
+        toast.success('评标报告已确认');
       } else {
         // C2: 组长末签
         await api.post(`/expert/projects/${projectId}/leader-cosign`, {});
@@ -1123,7 +1125,7 @@ export default function ExpertEvaluatePage() {
     const opened = await openExpertUkey(pin);
     // 软证书轨（mock）才支持创建；真 CA U盾（vendor）证书由 CA 签发，无创建语义
     if (!(opened.adapter instanceof MockUKeyAdapter)) {
-      throw new Error('检测到已插入 CA 签发的 U 盾：这种证书由 CA 提供，平台不能代为创建。请联系管理员处理；如需改用平台签发的签名证书，请拔出 U 盾后重试。');
+      throw new Error('检测到已插入 CA 签发的 U盾：这种证书由 CA 提供，平台不能代为创建。请联系管理员处理；如需改用平台签发的签名证书，请拔出 U盾后重试。');
     }
     // B1：证书 CN 沿用名册名（BidExpert.expertName）——本页拿不到 user.displayName
     // （后端 getProject 已剥离 myExpertRecord.user），后端 bindCert 已放宽为
@@ -1178,7 +1180,7 @@ export default function ExpertEvaluatePage() {
       </button>
     </div>
   );
-  if (loading || !project) return <div className="flex h-64 items-center justify-center text-[var(--muted-foreground)]">加载中...</div>;
+  if (loading || !project) return <div className="flex h-64 items-center justify-center text-[var(--muted-foreground)]">加载中…</div>;
 
   // 启动闸待命页（2026-10-21 收紧口径）：主持人未启动评标（OPENING）→ 整个工作区只读待命——
   // 身份核验五项亦不可做（用户裁定：启动前签到会开评标窗口+登录锁，把主持端设备管理拖进启动前）。
@@ -1283,10 +1285,10 @@ export default function ExpertEvaluatePage() {
   const noteId = (supplierId: string, requirementId: string) => `${supplierId}:${requirementId}`;
 
   const buildInsertText = (dsp: { requirementId: string; content: string; note: string }) => {
-    const clause = dsp.content?.trim() ? dsp.content.slice(0, 40) : '(原文缺失)';
+    const clause = dsp.content?.trim() ? dsp.content.slice(0, 40) : '（原文缺失）';
     const body = dsp.note?.trim()
       ? dsp.note
-      : dsp.content?.trim() ? dsp.content : '(原文缺失)';
+      : dsp.content?.trim() ? dsp.content : '（原文缺失）';
     return `【★条款：${clause}】${body}`;
   };
 
@@ -1351,7 +1353,7 @@ export default function ExpertEvaluatePage() {
                     <span className="exp-pill mr-1" style={{ '--c': dsp.verdict === 'dispute' ? 'var(--danger)' : 'var(--warning)' } as React.CSSProperties}>
                       {dsp.verdict === 'dispute' ? '异议' : '疑问'}
                     </span>
-                    <span className="font-semibold text-[var(--foreground)]">{dsp.content?.slice(0, 40) || '(原文缺失)'}</span>
+                    <span className="font-semibold text-[var(--foreground)]">{dsp.content?.slice(0, 40) || '（原文缺失）'}</span>
                     {dsp.note && <div className="mt-0.5 opacity-80">{dsp.note}</div>}
                     {inserted && <div className="mt-0.5 text-[10px] opacity-70">已插入</div>}
                   </div>
@@ -1382,7 +1384,7 @@ export default function ExpertEvaluatePage() {
         if (remaining <= 0) return (
           <div className="exp-alert mb-3 flex shrink-0 items-center gap-2 !px-4">
             <AlertTriangle size={13} strokeWidth={1.5} />
-            <span>评标已截止（{fmtEnd}）：评分提交与报告确认已锁定，继续评审请联系采购管理端延期</span>
+            <span>评标时限已到（{fmtEnd}）：评分提交与报告确认已锁定，需要继续评标请联系主持人延长评标时限</span>
           </div>
         );
         const days = Math.floor(remaining / 86_400_000);
@@ -1392,7 +1394,7 @@ export default function ExpertEvaluatePage() {
         return (
           <div className={`exp-alert mb-3 flex shrink-0 items-center gap-2 !px-4 ${urgent ? 'exp-alert--warn' : 'exp-alert--info'}`}>
             <Clock size={13} strokeWidth={1.5} />
-            <span>评标截止：{fmtEnd}（剩余 {days > 0 ? `${days} 天 ` : ''}{hours} 小时 {minutes} 分钟）{urgent ? '——即将截止，请尽快完成评审' : ''}</span>
+            <span>评标时限：{fmtEnd}（剩余 {days > 0 ? `${days} 天 ` : ''}{hours} 小时 {minutes} 分钟）{urgent ? '——即将截止，请尽快完成评审' : ''}</span>
           </div>
         );
       })()}
@@ -1449,7 +1451,7 @@ export default function ExpertEvaluatePage() {
           </button>
           <button onClick={() => { setShowClarifications(!showClarifications); if (!showClarifications) loadClarifications(); }}
             className="neu-btn-xs is-info">
-            <MessageSquare size={13} strokeWidth={1.5} /> 澄清答疑
+            <MessageSquare size={13} strokeWidth={1.5} /> 评标澄清
           </button>
         </div>
       </div>
@@ -1458,9 +1460,9 @@ export default function ExpertEvaluatePage() {
       {showClarifications && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-[var(--background)]/60 backdrop-blur-sm" onClick={() => setShowClarifications(false)} />
-          <div className="wb-modal-shell relative overflow-hidden flex max-h-[90vh] min-h-[50vh] w-full max-w-3xl flex-col space-y-3 p-5" role="dialog" aria-modal="true" aria-label="澄清与答疑">
+          <div className="wb-modal-shell relative overflow-hidden flex max-h-[90vh] min-h-[50vh] w-full max-w-3xl flex-col space-y-3 p-5" role="dialog" aria-modal="true" aria-label="评标澄清">
           <div className="flex items-center justify-between">
-            <h3 className="flex items-center gap-1.5 text-sm font-bold text-[var(--foreground)]"><MessageSquare size={14} strokeWidth={1.5} />澄清与答疑</h3>
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-[var(--foreground)]"><MessageSquare size={14} strokeWidth={1.5} />评标澄清</h3>
             <button onClick={() => setShowClarifications(false)} aria-label="关闭" className="neu-btn-xs is-square"><X size={14} strokeWidth={1.5} /></button>
           </div>
           {/* 头部/内容隔离线（2026-11-11 用户裁定）：hairline，与内容区同缩进（壳 p-5） */}
@@ -1558,7 +1560,7 @@ export default function ExpertEvaluatePage() {
                     {completed ? <CheckCircle size={11} strokeWidth={2.5} /> : i + 1}
                   </span>
                   <s.Icon size={13} strokeWidth={1.5} />
-                  {s.label}
+                  {s.key === 'documents' ? `${bidDocLabel}获取` : s.label}
                 </button>
                 {i < STEPS.length - 1 && (
                   <span className={`exp-step-connector ${completed ? 'is-done' : ''}`} />
@@ -1660,7 +1662,7 @@ export default function ExpertEvaluatePage() {
                            此前候补与正选看到完全相同的签到相机，拍照上传后才被 403 SUBSTITUTE_EXPERT 打断（照片成孤儿资产） */
                         <div className="rounded-xl border border-dashed border-[var(--warning,#d99a2b)] bg-[oklch(0.97_0.03_90)] p-5 text-center">
                           <UserRoundCog size={22} strokeWidth={1.5} className="mx-auto mb-2 text-[var(--accent-strong)]" />
-                          <p className="text-sm font-semibold">候补评审专家 · 待命中</p>
+                          <p className="text-sm font-semibold">候补评标专家 · 待命中</p>
                           <p className="mt-1 text-xs opacity-80 leading-relaxed">
                             您当前为本项目候补专家，正选专家缺席时将按程序递补。递补转正后即可开始身份核验与签到，请保持页面开启。
                           </p>
@@ -1711,7 +1713,7 @@ export default function ExpertEvaluatePage() {
                         <Clipboard size={14} strokeWidth={1.5} /> 保密承诺书
                       </h3>
                       <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">
-                        本人作为本项目评审专家，郑重承诺：在评标过程中严格遵守保密规定，不向任何第三方泄露评标过程中获取的投标文件内容、评审意见及其他相关信息。如有违反，愿意承担相应法律责任。
+                        本人作为本项目评标专家，郑重承诺：在评标过程中严格遵守保密规定，不向任何第三方泄露评标过程中获取的{bidDocLabel}内容、评审意见及其他相关信息。如有违反，愿意承担相应法律责任。
                       </p>
                       <label className="flex cursor-pointer items-center gap-3">
                         <input type="checkbox" checked={confidentialityAgreed} onChange={e => {
@@ -1766,10 +1768,10 @@ export default function ExpertEvaluatePage() {
                         <Gavel size={14} strokeWidth={1.5} /> 评标纪律承诺
                       </h3>
                       <ul className="mb-1 space-y-2 text-sm text-[var(--muted-foreground)]">
-                        <li className="flex items-start gap-2"><span className="text-[var(--accent-strong)]">•</span>严格按照{tenderDocLabel}规定的评审标准和方法进行评审</li>
+                        <li className="flex items-start gap-2"><span className="text-[var(--accent-strong)]">•</span>严格按照{tenderDocLabel}规定的评标标准和方法进行评审</li>
                         <li className="flex items-start gap-2"><span className="text-[var(--accent-strong)]">•</span>独立评审，不与其他专家串通或私下交流评审意见</li>
                         <li className="flex items-start gap-2"><span className="text-[var(--accent-strong)]">•</span>客观公正，不带任何偏见和个人倾向</li>
-                        <li className="flex items-start gap-2"><span className="text-[var(--accent-strong)]">•</span>对评审过程和结果保密，不向任何人透露</li>
+                        <li className="flex items-start gap-2"><span className="text-[var(--accent-strong)]">•</span>对评标过程和结果保密，不向任何人透露</li>
                       </ul>
                       <label className="flex cursor-pointer items-center gap-3">
                         <input type="checkbox" checked={disciplineAgreed} onChange={e => {
@@ -1824,7 +1826,7 @@ export default function ExpertEvaluatePage() {
                         <Sparkles size={14} strokeWidth={1.5} /> AI 辅助评标使用声明
                       </h3>
                       <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">
-                        本项目评审引入人工智能（大语言模型与文档识别）辅助工具，可对投标文件进行合规性检查、风险提示与评分参考分析。本人郑重声明并知悉：
+                        本项目评标引入人工智能（大语言模型与文档识别）辅助工具，可对{bidDocLabel}进行合规性检查、风险提示与评分参考分析。本人郑重声明并知悉：
                       </p>
                       <div className="space-y-2 text-sm text-[var(--muted-foreground)]">
                         <p>一、AI 辅助工具生成的合规判断、风险提示、评分建议等内容，性质均为<strong className="text-[var(--foreground)]">辅助参考</strong>，不构成评审结论；</p>
@@ -1861,9 +1863,9 @@ export default function ExpertEvaluatePage() {
                     <Lock size={14} strokeWidth={1.5} className="shrink-0" /> 利益冲突回避
                   </h3>
                   <p className="mb-4 text-sm text-[var(--muted-foreground)]">
-                    请逐项核对：若您与以下任一投标单位存在利益关系（如曾受雇、近亲属供职、持有股份等），请勾选声明回避。
+                    请逐项核对：若您与以下任一投标人存在利益关系（如曾受雇、近亲属供职、持有股份等），请勾选声明回避。
                     被回避的供应商将不会出现在您的评分列表中。
-                    <br/><span className="font-semibold text-[var(--warning)]">回避申报以专家本人勾选为准，评审过程中可随时补充或调整。</span>
+                    <br/><span className="font-semibold text-[var(--warning)]">回避申报以专家本人勾选为准，评标过程中可随时补充或调整。</span>
                   </p>
                   <div className="mb-4 space-y-1.5">
                     {project.suppliers.map(sup => {
@@ -1907,10 +1909,10 @@ export default function ExpertEvaluatePage() {
                   <CheckCircle size={20} strokeWidth={1.5} className="shrink-0" />
                   <div>
                     <h3 className="!text-sm !font-bold">核验完成</h3>
-                    <p className="!text-sm opacity-80">您已完成身份核验，可以开始评审工作</p>
+                    <p className="!text-sm opacity-80">您已完成身份核验，可以开始评标工作</p>
                   </div>
                   <button onClick={() => setStep('documents')} className="neu-btn-primary is-success ml-auto !h-[38px]">
-                    进入标书获取 →
+                    进入{bidDocLabel}获取 →
                   </button>
                   {project.stage === 'EVALUATING' && (
                     <button onClick={() => void openPairingDialog()} disabled={pairingBusy} className="neu-btn-soft ml-2 !h-[38px]">
@@ -1938,6 +1940,8 @@ export default function ExpertEvaluatePage() {
                 decryptStatus={project.suppliers.find(s => s.id === activeSupplier)?.decryptStatus ?? ''}
                 projectId={projectId}
                 invalidSupplierIds={invalidSupplierIds}
+                tenderDocLabel={tenderDocLabel}
+                bidDocLabel={bidDocLabel}
                 onRetry={() => activeSupplier && loadAssist(activeSupplier)}
               />
             </div>
@@ -1976,6 +1980,8 @@ export default function ExpertEvaluatePage() {
                 responses={assistData?.requirementResponses ?? []}
                 reviews={assistData?.reviews ?? []}
                 tenderDocUrl={project?.tenderDocument?.downloadUrl}
+                tenderDocLabel={tenderDocLabel}
+                bidDocLabel={bidDocLabel}
                 scoreItems={project.scoreItems}
                 scoreStatus={scoreStatusByItem}
                 onGoScoring={async (target) => {
@@ -2000,7 +2006,7 @@ export default function ExpertEvaluatePage() {
                     if (acked) {
                       toast.success('平板已接收，请在平板上查看', { id: toastId });
                     } else {
-                      toast.warning('未检测到平板接收，请确认平板已登录同一账号并打开评审页', { id: toastId });
+                      toast.warning('未检测到平板接收，请确认平板已登录同一账号并打开评标页', { id: toastId });
                     }
                   } catch {
                     toast.error('发送到平板失败，请重试', { id: toastId });
@@ -2030,7 +2036,7 @@ export default function ExpertEvaluatePage() {
                   <div>
                     <p className="text-sm font-bold">直接采购·不评分</p>
                     <p className="mt-1 text-xs leading-relaxed opacity-90">
-                      本项目为直接采购（不评分），请审阅标书后于「核对」步逐家确认审查结论
+                      本项目为直接采购（不评分），请审阅响应文件后于「核对」步逐家确认审查结论
                     </p>
                   </div>
                 </div>
@@ -2111,7 +2117,7 @@ export default function ExpertEvaluatePage() {
                   M-2（终审）：与 D1 单家横幅同口径挂 !scoreLocked——已确认报告的专家已无行动意义。 */}
               {!scoreLocked && project.suppliers.length > 0 && scorableSupplierCount === 0 && (
                 <div className="exp-alert exp-alert--warn mb-4">
-                  当前项目已无可评供应商（全部废标/回避/异常）——请通过开评标管理端联系主持人处理（组长复议可恢复误废标，或按流标程序办理）。
+                  当前项目已无可评供应商（全部废标/回避/异常）——请联系主持人处理（组长复议可恢复误废标，或按流标程序办理）。
                 </div>
               )}
 
@@ -2340,7 +2346,7 @@ export default function ExpertEvaluatePage() {
                                       <h4 className="font-semibold text-[var(--foreground)]">{item.name}</h4>
                                       <span className="rounded-md bg-[color-mix(in_oklch,var(--accent)_12%,transparent)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent)]">系统公式计算</span>
                                     </div>
-                                    <p className="mt-2 text-xs text-[var(--muted-foreground)]">满分 {item.maxScore} · 价格分由公式引擎根据报价自动计算,无需专家打分</p>
+                                    <p className="mt-2 text-xs text-[var(--muted-foreground)]">满分 {item.maxScore} · 价格分由公式引擎根据报价自动计算，无需专家打分</p>
                                   </div>
                                 );
                               }
@@ -2473,18 +2479,18 @@ export default function ExpertEvaluatePage() {
                       </div>
                       {scoreLocked && (
                         <div className="exp-alert exp-alert--warn mb-4">
-                          评审报告已确认，评分已锁定，不可再修改。
+                          评标报告已确认，评分已锁定，不可再修改。
                         </div>
                       )}
                       {!canScoreActiveSupplier && !scoreLocked && (
                         <div className="exp-alert exp-alert--warn mb-4">
                           {activeSupplierBlockReason === 'invalid'
-                            ? '该投标单位已被废标，不能提交评分；如认为系误判，请在评审中向组长提出复议。'
+                            ? '该投标人已被废标，不能提交评分；如认为系误判，请在评标中向组长提出复议。'
                             : activeSupplierBlockReason === 'conflict'
-                              ? '您已对该投标单位申报回避，不能提交评分。'
+                              ? '您已对该投标人申报回避，不能提交评分。'
                               : activeSupplierBlockReason === 'withdrawn'
-                                ? '该投标单位已撤回投标，不能提交评分。'
-                                : '该投标单位尚未解密成功，暂不能提交评分。'}
+                                ? '该投标人已撤回投标，不能提交评分。'
+                                : '该投标人尚未解密成功，暂不能提交评分。'}
                         </div>
                       )}
                       <div className="flex items-center gap-3">
@@ -2495,7 +2501,7 @@ export default function ExpertEvaluatePage() {
                         )}
                         <button onClick={handleSubmitScores} disabled={busy || !canScoreActiveSupplier || scoreLocked || evaluationOverdue}
                           className="neu-btn-primary flex-1">
-                          {busy ? '提交中...' : scoreLocked ? '评分已锁定' : evaluationOverdue ? '评标已超时，提交已锁定' : `提交 ${scoringSupplierName} 的评分`}
+                          {busy ? '提交中…' : scoreLocked ? '评分已锁定' : evaluationOverdue ? '评标时限已到，提交已锁定' : `提交 ${scoringSupplierName} 的评分`}
                         </button>
                       </div>
                     </div>
@@ -2534,6 +2540,7 @@ export default function ExpertEvaluatePage() {
               reportConfirmed={!!expert?.reportConfirmed}
               isLead={isLead} leaderCoSigned={leaderCoSigned} allMembersConfirmed={allMembersConfirmed}
               onLeaderCoSign={handleLeaderCoSign} motions={motions} disputes={disputes} myExpertId={expert?.id} projectId={projectId}
+              tenderDocLabel={tenderDocLabel}
               esign={{ state: esignState, busy: esignBusy }}
               onCreateAndSign={() => { setEsignPinMode('create'); setEsignPinOpen(true); }}
               onSign={() => { setEsignPinMode('sign'); setEsignPinOpen(true); }} />
@@ -2711,9 +2718,9 @@ export default function ExpertEvaluatePage() {
             置态后无消费致两按钮点击无反应（文案沿用原 window.confirm 提示） */}
         <ConfirmDialog
           open={confirmAction !== null}
-          title={confirmAction === 'cosign' ? '组长末签' : '确认评审报告'}
+          title={confirmAction === 'cosign' ? '组长末签' : '确认评标报告'}
           message={confirmAction === 'cosign'
-            ? '末签后将锁定评审报告，可生成评标结果。是否继续？'
+            ? '末签后将锁定评标报告，可生成评标结果。是否继续？'
             : '确认后将锁定所有评分，不可再修改。是否继续？'}
           confirmText={confirmAction === 'cosign' ? '末签' : '确认'}
           cancelText="取消"

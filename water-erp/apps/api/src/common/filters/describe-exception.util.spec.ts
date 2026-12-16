@@ -126,3 +126,33 @@ describe('userFacingReason——放进 200 响应或落库字段的失败原因'
     expect(userFacingReason(new NotFoundException('not found'), '')).not.toBe(''); // HttpException 仍有出口中文
   });
 });
+
+// ── 2026-12-16 遗留小项 Task 7：Prisma 没归类的错误 ──
+describe('PrismaClientUnknownRequestError：原始报错不按「有没有汉字」放行', () => {
+  /** 真死锁抛到事务里的那种（照私有库上抓到的形态，路径换成参数） */
+  const raw = (path: string) => new Prisma.PrismaClientUnknownRequestError(
+    `Invalid \`tx.user.delete()\` invocation in\n${path}:1:1\nError occurred during query execution:\nConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(PostgresError { code: "40P01", message: "deadlock detected" }), transient: false })`,
+    { clientVersion: '6.19.3' },
+  );
+
+  it('消息里带汉字（本机路径里有「桌面」）：对外只给通用句，原文留在 rawMessage，响应码照旧', () => {
+    const d = describeException(raw('/home/asus/桌面/ERP/water-erp/apps/api/src/auth/account-admin.controller.ts'));
+    expect(d).toMatchObject({ status: 500, code: 'INTERNAL_ERROR', logCode: 'INTERNAL_ERROR', message: '数据操作失败，请稍后重试。' });
+    expect(d.message).not.toContain('桌面');
+    expect(d.message).not.toContain('.ts');
+    expect(d.rawMessage).toContain('40P01'); // 排查线索还在
+  });
+
+  it('路径纯英文（CI、生产容器的 /app/…）：同一句', () => {
+    expect(describeException(raw('/app/dist/auth/account-admin.controller.js')).message).toBe('数据操作失败，请稍后重试。');
+  });
+
+  it('对照：不是 Prisma 抛的、消息本身是中文的普通异常，照旧原样透传', () => {
+    expect(describeException(new Error('截标须为开标前 10 分钟')).message).toBe('截标须为开标前 10 分钟');
+    expect(userFacingReason(new Error('截标须为开标前 10 分钟'), '兜底')).toBe('截标须为开标前 10 分钟');
+  });
+
+  it('放进 200 响应或落库字段的失败原因同理：不取原始报错，用调用方的中文兜底', () => {
+    expect(userFacingReason(raw('/home/asus/桌面/ERP/x.ts'), '联动未完成，请联系管理员')).toBe('联动未完成，请联系管理员');
+  });
+});

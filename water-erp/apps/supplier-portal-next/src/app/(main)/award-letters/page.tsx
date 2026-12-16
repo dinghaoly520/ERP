@@ -147,7 +147,7 @@ function AwardLetterListContent() {
                   <div className="space-y-2 text-sm text-gray-600">
                     {letter.content?.winnerName && (
                       <div>
-                        <span className="text-muted-foreground">中标单位：</span>{letter.content.winnerName}
+                        <span className="text-muted-foreground">中标人：</span>{letter.content.winnerName}
                       </div>
                     )}
                     {letter.content?.winnerPrice && (
@@ -183,13 +183,13 @@ function AwardLetterListContent() {
                         <button
                           type="button"
                           className="neu-btn-soft inline-flex min-h-11 items-center gap-1.5"
-                          onClick={() => { void handleView(letter); authedFileAction(awardLetterFileUrl(letter.letterAssetId)!, "download", letter.letterAsset?.originalName || "成交通知书"); }}
+                          onClick={() => { void handleView(letter); authedFileAction(awardLetterFileUrl(letter.letterAssetId)!, "download", letter.letterAsset?.originalName || "中标通知书"); }}
                         >
                           <Download size={14} aria-hidden="true" />下载
                         </button>
                       </>
                     ) : (
-                      <span className="text-sm text-amber-700">采购端尚未附加通知书文件，暂不可签收</span>
+                      <span className="text-sm text-amber-700">采购人尚未附加通知书文件，暂不可签收</span>
                     )}
                     {canSignAwardLetter(letter) && (
                       <SpButton

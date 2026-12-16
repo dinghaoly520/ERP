@@ -16,7 +16,7 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 
 export const metadata: Metadata = {
   title: '在线开评标系统-蜀水云采·智慧水发',
-  description: '评标专家独立评审工作台',
+  description: '评标专家独立评标工作台',
   manifest: '/manifest.webmanifest',
   applicationName: '专家评标',
   appleWebApp: {

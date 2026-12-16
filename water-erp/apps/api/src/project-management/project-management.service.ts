@@ -1159,8 +1159,9 @@ export class ProjectManagementService {
       if (val) updateData.bidOpeningTime = val;
       result.bidOpeningTime = val;
     }
-    // 公告字段（2026-12-07 变更弹窗「AI 提取并优化」）：工期要求/报名方式及条件——
-    // 散文段落无稳定正则可循，AI 直提；只返回不落库（非 PMI 列，updateData 不动）
+    // 公告字段（2026-12-07 变更弹窗「AI 提取并优化」）：工期要求/供应商资格条件及采购文件获取
+    // （栏目名 2026-12-14 改名，原「报名方式及条件」）——散文段落无稳定正则可循，AI 直提；
+    // 只返回不落库（非 PMI 列，updateData 不动）
     if (wants('scheduleRequirements')) {
       result.scheduleRequirements = await this.aiExtractAnnouncementField(text, 'scheduleRequirements');
     }
@@ -4158,7 +4159,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
             .map((bp) => `「${bp.name}」(${STAGE_LABEL[bp.stage] ?? bp.stage})`)
             .join('、');
           throw new ConflictException({
-            error: `关联招标项目仍在开评标流程中：${names}。请先在「开标确认」面板完成完整归档（自动完成本阶段并解锁定标），或流标后再推进`,
+            error: `关联投标项目仍在开评标流程中：${names}。请先在「开标确认」面板完成完整归档（自动完成本阶段并解锁定标），或流标后再推进`,
             code: 'BID_IN_PROGRESS',
           });
         }
@@ -4224,7 +4225,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       if (gateMissing.length > 0) {
         if (dto.waiveArchiveGate === true) {
           if (!dto.note?.trim()) {
-            throw new BadRequestException({ error: '已选择豁免，请填写豁免理由（将记入操作日志留痕）', code: 'WAIVE_NOTE_REQUIRED' });
+            throw new BadRequestException({ error: '已选择豁免，请填写豁免理由（将记入操作日志）', code: 'WAIVE_NOTE_REQUIRED' });
           }
           this.logger.warn(
             `[归档闸门豁免] 项目 ${projectId} 阶段 ${stageKey} 缺件放行：${gateMissing.join('、')}；理由：${dto.note.trim()}`,
@@ -4696,7 +4697,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
         .map((bp) => `「${bp.name}」(${STAGE_LABEL[bp.stage] ?? bp.stage})`)
         .join('、');
       throw new ConflictException({
-        error: `关联招标项目仍在开评标流程中：${names}。请先在「开标确认」面板完成完整归档，或流标后再归档本项目`,
+        error: `关联投标项目仍在开评标流程中：${names}。请先在「开标确认」面板完成完整归档，或流标后再归档本项目`,
         code: 'BID_IN_PROGRESS',
       });
     }
@@ -4746,7 +4747,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       });
       if (activeCountInTx > 0) {
         throw new ConflictException({
-          error: '关联招标项目仍在开评标流程中（并发状态变更），请刷新后重试',
+          error: '关联投标项目仍在开评标流程中（并发状态变更），请刷新后重试',
           code: 'BID_IN_PROGRESS',
         });
       }
@@ -5137,7 +5138,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
         const dateLabel = terminatedAt.toLocaleDateString('zh-CN');
         const content =
           `您参与的采购项目「${project.title}」${project.projectCode ? `（${project.projectCode}）` : ''}已于 ${dateLabel} 终止。` +
-          `终止原因：${reason}。相关采购活动已停止，如有疑问请联系采购单位。`;
+          `终止原因：${reason}。相关采购活动已停止，如有疑问请联系采购人。`;
         const recipients = suppliers.flatMap((s) => (s.userId ? [s.userId] : []));
         await Promise.allSettled(
           recipients.map((uid) =>
@@ -5171,7 +5172,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
             this.notificationService.sendToUser(uid, ['in_app'], {
               type: 'BID_ABORTED',
               title: `项目终止联动流标：${project.title}`,
-              content: `采购项目「${project.title}」已终止（原因：${reason}），关联招标项目 ${bpList} 已联动流标。`,
+              content: `采购项目「${project.title}」已终止（原因：${reason}），关联投标项目 ${bpList} 已联动流标。`,
               link: '/bid/archive', // 联动流标覆盖多项目：:3007 归档端（流标项目归属地）
             }),
           ),
@@ -5186,8 +5187,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
             this.notificationService.create({
               userId: uid,
               type: 'BID_ABORTED',
-              title: '评审项目已终止',
-              content: `您参与评审的项目「${project.title}」已终止，评审任务取消。终止原因：${reason}。`,
+              title: '评标项目已终止',
+              content: `您参与评标的项目「${project.title}」已终止，评标任务取消。终止原因：${reason}。`,
               link: '/',
             }),
           ),
@@ -5572,15 +5573,16 @@ ${JSON.stringify(algorithmResult, null, 2)}
     // 投标单位格式化：用顿号分隔的单位列表
     if (project.biddingUnits) {
       const units = project.biddingUnits.split(/[、,\n]/).filter((u: string) => u.trim());
-      lines.push(`  投标单位：共 ${units.length} 家单位`);
+      // 归档 TXT 是人读的，称谓随术语基线（投标人／中标人）；解析端同时认旧键，接口键（extractedInfo）不动
+      lines.push(`  投标人：共 ${units.length} 家单位`);
       for (const unit of units) {
         lines.push(`    ${unit.trim()}`);
       }
     } else {
-      lines.push(`  投标单位：暂缺`);
+      lines.push(`  投标人：暂缺`);
     }
 
-    lines.push(`  中标单位：${project.awardedSupplier || '暂缺'}`);
+    lines.push(`  中标人：${project.awardedSupplier || '暂缺'}`);
     lines.push(`  合同金额：${contractAmountStr}`);
 
     for (let i = 0; i < stages.length; i++) {
@@ -5790,8 +5792,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
     PUBLIC_ANNOUNCEMENT: { label: '采购公告公示', focus: '公告发布与公示（公告类型与发布时间、公示期、参与供应商情况）' },
     SUPPLIER_INVITATION: { label: '供应商邀请', focus: '邀请过程与名单（选取方式、逐家确认状态）' },
     EXPERT_SELECTION: { label: '专家抽取', focus: '抽取过程与名单（配额/随机/回避原则、专家信息）' },
-    BID_EVALUATION: { label: '开标评标', focus: '开评标过程（开标时间、参评供应商、多轮报价与评审结果）' },
-    AWARD_DECISION: { label: '定标', focus: '定标结果（成交供应商、成交金额、定标依据）' },
+    BID_EVALUATION: { label: '开标评标', focus: '开评标过程（开标时间、参评供应商、多轮报价与评标结果）' },
+    AWARD_DECISION: { label: '定标', focus: '定标结果（中标人、成交金额、定标依据）' },
     CONTRACT: { label: '合同', focus: '合同签订（合同编号、合同金额、与定标结果一致性）' },
     DIRECT_PURCHASE_FILING: { label: '直接采购备案表', focus: '直接采购备案（直接采购理由、备案要件与审批齐全性）' },
   };
@@ -5959,7 +5961,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       '输出要求：',
       '1. 固定四段自然语言段落（用空行分隔），不要使用标题、编号或 Markdown 格式。',
       '2. 第一段过程综述：按过程时间线叙述本步骤如何开展——何时启动、关键动作的先后与操作人、何时完成；时间与操作人只取自留痕，未记录的不写。',
-      '3. 第二段关键事实：直接逐项陈述关键对象与结果，首词即事实本身——严禁任何引导句开头（如「关键事实如下：」「本阶段关键事实包括：」「主要情况：」等），也不得输出「、」等残留列表符（名单类逐人/逐家说明：专家含姓名/公司/专业/职称/角色与回执状态，供应商含确认状态；结果类含成交供应商与金额等）。',
+      '3. 第二段关键事实：直接逐项陈述关键对象与结果，首词即事实本身——严禁任何引导句开头（如「关键事实如下：」「本阶段关键事实包括：」「主要情况：」等），也不得输出「、」等残留列表符（名单类逐人/逐家说明：专家含姓名/公司/专业/职称/角色与回执状态，供应商含确认状态；结果类含中标人与金额等）。',
       '4. 第三段结论：基于上述事实对本步骤下判断——目的是否达成、过程是否规范、异常是什么（流标、废标、未回执、未配齐等必须点名原因与去向）；「结论素材」融入判断，不得整段罗列，也不得复述事实充数；无事实依据的判断不写。',
       `5. 第四段核对与整改：${hasCheckpoints ? '对照「合规审查要点」并' : ''}结合「本步骤应提供材料」核对过程数据与材料的充分性——谁提出、谁审核批准、金额是否在相应审批权限内、签章与日期是否可辨；只点名存在疑点、缺失或与要点冲突的项，各给一句整改建议（括注依据简称）；结尾必须一句话列明核对范围（已核对要点 N 项、应提供材料 M 项），不得以「未见异常」笼统收尾。「未生成内容摘要」的文件不得臆造内容，信息不足以印证的项按「未见相关材料」如实点名，不得推定满足。`,
       '6. 只描述提供数据中的事实，不得编造未提供的内容；无记录的事项如实写「无记录」。',
@@ -6464,7 +6466,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       })),
       summary: `项目已完成归档${
         pmItem.archivedAt ? `（${pmItem.archivedAt.toISOString().split('T')[0]}）` : ''
-      }。中标单位：${pmItem.awardedSupplier ?? '—'}；合同金额：${
+      }。中标人：${pmItem.awardedSupplier ?? '—'}；合同金额：${
         pmItem.contractAmount ? `${Number(pmItem.contractAmount).toLocaleString('zh-CN')}元` : '—'
       }。`,
     };
@@ -6947,7 +6949,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
         .map((bp) => `「${bp.name}」(${STAGE_LABEL[bp.stage] ?? bp.stage})`)
         .join('、');
       throw new ConflictException({
-        error: `关联招标项目仍在开评标流程中：${names}。请先处理投标流程（流标或归档）后再移除`,
+        error: `关联投标项目仍在开评标流程中：${names}。请先处理投标流程（流标或归档）后再移除`,
         code: 'BID_IN_PROGRESS',
       });
     }
@@ -7629,15 +7631,26 @@ ${JSON.stringify(algorithmResult, null, 2)}
     return '';
   }
 
-  /** 从采购文件正文中提取开标/投标截止时间。procurementMethod 用于适配不同采购方式的时间表述。 */
+  /**
+   * 从采购文件正文中提取开标/投标截止/商谈时间。procurementMethod 用于适配不同采购方式的时间表述。
+   * 2026-12-16 起非招标文书（公告与采购文件同）的时间行标签为「开启时间」——占位符填的仍是开标时间
+   * （平台投标截止比开标早 10 分钟，不写「提交响应文件截止时间」）；直接采购 2026-12-14 起模板标签为
+   * 「递交截止及商谈时间」「商谈时间」。旧标签（开标时间、递交和谈判时间等）全保留，正则新旧都认。
+   */
   private extractBidOpeningTimeFromText(text: string, procurementMethod?: string): string | null {
     const isDirect = procurementMethod === '直接采购';
     const isNegotiationOrInquiry = procurementMethod === '谈判采购' || procurementMethod === '询比采购';
 
-    // 直接采购：2026-09-09 起模板标签统一为「开标时间」（原「递交和谈判时间」），正则须两者都认
-    // 谈判/询比：文档使用"递交及谈判时间"、"响应截止及谈判时间"等
+    // 直接采购：2026-12-14 起模板标签为「递交截止及商谈时间」「商谈时间」（2026-09-09～12-14 为「开标时间」，
+    // 更早为「递交和谈判时间」——「谈判」改「商谈」以与谈判采购区隔），正则新旧标签都认，存量文档仍要解析；
+    // 2026-12-16 起非招标文书通用标签「开启时间」也认（直接采购公告经单模板出此标签的情形）
+    // 非直接采购：谈判/询比/竞价 2026-12-16 起模板时间行为「开启时间：{{开标时间}}」，招标两份仍是「开标时间」；
+    // 更早的"递交及谈判时间"、"响应截止及谈判时间"等保留
     const patterns: RegExp[] = isDirect
       ? [
+          /开启时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
+          /递交截止及商谈时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
+          /商谈时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
           /开标时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
           /递交[及和]谈判时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
           /谈判时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
@@ -7647,6 +7660,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
           /递交[^。\n]{0,30}谈判[^。\n]{0,10}[：:]{0,1}\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
         ]
       : [
+          /开启时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
           /开标时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
           /投标截止时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
           /响应文件[^。]{0,6}截止时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
@@ -7661,10 +7675,13 @@ ${JSON.stringify(algorithmResult, null, 2)}
       }
     }
 
-    // Fallbacks: 适配不同采购方式的关键词（直接采购含 2026-09-09 起新标签「开标时间」）
+    // Fallbacks: 适配不同采购方式的关键词（2026-12-16 起三段开头都补「开启时间」——非招标文书通用标签；
+    // 直接采购 2026-12-14 起模板标签为「递交截止及商谈时间」「商谈时间」，原「开标时间」「递交和谈判时间」新旧都认）
     const timeKeywords = isDirect
-      ? '开标时间|递交和谈判时间|递交及谈判时间|谈判时间|递交时间'
-      : (isNegotiationOrInquiry ? '递交[及和]谈判|谈判时间|递交时间|开标时间|投标截止|响应文件提交截止' : '开标时间|投标截止时间|响应文件提交截止时间');
+      ? '开启时间|递交截止及商谈时间|商谈时间|开标时间|递交和谈判时间|递交及谈判时间|谈判时间|递交时间'
+      : (isNegotiationOrInquiry
+        ? '开启时间|递交[及和]谈判|谈判时间|递交时间|开标时间|投标截止|响应文件提交截止'
+        : '开启时间|开标时间|投标截止时间|响应文件提交截止时间');
 
     // Fallback 1: standalone date pattern near time keyword
     const contextMatch = text.match(new RegExp(`(${timeKeywords})[：:][^。\\n]{0,50}`));
@@ -7770,8 +7787,9 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
   /** AI 从采购文件文本中提取"项目概况/采购内容"（正则/关键词提取失败时的兜底）。
    *  procurementMethod 用于适配不同采购方式的段落结构。 */
-  /** 公告字段 AI 提取（2026-12-07 变更弹窗）：工期要求/报名方式及条件——散文段落 AI 直提，
-   *  无稳定正则；口径同 aiExtractProjectOverview（"无"→null、长度硬闸、60s×1 重试） */
+  /** 公告字段 AI 提取（2026-12-07 变更弹窗）：工期要求/供应商资格条件及采购文件获取（栏目名
+   *  2026-12-14 按术语基线第 8 节改名，原「报名方式及条件」——提示词两个名字都认，存量文档照旧提得出）
+   *  ——散文段落 AI 直提，无稳定正则；口径同 aiExtractProjectOverview（"无"→null、长度硬闸、60s×1 重试） */
   private async aiExtractAnnouncementField(
     text: string,
     field: 'scheduleRequirements' | 'registrationMethod',
@@ -7782,10 +7800,11 @@ ${JSON.stringify(algorithmResult, null, 2)}
           '只写期限本身（如"自合同签订之日起60日内完成供货、安装调试及操作培训"或起止日期区间），' +
           '用一两句话完整转述，保留天数、日期等关键数字，不改写、不引申。' +
           '不要输出章节编号或标题，不要添加解释。如果文本中没有明确的期限要求，输出"无"。'
-        : '从以下采购文件文本中提取"报名方式及报名条件"（或供应商/投标人报名、参与采购的方式与条件），' +
-          '内容涵盖：如何报名/获取采购文件、需满足的资格条件、需提交的资料等；' +
+        : '从以下采购文件文本中提取"供应商资格条件及采购文件获取"（即供应商的资格条件，以及获取采购文件、' +
+          '参与采购的方式；存量文档里这一栏可能叫"报名方式及条件"或"报名方式及报名条件"），' +
+          '内容涵盖：如何获取采购文件、需满足的资格条件、需提交的资料等；' +
           '按原文实质完整转述为一段话（80-200字），不逐字照抄条款编号，不添加解释或评价。' +
-          '如果文本中没有报名方式及条件的内容，输出"无"。';
+          '如果文本中没有资格条件及采购文件获取的内容，输出"无"。';
       const result = await this.aiService.chat(systemPrompt, text.slice(0, 8000), 0.2, undefined, undefined, {
         maxTokens: 2048, timeoutMs: 60_000, retries: 1,
       });

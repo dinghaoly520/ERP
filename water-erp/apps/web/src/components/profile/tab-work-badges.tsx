@@ -168,7 +168,7 @@ export function TabWorkBadges() {
   if (loading) {
     return (
       <div className="wb-panel flex items-center justify-center gap-2.5 py-8 text-[12px] text-[color:var(--muted-foreground)]">
-        <Loader2 size={14} className="animate-spin" />加载印记...
+        <Loader2 size={14} className="animate-spin" />加载印记…
       </div>
     );
   }

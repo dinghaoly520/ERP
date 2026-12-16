@@ -69,8 +69,8 @@ export const fmtAgo = (iso: string | null): string => {
  *  处理进度只看队列快照：都读不到时只说读不到；只读到一部分时点明哪一类读不到——不虚构「空闲」。 */
 const ANALYSIS_QUEUE_NAMES: ReadonlyArray<{ key: 'tenderProcessing' | 'bidderProcessing'; name: string }> = [
   // 名称与运行总览「AI 分析任务队列」表的行名一致
-  { key: 'tenderProcessing', name: '招标文件解析' },
-  { key: 'bidderProcessing', name: '投标书逐项分析' },
+  { key: 'tenderProcessing', name: '采购文件解析' },
+  { key: 'bidderProcessing', name: '投递文件逐项分析' },
 ];
 
 export const analysisServiceView = (

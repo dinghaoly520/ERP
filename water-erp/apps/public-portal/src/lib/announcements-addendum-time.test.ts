@@ -103,7 +103,7 @@ test("不改传入的对象", () => {
   assert.equal("deadline" in meta, false);
 });
 
-test("存量补遗经归一后，公开详情页的补遗字段表滤得出开标时间/递交截止两行", () => {
+test("存量补遗经归一后，公开详情页的补遗字段表滤得出开标时间/投标截止时间两行", () => {
   const meta = withAddendumTimeFallback("ADDENDUM", { ...LEGACY });
   const shown = ANNOUNCEMENT_TYPE_META.ADDENDUM.filter((f) => f.key !== "projectCode" && meta[f.key]).map((f) => f.key);
   assert.deepEqual(shown, ["changes", "openTime", "deadline"]);

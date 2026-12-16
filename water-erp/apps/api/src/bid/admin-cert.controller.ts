@@ -24,14 +24,14 @@ export class AdminCertController {
   constructor(private readonly adminKey: AdminKeyService) {}
 
   @Get()
-  @ApiOperation({ summary: '当前 active 管理方加密证书（id/publicKey/certDn/active/createdAt，无则 null）' })
+  @ApiOperation({ summary: '当前在用的管理方加密证书（编号、公钥、证书主题、是否在用、创建时间，没有则为空）' })
   getActive() {
     return this.adminKey.getActiveCert();
   }
 
   @Post('generate')
   @Roles('admin')
-  @ApiOperation({ summary: '生成新管理方加密证书并置 active（旧证全部转 inactive，历史信封仍可解）' })
+  @ApiOperation({ summary: '生成新管理方加密证书并置为在用（旧证全部停用，历史信封仍可解）' })
   generate() {
     return this.adminKey.generate();
   }

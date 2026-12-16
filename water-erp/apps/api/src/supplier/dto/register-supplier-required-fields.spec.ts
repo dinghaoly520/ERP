@@ -18,7 +18,7 @@ describe('RegisterSupplierDto — 注册必填项（成立日期/企业简介/�
     registrationPhone: '13800138000', registrationCode: '123456',
     enterpriseType: '有限责任公司', legalPerson: '张三', legalPersonIdCard: '510104199001011234',
     registeredAddress: '成都市', businessScope: '水利工程',
-    establishedDate: '2016-05-01', companyProfile: '主营水利工程施工。',
+    establishedDate: '2016-05-01', companyProfile: '主营水利工程施工，持有水利水电工程施工总承包资质，业务覆盖河道整治、灌区配套与市政供排水工程，具备大型项目施工管理经验。',
     socialInsuranceHeadcount: 25,
     contacts: [], qualifications: [], tags: ['物资供应', '工程服务'],
   };
@@ -53,7 +53,7 @@ describe('RegisterSupplierDto — 口令强度（2026-12-04：≥8 位且大写/
     registrationPhone: '13800138000', registrationCode: '123456',
     enterpriseType: '有限责任公司', legalPerson: '张三', legalPersonIdCard: '510104199001011234',
     registeredAddress: '成都市', businessScope: '水利工程',
-    establishedDate: '2016-05-01', companyProfile: '主营水利工程施工。',
+    establishedDate: '2016-05-01', companyProfile: '主营水利工程施工，持有水利水电工程施工总承包资质，业务覆盖河道整治、灌区配套与市政供排水工程，具备大型项目施工管理经验。',
     socialInsuranceHeadcount: 25,
     contacts: [], qualifications: [], tags: ['物资供应', '工程服务'],
   };

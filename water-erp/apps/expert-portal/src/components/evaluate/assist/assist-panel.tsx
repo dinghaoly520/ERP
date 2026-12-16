@@ -2,6 +2,7 @@
 
 import { Sparkles, AlertCircle } from 'lucide-react';
 import type { AssistData } from '@water-erp/shared';
+import { bidDocumentLabel, tenderDocumentLabel } from '@water-erp/shared';
 import { assistFallbackCopy } from '@/lib/assist-fallback-copy';
 import { StatusBar } from './status-bar';
 import { GateLayer } from './gate-layer';
@@ -20,6 +21,10 @@ interface AssistPanelProps {
   projectId: string;
   /** 评标页实时维护的废标名单（供应商行 id）：「系统已标记废标」标签据此显示，与打分页置灰用的是同一份 */
   invalidSupplierIds: ReadonlySet<string>;
+  /** 采购文件称谓（招标文件/采购文件，按方式）——评标页传入；缺省按未知方式取「采购文件」 */
+  tenderDocLabel?: string;
+  /** 投标方提交文件的称谓（标书/响应文件，按方式）——评标页传入；缺省按未知方式取「响应文件」 */
+  bidDocLabel?: string;
   onRetry: () => void;
 }
 
@@ -37,6 +42,8 @@ export function AssistPanel({
   decryptStatus,
   projectId,
   invalidSupplierIds,
+  tenderDocLabel = tenderDocumentLabel(undefined),
+  bidDocLabel = bidDocumentLabel(undefined),
   onRetry,
 }: AssistPanelProps) {
   // ── 加载态 ──
@@ -47,9 +54,9 @@ export function AssistPanel({
           <div className="mb-5">
             <Sparkles size={48} strokeWidth={1} className="mx-auto animate-pulse text-[var(--accent-strong)]" />
           </div>
-          <p className="text-lg font-semibold text-[var(--foreground)]">AI 正在分析投标文件…</p>
+          <p className="text-lg font-semibold text-[var(--foreground)]">AI 正在分析{bidDocLabel}…</p>
           <p className="mt-2 text-sm text-[var(--muted-foreground)]">
-            正在生成 compliance 检查、风险分析与评分建议，请耐心等待
+            正在生成合规性检查、风险分析与评分建议，请耐心等待
           </p>
           <div className="mt-5 flex justify-center gap-1.5">
             {DOT_DELAYS.map((delay, i) => (
@@ -72,9 +79,9 @@ export function AssistPanel({
           <div className="mb-4">
             <Sparkles size={48} strokeWidth={1} className="mx-auto opacity-50" />
           </div>
-          <p className="text-[var(--muted-foreground)]">请先在上方选择一个投标单位</p>
+          <p className="text-[var(--muted-foreground)]">请先在上方选择一个投标人</p>
           <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-            AI 引擎将分析投标文件并生成辅助评估报告
+            AI 引擎将分析{bidDocLabel}并生成辅助评估报告
           </p>
         </div>
       </div>
@@ -141,13 +148,17 @@ export function AssistPanel({
       )}
 
       {/* ① 合规门 */}
-      <GateLayer assistData={assistData} systemMarkedInvalid={invalidSupplierIds.has(activeSupplier)} />
+      <GateLayer
+        assistData={assistData}
+        systemMarkedInvalid={invalidSupplierIds.has(activeSupplier)}
+        tenderDocLabel={tenderDocLabel}
+      />
 
       {/* ② 证据 */}
       <EvidenceLayer assistData={assistData} supplierName={supplierName} />
 
       {/* ③ 打分层（客观价格/主观商务技术/综合） */}
-      <ScoringLayer assistData={assistData} />
+      <ScoringLayer assistData={assistData} tenderDocLabel={tenderDocLabel} />
 
       {/* ── 单供应商区 / 跨供应商区分隔线 ── */}
       <div className="flex items-center gap-4 pt-2">
@@ -157,7 +168,12 @@ export function AssistPanel({
       </div>
 
       {/* ④ 横向对比 */}
-      <CrossBidderLayer projectId={projectId} activeSupplier={activeSupplier} invalidSupplierIds={invalidSupplierIds} />
+      <CrossBidderLayer
+        projectId={projectId}
+        activeSupplier={activeSupplier}
+        invalidSupplierIds={invalidSupplierIds}
+        bidDocLabel={bidDocLabel}
+      />
 
       {/* 页脚声明 */}
       <div className="pt-2 text-center text-xs text-[var(--muted-foreground)]">

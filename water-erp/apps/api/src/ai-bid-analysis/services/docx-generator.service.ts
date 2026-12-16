@@ -20,6 +20,7 @@ import {
 } from 'docx';
 import type { AiBidReport } from '@prisma/client';
 import { PRICE_ANALYSIS_LABEL, priceItemText } from '@water-erp/shared';
+import { aiAnalysisReportTitle } from '../utils/report-title';
 import {
   RANKING_COLUMNS,
   RANKING_WIDTHS,
@@ -55,13 +56,15 @@ export class DocxGeneratorService {
       )
       .replace(/第一中标候选人/g, '当前综合评分排序第 1')
       .replace(/中标候选人/g, '候选排序对象')
-      .replace(/履约能力强/g, '履约能力相关材料需结合投标文件复核')
+      .replace(/履约能力强/g, '履约能力相关材料需结合提交的文件复核')
       .replace(/履约风险低/g, '当前未识别到结构化高风险因素');
   }
 
   async generate(
     report: AiBidReport,
-    ocrAttention?: OcrAttentionSummary | null,
+    ocrAttention: OcrAttentionSummary | null | undefined = null,
+    // 标题由写入端按采购方式取好传进来；单独调用（用例、预览）没传时按通称
+    title: string = aiAnalysisReportTitle(undefined),
   ): Promise<Buffer> {
     this.logger.log('Generating DOCX report...');
 
@@ -70,7 +73,7 @@ export class DocxGeneratorService {
     // 标题
     children.push(
       new Paragraph({
-        text: '投标文件分析报告',
+        text: title,
         heading: HeadingLevel.TITLE,
         alignment: AlignmentType.CENTER,
       }),
@@ -88,7 +91,7 @@ export class DocxGeneratorService {
         new Paragraph({ text: `项目名称：${s.projectName || '-'}` }),
       );
       children.push(
-        new Paragraph({ text: `投标单位数量：${s.totalBidders || 0} 家` }),
+        new Paragraph({ text: `投标人数量：${s.totalBidders || 0} 家` }),
       );
       children.push(
         new Paragraph({ text: `完成分析数量：${s.completedBidders || 0} 家` }),
@@ -409,7 +412,7 @@ export class DocxGeneratorService {
       const r = report.riskStats as any;
       children.push(
         new Paragraph({
-          text: `投标单位风险统计：低风险 ${r.lowCount || 0} 家，中风险 ${r.mediumCount || 0} 家，高风险 ${r.highCount || 0} 家`,
+          text: `投标人风险统计：低风险 ${r.lowCount || 0} 家，中风险 ${r.mediumCount || 0} 家，高风险 ${r.highCount || 0} 家`,
         }),
       );
       children.push(
@@ -437,7 +440,7 @@ export class DocxGeneratorService {
               for (const evidence of indicator.evidenceItems) {
                 children.push(
                   new Paragraph({
-                    text: `  证据：${evidence.label} = ${evidence.value}；涉及单位：${(evidence.bidders || []).join('、')}；说明：${evidence.explanation}`,
+                    text: `  证据：${evidence.label} = ${evidence.value}；涉及投标人：${(evidence.bidders || []).join('、')}；说明：${evidence.explanation}`,
                   }),
                 );
               }
@@ -595,9 +598,9 @@ export class DocxGeneratorService {
     const rows = [
       this.createTableRow(
         [
-          '投标单位',
-          '报价(万元)',
-          '法人',
+          '投标人',
+          '报价（万元）',
+          '法定代表人',
           '资质等级',
           '业绩数',
           '项目经理',
@@ -669,7 +672,7 @@ export class DocxGeneratorService {
 
     for (const item of keyInfo) {
       const missing = [
-        ['legalPerson', '法人'],
+        ['legalPerson', '法定代表人'],
         ['qualificationLevel', '资质等级'],
         ['projectManager', '项目经理'],
         ['constructionPeriod', '工期'],
@@ -688,7 +691,7 @@ export class DocxGeneratorService {
     }
 
     if (remarks.length === 1) {
-      remarks.push(this.createRemark('各投标单位关键字段均已提取。'));
+      remarks.push(this.createRemark('各投标人关键字段均已提取。'));
     }
 
     return remarks;

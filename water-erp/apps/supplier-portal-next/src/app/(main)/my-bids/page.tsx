@@ -19,7 +19,7 @@ import { useConfirm } from "@/components/use-confirm";
 import "@/styles/pages/bids.css";
 import "@/styles/pages/shared.css"; // 卡片三件套/骨架屏基座（2026-09-02 去重抽出，跨页共用）
 
-import { STAGE_LABEL, serverNowMs } from "@water-erp/shared";
+import { STAGE_LABEL, bidDocumentLabel, serverNowMs } from "@water-erp/shared";
 import { formatOpeningAmount } from "@/lib/opening-fields";
 
 // X-P2-03：label 收敛 shared STAGE_LABEL（ARCHIVED=「资料归档」与三门户同口径）
@@ -186,8 +186,8 @@ export default function MyBidsPage() {
     };
   }, [load]);
 
-  async function handleWithdraw(id: string) {
-    if (!(await confirm({ message: "确定要撤回此标书吗？" }))) return;
+  async function handleWithdraw(id: string, procurementMethod?: string | null) {
+    if (!(await confirm({ message: `确定要撤回此${bidDocumentLabel(procurementMethod)}吗？` }))) return;
     try {
       await supplierApi.withdrawSubmission(id);
       toast.success("投标已撤回");
@@ -377,7 +377,7 @@ export default function MyBidsPage() {
                         <button
                           type="button"
                           className="neu-btn-xs"
-                          title="唱标记录回看（只读）"
+                          title="开标记录回看（只读）"
                           onClick={() => router.push(`/my-bids/${row.projectId}/opening-hall`)}
                         >
                           开标记录
@@ -393,7 +393,7 @@ export default function MyBidsPage() {
                         <button
                           type="button"
                           className="neu-btn-xs is-warning"
-                          onClick={() => handleWithdraw(row.id)}
+                          onClick={() => handleWithdraw(row.id, row.project?.procurementMethod)}
                         >
                           撤回
                         </button>
@@ -408,7 +408,7 @@ export default function MyBidsPage() {
             <div className="neu-card mb-empty">
               <div className="sp-empty-icon"><ClipboardList size={22} strokeWidth={1.75} /></div>
               <p className="sp-empty-text">暂无投标记录</p>
-              <p className="sp-empty-desc">浏览招标项目并提交您的标书</p>
+              <p className="sp-empty-desc">浏览采购项目并投递文件</p>
             </div>
           ))}
 

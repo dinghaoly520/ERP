@@ -44,7 +44,7 @@ export class ContractController {
   }
 
   @Get('by-project')
-  @ApiOperation({ summary: '按项目管理项/项目编号取合同（详情合同 tab）' })
+  @ApiOperation({ summary: '按项目管理项/项目编号取合同（详情页合同页签）' })
   async byProject(
     @Request() req: any,
     @Query('projectManagementItemId') projectManagementItemId?: string,
@@ -69,7 +69,7 @@ export class ContractController {
   }
 
   @Post(':id/consistency')
-  @ApiOperation({ summary: '一致性校验（7.5.4.3：合同 vs 成交记录）' })
+  @ApiOperation({ summary: '一致性校验（合同与成交记录核对）' })
   async consistency(@Param('id') id: string, @Request() req: any) {
     return this.contractService.runConsistency(id, await this.resolveCompanyFilter(req));
   }
@@ -97,13 +97,13 @@ export class ContractController {
   }
 
   @Post(':id/contract-notice')
-  @ApiOperation({ summary: '发布合同公告（7.5.4.5，幂等）' })
+  @ApiOperation({ summary: '发布合同公告（重复发布不重复建公告）' })
   async contractNotice(@Param('id') id: string, @Request() req: any) {
     return this.contractService.publishContractNotice(id, await this.resolveCompanyFilter(req));
   }
 
   @Post(':id/draft-docx')
-  @ApiOperation({ summary: '生成合同文本草稿 DOCX（keyTerms → docx）' })
+  @ApiOperation({ summary: '生成合同文本草稿 Word' })
   async draftDocx(@Param('id') id: string, @Request() req: any) {
     return this.contractService.generateDraftDocx(id, req.user.sub, await this.resolveCompanyFilter(req));
   }
@@ -133,7 +133,7 @@ export class ContractController {
   }
 
   @Post(':id/accept')
-  @ApiOperation({ summary: '验收办结（→accepted + 履行结果公告 7.6.2.2）' })
+  @ApiOperation({ summary: '验收办结（合同转为已验收并发布履行结果公告）' })
   async accept(
     @Param('id') id: string,
     @Body() dto: { note?: string; proofAssetId?: string; publishNotice?: boolean },

@@ -69,7 +69,7 @@ export function NegoPasswordDialog({ open, onClose, onConfirm, busy }: {
       <div className="b-dialog-field">
         <span>下载密码</span>
         <SpInput value={pwd} maxLength={16} autoFocus onChange={(e) => setPwd(e.target.value)}
-          placeholder="请输入采购管理方告知的下载密码"
+          placeholder="请输入采购人告知的下载密码"
           onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
       </div>
     </SpDialog>

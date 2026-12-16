@@ -1,7 +1,7 @@
 /**
  * 拟参与意向：提示文案与「取消参与」的接线（2026-12-09 用户裁定）。
- * - 确认弹窗加一句营业范围警示，并把「确认后 24 小时内可取消」写进提示；
- * - 确认后 24 小时内，项目机会列表行与详情操作条的按钮换成「取消参与」，点了先弹确认再取消。
+ * - 确认弹窗加一句营业范围警示，并把「开标前 24 小时前可随时取消」写进提示；
+ * - 开标前 24 小时前，项目机会列表行与详情操作条的按钮换成「取消参与」，点了先弹确认再取消。
  * 弹窗与页面带路由和接口，跑不了行为测试，照本目录其它用例的做法：读源码、按代码行断言。
  * 按钮什么时候显示成哪一种另按行为测（bid-intent-button.test.ts）。
  */
@@ -19,14 +19,14 @@ const detail = flatOf(read("../../app/(main)/bids/[id]/page.tsx"));
 const list = flatOf(read("../../app/(main)/bids/page.tsx"));
 const api = flatOf(read("../api/bid.ts"));
 
-const OLD_NO_SHOW = '<p className="sp-intent-warn">若多次确认投标意向却未参与，则可能会被移入黑名单。</p>';
-const SCOPE_WARN = '<p className="sp-intent-warn">请确认本单位的营业范围是否与该项目匹配，若涉嫌非正常参与或投递标书，将可能被移入黑名单。</p>';
-const WINDOW_NOTE = '<p className="sp-intent-note">确认后 24 小时内可取消参与意向，逾期不可取消；确认参与意向后方可投递标书。</p>';
+const OLD_NO_SHOW = '<p className="sp-intent-warn">若多次确认参与却未参加，则可能会被移入黑名单。</p>';
+const SCOPE_WARN = '<p className="sp-intent-warn">请确认本单位的营业范围是否与该项目匹配，若涉嫌非正常参与或投递{bidDoc}，将可能被移入黑名单。</p>';
+const WINDOW_NOTE = '<p className="sp-intent-note">开标前 24 小时前可随时取消参与，此后不可取消；确认参与后方可投递{bidDoc}。</p>';
 
 test("确认弹窗：营业范围警示加在原有警示之后、取消窗口说明之前，旧说法「确认后不可撤回」不再有", () => {
   assert.ok(dialog.includes(SCOPE_WARN), "营业范围警示原句在");
   assert.ok(dialog.includes(OLD_NO_SHOW), "原有的「确认未参与」警示保留");
-  assert.ok(dialog.includes(WINDOW_NOTE), "提示里写明确认后 24 小时内可取消");
+  assert.ok(dialog.includes(WINDOW_NOTE), "提示里写明开标前 24 小时前可随时取消");
   const a = dialog.indexOf(OLD_NO_SHOW);
   const b = dialog.indexOf(SCOPE_WARN);
   const c = dialog.indexOf(WINDOW_NOTE);
@@ -37,16 +37,16 @@ test("确认弹窗：营业范围警示加在原有警示之后、取消窗口�
 });
 
 test("取消弹窗：标题、两个按钮、调取消接口；截止前后的两句去向说明各一句", () => {
-  assert.ok(dialog.includes('title="取消参与意向"'), '标题「取消参与意向」');
+  assert.ok(dialog.includes('title="取消参与"'), '标题「取消参与」');
   assert.ok(dialog.includes("bidApi.cancelIntent(projectId)"), "调取消接口");
   assert.ok(dialog.includes("<SpButton variant=\"soft\" onClick={onClose}>暂不取消</SpButton>"),
     "返回按钮叫「暂不取消」——不与「取消参与」撞词");
   assert.ok(dialog.includes("<SpButton variant=\"primary\" loading={busy} onClick={doCancel}>确认取消</SpButton>"), "确认按钮写明是取消");
   assert.ok(
-    dialog.includes('取消后不能投递标书；{deadlinePassed ? "投标截止时间已过，不能再重新确认参与意向。" : "如需继续参与，请在投标截止时间前重新确认参与意向。"}'),
+    dialog.includes('取消后不能投递{bidDoc}；{deadlinePassed ? "投标截止时间已过，不能再重新确认参与。" : "如需继续参与，请在投标截止时间前重新确认参与。"}'),
     "取消后的去向：已截止就不能再确认、未截止请在截止前重新确认",
   );
-  assert.ok(dialog.includes('toast.success("已取消参与意向")'), "取消成功有提示");
+  assert.ok(dialog.includes('toast.success("已取消参与")'), "取消成功有提示");
 });
 
 test("接口封装：确认返回里带取消窗口，另有取消接口", () => {

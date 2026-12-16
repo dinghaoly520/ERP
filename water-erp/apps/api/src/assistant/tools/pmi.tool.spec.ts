@@ -36,7 +36,7 @@ it('list：阶段/状态用 canon 中文标签，默认排除回收站', async (
   expect((card.columns as Array<{ key: string }>).map((c) => c.key)).toEqual(['项目', '方式', '阶段', '预算', '状态']);
   expect((card.rows as Array<Record<string, unknown>>)[0]).toMatchObject({
     阶段: '开标评标',
-    状态: '在办',
+    状态: '进行中',
     预算: '1200.0万',
   });
 });

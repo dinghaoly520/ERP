@@ -12,20 +12,20 @@ export class StageComplianceController {
   constructor(private readonly config: StageComplianceConfigService) {}
 
   @Get('stages')
-  @ApiOperation({ summary: '可配置阶段清单（内置表全部 stageKey）' })
+  @ApiOperation({ summary: '可配置阶段清单（内置表全部阶段键）' })
   stages() {
     // 复用内置表键序，避免额外依赖
     return Object.keys(STAGE_COMPLIANCE_RULES);
   }
 
   @Get('rules')
-  @ApiOperation({ summary: '某阶段规则（含停用；DB 空则返回内置快照 source=builtin）' })
+  @ApiOperation({ summary: '某阶段规则（含已停用的；未配置时返回内置规则）' })
   rules(@Query('stageKey') stageKey: string) {
     return this.config.listForStage(stageKey);
   }
 
   @Post('init')
-  @ApiOperation({ summary: '从内置表初始化 DB 覆盖层（幂等，不动已存在项）' })
+  @ApiOperation({ summary: '按内置规则初始化配置（已存在的条目不动）' })
   init(@Query('stageKey') stageKey?: string) {
     return this.config.initFromBuiltin(stageKey);
   }

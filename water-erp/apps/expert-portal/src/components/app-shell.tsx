@@ -18,11 +18,11 @@ type NavGroup = { key: string; label: string; icon: typeof LayoutDashboard; item
 const navGroups: NavGroup[] = [
   {
     key: 'review',
-    label: '评审工作',
+    label: '评标工作',
     icon: ClipboardCheck,
     items: [
-      { key: 'workbench', label: '工作台', caption: '评审总览', path: '/', icon: LayoutDashboard },
-      { key: 'projects', label: '评审项目', caption: '项目列表', path: '/projects', icon: ClipboardList },
+      { key: 'workbench', label: '工作台', caption: '评标总览', path: '/', icon: LayoutDashboard },
+      { key: 'projects', label: '评标项目', caption: '项目列表', path: '/projects', icon: ClipboardList },
       // 「评审待办」入口已随 7d3a8df1 死代码清理移除（/tasks 页删除，功能并入工作台首页）——
       // 该行是 995a2be6（C6）与清理分支的竞态残留，指向 404
     ],

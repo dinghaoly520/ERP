@@ -1,6 +1,6 @@
 import { Injectable, BadRequestException, ConflictException, ForbiddenException, Optional, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { evaluateBondCompliance } from '@water-erp/shared';
+import { evaluateBondCompliance, bidDocumentLabel } from '@water-erp/shared';
 import { canonicalJson } from '@water-erp/ukey';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
@@ -155,7 +155,7 @@ export class BidOpeningRecordService {
   async enterOpeningRecord(projectId: string, dto: CreateOpeningRecordDto) {
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
-      select: { stage: true, name: true, openingFieldConfig: true },
+      select: { stage: true, name: true, procurementMethod: true, openingFieldConfig: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
     if (project.stage !== 'OPENING') {
@@ -168,7 +168,7 @@ export class BidOpeningRecordService {
     });
     if (!bidSupplier) throw new BadRequestException({ error: '投标记录不存在', code: 'BID_SUPPLIER_NOT_FOUND' });
     if (bidSupplier.decryptStatus !== 'SUCCESS') {
-      throw new BadRequestException({ error: '标书尚未解密成功，无法录入唱标信息', code: 'NOT_DECRYPTED' });
+      throw new BadRequestException({ error: `${bidDocumentLabel(project.procurementMethod)}尚未解密成功，无法录入唱标信息`, code: 'NOT_DECRYPTED' });
     }
     // H11: 供应商已确认的记录禁止覆盖——否则记录回「待供应商确认」而供应商侧仍 CONFIRMED，
     // generateEvaluationResults 只看 bidSupplier.confirmStatus，主持人单方改报价会默认生效。
@@ -484,7 +484,7 @@ export class BidOpeningRecordService {
               title: `开标异议已处理：${record.supplierName}`,
               content: dto.confirm
                 ? `您的异议已确认受理：${dto.result}`
-                : `您的异议已处理（退回）：${dto.result}。请返回开标大厅确认唱标记录。`,
+                : `您的异议已处理（退回）：${dto.result}。请返回开标大厅确认开标记录。`,
               link: `/my-bids/${projectId}/opening-hall`,
             });
           }

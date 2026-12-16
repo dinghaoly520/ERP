@@ -700,7 +700,7 @@ export function ChangeModal({
               {type === 'ADDENDUM' && (
                 <div className="space-y-3">
                   <p className="rounded-[12px] bg-[color-mix(in_oklch,var(--accent)_6%,transparent)] px-4 py-3 text-xs leading-5 text-[var(--muted-foreground)]">
-                    补遗登记：填写补充说明与理由留档；名称、公示期限、监督块等在公告发布页面填入。
+                    补遗登记：填写补充说明与理由留档；名称、公示期、监督块等在公告发布页面填入。
                   </p>
                   {/* 开标时间调整（2026-12-08 用户裁定）：补遗常意味着变更开标时间为供应商
                       预留充足时间——开标时间多位一体，调整后随补遗登记联动投标项目、

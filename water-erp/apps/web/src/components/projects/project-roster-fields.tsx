@@ -101,7 +101,7 @@ export function ExpertInfoField({ value, bidProjectId, pmItemId }: { value: stri
   return (
     <div>
       <div className="flex items-center gap-3 mb-1.5">
-        <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">评审专家名单</span>
+        <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">评标专家名单</span>
         {liveSorted && (
           <span className="ml-auto text-[10px] font-semibold text-[color:var(--muted-foreground)]">
             在册 {liveSorted.filter(e => e.expertRole === '正选').length}{liveSeats != null ? ` / 席位 ${liveSeats}` : ''}
@@ -127,7 +127,7 @@ export function ExpertInfoField({ value, bidProjectId, pmItemId }: { value: stri
                 <tr key={e.id} style={e.invitationStatus === 'declined' ? { opacity: 0.72 } : undefined}>
                   <td className="text-center tabular-nums" style={{ paddingTop: 6, paddingBottom: 6, fontSize: 13, color: 'var(--muted-foreground)', verticalAlign: 'top' }}>{i + 1}</td>
                   <td className="font-medium text-center" style={{ paddingTop: 6, paddingBottom: 6, fontSize: 13, color: 'var(--foreground)', verticalAlign: 'top' }}>
-                    <span className="inline-flex items-center gap-1">{e.expertName}{e.isLead ? <span title="评审组长"><Crown size={12} className="text-[#7c3aed]" aria-label="评审组长" /></span> : null}</span>
+                    <span className="inline-flex items-center gap-1">{e.expertName}{e.isLead ? <span title="评标组长"><Crown size={12} className="text-[#7c3aed]" aria-label="评标组长" /></span> : null}</span>
                   </td>
                   <td className="text-center" style={{ paddingTop: 6, paddingBottom: 6, fontSize: 13, color: 'var(--muted-foreground)', verticalAlign: 'top' }}>{cleanMulti(e.employer)}</td>
                   <td className="text-center" style={{ paddingTop: 6, paddingBottom: 6, fontSize: 13, color: 'var(--muted-foreground)', verticalAlign: 'top' }}>{cleanMulti(e.major)}</td>
@@ -140,7 +140,7 @@ export function ExpertInfoField({ value, bidProjectId, pmItemId }: { value: stri
                   <td style={{ paddingTop: 6, paddingBottom: 6, verticalAlign: 'top' }}>
                     <div className="flex flex-col items-center gap-0.5">
                       {e.invitationStatus === 'confirmed' ? <StatusBadge tone="green">确认参加</StatusBadge>
-                        : e.invitationStatus === 'declined' ? (e.expertRole === '候补' ? <StatusBadge tone="gray">已婉拒</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>)
+                        : e.invitationStatus === 'declined' ? <StatusBadge tone={e.expertRole === '候补' ? 'gray' : 'red'}>已拒绝</StatusBadge>
                         : <StatusBadge tone="blue">{e.expertRole === '候补' ? '待命' : '待回复'}</StatusBadge>}
                       {e.rsvpRespondedAt && (
                         <span className="text-[10px] leading-4 text-[color:var(--muted-foreground)] tabular-nums">
@@ -173,7 +173,7 @@ export function ExpertInfoField({ value, bidProjectId, pmItemId }: { value: stri
                 <tr key={i}>
                   <td className="text-center tabular-nums" style={{ paddingTop: 6, paddingBottom: 6, fontSize: 13, color: 'var(--muted-foreground)', verticalAlign: 'top' }}>{i + 1}</td>
                   <td className="font-medium text-center" style={{ paddingTop: 6, paddingBottom: 6, fontSize: 13, color: 'var(--foreground)', verticalAlign: 'top' }}>
-                    <span className="inline-flex items-center gap-1">{expert.name}{(expert as any).role?.includes('组长') ? <span title="评审组长"><Crown size={12} className="text-[#7c3aed]" aria-label="评审组长" /></span> : null}</span>
+                    <span className="inline-flex items-center gap-1">{expert.name}{(expert as any).role?.includes('组长') ? <span title="评标组长"><Crown size={12} className="text-[#7c3aed]" aria-label="评标组长" /></span> : null}</span>
                   </td>
                   <td className="text-center" style={{ paddingTop: 6, paddingBottom: 6, fontSize: 13, color: 'var(--muted-foreground)', verticalAlign: 'top' }}>{cleanMulti(expert.company)}</td>
                   <td className="text-center" style={{ paddingTop: 6, paddingBottom: 6, fontSize: 13, color: 'var(--muted-foreground)', verticalAlign: 'top' }}>{cleanMulti(expert.specialty)}</td>

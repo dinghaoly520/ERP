@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { AlertCircle, TrendingUp, Lightbulb, MessageSquare } from 'lucide-react';
 import type { AssistData, AiScoreItem } from '@water-erp/shared';
 import { CollapsibleSection } from './shared/collapsible-section';
+import { tenderDocumentLabel } from '@water-erp/shared';
 import { SectionHeader } from './shared/section-header';
 import { SwCard, type SwItem } from './shared/sw-card';
 import { ScoreBreakdownBars, CATEGORY_LABEL } from './charts/score-breakdown-bars';
@@ -54,7 +55,7 @@ function Warn({ children }: { children: React.ReactNode }) {
 
 const EVIDENCE_PREVIEW = 3;
 
-function ClauseEvidence({ resp }: { resp: AssistData['requirementResponses'] }) {
+function ClauseEvidence({ resp, tenderDocLabel = tenderDocumentLabel(undefined) }: { resp: AssistData['requirementResponses']; tenderDocLabel?: string }) {
   const [showAll, setShowAll] = useState(false);
   if (!resp || !resp.length) return null;
   const bad = resp.filter((r) => r.status === 'unmet' || r.status === 'partial' || r.status === 'not_found');
@@ -65,7 +66,7 @@ function ClauseEvidence({ resp }: { resp: AssistData['requirementResponses'] }) 
       <div className="mb-1 text-[10px] font-semibold text-[var(--muted-foreground)]">条款响应佐证</div>
       {shown.map((r, i) => (
         <div key={i} className="truncate text-[11px] text-[var(--foreground)]" title={r.excerpt}>
-          · {r.excerpt || '（条款原文未提取，请核对招标文件）'}
+          · {r.excerpt || `（条款原文未提取，请核对${tenderDocLabel}）`}
           {r.location ? `（第${r.location.page}页）` : ''}
         </div>
       ))}
@@ -147,8 +148,11 @@ function Summary({ assistData }: { assistData: AssistData }) {
 
 export function ScoringLayer({
   assistData,
+  tenderDocLabel = tenderDocumentLabel(undefined),
 }: {
   assistData: AssistData;
+  /** 项目文件称谓（招标文件/采购文件，按方式）——assist-panel 传入；缺省按未知方式取「采购文件」 */
+  tenderDocLabel?: string;
 }) {
   const items = assistData.scoreItems ?? [];
   const price = items.filter((i) => i.category === 'PRICE');
@@ -196,6 +200,7 @@ export function ScoringLayer({
             resp={(assistData.requirementResponses ?? []).filter(
               (r) => r.category === 'technical' || r.category === 'commercial',
             )}
+            tenderDocLabel={tenderDocLabel}
           />
         </div>
       )}

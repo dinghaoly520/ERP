@@ -6,6 +6,7 @@
 import { Injectable } from '@nestjs/common';
 import { AiBidAnalysisTask, AiBidderResult, AiBidReport, Prisma } from '@prisma/client';
 import { buildStandardFileName } from '@water-erp/shared';
+import { aiAnalysisReportTitle } from '../utils/report-title';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ReportGeneratorService } from './report-generator.service';
@@ -64,7 +65,7 @@ export class AiReportWriterService {
   private async writeReportUnqueued(taskId: string): Promise<{ fileAssetId: string }> {
     const task = await this.prisma.aiBidAnalysisTask.findUnique({
       where: { id: taskId },
-      include: { project: { select: { name: true, projectCode: true } } },
+      include: { project: { select: { name: true, projectCode: true, procurementMethod: true } } },
     });
     if (!task) throw new Error('分析任务不存在');
     const bidders = await this.prisma.aiBidderResult.findMany({
@@ -99,6 +100,7 @@ export class AiReportWriterService {
     const docxBuffer = await this.docxGenerator.generate(
       reportData as AiBidReport,
       ocrAttention,
+      aiAnalysisReportTitle(task.project.procurementMethod),
     );
 
     await ensureBucket();
@@ -115,7 +117,7 @@ export class AiReportWriterService {
         code: task.project.projectCode,
         name: task.project.name,
         tag: task.project.name ? undefined : taskId,
-        docType: '投标文件分析报告',
+        docType: aiAnalysisReportTitle(task.project.procurementMethod),
       }),
       mimeType: AI_REPORT_DOCX_MIME,
       size: docxBuffer.length,

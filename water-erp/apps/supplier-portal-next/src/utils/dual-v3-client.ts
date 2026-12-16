@@ -53,9 +53,9 @@ export function assertSecureContext(): void {
   if (!globalThis.crypto?.subtle) {
     // 说原因和办法，不写「非安全上下文」「WebCrypto」（2026-11-30 文案裁定）；浏览器开关是演示、测试环境唯一的办法，保留
     throw new Error(
-      '当前是用 http 局域网地址打开的，浏览器在这种地址下不允许加密，无法给投标文件加密。' +
+      '当前是用 http 局域网地址打开的，浏览器在这种地址下不允许加密，无法给投递文件加密。' +
       '请改用 https 地址访问；演示或测试环境也可以在浏览器里打开 ' +
-      'chrome://flags/#unsafely-treat-insecure-origin-as-secure，填入本系统地址并重启浏览器。',
+      'chrome://flags/#unsafely-treat-insecure-origin-as-secure，填入本平台地址并重启浏览器。',
     );
   }
 }
@@ -100,8 +100,8 @@ export async function pickShieldByFingerprint(
   const names = certs.map((c) => c.displayName || c.container).join('、');
   throw new Error(
     // 不带证书指纹片段：对使用者它是噪音，换回原盾即可；哪个盾对哪个标，后台查得到
-    `插错 U 盾：当前插入的是「${names}」，和投递本标时使用的不是同一个。` +
-      '请换回投递本标时使用的 U 盾后重试',
+    `插错 U盾：当前插入的是「${names}」，和投递本标时使用的不是同一个。` +
+      '请换回投递本标时使用的 U盾后重试',
   );
 }
 

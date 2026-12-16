@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { tenderDocumentLabel } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
 import { AnnouncementService } from '../announcement/announcement.service';
@@ -28,18 +29,19 @@ export class TenderClarificationService {
   async askQuestion(projectId: string, supplier: { id: string; name: string }, dto: AskClarificationDto) {
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
-      select: { id: true, stage: true, deadline: true },
+      select: { id: true, stage: true, deadline: true, procurementMethod: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
+    const tenderDoc = tenderDocumentLabel(project.procurementMethod);
     if (project.stage !== 'DOWNLOAD' && project.stage !== 'SUBMIT') {
-      throw new BadRequestException({ error: '仅招标文件获取/投标阶段可提出澄清', code: 'STAGE_INVALID' });
+      throw new BadRequestException({ error: `仅${tenderDoc}获取/投标阶段可提出澄清`, code: 'STAGE_INVALID' });
     }
     const bid = await this.prisma.bidSupplier.findFirst({
       where: { projectId, supplierId: supplier.id },
       select: { downloadStatus: true },
     });
     if (!bid || bid.downloadStatus !== '已下载') {
-      throw new ForbiddenException({ error: '仅已获取招标文件的供应商可提问', code: 'NOT_DOWNLOADED' });
+      throw new ForbiddenException({ error: `仅已获取${tenderDoc}的供应商可提问`, code: 'NOT_DOWNLOADED' });
     }
     assertAskWithinWindow(project.deadline);
     return this.prisma.tenderClarification.create({
@@ -262,7 +264,7 @@ export class TenderClarificationService {
       select: { downloadStatus: true },
     });
     if (!bid || bid.downloadStatus !== '已下载') {
-      throw new ForbiddenException({ error: '仅已获取招标文件的供应商可下载澄清文件', code: 'NOT_DOWNLOADED' });
+      throw new ForbiddenException({ error: '仅已获取采购文件的供应商可下载澄清文件', code: 'NOT_DOWNLOADED' });
     }
     await this.prisma.tenderClarificationReceipt.upsert({
       where: { docId_supplierId: { docId, supplierId: supplier.id } },
@@ -312,7 +314,7 @@ export class TenderClarificationService {
     const log = () =>
       this.prisma.bidSupervisionLog.create({
         data: {
-          projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+          projectId, time: new Date(), role: '评标专家', target: expert.expertName,
           action: '下载澄清修改文件', result: `v${doc.version} ${doc.title}`, riskFlag: '无',
         },
       });

@@ -30,7 +30,7 @@ export class ChatController {
   }
 
   @Get('messages/:peerId')
-  @ApiOperation({ summary: '与某人的历史消息（游标分页 ?before=&limit=）' })
+  @ApiOperation({ summary: '与某人的历史消息（游标分页）' })
   async messages(
     @Param('peerId') peerId: string,
     @Query('before') before: string | undefined,

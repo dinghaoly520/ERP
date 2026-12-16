@@ -114,7 +114,7 @@ export function SupplierTimeline({ supplierId }: { supplierId: string }) {
 
   const groups = useMemo(() => (data ? groupByMonth(data.events) : []), [data]);
 
-  if (loading) return <div className="py-8 text-center text-sm text-[var(--muted-foreground)]"><Loader2 size={14} className="animate-spin mx-auto mb-2" />加载生命周期...</div>;
+  if (loading) return <div className="py-8 text-center text-sm text-[var(--muted-foreground)]"><Loader2 size={14} className="animate-spin mx-auto mb-2" />加载生命周期…</div>;
   if (!data || data.events.length === 0) return <p className="text-sm text-[var(--muted-foreground)] py-8 text-center">暂无事件记录</p>;
 
   return (

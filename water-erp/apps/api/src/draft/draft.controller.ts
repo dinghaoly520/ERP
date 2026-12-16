@@ -16,7 +16,7 @@ export class DraftController {
   constructor(private readonly draft: DraftService) {}
 
   @Get(':key')
-  @ApiOperation({ summary: '读取草稿（无草稿返回 null）' })
+  @ApiOperation({ summary: '读取草稿（没有草稿时返回空）' })
   async get(@Param('key') key: string, @CurrentUser() user: AuthenticatedUser) {
     return this.draft.get(user.sub, key);
   }

@@ -34,7 +34,7 @@ export class ArchiveController {
 
   /** 卷列表（A.2e 组合查询：状态/类型/时间） */
   @Get('items')
-  @ApiOperation({ summary: '归档卷台账（PMI 一卷；非 admin 仅本人项目，与项目管理页同口径）' })
+  @ApiOperation({ summary: '归档卷台账（项目管理项一卷；非管理员仅本人项目，与项目管理页同口径）' })
   async items(
     @Query('exported') exported?: string,
     @Query('status') status?: string,
@@ -107,7 +107,7 @@ export class ArchiveController {
 
   @Post('items/:pmiId/export-asip')
   @Roles('admin', 'leader')
-  @ApiOperation({ summary: '导出归档信息包（ASIP，附录D 结构）' })
+  @ApiOperation({ summary: '导出归档信息包（ASIP 归档信息包格式）' })
   async exportAsip(
     @Param('pmiId') pmiId: string,
     @Body() body: { retentionPeriod?: 'PERMANENT' | 'Y30' | 'Y10' } | undefined,
@@ -131,7 +131,7 @@ export class ArchiveController {
 
   @Patch('items/:pmiId/retention')
   @Roles('admin', 'leader')
-  @ApiOperation({ summary: '划定保管期限（§9.3 永久/30年/10年）' })
+  @ApiOperation({ summary: '划定保管期限（永久、30 年或 10 年）' })
   async setRetention(@Param('pmiId') pmiId: string, @Body() body: { retentionPeriod: 'PERMANENT' | 'Y30' | 'Y10' }, @CurrentUser() user?: AuthenticatedUser) {
     await this.assertItemScope(pmiId, user);
     if (!body?.retentionPeriod || !['PERMANENT', 'Y30', 'Y10'].includes(body.retentionPeriod)) {
@@ -146,7 +146,7 @@ export class ArchiveController {
 
   @Post('items/:pmiId/unmark')
   @Roles('admin', 'leader')
-  @ApiOperation({ summary: '取消文件级已归档标记（A.2d 重新归档）' })
+  @ApiOperation({ summary: '取消文件级已归档标记（用于重新归档）' })
   async unmark(@Param('pmiId') pmiId: string, @CurrentUser() user?: AuthenticatedUser) {
     await this.assertItemScope(pmiId, user);
     const r = await this.prisma.archiveMetadata.updateMany({

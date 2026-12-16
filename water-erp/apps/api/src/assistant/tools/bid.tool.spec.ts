@@ -27,7 +27,7 @@ function makeTool() {
 
 const ADMIN = { user: { sub: 'u', role: 'admin', companyId: null } };
 
-it('stats：三卡——概览（开评标进行中/已归档/已流标）/阶段分布/采购方式分布', async () => {
+it('stats：三卡——概览（开评标进行中/已归档/流标）/阶段分布/采购方式分布', async () => {
   const { tool } = makeTool();
   const r = await tool.execute({ action: 'stats' }, ADMIN);
   const cards = r.cards as Array<Record<string, unknown>>;
@@ -39,7 +39,7 @@ it('stats：三卡——概览（开评标进行中/已归档/已流标）/阶�
     项目总数: '9',
     开评标进行中: '3',
     已归档: '5',
-    已流标: '1',
+    流标: '1',
   });
   const stageRows = cards[1].rows as Array<Record<string, unknown>>;
   // 排序降序：首行=资料归档；在线开标用 find 断言（不依赖次序）

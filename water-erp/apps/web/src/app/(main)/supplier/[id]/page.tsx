@@ -1168,9 +1168,9 @@ export default function SupplierDetailPage() {
             style={{ borderColor: '#fecaca', backgroundColor: '#fef2f2' }}>
             <AlertTriangle size={15} className="mt-0.5 shrink-0 text-[#e74c3c]" />
             <div className="min-w-0">
-              <div className="text-sm font-bold text-[#e74c3c]">连续婉拒预警（{rsvpHistory.stats.consecutiveDeclined} 次）</div>
+              <div className="text-sm font-bold text-[#e74c3c]">连续拒绝预警（{rsvpHistory.stats.consecutiveDeclined} 次）</div>
               <div className="mt-0.5 text-[12px] leading-5 text-[var(--foreground)]">
-                该供应商已连续 {rsvpHistory.stats.consecutiveDeclined} 次拒绝采购邀请（阈值 3 次，含婉拒/超时弃权/代婉拒）。请复核其合作意愿与库内资格——系统已同步通知 leader 与 staff。
+                该供应商已连续 {rsvpHistory.stats.consecutiveDeclined} 次拒绝采购邀请（阈值 3 次，含拒绝/超时弃权/代拒绝）。请复核其合作意愿与库内资格——系统已同步通知领导与员工。
               </div>
             </div>
           </div>
@@ -1222,7 +1222,7 @@ export default function SupplierDetailPage() {
                 {/* 逐条回执 + 轨迹 */}
                 <div className="space-y-3">
                   {rsvpHistory.items.map((it) => {
-                    const stCn = it.status === 'ACCEPTED' ? '确认参加' : it.status === 'DECLINED' ? '无法参加' : '待回执';
+                    const stCn = it.status === 'ACCEPTED' ? '确认参加' : it.status === 'DECLINED' ? '拒绝参加' : '待回执';
                     const stColor = it.status === 'ACCEPTED' ? 'var(--success)' : it.status === 'DECLINED' ? 'var(--danger)' : 'var(--muted-foreground)';
                     return (
                       <div key={it.rsvpNo} className="neu-card-static !rounded-2xl p-4">
@@ -1240,7 +1240,7 @@ export default function SupplierDetailPage() {
                           {/* 回执时间（2026-10-21 用户口径：代变更不覆盖原回执——自答时刻与代变更时刻一并记录） */}
                           {it.respondentType === 'STAFF' && it.supplierRespondedAt ? (
                             <>
-                              <span className="tabular-nums">供应商自答于 {new Date(it.supplierRespondedAt).toLocaleString('zh-CN')}（原{it.supplierStatus === 'ACCEPTED' ? '确认参加' : '无法参加'}）</span>
+                              <span className="tabular-nums">供应商自答于 {new Date(it.supplierRespondedAt).toLocaleString('zh-CN')}（原{it.supplierStatus === 'ACCEPTED' ? '确认参加' : '拒绝参加'}）</span>
                               <span className="tabular-nums">代变更于 {it.respondedAt ? new Date(it.respondedAt).toLocaleString('zh-CN') : '—'}</span>
                             </>
                           ) : (
@@ -1249,7 +1249,7 @@ export default function SupplierDetailPage() {
                           {it.respondentType === 'STAFF' && (
                             <span className="inline-flex items-center gap-0.5 rounded-[4px] px-1.5 py-0.5 text-[10px] font-bold"
                               style={{ background: 'color-mix(in oklch, var(--warning) 14%, transparent)', color: 'var(--warning)' }}>
-                              <User size={9} />工作人员代回应{it.respondedByName ? ` · ${it.respondedByName}` : ''}
+                              <User size={9} />经办人代回应{it.respondedByName ? ` · ${it.respondedByName}` : ''}
                             </span>
                           )}
                           {it.respondentType === 'SYSTEM' && (
@@ -1273,16 +1273,16 @@ export default function SupplierDetailPage() {
                           <div className="mt-2 border-t pt-2 space-y-1" style={{ borderColor: 'color-mix(in oklch, var(--muted-foreground) 15%, transparent)' }}>
                             {it.trail.map((t, i) => {
                               const actionLabel: Record<string, string> = {
-                                NOTIFIED: '邀请通知已发送', RESPONDED: '供应商回执', STAFF_MARKED: '工作人员代变更', AUTO_DECLINED: '超时自动弃权',
+                                NOTIFIED: '邀请通知已发送', RESPONDED: '供应商回执', STAFF_MARKED: '经办人代变更', AUTO_DECLINED: '超时自动弃权',
                               };
-                              const statusCn = (s: string | null) => (s === 'ACCEPTED' ? '确认参加' : s === 'DECLINED' ? '无法参加' : '待回执');
+                              const statusCn = (s: string | null) => (s === 'ACCEPTED' ? '确认参加' : s === 'DECLINED' ? '拒绝参加' : '待回执');
                               const changeLabel = t.fromStatus && t.toStatus && t.fromStatus !== t.toStatus ? `：${statusCn(t.fromStatus)} → ${statusCn(t.toStatus)}` : '';
                               const isKeyEvent = t.action === 'STAFF_MARKED' && t.fromStatus === 'ACCEPTED' && t.toStatus === 'DECLINED';
                               return (
                                 <div key={i} className={`flex flex-wrap items-start gap-2 text-[10px] leading-4 ${isKeyEvent ? 'font-bold' : ''}`}>
                                   <span className="shrink-0 tabular-nums text-[var(--muted-foreground)]">{new Date(t.createdAt).toLocaleString('zh-CN')}</span>
                                   <span className={isKeyEvent ? 'text-[var(--warning)]' : 'text-[var(--foreground)]'}>
-                                    {actionLabel[t.action] ?? t.action}{t.actorType === 'STAFF' ? `（${t.actorName || '工作人员'}）` : ''}{changeLabel}
+                                    {actionLabel[t.action] ?? t.action}{t.actorType === 'STAFF' ? `（${t.actorName || '经办人'}）` : ''}{changeLabel}
                                   </span>
                                   {t.reason && <span className="text-[var(--warning)]">{isKeyEvent ? '【计入经历】' : ''}理由：{t.reason}</span>}
                                 </div>
@@ -1329,7 +1329,7 @@ export default function SupplierDetailPage() {
                 ) : (
                   <span className="text-xs font-semibold" style={{ color: approvalMode === 'approve' ? 'var(--success)' : approvalMode === 'return' ? 'var(--warning)' : 'var(--danger)' }}>
                     {approvalMode === 'approve'
-                      ? (supplier?.reviewStage === 'ADMIN' ? '终审通过 — 三级闭环，供应商入库、账户激活' : `通过 — 推进至${supplier?.reviewStage === 'STAFF' ? '复审（leader）' : '终审（admin）'}`)
+                      ? (supplier?.reviewStage === 'ADMIN' ? '终审通过 — 三级闭环，供应商入库、账户激活' : `通过 — 推进至${supplier?.reviewStage === 'STAFF' ? '复审（领导）' : '终审（管理员）'}`)
                       : approvalMode === 'return' ? '退回补正 — 供应商可修改后回到本级继续' : '审核不通过 — 拒绝注册申请'}
                   </span>
                 )}
@@ -1340,8 +1340,8 @@ export default function SupplierDetailPage() {
                     value={approvalReason}
                     onChange={e => setApprovalReason(e.target.value)}
                     placeholder={approvalMode === 'approve'
-                      ? (supplier?.reviewStage === 'ADMIN' ? '终审意见（可选）...' : `同意缘由（${supplier?.reviewStage === 'LEADER' ? '复审' : '初审'}必填，后级据此复核）...`)
-                      : approvalMode === 'return' ? '退回补正原因（供供应商修改）...' : '不通过原因...'}
+                      ? (supplier?.reviewStage === 'ADMIN' ? '终审意见（可选）…' : `同意缘由（${supplier?.reviewStage === 'LEADER' ? '复审' : '初审'}必填，后级据此复核）…`)
+                      : approvalMode === 'return' ? '退回补正原因（供供应商修改）…' : '不通过原因…'}
                     className="neu-input w-72"
                   />
                 )}
@@ -1356,7 +1356,7 @@ export default function SupplierDetailPage() {
                     <button onClick={closeApproval} className="neu-btn-soft">取消</button>
                     <button onClick={handleApproval} disabled={approvalLoading || (approvalMode !== 'approve' && !approvalReason.trim())}
                       className={`neu-btn-soft ${approvalMode === 'approve' ? 'is-success' : approvalMode === 'return' ? 'is-warning' : 'is-danger'}`}>
-                      {approvalLoading ? '处理中...' : `确认${approvalMode === 'approve' ? '通过' : approvalMode === 'return' ? '退回' : '拒绝'}`}
+                      {approvalLoading ? '处理中…' : `确认${approvalMode === 'approve' ? '通过' : approvalMode === 'return' ? '退回' : '拒绝'}`}
                     </button>
                   </div>
                 )}
@@ -1387,13 +1387,13 @@ export default function SupplierDetailPage() {
               <button onClick={() => setReviewModal(null)} className="neu-btn-soft">取消</button>
               <button onClick={handleReviewChange} disabled={reviewLoading || (reviewModal.type === 'reject' && !reviewReason.trim())}
                 className={`neu-btn-soft ${reviewModal.type === 'approve' ? 'is-success' : 'is-danger'}`}>
-                {reviewLoading ? '处理中...' : '确认'}
+                {reviewLoading ? '处理中…' : '确认'}
               </button>
             </>
           }
         >
           {reviewModal.type === 'reject' && (
-            <textarea value={reviewReason} onChange={e => setReviewReason(e.target.value)} placeholder="请填写拒绝原因..." className="neu-input w-full h-24 resize-none text-sm" />
+            <textarea value={reviewReason} onChange={e => setReviewReason(e.target.value)} placeholder="请填写拒绝原因…" className="neu-input w-full h-24 resize-none text-sm" />
           )}
         </Modal>
       )}
@@ -1413,12 +1413,12 @@ export default function SupplierDetailPage() {
               <button onClick={() => setActionModal(null)} className="neu-btn-soft">取消</button>
               <button onClick={handleStatusAction} disabled={actionLoading || !actionReason.trim()}
                 className={`neu-btn-soft ${actionModal.type === 'blacklist' ? 'is-danger' : actionModal.type === 'disable' ? 'is-warning' : 'is-success'}`}>
-                {actionLoading ? '处理中...' : actionModal.type === 'unblacklist' ? '确认解除' : actionModal.type === 'restore' ? '确认恢复' : '确认'}
+                {actionLoading ? '处理中…' : actionModal.type === 'unblacklist' ? '确认解除' : actionModal.type === 'restore' ? '确认恢复' : '确认'}
               </button>
             </>
           }
         >
-          <textarea value={actionReason} onChange={e => setActionReason(e.target.value)} placeholder="请填写原因..." className="neu-input w-full h-24 resize-none text-sm" />
+          <textarea value={actionReason} onChange={e => setActionReason(e.target.value)} placeholder="请填写原因…" className="neu-input w-full h-24 resize-none text-sm" />
         </Modal>
       )}
 
@@ -1434,7 +1434,7 @@ export default function SupplierDetailPage() {
             <div className="neu-btn-group">
               <button onClick={() => setTagsModal(false)} className="neu-btn-soft">取消</button>
               <button onClick={handleSaveTags} disabled={tagsSaving} className="neu-btn-primary is-water">
-                {tagsSaving ? '保存中...' : '保存'}
+                {tagsSaving ? '保存中…' : '保存'}
               </button>
             </div>
           }

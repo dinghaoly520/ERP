@@ -30,7 +30,7 @@ import {
 import { sha256File } from '@/lib/sha256-file';
 import { pendingStageExtractions, subscribeStageExtraction } from '@/lib/api/pmi-extraction-tracker';
 import { ensureBidProject, getBidProjectDetail, listScoreItems, type BidProjectDetail, type BidProjectRef, type BidScoreItem } from '@/lib/api/bid';
-import { isPassFailCategory } from '@water-erp/shared';
+import { isPassFailCategory, bidDocumentLabel } from '@water-erp/shared';
 import { getProjectParticipants, type Participant } from '@/lib/api/announcement';
 import { isPublicEnrollMethod, isOpeningPassed, filterPublicEnrollRows } from '@/lib/procurement-participation';
 import { zhToDatetimeLocal, datetimeLocalToZh } from '@/lib/utils/format-acquire-time';
@@ -286,7 +286,7 @@ const STAGE_COMPLETE_MAX_WAIT_MS = 120_000;
 const STAGE_REQUIRED_MATERIALS: Record<string, string[]> = {
   PROCUREMENT_DEMAND: ['采购需求审批表', '业务部门需求说明', '市场调研情况'],
   INITIATION: ['采购立项申请表', '预算及资金来源证明', '采购方式论证意见（如适用）'],
-  TENDER_DOCUMENT: ['采购文件（.docx）', '评分标准及评审办法'],
+  TENDER_DOCUMENT: ['采购文件（.docx）', '评分标准及评标办法'],
   SUPPLIER_INVITATION: ['供应商邀请名单', '邀请通知发送记录'],
   PUBLIC_ANNOUNCEMENT: ['采购公告发布稿', '公告附件（如有）'],
   EXPERT_SELECTION: ['专家抽取方案（专业配额）', '专家确认及回避声明记录'],
@@ -722,12 +722,10 @@ export function ProjectDetailPanel({
     return 'ok';
   }, [bpRefs, bpDetails, bpScoreItems]);
 
+  // 评分标准面板（2026-12-16 用户裁定：03 进行中卡「评分标准」独立入口删除，编制走完成向导 Step2
+  // 对照确认——面板仅剩 U1〔2026-11-23〕已完成卡「查看评分标准」只读入口，恒 viewOnly）
   const [scorePanelRound, setScorePanelRound] = useState<number | null>(null);
-  // U1（2026-11-23）：查看模式标记——「查看评分标准」入口（步骤已完成卡）置 true；
-  // 进行中卡「评分标准」入口置 false。关闭面板一并复位。
-  const [scorePanelViewOnly, setScorePanelViewOnly] = useState(false);
-  const closeScorePanel = () => { setScorePanelRound(null); setScorePanelViewOnly(false); };
-  const openScorePanel = (round: number, viewOnly: boolean) => { setScorePanelRound(round); setScorePanelViewOnly(viewOnly); };
+  const closeScorePanel = () => setScorePanelRound(null);
   // 2026-12-14：03 采购文件前移唱标字段配置面板（z-[500] overlay，首位供应商提交或开标后自动转只读查看）
   const [openingFieldsPanelRound, setOpeningFieldsPanelRound] = useState<number | null>(null);
   const [openingFieldsPanelViewOnly, setOpeningFieldsPanelViewOnly] = useState(false);
@@ -894,7 +892,7 @@ export function ProjectDetailPanel({
     if (!participantData || participantData.announcementId === null) return null;
     return filterPublicEnrollRows(participantData.suppliers, participantOpened).map((s) => ({
       name: s.supplierName,
-      status: s.submitted ? '已投递标书' : '确认参与',
+      status: s.submitted ? `已投递${bidDocumentLabel(item?.procurementMethod)}` : '已确认参与',
       tone: (s.submitted ? 'green' : 'blue') as 'blue' | 'green',
     }));
   }, [item?.procurementMethod, participantData, participantOpened]);
@@ -1852,7 +1850,7 @@ export function ProjectDetailPanel({
             <div className="rounded-[16px] bg-[color-mix(in_oklch,var(--muted)_30%,transparent)] px-4 py-4 min-h-[80px]" style={{boxShadow:"inset 1px 2px 4px oklch(0.55 0.03 258 / 0.12), inset -1px -1px 2px oklch(1 0 0 / 0.4)"}}>
               <div className="text-sm leading-6 text-[color:var(--foreground)]">
                 {analysisLoading
-                  ? '正在生成项目简报...'
+                  ? '正在生成项目简报…'
                   : analysis?.summary.contentSummary || '当前没有可供分析的项目文件内容。'}
               </div>
               {analysisError ? (
@@ -1909,8 +1907,7 @@ export function ProjectDetailPanel({
               archiveStepState={archiveStepState}
               onArchive={() => void archiveProject()}
               canArchive={canArchive}
-              onOpenScoreStandard={actionsDisabled ? undefined : (round) => openScorePanel(round, false)}
-              onViewScoreStandard={(round) => openScorePanel(round, true)}
+              onViewScoreStandard={(round) => setScorePanelRound(round)}
               onOpenOpeningFields={openOpeningFieldsPanel}
               isOpeningFieldsEditable={isOpeningFieldsEditable}
               onViewBidConfirm={(round) => {
@@ -2321,7 +2318,7 @@ export function ProjectDetailPanel({
                   label={['邀请招标', '直接采购'].includes(item.procurementMethod) ? '邀请的供应商' : '参与的供应商'}
                   value={participantNames ?? (extractedInfoOverride?.invitedSuppliers ?? item.invitedSuppliers ?? null)}
                   rows={isPublicEnrollMethod(item.procurementMethod) ? participantDisplayRows : undefined}
-                  emptyText={participantOpened ? '暂无已投递标书的供应商' : '暂无供应商确认参与'}
+                  emptyText={participantOpened ? `暂无已投递${bidDocumentLabel(item.procurementMethod)}的供应商` : '暂无已确认参与的供应商'}
                 />
               </div>
               )}
@@ -2333,7 +2330,7 @@ export function ProjectDetailPanel({
                   <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px]" style={{background:"var(--stage-expert-soft)",boxShadow:"inset 0 1px 0 oklch(1 0 0 / 0.6), 2px 2px 3px oklch(0.55 0.03 258 / 0.08)"}}>
                     <Shield size={14} style={{color:"var(--stage-expert)"}} />
                   </div>
-                  <span className="text-sm font-semibold tracking-[-0.02em] text-[color:var(--foreground)]">评审专家名单</span>
+                  <span className="text-sm font-semibold tracking-[-0.02em] text-[color:var(--foreground)]">评标专家名单</span>
                 </div>
                 <ExpertInfoField
                   value={extractedInfoOverride?.expertInfo ?? item.expertInfo}
@@ -2353,7 +2350,7 @@ export function ProjectDetailPanel({
                 <div className="space-y-3">
                   {/* 中标单位 — 重要结果，突出展示 */}
                   <div className="col-span-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">中标单位</span>
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">中标人</span>
                     {editingField === 'awardedSupplier' ? (
                       <div className="mt-1 flex items-center gap-1.5">
                         <input type="text" value={editValues.awardedSupplier} onChange={(e) => setEditValues((prev) => ({ ...prev, awardedSupplier: e.target.value }))} className="workbench-input !h-[28px] !text-xs" autoFocus />
@@ -2450,11 +2447,11 @@ export function ProjectDetailPanel({
                     : selectedStage.stageKey === 'PUBLIC_ANNOUNCEMENT' && isCurrentStage
                       ? '请点击流程卡「公告制作与发布」生成并发布采购公告。'
                     : selectedStage.stageKey === 'EXPERT_SELECTION' && isCurrentStage
-                      ? '请点击流程卡「专家抽取」从专家库中选取评审专家。'
+                      ? '请点击流程卡「专家抽取」从专家库中选取评标专家。'
                     : selectedStage.stageKey === 'BID_EVALUATION' && isCurrentStage
                       ? '请点击流程卡「开标确认」查看供应商投递情况并推进开标流程。'
                     : selectedStage.stageKey === 'AWARD_DECISION' && isCurrentStage
-                      ? '请上传评标报告和定标文件，确认中标单位信息。'
+                      ? '请上传评标报告和定标文件，确认中标人信息。'
                     : selectedStage.stageKey === 'CONTRACT' && isCurrentStage
                       ? '请点击流程卡「合同订立」发起结构化合同：校验→内审→签署→公告→履行台账→验收；亦可直接上传合同文件。'
                     : selectedStage.stageKey === 'DIRECT_PURCHASE_FILING' && isCurrentStage
@@ -2741,7 +2738,7 @@ export function ProjectDetailPanel({
                     {analysisError ? (
                       <div className="rounded-lg px-4 py-4 text-sm leading-6" style={{background:"color-mix(in oklch,var(--danger) 8%,transparent)",boxShadow:"inset 1px 2px 4px oklch(0.55 0.03 258 / 0.1)"}}>{analysisError}</div>
                     ) : analysisLoading ? (
-                      <div className="rounded-lg px-4 py-4 text-sm leading-6 text-[color:var(--muted-foreground)]" style={{background:"color-mix(in oklch,var(--muted) 30%,transparent)",boxShadow:"inset 1px 2px 4px oklch(0.55 0.03 258 / 0.12), inset -1px -1px 2px oklch(1 0 0 / 0.4)"}}>正在分析已上传文件...</div>
+                      <div className="rounded-lg px-4 py-4 text-sm leading-6 text-[color:var(--muted-foreground)]" style={{background:"color-mix(in oklch,var(--muted) 30%,transparent)",boxShadow:"inset 1px 2px 4px oklch(0.55 0.03 258 / 0.12), inset -1px -1px 2px oklch(1 0 0 / 0.4)"}}>正在分析已上传文件…</div>
                     ) : currentFileAnalysis ? (
                       <div className="rounded-lg px-4 py-4" style={{background:"color-mix(in oklch,var(--muted) 30%,transparent)",boxShadow:"inset 1px 2px 4px oklch(0.55 0.03 258 / 0.12), inset -1px -1px 2px oklch(1 0 0 / 0.4)"}}>
                         <div className="text-sm font-semibold text-[color:var(--foreground)]">{currentFileAnalysis.fileName}</div>
@@ -2877,7 +2874,7 @@ export function ProjectDetailPanel({
               <div className="space-y-1.5">
                 {([
                   { key: 'none', label: '不发送通知', desc: '' },
-                  { key: 'accepted', label: '通知已确认参与的供应商', desc: '仅回执「已确认参加」的供应商' },
+                  { key: 'accepted', label: '通知已确认参加的供应商', desc: '仅回执「已确认参加」的供应商' },
                 ] as const).map((opt) => (
                   <label
                     key={opt.key}
@@ -3151,8 +3148,9 @@ export function ProjectDetailPanel({
         onRestarted={() => { handleUpdated(); setBpDataTick((t) => t + 1); }}
       />
 
-      {/* 评分标准与评标办法面板（2026-09-24 定稿：03 卡「评分标准」按钮弹出；开标确认面板同款
-          z-[500] overlay——内部 workbench Modal z-[600] 盖过；任何阶段可开，锁定态由子块自理） */}
+      {/* 评分标准与评标办法面板（2026-09-24 定稿：03 卡按钮弹出；2026-12-16 起「评分标准」独立
+          入口删除，仅剩已完成卡「查看评分标准」只读打开；开标确认面板同款 z-[500] overlay——
+          内部 workbench Modal z-[600] 盖过；任何阶段可开，锁定态由子块自理） */}
       {scorePanelRound != null && (() => {
         const panelRef = bpRefs.find((r) => r.round === scorePanelRound) ?? null;
         // 价格类评分项数（供公式区「暂不参与计分」提示；数据未就绪=undefined 不提示）
@@ -3166,7 +3164,7 @@ export function ProjectDetailPanel({
             <div className="relative z-10 mx-5 my-5 wb-overlay-panel">
               <div className="flex shrink-0 items-center justify-between gap-3 px-6 py-4 wb-overlay-panel-header">
                 <h2 className="text-base font-semibold tracking-[-0.02em] text-[var(--foreground)]">
-                  评分标准与评标办法{scorePanelRound > 1 ? `（第 ${scorePanelRound} 轮）` : ''}{scorePanelViewOnly ? '（查看）' : ''}
+                  评分标准与评标办法{scorePanelRound > 1 ? `（第 ${scorePanelRound} 轮）` : ''}（查看）
                 </h2>
                 <button type="button" onClick={closeScorePanel} className="neu-btn-xs" title="关闭">
                   <X size={16} />
@@ -3179,7 +3177,7 @@ export function ProjectDetailPanel({
                   bidProject={panelRef ? { ...panelRef, publishTime: null } : null}
                   detail={panelRef ? (bpDetails[panelRef.id] ?? null) : null}
                   priceItemCount={priceItemCount}
-                  viewOnly={scorePanelViewOnly}
+                  viewOnly
                   tenderCandidates={localItem.stages.find(
                     (s) => s.stageKey === 'TENDER_DOCUMENT' && (s.round ?? 1) === scorePanelRound,
                   )?.attachments ?? []}

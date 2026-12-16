@@ -49,7 +49,7 @@ describe('BidBondService — 保证金逐家退还 (A-105)', () => {
       expect.objectContaining({ where: { projectId: 'p1', supplierName: '甲公司' }, data: { bondStatus: '已退还' } }),
     );
     expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ projectId: 'p1', action: '响应担保退还（逐家）', riskFlag: '无' }) }),
+      expect.objectContaining({ data: expect.objectContaining({ projectId: 'p1', action: '投标保证金退还（逐家）', riskFlag: '无' }) }),
     );
   });
 
@@ -90,11 +90,11 @@ describe('BidBondService — 保证金逐家退还 (A-105)', () => {
       expect.objectContaining({ data: { bondStatus: '不予退还' } }),
     );
     expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ action: '响应担保不予退还（逐家）', riskFlag: '高' }) }),
+      expect.objectContaining({ data: expect.objectContaining({ action: '投标保证金不予退还（逐家）', riskFlag: '高' }) }),
     );
   });
 
-  it('项目未要求响应担保 → 400 NO_BOND；供应商不在花名册 → 400 SUPPLIER_NOT_IN_ROSTER', async () => {
+  it('项目未要求投标保证金 → 400 NO_BOND；供应商不在花名册 → 400 SUPPLIER_NOT_IN_ROSTER', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '测试项目', bondRequired: false });
     await expect(service.markSupplierBondReturned('p1', { supplierName: '甲公司', returned: true }))
       .rejects.toMatchObject({ response: { code: 'NO_BOND' } });

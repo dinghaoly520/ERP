@@ -144,7 +144,7 @@ export function MemberListDialog({ onClose, onSelectPeer }: MemberListDialogProp
           {loading ? (
             <div className="chat-empty">
               <Loader2 size={20} className="animate-spin" />
-              正在加载...
+              正在加载…
             </div>
           ) : error ? (
             <div className="chat-empty">{error}</div>

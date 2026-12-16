@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, ConflictException, ForbiddenException,
 import { hashSync } from 'bcryptjs';
 import { Prisma, ExpertLevel, SupplierStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { buildSubjectCode, BID_DEADLINE_BEFORE_OPENING_MS, SUPPLIER_STATUS_LABEL } from '@water-erp/shared';
+import { buildSubjectCode, BID_DEADLINE_BEFORE_OPENING_MS, BID_SUBMIT_STATUS_LABEL, SUPPLIER_STATUS_LABEL } from '@water-erp/shared';
 import { encryptPasswordVault } from '../auth/password-vault.util';
 import { NotificationService } from '../notification/notification.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -22,14 +22,16 @@ import { NegotiationConfigDto } from './dto/negotiation-config.dto';
 import { isSupplierChangeAllowedField, parseHeadcountChangeValue, supplierChangeFieldLabel } from './supplier-change-fields';
 import { validateConvertToRegularPayload, assertConvertDuplicates, assertConvertFilesOwned, type ConvertFullData } from './convert-to-regular.util';
 import { assertNoPendingChange } from './change-request-duplicate.util';
+import { buildSupplierResetCompanyWhere } from '../auth/supplier-reset-scope.util';
 import { assertPerformanceChangeAcceptable, existingFromSnapshot, loadExistingPerformances, parsePerformanceChangeRows } from './performance-change-rules.util';
+import { assertCompanyProfileAcceptable } from './company-profile-rule.util';
 import { assertCreditCodeChangeable } from './credit-code-change.util';
 import { buildSupplierPortrait } from './supplier-portrait.util';
 import { generateBusinessTags, TAG_MAX, TAG_MIN } from './business-tags';
 import { LlmService } from '../local-ai/llm.service';
-import { CompanyScopeService, scopeCompanyIds } from '../company/company-scope';
+import { CompanyScopeService, NO_COMPANY, scopeCompanyIds } from '../company/company-scope';
 import { auditDetailSearchClauses } from '../common/audit-search.util';
-import { formatLocalDate } from '../common/local-date-format.util';
+import { formatLocalDate, formatBeijingDateTime } from '../common/local-date-format.util';
 import { formatAmountWithUnit } from '../bid/opening-amount-unit.util';
 import { supplierCompanyWhere } from './supplier-company-filter';
 import * as XLSX from 'xlsx';
@@ -2917,6 +2919,7 @@ export class SupplierService {
   async myPendingReviewCount(actor: AuthenticatedUser, companyIdFilter?: string | null): Promise<{ registration: number; changes: number; resets: number; joins: number }> {
     const regWhere: any = { status: 'PENDING' };
     let linkWhere: any = null; // null = 本角色无加入审批待办（supplier 等），不查 link 表
+    let myCompanyId: string[] = [NO_COMPANY]; // 本人归属公司集：供应商密码重置角标按它收窄（与重置列表同口径；未归属=空集）
     if (actor.role === 'admin') {
       // admin 禁代审（2026-11-20 裁定，推翻 2026-10-08/09 A 方案）：待办 = 终审件 + 未归属孤儿件
       // （companyId=null——注册链路现恒落 companyId，纯防死锁兜底）。
@@ -2938,6 +2941,7 @@ export class SupplierService {
       const me = await this.prisma.user.findUnique({ where: { id: actor.sub }, select: { companyId: true } });
       const myCompany = companyIdFilter ?? me?.companyId ?? null;
       if (!myCompany) return { registration: 0, changes: 0, resets: 0, joins: 0 }; // 无归属公司 → 无域内待审
+      myCompanyId = [me?.companyId ?? NO_COMPANY];
       const stageList = ['LEADER'];
       if (actor.role === 'staff') {
         stageList.length = 0;
@@ -2958,9 +2962,11 @@ export class SupplierService {
     const changes = await this.prisma.supplierChangeRecord.count({
       where: { status: 'PENDING' },
     });
-    // 供应商密码重置待审（2026-10-15 并入「信息更新审批」角标——此前不计数，审批中心外无被动发现渠道）
+    // 供应商密码重置待审（2026-10-15 并入「信息更新审批」角标——此前不计数，审批中心外无被动发现渠道）。
+    // 公司条件与重置列表同源（审计第 6 处）：此前全量计数，他司供应商提了重置申请，
+    // 本公司 staff 的角标会亮、点进去却是空表；admin 不限公司。
     const resets = await this.prisma.passwordResetRequest.count({
-      where: { status: 'PENDING', matchedUser: { is: { role: 'supplier' } } },
+      where: { status: 'PENDING', ...buildSupplierResetCompanyWhere(actor.role === 'admin' ? null : myCompanyId) },
     });
     // 加入审批待办（多公司归属 2026-10-16）：供应商自主申请的三级审批件
     const joins = linkWhere ? await this.prisma.supplierCompanyLink.count({ where: linkWhere }) : 0;
@@ -3022,6 +3028,9 @@ export class SupplierService {
     if (dto.fieldName === 'performances') {
       assertPerformanceChangeAcceptable(parsePerformanceChangeRows(dto.newValue), await loadExistingPerformances(this.prisma, supplierId));
     }
+
+    // 企业简介（2026-12-14 全链同尺）：新值提交即卡 trim 后 ≥50/≤1000——变更不能把简介改短到下限以下或清空
+    if (dto.fieldName === 'companyProfile') assertCompanyProfileAcceptable(dto.newValue);
 
     // 聚合字段（关系表/数组列）取不到列值——改取当前行快照作原值（2026-12-02，见 util 注释）
     const oldValue = await captureChangeOldValue(this.prisma, supplierId, dto.fieldName, supplier[dto.fieldName as keyof typeof supplier]);
@@ -3269,8 +3278,10 @@ export class SupplierService {
     }
     // 2026-12-10 用户裁定「转为正式供应商就必须提供完整数据」：当前版本载荷在审批时点按完整口径
     // 逐项复核（不信任提交时点），通过则六步资料整体落地；存量在审的旧形状记录（无 schemaVersion，
-    // 只带旧弹窗那几项）按旧口径放行——「在审的申请不用管」，别让旧记录卡死在审批里
-    const validation = validateConvertToRegularPayload(payload, { allowLegacy: true });
+    // 只带旧弹窗那几项）按旧口径放行——「在审的申请不用管」，别让旧记录卡死在审批里。
+    // 2026-12-16 用户裁定「照旧可批」：企业简介 ≥50 下限只对裁定生效前提交的在审记录豁免——以记录的
+    // 提交时点为准；裁定日后的新记录提交与审批同尺
+    const validation = validateConvertToRegularPayload(payload, { allowLegacy: true, submittedAt: change.createdAt });
     if (!validation.legacy) {
       await this.applyConvertFullData(change, reviewerId, validation.data!);
       return this.finishConvertToRegular(change, reviewerId);
@@ -4268,7 +4279,7 @@ export class SupplierService {
     }
 
     // #2.6 邀请与回执（InvitationRsvpLog 全轨迹：收到邀请/自答/代回应/超时弃权）
-    const rsvpStatusCn = (s: string | null) => (s === 'ACCEPTED' ? '确认参加' : s === 'DECLINED' ? '无法参加' : '待回执');
+    const rsvpStatusCn = (s: string | null) => (s === 'ACCEPTED' ? '确认参加' : s === 'DECLINED' ? '拒绝参加' : '待回执');
     for (const l of rsvpLogs) {
       const title = l.rsvp?.title || '采购邀请';
       if (l.action === 'NOTIFIED') {
@@ -4284,10 +4295,10 @@ export class SupplierService {
     }
     // #2.7 参与意向与确认未投递事故（履约黑点）
     for (const bi of bidIntents) {
-      events.push({ type: 'bid_intent', label: '确认参与意向', detail: `${bi.project.name}（${bi.project.projectCode}）`, at: bi.confirmedAt.toISOString() });
+      events.push({ type: 'bid_intent', label: '确认参与', detail: `${bi.project.name}（${bi.project.projectCode}）`, at: bi.confirmedAt.toISOString() });
     }
     for (const ns of noShows) {
-      events.push({ type: 'bid_noshow', label: '确认参与未投递', detail: `${ns.project.name}（${ns.project.projectCode}）· ${ns.track === 'INTENT' ? '公开意向' : '回执确认'}${ns.legacy ? ' · 存量标记' : ''}`, at: ns.detectedAt.toISOString() });
+      events.push({ type: 'bid_noshow', label: '确认参与未投递', detail: `${ns.project.name}（${ns.project.projectCode}）· ${ns.track === 'INTENT' ? '拟参与' : '回执确认'}${ns.legacy ? ' · 存量标记' : ''}`, at: ns.detectedAt.toISOString() });
     }
 
     // #3 绩效评价：评价表为准（带评价人）。评价记录与审计日志是两次独立写入、毫秒级时差，
@@ -4314,7 +4325,8 @@ export class SupplierService {
 
     // #4 参与项目（投标/合作）+ 获取采购文件（lastDownloadAt=最近一次，近似口径）
     for (const bs of bidSuppliers) {
-      const statusText = bs.submitStatus === '已提交' ? ' · 已投标' : bs.submitStatus !== '待提交' ? ` · ${bs.submitStatus}` : '';
+      // 出字经共享包（已提交→已投递，与工作台同词）；「待提交」不带后缀的判断仍用库里的原值
+      const statusText = bs.submitStatus !== '待提交' ? ` · ${BID_SUBMIT_STATUS_LABEL[bs.submitStatus] ?? bs.submitStatus}` : '';
       const detail = `${bs.project.name}（${bs.project.projectCode}）${statusText}`;
       events.push({ type: 'bid', label: '参与项目', detail, at: bs.createdAt.toISOString() });
       if (bs.lastDownloadAt) {
@@ -4339,7 +4351,7 @@ export class SupplierService {
           : (s.bidPrice ? openField(s.bidPrice, process.env.KMS_SECRET!) : null);
         price = formatAmountWithUnit(raw, isDualTrack ? '万元' : null);
       }
-      events.push({ type: 'bid_submitted', label: '投递标书', detail: `${s.project.name}（${s.project.projectCode}）${price ? ` · 报价 ${price}` : ''}`, at: at.toISOString() });
+      events.push({ type: 'bid_submitted', label: '投递', detail: `${s.project.name}（${s.project.projectCode}）${price ? ` · 报价 ${price}` : ''}`, at: at.toISOString() });
     }
     // #4.6 多轮报价（BidQuote 单位=元）。金额只在报价开标后出：报价提交即密封（status=sealed），
     //     主持端「公布报价」才置 opened——未公布的只记事件、不带金额（与供应商端只见已公布报价同口径）
@@ -5001,7 +5013,7 @@ export class SupplierService {
       if (configDelivered && prev?.deadline && prev.deadline.getTime() < Date.now()
           && prev.deadline.getTime() !== newDeadline.getTime()) {
         throw new ConflictException({
-          error: `截标时间已固化（${prev.deadline.toISOString()}），不可变更；如需调整请走再次采购开新轮`,
+          error: `投标截止时间已确定（${formatBeijingDateTime(prev.deadline, 'minute') ?? ''}），不可变更；如需调整请走再次采购开新轮`,
           code: 'DEADLINE_FROZEN',
         });
       }
@@ -5104,7 +5116,7 @@ export class SupplierService {
       项目编号: project.projectCode,
       采购方式: project.procurementMethod,
       招标范围与采购内容: project.scope || '（未填写）',
-      资质要求: project.qualification || '（未填写）',
+      资格要求: project.qualification || '（未填写）',
       质量要求: project.qualityRequirement || '（未填写）',
       预算: project.budget ? `¥${project.budget}` : '（未填写）',
       风险提示: project.riskNote || '（无）',
@@ -5115,7 +5127,7 @@ export class SupplierService {
       邀请通知原文: notification || '（无）',
     };
 
-    const sys = `你是采购项目说明助手。基于提供的项目数据，为投标供应商生成一段融合性项目概览，必须涵盖：招标范围与采购内容（综合招标范围/资质/质量/预算）、关键时间安排（采购文件获取窗口、开标时间）、注意事项（下载模式、风险提示、联系人）。用流畅的中文段落表达，关键时间用具体日期，不要编造数据中不存在的信息。输出纯文本，2-3 段，不要 markdown 标题或列表符号。`;
+    const sys = `你是采购项目说明助手。基于提供的项目数据，为供应商生成一段融合性项目概览，必须涵盖：招标范围与采购内容（综合招标范围/资格要求/质量/预算）、关键时间安排（采购文件获取窗口、开标时间）、注意事项（下载模式、风险提示、联系人）。用流畅的中文段落表达，关键时间用具体日期，不要编造数据中不存在的信息。输出纯文本，2-3 段，不要 markdown 标题或列表符号。`;
     let overview = '';
     try {
       overview = await this.llm.chat(sys, JSON.stringify(context, null, 2), 0.3);

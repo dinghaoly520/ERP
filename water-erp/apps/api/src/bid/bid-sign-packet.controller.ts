@@ -37,7 +37,7 @@ export class BidSignPacketController {
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
-  @ApiOperation({ summary: '上传专家签字页/不同意见书扫描件（jpg/png/pdf ≤10MB）' })
+  @ApiOperation({ summary: '上传专家签字页/不同意见书扫描件（图片或 PDF，不超过 10MB）' })
   uploadExpertScan(
     @Param('id') id: string,
     @Param('expertId') expertId: string,
@@ -67,7 +67,7 @@ export class BidSignPacketController {
   @Post('experts/:expertId/register')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: '登记专家签字状态（§43 语义：已签/拒绝附不同意见/视为同意）' })
+  @ApiOperation({ summary: '登记专家签字状态（已签字、拒绝并附书面不同意见、拒绝且未陈述理由视为同意）' })
   register(
     @Param('id') id: string,
     @Param('expertId') expertId: string,
@@ -88,14 +88,14 @@ export class BidSignPacketController {
   @Post('handover')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: '生成评标回流包（签字闭环后，回传 :3005）' })
+  @ApiOperation({ summary: '生成评标回流包（签字闭环后回传采购管理工作台）' })
   generateHandover(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.service.generateHandover(id, userId);
   }
 
   @Post('reopen')
   @Roles('admin')
-  @ApiOperation({ summary: '重开已闭环签字包（数据修正：解闭环+全员回待签；仅 admin，理由必填入监督日志）' })
+  @ApiOperation({ summary: '重开已闭环签字包（数据修正：解闭环+全员回待签；仅管理员，理由必填入监督日志）' })
   reopen(@Param('id') id: string, @Body() dto: ReopenSignPacketDto, @CurrentUser('sub') userId: string) {
     return this.service.reopen(id, dto, userId);
   }

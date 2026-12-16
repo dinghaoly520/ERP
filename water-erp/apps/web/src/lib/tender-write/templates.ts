@@ -600,6 +600,17 @@ export const INQUIRY_PURCHASE_SECTIONS: TenderSectionConfig[] = [
         label: "其他履约保证金形式说明",
         placeholder: "请输入其他形式说明",
       },
+      // 2026-12-16 占位符化：此前模板写死集团采购中心的账户（八公司共用）；选了现金形式才显示、才必填
+      {
+        key: "performanceDepositBankName",
+        label: "履约保证金开户银行",
+        placeholder: "收取现金形式时填写，如中国银行股份有限公司四川省分行",
+      },
+      {
+        key: "performanceDepositAccountNo",
+        label: "履约保证金账号",
+        placeholder: "收取现金形式时填写",
+      },
       {
         key: "contractSubcontracting",
         label: "合同分包",
@@ -726,6 +737,8 @@ export function createEmptyInquiryPurchaseDraft(): InquiryPurchaseDraft {
     performanceDepositAmount: "",
     performanceDepositForm: "",
     performanceDepositOtherForm: "",
+    performanceDepositBankName: "",
+    performanceDepositAccountNo: "",
     contractSubcontracting: "",
     contractSubcontractingType: "",
     siteSurvey: "",
@@ -979,6 +992,17 @@ export const INTERNAL_BIDDING_SECTIONS: TenderSectionConfig[] = [
         label: "其他履约保证金形式说明",
         placeholder: "请输入其他形式说明",
       },
+      // 2026-12-16 占位符化：此前模板写死集团采购中心的账户（八公司共用）；选了现金形式才显示、才必填
+      {
+        key: "performanceDepositBankName",
+        label: "履约保证金开户银行",
+        placeholder: "收取现金形式时填写，如中国银行股份有限公司四川省分行",
+      },
+      {
+        key: "performanceDepositAccountNo",
+        label: "履约保证金账号",
+        placeholder: "收取现金形式时填写",
+      },
       {
         key: "contractSubcontracting",
         label: "合同分包",
@@ -1118,6 +1142,8 @@ export function createEmptyInternalBiddingDraft(): InternalBiddingDraft {
     performanceDepositAmount: "",
     performanceDepositForm: "",
     performanceDepositOtherForm: "",
+    performanceDepositBankName: "",
+    performanceDepositAccountNo: "",
     evaluationMethod: "",
     evaluationCommitteeCount: "",
     contractSubcontracting: "",

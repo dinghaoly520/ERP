@@ -19,7 +19,7 @@ const registerPayload = {
   registeredAddress: '成都市高新区',
   businessScope: '水利工程施工',
   establishedDate: '2010-01-01',
-  companyProfile: '主营水利工程施工。',
+  companyProfile: '主营水利工程施工，持有水利水电工程施工总承包资质，业务覆盖河道整治、灌区配套与市政供排水工程，具备大型项目施工管理经验。',
   displayName: '测试联系人',
   password: 'Passw0rd123',
   contacts: [],

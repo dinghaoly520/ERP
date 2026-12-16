@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger, ServiceUnavailableException } 
 import { ConfigService } from '@nestjs/config';
 import { createId } from '@paralleldrive/cuid2';
 import { randomBytes } from 'node:crypto';
-import { coerceScoringSnapshot, validateScoringSnapshot } from '@water-erp/shared';
+import { PMI_STAGE_LABEL, bidDocumentLabel, coerceScoringSnapshot, tenderDocumentLabel, validateScoringSnapshot } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { readInsightCache, writeInsightCache } from '../common/company-data-fingerprint';
 import { LlmService } from '../local-ai/llm.service';
@@ -233,7 +233,7 @@ export class AiService {
 
     const system = `你是一名政府采购「供应商寻源」需求梳理专家。以下需求描述将直接作为供应商库匹配候选供应商的基础参照——系统会据此按「业务标签、经营范围、企业类型、行业资质」筛选候选。因此这份文字必须是一份"供应商画像"，而非招标公告式的项目说明。
 
-核心立场：通篇围绕「我们要找什么样的供应商」来写——供应商应属于什么行业领域、经营什么业务、具备什么类型与资质、有何能力与业绩；项目预算、限价、截止时间等招标要素一句话带过即可，绝不作为主体。行文统一使用对供应商的直接要求句式——以「本次的供应商应当……」「供应商需具备……」「供应商应满足……」为主（例如资质要求一节用"本次的供应商应当具备……"起笔），避免"采购XX设备""预算XX万元"这类项目陈述句式。
+核心立场：通篇围绕「我们要找什么样的供应商」来写——供应商应属于什么行业领域、经营什么业务、具备什么类型与资质、有何能力与业绩；项目预算、限价、截止时间等采购要素一句话带过即可，绝不作为主体。行文统一使用对供应商的直接要求句式——以「本次的供应商应当……」「供应商需具备……」「供应商应满足……」为主（例如资质要求一节用"本次的供应商应当具备……"起笔），避免"采购XX设备""预算XX万元"这类项目陈述句式。
 
 各分节的供应商选取视角（非常重要）：
 - 【项目概况】：一两句点明采购事项及其所属行业领域，让匹配端知道往哪个业务大类寻源（如"面向地质勘查装备制造领域"）。预算金额等仅作背景带过。
@@ -259,7 +259,7 @@ export class AiService {
 - 禁止出现「（填写…）」「（待定）」「【】」「（）」「XX」「***」「…」等任何形式的占位符
 - 禁止出现需要人工填入的空白数字（如"XX万元""N家""【】日历天"）
 - 对于无法精确推断的具体数值，请根据行业惯例给出合理默认值（如工期90日历天、合同金额500万元等），并在数值前加"约"或"不少于"等弹性表述
-- 对于无法确定的具体信息，请使用「以采购文件为准」「详见招标文件」「按行业通行标准执行」等兜底表述，不得留空
+- 对于无法确定的具体信息，请使用「以采购文件为准」「详见采购文件」「按行业通行标准执行」等兜底表述，不得留空
 - 资质要求中不得使用"X级"等占位，应给出明确等级（如"建筑工程施工总承包一级及以上"）
 
 只输出润色后的文本，不要添加任何解释或标记。`;
@@ -370,7 +370,7 @@ export class AiService {
         !context.procurementMethod && '采购方式',
       ].filter(Boolean) as string[];
       if (missing.length > 0) {
-        throw new BadRequestException(`邀请函模板缺少必要信息：${missing.join('、')}`);
+        throw new BadRequestException(`采购邀请书模板缺少必要信息：${missing.join('、')}`);
       }
     }
     const ctxParts: string[] = [];
@@ -646,7 +646,7 @@ ${hasRsvp ? `- ★★ 正文必须包含且仅包含一次占位符 {rsvpLink}�
         ? (context.deadline
           ? `\n\n请于 ${context.deadline} 前（24小时内）点击 {rsvpLink} 确认是否参加本次采购邀请；链接有效期为24小时，逾期未点击视为自动放弃。如无法参加，亦请在同一链接回执告知，以便我方调整候选名单。如有疑问请致电四川省水利发展集团有限公司采购中心。`
           : `\n\n请在24小时内点击 {rsvpLink} 确认是否参加本次采购邀请；链接有效期为24小时，逾期未点击视为自动放弃。如无法参加，亦请在同一链接回执告知，以便我方调整候选名单。如有疑问请致电四川省水利发展集团有限公司采购中心。`)
-        : `\n\n请留意后续正式采购邀请及招标文件。如有疑问请与 ${context.requesterDepartment || '采购中心'} 联系。`;
+        : `\n\n请留意后续正式采购邀请及${tenderDocumentLabel(context.procurementMethod)}。如有疑问请与 ${context.requesterDepartment || '采购中心'} 联系。`;
       return {
         title: `关于${context.projectName || '采购项目'}采购项目候选供应商邀请的通知`,
         body: `${base2}${cta2}\n\n四川省水利发展集团有限公司\n${new Date().toLocaleDateString('zh-CN')}`,
@@ -790,7 +790,7 @@ projectBrief — 项目简报 · 有项目数据时150-250字，无项目时返�
 
 格式要求：流畅的自然语言、段落式叙述，禁止使用Markdown符号和键值对格式。
 每段之间用中文句号自然衔接。示例写法：
-"当前共有3个活跃项目。都江堰灌区改造项目正处于评标阶段，3位专家已提交评分，预计本周内完成评审。智慧水务信息化系统建设项目已进入合同阶段，合同金额580万元待签署。需注意的是，2026年度防汛物资储备项目处于受阻状态（供应商投标文件解密异常），建议今天联系该供应商确认情况后推进。"
+"当前共有3个活跃项目。都江堰灌区改造项目正处于评标阶段，3位专家已提交评分，预计本周内完成评审。智慧水务信息化系统建设项目已进入合同阶段，合同金额580万元待签署。需注意的是，2026年度防汛物资储备项目处于受阻状态（供应商投递的文件解密异常），建议今天联系该供应商确认情况后推进。"
 - completionAdvice: ""`,
 
         `时段:${period} | 日期:${context.date}
@@ -938,13 +938,14 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
     // 法定代表人授权书
     items.push({ name: '法定代表人授权书', status: 'pass', detail: '授权书内容完整，授权范围明确，签字盖章齐全' });
 
-    // 投标文件完整性 — 模拟检查
-    const fileStatuses = ['投标文件份数符合要求，电子文件格式正确', '投标文件完整，正本1份，副本4份', '电子投标文件已完整上传，附件无遗漏'];
-    items.push({ name: '投标文件完整性', status: 'pass', detail: fileStatuses[this.hashString(supplier.id) % fileStatuses.length] });
+    // 投标方提交文件的完整性 — 模拟检查（称谓按采购方式切换：招标方式「标书」、其余「响应文件」）
+    const bidDoc = bidDocumentLabel(project?.procurementMethod);
+    const fileStatuses = [`${bidDoc}份数符合要求，电子文件格式正确`, `${bidDoc}完整，正本1份，副本4份`, `电子${bidDoc}已完整上传，附件无遗漏`];
+    items.push({ name: `${bidDoc}完整性`, status: 'pass', detail: fileStatuses[this.hashString(supplier.id) % fileStatuses.length] });
 
     // 工期/交货期响应
     if (supplier.submitStatus === '已提交') {
-      items.push({ name: '工期/交货期响应', status: 'pass', detail: '投标文件明确响应了招标文件要求的工期/交货期' });
+      items.push({ name: '工期/交货期响应', status: 'pass', detail: `${bidDoc}明确响应了${tenderDocumentLabel(project?.procurementMethod)}要求的工期/交货期` });
     } else {
       items.push({ name: '工期/交货期响应', status: 'warn', detail: '工期承诺待确认' });
     }
@@ -1065,7 +1066,7 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
         BUSINESS: ['商务方案完整，报价结构合理', '商务条款响应较好，部分可优化', '商务方案较为完善'],
         TECHNICAL: ['技术方案完善，创新点突出', '技术方案合理，部分细节可优化', '技术方案总体良好，建议关注施工难点'],
         PRICE: ['报价具有竞争力，处于合理区间', '价格评分基于基准价偏差计算', '报价策略合理'],
-        RESPONSIVE: ['完全响应招标文件要求', '基本响应，部分条款需确认', '响应性良好'],
+        RESPONSIVE: [`完全响应${tenderDocumentLabel(project?.procurementMethod)}要求`, '基本响应，部分条款需确认', '响应性良好'],
       };
 
       const reasons = reasonTemplates[item.category] || ['综合评估'];
@@ -1108,8 +1109,9 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
     }
 
     // 基于供应商的特征建议
+    const bidDoc = bidDocumentLabel(project?.procurementMethod);
     if (supplier.decryptStatus === 'SUCCESS') {
-      points.push('该供应商已成功完成标书解密，投标文件完整可读');
+      points.push(`该供应商已完成${bidDoc}解密，${bidDoc}完整可读`);
     }
 
     if (supplier.confirmStatus === 'CONFIRMED') {
@@ -1128,7 +1130,7 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
       '建议横向对比所有投标人的技术方案，关注差异化的创新点',
       '价格评分应注意是否低于成本，如低于成本的应有合理解释',
       '评审时应独立判断，不受其他专家评分影响',
-      '如发现投标文件中存在不一致或矛盾之处，应记录并要求澄清',
+      `如发现${bidDoc}中存在不一致或矛盾之处，应记录并要求澄清`,
     ];
 
     // 随机补充 1-2 条通用要点
@@ -1721,20 +1723,20 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
       '- 从数据中读出业务含义，而不是复述数字。',
       '- 关注审批积压、资源利用率、流程瓶颈、数据质量。',
       '- 对每个模块给出独立的健康度判断和依据。',
-      '- 在模块之间建立关联分析（例如：供应商入库慢→可投标的供应商少→招标竞争不充分）。',
+      '- 在模块之间建立关联分析（例如：供应商入库慢→可参与投标的供应商少→竞争不充分）。',
       '- 语言干练专业，不堆砌术语，每句话都有信息量。',
       '',
       '# 业务理解',
       '四川省水利发展集团有限公司是省属水利投资建设集团，采购业务覆盖工程建设、设备采购、信息化和服务四大类。',
       '招采ERP管理以下业务中心：',
       '',
-      '1. 信息发布中心（/notice）：管理招标公告、中标公示、政策法规、平台通知。',
-      '   - 已发布比例低意味着对外信息公开不足，影响供应商获取招标机会。',
-      '   - 待完善数量多意味着采购需求描述不完整，可能导致后续答疑和澄清增多。',
+      '1. 信息发布中心（/notice）：管理采购公告、中标公告、政策法规、平台通知。',
+      '   - 已发布比例低意味着对外信息公开不足，影响供应商获取采购机会。',
+      '   - 待完善数量多意味着采购需求描述不完整，可能导致后续澄清说明增多。',
       '',
       '2. 供应商管理中心（/supplier）：管理供应商注册、审核、入库、评价、变更、停用和黑名单。',
       '   - 入库率 = 已入库/总量，反映供应商资源池的健康程度。',
-      '   - 待审积压意味着新供应商无法及时参与投标，直接影响招标竞争充分性。',
+      '   - 待审积压意味着新供应商无法及时参与投标，直接影响采购竞争充分性。',
       '   - 停用/黑名单数量需要关注是否在合理范围内（通常不超过总量的10%）。',
       '',
       '3. 专家管理中心（/expert）：管理评标专家库、抽取分配、回避管理、履职评价。',
@@ -1743,7 +1745,7 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
       '   - 专家参与项目数反映专家资源的利用效率。',
       '',
       '# 跨模块关联分析原则',
-      '- 供应商待审积压 + 投标项目少 → 招标市场竞争不充分。',
+      '- 供应商待审积压 + 投标项目少 → 采购竞争不充分。',
       '- 公告发布率低 + 供应商已入库多 → 信息触达不足，供应商有资源但无机会。',
       '- 专家总量充足但履职完成率低 → 可能存在分配不合理或回避关系过多。',
       '',
@@ -1789,7 +1791,7 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
       '',
       '## 专家管理中心',
       `总量 ${e.total} 名 | 进行中项目 ${e.active} 项 | 未完成事项 ${e.unfinished} 项 | 履职完成率 ${expertCompletionRate}%`,
-      e.unfinished > 0 ? `→ ${e.unfinished} 项专家事项待完成，可能影响评审进度。` : '→ 专家履职情况良好。',
+      e.unfinished > 0 ? `→ ${e.unfinished} 项专家事项待完成，可能影响评标进度。` : '→ 专家履职情况良好。',
       '',
       '# 分析要求',
       '请以采购运营总监的视角，对上述三个模块进行逐一分析和跨模块关联洞察。',
@@ -1841,12 +1843,12 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
         module: '信息发布中心',
         status: a.draftLike > 3 ? '待处理' : a.draftLike > 0 ? '关注' : '健康',
         analysis: a.total === 0
-          ? '信息发布中心暂无数据，建议尽快发布集团首条招标公告或政策文件，启动信息发布流程。'
+          ? '信息发布中心暂无数据，建议尽快发布集团首条采购公告或政策文件，启动信息发布流程。'
           : a.draftLike > 3
-            ? `信息发布总量${a.total}条，但仍有${a.draftLike}条处于草稿或待发布状态（发布率仅${pubPct}%），信息发布效率偏低。公告未发布意味着供应商无法获取招标机会，直接影响项目推进节奏。`
+            ? `信息发布总量${a.total}条，但仍有${a.draftLike}条处于草稿或待发布状态（发布率仅${pubPct}%），信息发布效率偏低。公告未发布意味着供应商无法获取采购机会，直接影响项目推进节奏。`
             : a.draftLike > 0
               ? `信息发布总量${a.total}条，已发布${a.published}条，发布率${pubPct}%。有${a.draftLike}条待完善，建议尽快完成剩余信息的发布流程以保持信息透明度。`
-              : `信息发布总量${a.total}条，全部已发布，发布率100%。信息发布通道畅通，供应商可及时获取招标信息。`,
+              : `信息发布总量${a.total}条，全部已发布，发布率100%。信息发布通道畅通，供应商可及时获取采购信息。`,
         path: '/notice',
         tone: a.draftLike > 3 ? 'orange' : a.draftLike > 0 ? 'blue' : 'green',
         metrics: [`总量${a.total}条`, pubPct > 0 ? `发布率${pubPct}%` : '暂无数据'],
@@ -1855,9 +1857,9 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
         module: '供应商管理中心',
         status: s.pending > 2 ? '待处理' : s.pending > 0 ? '关注' : hasSupplierRisk ? '关注' : '健康',
         analysis: s.total === 0
-          ? '供应商库暂无数据。供应商是招标采购的基础资源，建议尽快通过注册审核或批量导入方式建立首批供应商档案。'
+          ? '供应商库暂无数据。供应商是采购业务的基础资源，建议尽快通过注册审核或批量导入方式建立首批供应商档案。'
           : s.pending > 2
-            ? `供应商总量${s.total}家，入库率${approvalPct}%，当前有${s.pending}家供应商等待入库审核，审批积压较为明显。审核延迟将导致这些供应商无法参与当前招标项目，建议优先处理。`
+            ? `供应商总量${s.total}家，入库率${approvalPct}%，当前有${s.pending}家供应商等待入库审核，审批积压较为明显。审核延迟将导致这些供应商无法参与当前采购项目，建议优先处理。`
             : s.pending > 0
               ? `供应商总量${s.total}家，已入库${s.approved}家，入库率${approvalPct}%。有${s.pending}家待审批，供应商资源池总体健康。`
               : hasSupplierRisk
@@ -1871,12 +1873,12 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
         module: '专家管理中心',
         status: e.unfinished > 2 ? '待处理' : e.unfinished > 0 ? '关注' : '健康',
         analysis: e.total === 0
-          ? '专家库暂无数据。评标专家是招标评审的核心资源，建议尽快录入首批专家信息，并建立专业分类体系。'
+          ? '专家库暂无数据。评标专家是评标工作的核心资源，建议尽快录入首批专家信息，并建立专业分类体系。'
           : e.unfinished > 2
-            ? `专家${e.total}名，当前${e.active}项评审进行中，但有${e.unfinished}项履职事项未完成。履职延迟可能影响评审质量评价和后续专家抽取。`
+            ? `专家${e.total}名，当前${e.active}项评标进行中，但有${e.unfinished}项履职事项未完成。履职延迟可能影响评标质量评价和后续专家抽取。`
             : e.unfinished > 0
-              ? `专家${e.total}名，${e.active}项评审进行中，${e.unfinished}项未完成。资源充足，需关注个别专家的履职及时性。`
-              : `专家${e.total}名，${e.active}项评审进行中。专家评审工作有序推进，履职情况良好。`,
+              ? `专家${e.total}名，${e.active}项评标进行中，${e.unfinished}项未完成。资源充足，需关注个别专家的履职及时性。`
+              : `专家${e.total}名，${e.active}项评标进行中。专家评标工作有序推进，履职情况良好。`,
         path: e.unfinished > 0 ? '/expert/evaluation' : '/expert/repository',
         tone: e.unfinished > 2 ? 'orange' : e.unfinished > 0 ? 'purple' : 'green',
         metrics: [`${e.total}名专家`, `${e.active}项进行中`],
@@ -1885,22 +1887,22 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
 
     const crossParts: string[] = [];
     if (s.pending > 0 && a.total > 0) {
-      crossParts.push('供应商审批积压可能导致可投标供应商不足，影响招标项目的竞争充分性');
+      crossParts.push('供应商审批积压可能导致可参与投标的供应商不足，影响采购项目的竞争充分性');
     }
     if (a.draftLike > 0 && a.published > 0) {
-      crossParts.push(`信息发布率达${pubPct}%，但仍有${a.draftLike}条待完善，建议优先完成涉及当前招标项目的信息发布`);
+      crossParts.push(`信息发布率达${pubPct}%，但仍有${a.draftLike}条待完善，建议优先完成涉及当前采购项目的信息发布`);
     }
     if (e.active > 0 && e.unfinished > 0) {
-      crossParts.push(`专家${e.active}项评审进行中但${e.unfinished}项未完成，建议排查是否存在分配不均或回避流程过长的问题`);
+      crossParts.push(`专家${e.active}项评标进行中但${e.unfinished}项未完成，建议排查是否存在分配不均或回避流程过长的问题`);
     }
     const crossInsight = crossParts.length > 0
       ? crossParts.join('。')
       : '各模块间暂无明显的关联性问题，建议按常规流程推进各项业务';
 
     const suggestions: any[] = [];
-    if (s.pending > 0) suggestions.push({ priority: 1, text: `处理${s.pending}家待审批供应商的入库审核，确保新供应商能及时参与招标`, path: '/supplier/approval', impact: '高' });
+    if (s.pending > 0) suggestions.push({ priority: 1, text: `处理${s.pending}家待审批供应商的入库审核，确保新供应商能及时参与采购`, path: '/supplier/approval', impact: '高' });
     if (a.draftLike > 0) suggestions.push({ priority: suggestions.length + 1, text: `完成${a.draftLike}条待完善公告的编辑和发布，提高信息透明度`, path: '/notice', impact: '高' });
-    if (e.unfinished > 0) suggestions.push({ priority: suggestions.length + 1, text: `跟进${e.unfinished}项专家未完成事项，保障评审工作的完整性和及时性`, path: '/expert/evaluation', impact: '中' });
+    if (e.unfinished > 0) suggestions.push({ priority: suggestions.length + 1, text: `跟进${e.unfinished}项专家未完成事项，保障评标工作的完整性和及时性`, path: '/expert/evaluation', impact: '中' });
     if (s.approved > 0 && s.pending === 0 && suggestions.length < 3) {
       suggestions.push({ priority: suggestions.length + 1, text: '对已入库供应商进行分类梳理和绩效评价，优化资源池结构', path: '/supplier/evaluation', impact: '低' });
     }
@@ -2229,7 +2231,7 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
    - 只描述文件本身的内容，不要对整个项目流程做总结性判断
 3. 根据文件类型把握分析重点：
    - 审批表/申请表/评审表类：★★★ 重点分析——必须按**表单正文+审批流转**双层结构进行深度分析，具体见下方【审批类文件专项分析规则】
-   - 招标文件类：概括采购范围、资格要求、技术规格要点、评标办法
+   - 招标文件/采购文件类：概括采购范围、资格要求、技术规格要点、评标办法
    - 投标/评标类：概括供应商信息、报价、评分结果、评标意见
    - 合同类：概括合同双方、金额、履约期限、主要条款
    - 其他文档：概括文档核心内容
@@ -2287,11 +2289,11 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
 
 各步骤对应的典型文件关键词：
 - PROCUREMENT_DEMAND（采购需求）：采购需求申请表、需求申请表、采购申请表、需求计划表、采购需求
-- INITIATION（项目立项）：采购立项申请表、立项申请表、项目立项审批单、立项申请、立项审批
+- INITIATION（采购立项）：采购立项申请表、立项申请表、项目立项审批单、立项申请、立项审批
 - TENDER_DOCUMENT（采购文件）：招标文件、采购文件、投标邀请书、技术规格书、评标办法、招标、采购文件（不含"公告"、"公示"）
-- PUBLIC_ANNOUNCEMENT（采购公示）：招标公告、采购公告、采购公示、邀请招标公告、谈判采购公告、成交公示、中标公示、公告、公示
+- PUBLIC_ANNOUNCEMENT（采购公告公示）：招标公告、采购公告、采购公示、邀请招标公告、谈判采购公告、成交公示、中标公示、公告、公示
 - EXPERT_SELECTION（专家抽取）：专家抽取申请、专家名单、评标专家抽取结果、专家抽取、抽取结果
-- BID_EVALUATION（评标过程）：投标文件、开标记录、评标报告、评分表、投标、评标、开标
+- BID_EVALUATION（开标评标）：投标文件、开标记录、评标报告、评分表、投标、评标、开标
 - AWARD_DECISION（定标）：定标报告、中标通知书、定标审批表、定标、中标通知
 - CONTRACT（合同）：合同、合同草案、合同审批表、履约保证金
 
@@ -2335,7 +2337,7 @@ stageMatch 字段需要输出两部分判断结果：
 - 当前步骤是采购需求，文件名含"需求申请表"，内容与项目需求一致 → 输出"文件类型：匹配 | 内容：匹配"
 - 当前步骤是采购需求，文件名含"立项申请表"，但内容与项目一致 → 输出"文件类型：不匹配，属于采购立项步骤 | 内容：匹配"
 - 当前步骤是采购立项，文件名含"立项申请表"，但内容涉及其他项目 → 输出"文件类型：匹配 | 内容：不匹配"
-- 当前步骤是采购文件，文件名含"招标公告" → 输出"文件类型：不匹配，属于采购公示步骤 | 内容：匹配"
+- 当前步骤是采购文件，文件名含"招标公告" → 输出"文件类型：不匹配，属于采购公告公示步骤 | 内容：匹配"
 - 当前步骤是开标评标，文件名含"评标报告"，但内容与项目标题无关 → 输出"文件类型：匹配 | 内容：不匹配"
 - 当前步骤是合同，文件名含"合同"，内容与项目一致 → 输出"文件类型：匹配 | 内容：匹配"
 - 文件内容无法解析 → 输出"文件类型：匹配 | 内容：无法判断"
@@ -2464,7 +2466,7 @@ stageMatch 字段需要输出两部分判断结果：
       '四川省水利发展集团有限公司是省属水利投资建设集团，采购业务覆盖工程建设、设备采购、信息化和服务。',
       '采购方式包括：公开招标、邀请招标、谈判采购、竞争性磋商、询价、单一来源、直接委托、续约、竞价采购。',
       '竞价采购和续约占比过高可能存在竞争不充分的风险；直接委托需要关注合规性。',
-      '未成交的原因通常包括：资格审查未通过、报价超预算、投标单位不足、材料不齐全、中止采购等。',
+      '未成交的原因通常包括：资格审查未通过、报价超预算、投标人不足、材料不齐全、终止采购等。',
       '风险项目按严重程度分为"高/中/低"，高严重度项目需要管理层立即关注。',
       '',
       '# 分析框架',
@@ -2488,7 +2490,7 @@ stageMatch 字段需要输出两部分判断结果：
       '## 3. 待关注项 (concerns)',
       '- 2-4 条风险/问题信号，每条 15-25 字。',
       '- 必须逐项扫描以下信号：',
-      '  · nonAwardReasons 中某项原因频繁出现 → "X 个项目因资格审查未通过流标，需检查招标资质要求是否合理"',
+      '  · nonAwardReasons 中某项原因频繁出现 → "X 个项目因资格审查未通过流标，需检查资格要求设置是否合理"',
       '  · riskProjects 中有"高"严重度 → "X 个高风险项目待处理，建议立即介入"',
       '  · 某采购方式全部未成交 → "XX 采购方式流标率 100%，需评估是否调整采购策略"',
       '  · 某部门预算大但完成率低 → "XX 部门预算高但完成率仅 X%，项目推进可能存在瓶颈"',
@@ -3168,7 +3170,7 @@ stageMatch 字段需要输出两部分判断结果：
     }
     const methodLabel = payload.documentType === 'COMPETITIVE_NEGOTIATION' ? '竞争性谈判' : payload.documentType === 'INQUIRY_PURCHASE' ? '询比采购' : '招标';
     const systemPrompt = [
-      `你是政府采购文件编制专家。请为一场${methodLabel}采购生成「综合评分法评审标准」。`,
+      `你是政府采购文件编制专家。请为一场${methodLabel}采购生成「综合评分法的评分标准」。`,
       '只输出一个 JSON 对象，不要任何解释文字或 Markdown 代码块，形状为：',
       '{"items":[{"category":"QUALIFICATION|RESPONSIVE|BUSINESS|TECHNICAL|PRICE","name":"评分项名称","maxScore":数字,"scoringCriteria":"评分细则（具体打分规则与计算公式）","evidenceHint":"评审依据或证明材料要求","points":[{"name":"得分点名称","fullScore":数字,"evidenceHint":"要点","objective":true}]}]}',
       '硬性要求：',
@@ -3248,16 +3250,9 @@ stageMatch 字段需要输出两部分判断结果：
     const stageCount = context.stageCount ?? (p.stages?.length || 0);
     const completedStages = context.completedStages ?? (p.stages?.filter((s: any) => s.status === 'COMPLETED').length || 0);
 
-    const stageNames: Record<string, string> = {
-      PROCUREMENT_DEMAND: '采购需求',
-      INITIATION: '项目立项',
-      TENDER_DOCUMENT: '采购文件',
-      PUBLIC_ANNOUNCEMENT: '采购公示',
-      EXPERT_SELECTION: '专家抽取',
-      BID_EVALUATION: '评标过程',
-      AWARD_DECISION: '定标',
-      CONTRACT: '合同',
-    };
+    // 阶段名取共享包的项目管理阶段表（九阶段 canon，2026-12-16 术语终审）——此前本地另写一份，
+    // 「项目立项／采购公示／评标过程」不是阶段名，还漏了供应商邀请与直接采购备案表
+    const stageNames: Record<string, string> = PMI_STAGE_LABEL;
 
     const systemPrompt = `
 你是项目采购简报生成助手，负责基于已有的文件分析结果生成项目整体简报。
@@ -3266,9 +3261,9 @@ stageMatch 字段需要输出两部分判断结果：
 
 一、如果当前状态为"已归档完成"，输出详细的归档总结简报（300-400字），必须包含：
 1. 项目采购目标、背景和立项依据
-2. 采购方式及执行过程概述（招标、专家抽取、评标、定标等关键环节）
-3. 投标单位竞争情况（如有）
-4. 中标结果：中标单位、合同金额（与预算对比）
+2. 采购方式及执行过程概述（采购文件、专家抽取、评标、定标等关键环节）
+3. 投标人竞争情况（如有）
+4. 中标结果：中标人、合同金额（与预算对比）
 5. 全流程材料归档情况：各阶段上传的材料清单和完整性评价（含审批文件的审批链路是否完整、各环节审批意见是否齐备）
 6. 项目整体评价：采购流程规范性（含审批流程规范性）、材料完备性、执行效率等
 
@@ -3305,11 +3300,11 @@ stageMatch 字段需要输出两部分判断结果：
     // Build archive info section if completed
     const archiveInfoSection = context.isCompleted ? `
 归档信息：
-- 中标单位：${p.awardedSupplier || '暂缺'}
+- 中标人：${p.awardedSupplier || '暂缺'}
 - 合同金额：${p.contractAmount ? `${Number(p.contractAmount).toLocaleString('zh-CN')} 元` : '暂缺'}
 - 预算金额：${p.budgetAmount ? `${Number(p.budgetAmount).toLocaleString('zh-CN')} 元` : '暂缺'}
 - 专家信息：${p.expertInfo || '暂缺'}
-- 投标单位：${p.biddingUnits || '暂缺'}
+- 投标人：${p.biddingUnits || '暂缺'}
 ` : '';
 
     const userPrompt = `

@@ -227,6 +227,82 @@ describe('ScorePointExtractorService', () => {
     expect(promptArg).toContain('评分细则测试文本');
   });
 
+  it('E1: 正则命中非招标「评审办法和评审标准」章节时直接返回，不退化到 embedding', async () => {
+    prisma.bidScoreItem.findFirst.mockResolvedValue({ id: 'i1', projectId: 'p1', category: 'PRICE', name: '价格评分', maxScore: 30, points: [] });
+    const nonTenderDoc = [
+      '第一章 采购邀请\n无关前置内容',
+      '第三章 评审程序和评定成交的标准',
+      '8评审办法和评审标准',
+      '本项目采用综合评分法或经评审的最低价法，价格分按报价偏离基准价计算。'.repeat(6),
+      '六、综合评分法评审标准',
+      '价格部分30分；技术部分40分；商务部分30分。'.repeat(5),
+      '第四章 采购需求\n设备参数要求',
+    ].join('\n');
+    mockAutoSource(nonTenderDoc);
+    validator.retryChatJson.mockResolvedValue({ items: [] });
+    await service.extractScorePoints('p1', 'i1');
+    const promptArg = validator.retryChatJson.mock.calls[0][2] as string;
+    expect(promptArg).toContain('经评审的最低价法');
+    expect(promptArg).toContain('价格部分30分');
+    expect(promptArg).not.toContain('无关前置内容');
+    expect(promptArg).not.toContain('设备参数要求');
+    expect(embedding.embed).not.toHaveBeenCalled();
+  });
+
+  it('E1: 仅含「综合评分法评审标准」标题时正则同样命中', async () => {
+    prisma.bidScoreItem.findFirst.mockResolvedValue({ id: 'i1', projectId: 'p1', category: 'PRICE', name: '价格评分', maxScore: 30, points: [] });
+    const doc = [
+      '第一章 采购邀请\n无关前置段落',
+      '六、综合评分法评审标准',
+      '评审因素包含价格、商务、技术三项指标，满分一百分，详细细则如下：'.repeat(8),
+      '第四章 采购需求\n后置无关内容',
+    ].join('\n');
+    mockAutoSource(doc);
+    validator.retryChatJson.mockResolvedValue({ items: [] });
+    await service.extractScorePoints('p1', 'i1');
+    const promptArg = validator.retryChatJson.mock.calls[0][2] as string;
+    expect(promptArg).toContain('评审因素包含价格');
+    expect(promptArg).not.toContain('无关前置段落');
+    expect(promptArg).not.toContain('后置无关内容');
+    expect(embedding.embed).not.toHaveBeenCalled();
+  });
+
+  it('E1: 符合性审查正则以「综合评分法评审标准」为止段边界（非招标模板改名兼容）', async () => {
+    prisma.bidScoreItem.findFirst.mockResolvedValue({ id: 'i1', projectId: 'p1', category: 'RESPONSIVE', name: '响应性评审', maxScore: 0, points: [] });
+    const doc = [
+      '符合性审查要求',
+      '1. 供应商名称与营业执照、公章一致；2. 按要求提供授权委托书；3. 报价未超过最高限价；4. 满足采购文件载明的响应有效期；5. 签字盖章齐全。'.repeat(3),
+      '六、综合评分法评审标准',
+      '不应被截进符合性审查段的评分细则内容'.repeat(6),
+    ].join('\n');
+    mockAutoSource(doc);
+    validator.retryChatJson.mockResolvedValue({ items: [] });
+    await service.extractScorePoints('p1', 'i1');
+    const promptArg = validator.retryChatJson.mock.calls[0][2] as string;
+    expect(promptArg).toContain('供应商名称与营业执照');
+    expect(promptArg).not.toContain('不应被截进符合性审查段');
+    expect(embedding.embed).not.toHaveBeenCalled();
+  });
+
+  it('E1: 资格审查正则（QUALIFICATION 分支）同样以「综合评分法评审标准」为止段边界', async () => {
+    prisma.bidScoreItem.findFirst.mockResolvedValue({ id: 'i1', projectId: 'p1', category: 'QUALIFICATION', name: '资格审查', maxScore: 0, points: [] });
+    // 只放「资格审查要求」起段与「综合评分法评审标准」止段（无「符合性审查要求」可拦），
+    // 止段若仍只认「评标标准」会一路吞到评分细则
+    const doc = [
+      '资格审查要求',
+      '1. 供应商为企业的应提供有效的营业执照，供应商为事业单位的应提供有效的事业单位法人证书。2. 未被列入严重违法失信名单。3. 按采购文件要求提供授权委托书。'.repeat(3),
+      '六、综合评分法评审标准',
+      '不应被截进资格审查段的评分细则内容'.repeat(6),
+    ].join('\n');
+    mockAutoSource(doc);
+    validator.retryChatJson.mockResolvedValue({ items: [] });
+    await service.extractScorePoints('p1', 'i1');
+    const promptArg = validator.retryChatJson.mock.calls[0][2] as string;
+    expect(promptArg).toContain('应提供有效的营业执照');
+    expect(promptArg).not.toContain('不应被截进资格审查段');
+    expect(embedding.embed).not.toHaveBeenCalled();
+  });
+
   // E5 已撤除（2026-09-26 裁定）：PRICE 同样提取——由上方「PRICE 项不再跳过」用例守门
 
   // E6: LLM 故障降级,不抛 500

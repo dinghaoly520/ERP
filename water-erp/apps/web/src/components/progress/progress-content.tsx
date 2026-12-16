@@ -133,7 +133,9 @@ function FilterSelect({ value, onChange, options, ariaLabel }: {
       if (!popRef.current?.contains(t) && !btnRef.current?.contains(t)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    const away = () => setOpen(false);
+    // 滚动即关闭要放过弹层自身（overflow-y-auto，选项多时靠内部滚动下滑；scroll 事件
+    // 不冒泡但会路过 window 捕获阶段——不判来源，滚轮一碰弹层就被关掉，2026-12-11）
+    const away = (e: Event) => { if (popRef.current?.contains(e.target as Node)) return; setOpen(false); };
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
     window.addEventListener("scroll", away, true);
@@ -637,7 +639,9 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
   }, [derivedProjects]);
   const dominantStage = useMemo(() => orderedStages.reduce<typeof orderedStages[number] | null>((c, i) => (!c || i.count > c.count ? i : c), null), [orderedStages]);
 
-  const projectNames = useMemo(() => [...new Set(derivedProjects.map((p) => p.projectName))].sort(), [derivedProjects]);
+  // 「全部项目」筛选用 title（列表行同源、非空必填）；projectName=需求项目名可空，
+  // 曾作出空白选项且与列表所见对不上（2026-12-11）
+  const projectNames = useMemo(() => [...new Set(derivedProjects.map((p) => p.title))].sort(), [derivedProjects]);
   const requesterNames = useMemo(() => [...new Set(derivedProjects.map((p) => p.createdBy?.displayName || p.requesterName).filter(Boolean))].sort() as string[], [derivedProjects]);
 
   const methodDist = useMemo(() => { const m = new Map<string, number>(); for (const p of derivedProjects) m.set(p.procurementMethod || "未设置", (m.get(p.procurementMethod || "未设置") ?? 0) + 1); return [...m].map(([n, c]) => ({ name: n, count: c })).sort((a, b) => b.count - a.count); }, [derivedProjects]);
@@ -657,7 +661,7 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
     let list = derivedProjects.filter((p) => {
       if (selectedProjectIds.size > 0 && !selectedProjectIds.has(p.id)) return false;
       if (selectedStage && p.currentStage !== selectedStage) return false;
-      if (selectedProject && p.projectName !== selectedProject) return false;
+      if (selectedProject && p.title !== selectedProject) return false;
       if (selectedRequester && (p.createdBy?.displayName || p.requesterName) !== selectedRequester) return false;
       if (!keyword.trim()) return true;
       return [p.title, p.requesterName, p.requesterDepartment, p.createdBy?.displayName].join(" ").toLowerCase().includes(keyword.trim().toLowerCase());
@@ -686,7 +690,7 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
       <div className="flex h-[60vh] items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-[oklch(0.5_0.16_258_/_0.25)] border-t-[oklch(0.5_0.16_258)]" />
-          <span className="text-sm text-[color:var(--muted-foreground)]">正在汇总项目进展...</span>
+          <span className="text-sm text-[color:var(--muted-foreground)]">正在汇总项目进展…</span>
         </div>
       </div>
     );
@@ -739,7 +743,7 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
         {/* KPI 行 — 分割线 + 内容合并在同一容器，间距与项目管理统一 */}
         <div style={{ borderTop: "1px solid oklch(0.6 0.04 258 / 0.16)", paddingTop: "1rem" }}>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7">
-          <KpiCard label="进行中项目" value={stats.totalActive} signal="neutral" signalLabel="在办" sub="不含已归档、已终止的项目" index={1} reducedMotion={reducedMotion} />
+          <KpiCard label="进行中项目" value={stats.totalActive} signal="neutral" signalLabel="进行中" sub="不含已归档、已终止的项目" index={1} reducedMotion={reducedMotion} />
           <KpiCard label="平均完成度" value={formatPercent(avgCompletion)} signal={avgCompletion >= 60 ? "success" : avgCompletion >= 40 ? "warning" : "danger"} sub="各项目已完成步骤的平均占比" index={2} reducedMotion={reducedMotion} />
           <KpiCard label="预算总额" value={formatWan(totalBudget)} signal="neutral" signalLabel="合计" sub={`${derivedProjects.length} 个项目预算合计`} index={3} reducedMotion={reducedMotion} />
           <KpiCard label="待推进" value={attnCount} signal={attnCount > 0 ? "warning" : "success"} sub="超过 7 天未更新，或预算偏高且还在前期" index={4} reducedMotion={reducedMotion} />
@@ -779,7 +783,7 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
                 <h2 className="neu-section-heading">进度洞察</h2>
               </div>
               <div className="flex items-center gap-2">
-                {aiLoading && <span className="text-[11px] text-[color:var(--muted-foreground)]">分析中...</span>}
+                {aiLoading && <span className="text-[11px] text-[color:var(--muted-foreground)]">分析中…</span>}
                 {!aiLoading && (
                   <button type="button" onClick={() => void loadAiInsights(true)} className="neu-btn-soft !h-7 !px-2.5 !text-[11px]" aria-label={aiInsights ? "重新生成洞察" : "开始生成洞察"}>
                     <RefreshCw size={11} className="mr-1" />{aiInsights ? "重新分析" : "开始分析"}
@@ -791,7 +795,7 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
               {(aiLoading || !aiChecked) && !aiInsights ? (
                 <div className="flex flex-col items-center gap-2 py-8 text-xs text-[color:var(--muted-foreground)]">
                   <div className="h-5 w-5 animate-spin rounded-full border-2 border-[oklch(0.5_0.16_258_/_0.25)] border-t-[oklch(0.5_0.16_258)]" />
-                  正在分析项目数据...
+                  正在分析项目数据…
                 </div>
               ) : companyId.includes(",") && aiChecked && !aiInsights ? (
                 <div className="neu-card-static mb-3 !rounded-[12px] !border-none flex items-center gap-2.5 px-3 py-2.5">
@@ -829,7 +833,7 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
       <motion.div {...fadeIn(4, reducedMotion, 0.03)} className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[200px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[color:var(--muted-foreground)] z-10" />
-          <input type="text" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索项目、经办人、部门..." className="neu-input !pl-9" />
+          <input type="text" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索项目、经办人、部门…" className="neu-input !pl-9" />
           {keyword && (
             <button onClick={() => setKeyword('')} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md hover:bg-[rgba(96,139,239,0.1)] text-[color:var(--muted-foreground)] z-10">
               <X size={14} />

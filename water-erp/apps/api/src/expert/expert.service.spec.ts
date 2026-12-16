@@ -867,8 +867,9 @@ describe('ExpertService', () => {
     });
 
     /* ── P0（2026-12-01）：兜底视图带出 AI 分析的失败原因（专家端显示，免得只看到「尚未完成」） ── */
-    const TASK_REASON = '提取招标条款未完成：AI 分析服务账户余额不足，请联系系统维护人员';
-    const ROW_REASON = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+    // 2026-12-16 术语终审：任务行的原因按项目的采购方式取词（非招标项目说「采购条款」），专家端原样带出
+    const TASK_REASON = '提取采购条款未完成：AI 分析服务账户余额不足，请联系系统维护人员';
+    const ROW_REASON = '响应文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
     const readyForFallback = () => {
       prisma.bidProject.findUnique.mockResolvedValue({ stage: 'EVALUATING' });
       prisma.bidExpert.findFirst.mockResolvedValue({ ...mockExpert, signedIn: true, avoidanceConfirmed: true, aiConsentConfirmed: true, confidentialityAgreed: true, disciplineAgreed: true });
@@ -1818,7 +1819,7 @@ describe('ExpertService', () => {
           where: { id: 'inv-1', motionId: null }, data: { motionId: 'm-1' },
         }));
         expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
-          data: expect.objectContaining({ action: '发起废标复议表决', riskFlag: '高', role: '评审组长', target: '甲' }),
+          data: expect.objectContaining({ action: '发起废标复议表决', riskFlag: '高', role: '评标组长', target: '甲' }),
         }));
         expect(gateway.notifyMotionCreated).toHaveBeenCalledWith('p1', expect.objectContaining({
           motionId: 'm-1', type: 'invalid_bid', title: '废标复议表决：甲·资格性审查（不通过 2/3）',
@@ -2869,7 +2870,7 @@ describe('ExpertService', () => {
 
       expect(prisma.bidSupervisionLog.create).toHaveBeenCalledTimes(1);
       const data = prisma.bidSupervisionLog.create.mock.calls[0][0].data;
-      expect(data.action).toBe('尝试查看投标文件（被拒：核验未完成）');
+      expect(data.action).toBe('尝试查看响应文件（被拒：核验未完成）');
       expect(data.result).toBe('核验未完成：未签到、未完成回避确认、未确认 AI 辅助评标声明、未同意保密承诺、未确认评标纪律');
       expect(data.result).not.toMatch(/=/); // P1-8：不再是 signedIn=true 调试串
     });
@@ -3319,9 +3320,9 @@ describe('ExpertService', () => {
       expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({
           projectId: 'proj-1',
-          role: '评审专家',
+          role: '评标专家',
           target: '王建国',
-          action: '访问招标文件',
+          action: '访问采购文件',
           riskFlag: '无',
         }),
       }));
@@ -3594,7 +3595,7 @@ describe('ExpertService', () => {
         expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
           data: expect.objectContaining({
             projectId: 'proj-1',
-            role: '评审专家',
+            role: '评标专家',
             target: '王建国',
             action: '访问谈判采购文件',
             riskFlag: '无',

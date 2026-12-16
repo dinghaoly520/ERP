@@ -2,6 +2,15 @@
 
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { resolveNotificationLink, openNotificationLink } from '@/lib/notification-link';
+import {
+  ADMIN_ONLY_REVIEW_NOTE,
+  ROLE_FAILED_TEXT,
+  ROLE_LOADING_TEXT,
+  reviewWindowMode,
+  type RoleState,
+} from '@/lib/notification-review-access';
+import { WITHDRAW_DONE, WITHDRAW_NOTE, WITHDRAW_TITLE, isOwnApplicant } from '@/lib/password-request-withdraw';
+import { ALREADY_REVIEWED_TEXT, isAlreadyReviewed } from '@/lib/password-requests-review';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { getNotificationMeta, getNotificationLabel } from '@water-erp/shared';
@@ -16,12 +25,15 @@ import {
 } from '@/lib/api/auth';
 import { getSupplier, getSupplierList, approveSupplier, rejectSupplier, returnSupplier } from '@/lib/api/supplier';
 import { Modal } from '@/components/workbench';
+import { useConfirm } from '@/components/workbench/use-confirm';
 import { SearchSelect } from '@/components/workbench/search-select';
 import {
   Bell, CheckCheck, Clock, History, Inbox, ClipboardList, CircleCheck, BookOpen, Loader2, CheckCircle2, XCircle, RotateCcw, UserPlus, IdCard,
+  RefreshCw, Undo2,
   ChevronLeft, ChevronRight, Download, Search, X,
 } from 'lucide-react';
 import { downloadHistoryTxt } from '@/lib/history-export';
+import { ROLE_LABELS } from '@/lib/role-labels';
 import { userFacingMessage } from '@water-erp/client';
 
 /* ════════════════════════════════════════════════════════════════
@@ -101,7 +113,7 @@ const ACTION_LABEL: Record<string, string> = {
   BID_NUDGE_SUPPLIERS: '催促供应商投标',
   BID_NUDGE_EXPERTS: '催促专家评审',
   BID_INVITE_SUPPLIERS: '邀请供应商',
-  BID_DECRYPT: '标书解密',
+  BID_DECRYPT: '投递文件解密',
   BID_DECRYPT_ADJUDGE: '解密异常裁决',
   EVALUATION_EXTEND: '延长评标时限',
   // ── 专家 ──
@@ -153,7 +165,7 @@ const ACTION_LABEL: Record<string, string> = {
   //    ADDENDUM_OPEN_TIME_SYNC 一个，但下列动作码一旦发生同样会把英文裸进标签位）──
   ADDENDUM_OPEN_TIME_SYNC: '补遗联动调整开标时间',
   BID_ACCEPT_DANGER: '确认接受解密失败',
-  BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',
+  BID_AI_RETRY_BIDDERS: '重试 AI 投标分析',
   BID_AI_REGENERATE_REPORT: '重新生成 AI 分析报告',
   BID_DECRYPT_OUTER: '解密投标外层信封',
   BID_DECRYPT_OUTER_V3: '解密投标外层信封',
@@ -161,15 +173,15 @@ const ACTION_LABEL: Record<string, string> = {
   BID_OPENING_FIELD_CONFIG_SET: '配置唱标字段',
   BID_OPENING_PAUSED: '暂停开标',
   BID_OPENING_RESUMED: '恢复开标',
-  BID_PROJECT_REOPEN: '流标项目重新招标',
-  BID_PROJECT_TIME_UPDATED: '调整开标/截标时间',
+  BID_PROJECT_REOPEN: '流标项目再次采购',
+  BID_PROJECT_TIME_UPDATED: '调整开标／投标截止时间',
   CA_LOGIN: 'CA 证书登录',
   CUSTOM_EXTRACTION_PROJECT_CREATED: '手工创建抽取项目',
   EVALUATION_REOPEN: '重开评标',
-  EXPERT_REPORT_UNCONFIRMED: '撤销评审报告确认',
+  EXPERT_REPORT_UNCONFIRMED: '撤销评标报告确认',
   EXPERT_ROSTER_CLEARED: '清空专家库名单',
-  EXPERT_VIEW_DOCUMENT: '专家查阅投标文件',
-  EXPERT_VIEW_DOCUMENTS_SUMMARY: '专家查阅投标文件清单',
+  EXPERT_VIEW_DOCUMENT: '专家查阅投递文件',
+  EXPERT_VIEW_DOCUMENTS_SUMMARY: '专家查阅投递文件清单',
   PLATFORM_PUSH: '平台推送',
   SUPERVISION_PUSH: '监督数据推送',
   SUPPLIER_LINK_DISABLED: '停用公司归属',
@@ -291,7 +303,6 @@ const DETAIL_LABEL: Record<string, string> = {
 };
 const STAGE_CN: Record<string, string> = { STAFF: '初审', LEADER: '复审', ADMIN: '终审' };
 const EXTRACT_MODE_CN: Record<string, string> = { random: '随机抽取', rule: '规则引擎', ai: '智能抽取', custom: '自定义' };
-const ROLE_CN: Record<string, string> = { admin: '管理员', leader: '领导', staff: '员工', supplier: '供应商', bid_expert: '评标专家', bid_host: '开标主持人' };
 /** 资料变更字段英文名 → 中文（PROFILE_CHANGE payload 白名单同集） */
 const FIELD_CN: Record<string, string> = {
   displayName: '姓名', email: '邮箱', phone: '手机号', officeLocation: '办公地点',
@@ -319,7 +330,7 @@ function activityDetailLine(a: AuditActivity): string | null {
     if (!sv || sv.length > 40 || /^c[a-z0-9]{20,}$/.test(sv)) continue;
     const cn = k === 'stage' ? STAGE_CN[sv] ?? sv
       : k === 'extractMode' ? EXTRACT_MODE_CN[sv] ?? sv
-      : k === 'role' ? ROLE_CN[sv] ?? sv : sv;
+      : k === 'role' ? (ROLE_LABELS as Record<string, string>)[sv] ?? sv : sv;
     parts.push(`${label}：${cn}`);
     if (parts.length >= 4) break;
   }
@@ -342,7 +353,8 @@ export default function NotificationsPage() {
   const [activities, setActivities] = useState<AuditActivity[]>([]);
   const [detailActs, setDetailActs] = useState<AuditActivity[]>([]); // 已办窗内的结果记录
   // 操作历史视野（2026-11-06 用户裁定）：leader/admin=全中心留痕（带操作人），staff=仅本人
-  const [myRole, setMyRole] = useState<string | null>(null);
+  // 登录角色与账号 id（2026-12-15 评审修复）：loading / ready / failed 三态——处理窗在角色没取到之前不定界面
+  const [roleState, setRoleState] = useState<RoleState>({ status: 'loading' });
   const [actTotal, setActTotal] = useState(0);
   const [histBusy, setHistBusy] = useState(false);   // 首载/加载更多
   const [exporting, setExporting] = useState(false); // txt 导出全量拉取中
@@ -354,8 +366,23 @@ export default function NotificationsPage() {
   const [histSearch, setHistSearch] = useState('');
   const [histSearchDraft, setHistSearchDraft] = useState('');
 
-  useEffect(() => { fetchCurrentUser().then(u => setMyRole(u.role)).catch(() => {}); }, []);
-  const isOrgScope = myRole === 'leader' || myRole === 'admin';
+  /** 取登录角色：失败落 failed（处理窗据此给「刷新」），不再静默当成非管理员。
+   *  进页面那一次不先置 loading（初始态就是 loading，也不在效果里同步 setState）；点「刷新」那一次先回到 loading。 */
+  const loadRole = useCallback(
+    async (fromScratch: boolean) => {
+      if (fromScratch) setRoleState({ status: 'loading' });
+      try {
+        const me = await fetchCurrentUser();
+        setRoleState({ status: 'ready', role: me.role, id: me.id });
+      } catch {
+        setRoleState({ status: 'failed' });
+      }
+    },
+    [],
+  );
+  useEffect(() => { void loadRole(false); }, [loadRole]);
+  const reloadRole = () => loadRole(true);
+  const isOrgScope = roleState.status === 'ready' && (roleState.role === 'leader' || roleState.role === 'admin');
 
   const histFilters = useMemo(() => ({
     ...(histAction ? { action: histAction } : {}),
@@ -436,7 +463,7 @@ export default function NotificationsPage() {
       }
       const entries = all.filter(a => !NOISE_ACTIONS.has(a.action)).map(a => ({
         at: a.createdAt,
-        operator: a.operator ? `${a.operator.name}${a.operator.role ? `（${ROLE_CN[a.operator.role] ?? a.operator.role}）` : ''}` : undefined,
+        operator: a.operator ? `${a.operator.name}${a.operator.role ? `（${(ROLE_LABELS as Record<string, string>)[a.operator.role] ?? a.operator.role}）` : ''}` : undefined,
         action: ACTION_LABEL[a.action] ?? a.action,
         subject: activityResourceLine(a) ?? undefined,
         detail: activityDetailLine(a) ?? undefined,
@@ -673,7 +700,7 @@ export default function NotificationsPage() {
 
       {/* ═══ 处理窗（待办：窗内直接审批） ═══ */}
       {handleItem && (
-        <HandleModal item={handleItem} onClose={() => setHandleItem(null)} onDone={() => { setHandleItem(null); load(); }} />
+        <HandleModal item={handleItem} onClose={() => setHandleItem(null)} onDone={() => { setHandleItem(null); load(); }} roleState={roleState} onReloadRole={reloadRole} />
       )}
 
       {/* ═══ 操作历史（标题栏右上角）—— xl 加宽 + 每条明细（2026-11-06 用户口径；
@@ -743,7 +770,7 @@ export default function NotificationsPage() {
                       <p className="flex flex-wrap items-center gap-2">
                         {a.operator && (
                           <span className="text-[11px] font-semibold text-[var(--foreground)]">
-                            {a.operator.name}{a.operator.role ? `（${ROLE_CN[a.operator.role] ?? a.operator.role}）` : ''}
+                            {a.operator.name}{a.operator.role ? `（${(ROLE_LABELS as Record<string, string>)[a.operator.role] ?? a.operator.role}）` : ''}
                           </span>
                         )}
                         <span className={`inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 text-[11px] font-bold ${
@@ -838,14 +865,17 @@ function ViewBody({ n, acts }: { n: NotificationItem; acts: AuditActivity[] }) {
 }
 
 /* ════════════ 处理窗：窗内直接处理（审批类通过/拒绝+原因必填；反馈类底部跳转） ════════════ */
-type PendingRow = { id: string; title: string; sub: string; stage?: string }; // stage=供应商三级审批当前级（R6-2）
+// stage=供应商三级审批当前级（R6-2）；userId=资料变更的申请人（判是不是登录人本人提交的）
+type PendingRow = { id: string; title: string; sub: string; stage?: string; userId?: string };
 
-function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClose: () => void; onDone: () => void }) {
+function HandleModal({ item, roleState, onClose, onDone, onReloadRole }: { item: NotificationItem; roleState: RoleState; onClose: () => void; onDone: () => void; onReloadRole: () => void }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState('');
   const [rows, setRows] = useState<PendingRow[] | null>(null); // null=加载中，[]=无可审批项
   const [selected, setSelected] = useState(0);
+  // 撤回本人提交的申请先过一道确认框；处理窗自己是弹窗，确认框挂到 body 上才盖得住
+  const { confirm, dialog: confirmDialog } = useConfirm({ mountToBody: true });
 
   const supplierId = useMemo(() => {
     const m = /\/supplier\/([^/?]+)/.exec(item.link ?? '');
@@ -867,7 +897,13 @@ function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClos
     return params.get('requestId') ?? params.get('userId') ?? params.get('supplierId'); // R6 终审 P2-2：供应商注册通知 link 带 supplierId
   }, [item.link]);
 
-  const isApproval = ['PROFILE_CHANGE_PENDING', 'USER_REGISTRATION_PENDING', 'SUPPLIER_PENDING'].includes(item.type);
+  // 界面按登录角色的状态定（2026-12 审计第 6 处；同日评审修复）：资料变更只有 admin 能审，而通知收件人不变——
+  // 归属公司的 leader 与 staff 照旧收得到；他们点开是告知件，不出审批按钮，也不拉会 403 的列表。
+  // 角色还没取到、或没取到时先不定界面（角色随后到了，isApproval 由假变真，下面的 effect 会重新拉列表）
+  const mode = reviewWindowMode(item.type, roleState);
+  const isApproval = mode === 'review';
+  const adminOnly = mode === 'admin-only';
+  const roleUnknown = mode === 'role-loading' || mode === 'role-failed';
   const isSupplier = item.type === 'SUPPLIER_PENDING';
 
   // 拉取当前待处理项；link 带 requestId 时预选对应申请（2026-09-29：此前拉全量待审、
@@ -882,6 +918,7 @@ function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClos
     if (item.type === 'PROFILE_CHANGE_PENDING') {
       fetchPendingProfileChanges().then(rs => setter((rs as any[]).map(r => ({
         id: r.id,
+        userId: r.user?.id,
         title: r.user?.displayName ?? r.user?.username ?? '',
         sub: `变更字段：${Object.keys(r.payload ?? {}).join('、')} · ${fmt(r.requestedAt)}`,
       })))).catch(() => setter([]));
@@ -889,7 +926,7 @@ function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClos
       fetchPendingRegistrations().then(rs => setter((rs as any[]).map(r => ({
         id: r.id,
         title: `${r.displayName ?? r.username}${r.company ? `（${r.company}）` : ''}`,
-        sub: '申请管理端账号',
+        sub: '申请采购管理工作台账号',
       })))).catch(() => setter([]));
     } else if (item.type === 'SUPPLIER_PENDING') {
       // 无直达 id（新政 link=/supplier/approval 或旧 link=/supplier）→ 在审供应商列表
@@ -907,20 +944,44 @@ function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClos
         stage: (s as any).reviewStage ?? 'STAFF',
       }])).catch(() => setter([]));
     } else setter([]);
-  }, [item.type, supplierId, linkRequestId]);
+  }, [item.type, supplierId, linkRequestId, isApproval]);
 
-  const act = async (fn: () => Promise<unknown>, okMsg: string) => {
+  // 接口回「已处理」＝这条申请已被别的审批人办掉：从窗内列表移出、蓝字说明，不当这次操作失败（与安全审批面板同口径）；
+  // 资料变更的三个动作才会回这个码
+  const act = async (fn: () => Promise<unknown>, okMsg: string, requestId?: string) => {
     setBusy(true);
     try { await fn(); if (okMsg) toast.success(okMsg); onDone(); } // 空消息=fn 内已按结果区分 toast
-    catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); }
+    catch (e: any) {
+      if (requestId && isAlreadyReviewed(e)) {
+        setRows((prev) => (prev ? prev.filter((r) => r.id !== requestId) : prev)); // 已处理不关窗——窗里别的待审项接着办
+        toast.info(ALREADY_REVIEWED_TEXT);
+      } else {
+        toast.error(userFacingMessage(e, '操作失败'));
+      }
+    }
     setBusy(false);
   };
 
   const cur = rows && rows.length > 0 ? rows[Math.min(selected, rows.length - 1)] : null;
 
+  // 本人提交的申请不能自己审批、只能撤回（2026-12-15 评审修复）：登录人的账号 id 取自角色状态，
+  // 与安全审批面板同一个判法。选中的那条是本人提的时，底栏只留「关闭」「撤回」
+  const myId = roleState.status === 'ready' ? roleState.id : null;
+  const ownRequest = item.type === 'PROFILE_CHANGE_PENDING' && isOwnApplicant(cur?.userId, myId);
+  const doWithdraw = async () => {
+    if (!cur) return;
+    const ok = await confirm({
+      title: WITHDRAW_TITLE,
+      message: '撤回后这条申请关闭，资料保持不变；需要修改时可以重新提交。',
+      danger: true,
+    });
+    if (!ok) return;
+    await act(() => rejectProfileChange(cur.id, WITHDRAW_NOTE), WITHDRAW_DONE, cur.id);
+  };
+
   const doApprove = () => {
     if (!cur) return;
-    if (item.type === 'PROFILE_CHANGE_PENDING') return void act(() => approveProfileChange(cur.id), '已通过');
+    if (item.type === 'PROFILE_CHANGE_PENDING') return void act(() => approveProfileChange(cur.id), '已通过', cur.id);
     if (item.type === 'USER_REGISTRATION_PENDING') return void act(() => approveRegistration(cur.id), '已通过');
     // R6-2：三级审批——staff/leader 级通过须填同意缘由（后端 REVIEW_REASON_REQUIRED），
     // admin 终审可选；文案按后端返回 stage 区分"入库"与"流转下一级"
@@ -941,7 +1002,7 @@ function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClos
   const doReject = () => {
     if (!cur) return;
     if (!reason.trim()) { toast.error('请填写原因'); return; }
-    if (item.type === 'PROFILE_CHANGE_PENDING') return void act(() => rejectProfileChange(cur.id, reason.trim()), '已拒绝');
+    if (item.type === 'PROFILE_CHANGE_PENDING') return void act(() => rejectProfileChange(cur.id, reason.trim()), '已拒绝', cur.id);
     if (item.type === 'USER_REGISTRATION_PENDING') return void act(() => rejectRegistration(cur.id, reason.trim()), '已拒绝');
     return void act(() => rejectSupplier(cur.id, reason.trim()), '已拒绝');
   };
@@ -958,7 +1019,13 @@ function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClos
       description={fmt(item.createdAt)}
       footer={
         <>
-          {isApproval ? (
+          {isApproval && ownRequest ? (
+            <>
+              {/* 本人提交的申请：不能自己审批，只能撤回 */}
+              <button className="neu-btn-soft" onClick={onClose}>关闭</button>
+              <button className="neu-btn-soft is-warning" disabled={busy} onClick={doWithdraw}><Undo2 size={14} /> 撤回</button>
+            </>
+          ) : isApproval ? (
             <>
               <button className="neu-btn-soft" onClick={onClose}>关闭</button>
               {isSupplier && <button className="neu-btn-soft" disabled={busy || !cur} onClick={doReturn}><RotateCcw size={14} /> 退回补正</button>}
@@ -966,10 +1033,19 @@ function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClos
               <button className="neu-btn-soft is-success !h-[38px]" disabled={busy || !cur} onClick={doApprove}><CheckCircle2 size={14} /> 通过</button>
               {resolveNotificationLink(item.link) && <button className="neu-btn-soft !h-[38px]" onClick={() => { onClose(); openNotificationLink(item.link, router); }}>前往审批中心</button>}
             </>
+          ) : roleUnknown ? (
+            <>
+              {/* 登录角色没定下来之前没有任何可点的动作：告知件、审批按钮、「标记已办」都不出 */}
+              <button className="neu-btn-soft" onClick={onClose}>关闭</button>
+              {mode === 'role-failed' && (
+                <button className="neu-btn-soft" onClick={onReloadRole}><RefreshCw size={14} /> 刷新</button>
+              )}
+            </>
           ) : (
             <>
               <button className="neu-btn-soft" onClick={onClose}>关闭</button>
-              {resolveNotificationLink(item.link) && (
+              {/* 告知件的 link 指向 admin 专属的页面：没有审批权的收件人不出跳转按钮 */}
+              {!adminOnly && resolveNotificationLink(item.link) && (
                 <button className="neu-btn-soft !h-[38px]" onClick={() => { onClose(); openNotificationLink(item.link, router); }}>跳转页面</button>
               )}
               {/* 复核型待办（2026-11-03 用户实录）：无审批动作，复核完成即点此归档——
@@ -999,22 +1075,41 @@ function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClos
                     className={`w-full rounded-xl px-4 py-3 text-left transition-all ${i === selected
                       ? 'bg-[oklch(1_0_0)] shadow-[inset_0_1px_0_oklch(1_0_0/0.95),2px_2px_6px_oklch(0.55_0.03_258/0.16),-1px_-1px_2px_oklch(1_0_0/0.9)] ring-1 ring-[color-mix(in_oklch,var(--accent)_35%,transparent)]'
                       : 'bg-[color-mix(in_oklch,var(--muted-foreground)_5%,transparent)] hover:bg-[color-mix(in_oklch,var(--muted-foreground)_8%,transparent)]'}`}>
-                    <span className={`block text-[13px] font-bold ${i === selected ? 'text-[var(--accent)]' : 'text-[var(--foreground)]'}`}>{r.title}</span>
+                    <span className={`block text-[13px] font-bold ${i === selected ? 'text-[var(--accent)]' : 'text-[var(--foreground)]'}`}>{r.title}{isOwnApplicant(r.userId, myId) ? '（本人提交）' : ''}</span>
                     <span className="mt-0.5 block text-[11px] text-[var(--muted-foreground)]">{r.sub}</span>
                   </button>
                 ))}
               </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-bold text-[var(--muted-foreground)]">审批原因（拒绝{isSupplier ? ' / 退回 / 非终审通过' : ''}时必填）</label>
-                <textarea value={reason} onChange={e => setReason(e.target.value)} rows={2} placeholder="填写原因…" className="neu-input w-full !text-xs" />
-              </div>
+              {!ownRequest && (
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-[var(--muted-foreground)]">审批原因（拒绝{isSupplier ? ' / 退回 / 非终审通过' : ''}时必填）</label>
+                  <textarea value={reason} onChange={e => setReason(e.target.value)} rows={2} placeholder="填写原因…" className="neu-input w-full !text-xs" />
+                </div>
+              )}
             </>
           )
-        ) : (
-          <p className="whitespace-pre-wrap break-words rounded-xl bg-[color-mix(in_oklch,var(--muted-foreground)_6%,transparent)] px-4 py-3 text-[0.85rem] leading-relaxed text-[var(--foreground)]">
-            {item.content}
+        ) : roleUnknown ? (
+          <p className="flex items-center justify-center gap-2 py-6 text-sm text-[var(--muted-foreground)]">
+            {mode === 'role-loading' ? (
+              <><Loader2 size={14} className="animate-spin" /> {ROLE_LOADING_TEXT}</>
+            ) : (
+              <>{ROLE_FAILED_TEXT}</>
+            )}
           </p>
+        ) : (
+          <div className="space-y-3">
+            {/* 告知件：说明由谁审——通知正文写的是「请前往审批」，对没有审批权的收件人不成立 */}
+            {adminOnly && (
+              <p className="rounded-xl bg-[color-mix(in_oklch,var(--accent)_8%,transparent)] px-4 py-3 text-[0.85rem] leading-relaxed text-[var(--muted-foreground)]">
+                {ADMIN_ONLY_REVIEW_NOTE}
+              </p>
+            )}
+            <p className="whitespace-pre-wrap break-words rounded-xl bg-[color-mix(in_oklch,var(--muted-foreground)_6%,transparent)] px-4 py-3 text-[0.85rem] leading-relaxed text-[var(--foreground)]">
+              {item.content}
+            </p>
+          </div>
         )}
+        {confirmDialog}
       </div>
     </Modal>
   );

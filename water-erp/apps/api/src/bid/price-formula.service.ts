@@ -29,19 +29,19 @@ export const PRICE_FORMULA_OPTIONS: PriceFormulaOption[] = [
   {
     value: 'lowest_price',
     label: '最低评标价法',
-    description: '最低有效报价 = 满分,其余按最低报价 ÷ 该报价 × 满分折算',
+    description: '最低有效报价 = 满分，其余按最低报价 ÷ 该报价 × 满分折算',
     requiredParams: [],
   },
   {
     value: 'benchmark_deviation',
     label: '基准价偏离法',
-    description: '基准价 = 控制价 × K,双向偏离线性扣分(防高价也防恶意低价)',
+    description: '基准价 = 控制价 × K，双向偏离线性扣分（防高价也防恶意低价）',
     requiredParams: ['K', 'penaltyRate'],
   },
   {
     value: 'ratio',
     label: '比例法',
-    description: '控制价 ÷ 报价 × 满分,报价越低分越高(不惩罚异常低价)',
+    description: '控制价 ÷ 报价 × 满分，报价越低分越高（不惩罚异常低价）',
     requiredParams: [],
   },
 ];

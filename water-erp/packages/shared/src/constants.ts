@@ -29,12 +29,42 @@ export const PMI_STAGE_LABEL: Record<string, string> = {
   INITIATION: '采购立项',
   TENDER_DOCUMENT: '采购文件',
   SUPPLIER_INVITATION: '供应商邀请',
-  PUBLIC_ANNOUNCEMENT: '公告公示',
+  PUBLIC_ANNOUNCEMENT: '采购公告公示', // 2026-12-11：与 progress.service 的 STAGE_LABELS 同口径（2026-11-03 裁定）
   EXPERT_SELECTION: '专家抽取',
   BID_EVALUATION: '开标评标',
   AWARD_DECISION: '定标',
   CONTRACT: '合同',
+  DIRECT_PURCHASE_FILING: '直接采购备案表',
   ARCHIVED: '已归档',
+};
+
+/* ── 角色名（登录角色；日志里的「匿名」另算）——工作台、接口日志、移动端同一套 ── */
+export const ROLE_LABEL: Record<string, string> = {
+  admin: '管理员',
+  leader: '领导',
+  staff: '员工',
+  bid_host: '开标主持',
+  bid_expert: '评标专家',
+  supplier: '供应商',
+};
+
+/* ── 项目管理项状态（「回收站」是入口的名字，不是状态名） ── */
+export const PROJECT_MANAGEMENT_STATUS_LABEL: Record<string, string> = {
+  ACTIVE: '进行中',
+  ARCHIVED: '已归档',
+  RECYCLED: '已移除',
+  TERMINATED: '已终止',
+};
+
+/* ── 合同状态 ── */
+export const CONTRACT_STATUS_LABEL: Record<string, string> = {
+  drafting: '草拟',
+  internal_review: '内审中',
+  approved_for_signing: '内审通过·待签署',
+  signed: '已签署',
+  performing: '履行中',
+  accepted: '已验收',
+  terminated: '已终止',
 };
 
 /* ── 供应商状态 ── */
@@ -79,6 +109,17 @@ export const DECRYPT_LABEL: Record<string, string> = {
   DANGER: '异常',
 };
 
+/* ── 投递状态（名册行 BidSupplier.submitStatus 的出字）── */
+
+/** 键＝库里的原值，值＝界面出字。这一列是 text，存的中文字符串同时被当枚举在比——产品代码只写三个值：
+ *  建行默认「待提交」、投递成功「已提交」、撤回「已撤回」；原值里的「提交」对用户按「投递」出字（术语基线 3.4）。
+ *  只用于显示：已投递家数、解密资格、颜色这些判断一律仍比原值，别拿标签去比；没登记的值由调用方回落原值。 */
+export const BID_SUBMIT_STATUS_LABEL: Record<string, string> = {
+  '待提交': '未投递',
+  '已提交': '已投递',
+  '已撤回': '已撤回',
+};
+
 /* ── 评价等级 ── */
 
 export const LEVEL_COLOR: Record<string, string> = {
@@ -104,7 +145,7 @@ export const LEVEL_WEIGHT = {
   attendanceGrade: 0.2,
 } as const;
 
-/** 评审专家角色（Prisma BidExpert.expertRole 中文值；候补仅正选缺席时递补）。 */
+/** 评标专家角色（Prisma BidExpert.expertRole 中文值；候补仅正选缺席时递补）。 */
 export const EXPERT_ROLE = {
   REGULAR: '正选',
   ALTERNATE: '候补',

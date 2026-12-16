@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Check, AlertTriangle, BarChart3, Gavel, ClipboardList, ChevronRight, ChevronDown, ShieldCheck } from 'lucide-react';
 import type { EvaluationReport } from '@/lib/types';
-import { CATEGORY_LABEL, CATEGORY_COLOR, isPassFailCategory, formatBidPrice } from '@water-erp/shared';
+import { CATEGORY_LABEL, CATEGORY_COLOR, isPassFailCategory, formatBidPrice, tenderDocumentLabel } from '@water-erp/shared';
 import { QuoteHistoryPanel } from './quote-history-panel';
 
 interface MotionItem {
@@ -38,6 +38,8 @@ interface ReportStepProps {
   disputes?: DisputeItem[];
   myExpertId?: string;
   projectId?: string;
+  /** 项目文件称谓（招标文件/采购文件，按方式）——evaluate 页传入；缺省按未知方式取「采购文件」 */
+  tenderDocLabel?: string;
   /** A-152 评标报告电子签署区块四态（undefined/hidden 不渲染） */
   esign?: { state: EsignBlockState; busy: boolean };
   /** 无证书态：创建软证书→绑定→签署 一气流入口 */
@@ -59,7 +61,7 @@ export type EsignBlockState = 'need-cert' | 'ready' | 'wait-packet' | 'done-or-r
 
 const VOTE_LABEL: Record<string, string> = { approve: '赞成', reject: '反对', abstain: '弃权' };
 
-export function ReportStep({ report, busy, onConfirmReport, evaluationOverdue = false, reportConfirmed, isLead, leaderCoSigned, allMembersConfirmed, onLeaderCoSign, motions = [], disputes = [], projectId, esign, onCreateAndSign, onSign }: ReportStepProps) {
+export function ReportStep({ report, busy, onConfirmReport, evaluationOverdue = false, reportConfirmed, isLead, leaderCoSigned, allMembersConfirmed, onLeaderCoSign, motions = [], disputes = [], projectId, tenderDocLabel = tenderDocumentLabel(undefined), esign, onCreateAndSign, onSign }: ReportStepProps) {
   // 逐项明细折叠态（默认折叠，点击 item 行展开）
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
   const toggleItem = (key: string) => setExpandedItems(prev => {
@@ -86,25 +88,25 @@ export function ReportStep({ report, busy, onConfirmReport, evaluationOverdue = 
       {/* ① 操作栏 */}
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-bold text-[var(--foreground)]">评审报告</h2>
+          <h2 className="text-xl font-bold text-[var(--foreground)]">评标报告</h2>
           <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-            {reportConfirmed ? '评审报告已确认，评分已锁定' : '查看评审结果汇总，确认后不可修改'}
+            {reportConfirmed ? '评标报告已确认，评分已锁定' : '查看评标结果汇总，确认后不可修改'}
           </p>
         </div>
         <div className="flex items-center gap-3">
           {reportConfirmed && (
             <span className="exp-pill exp-pill--solid" style={{ '--c': 'var(--success)' } as React.CSSProperties}>
-              <Check size={11} strokeWidth={2.5} /> 评审报告已确认
+              <Check size={11} strokeWidth={2.5} /> 评标报告已确认
             </span>
           )}
           {isLead && allMembersConfirmed && !leaderCoSigned && (
             <button onClick={onLeaderCoSign} disabled={busy} className="neu-btn-primary is-warning">
-              {busy ? '末签中...' : <span className="inline-flex items-center gap-1.5"><Check size={14} strokeWidth={2.5} />组长末签</span>}
+              {busy ? '末签中…' : <span className="inline-flex items-center gap-1.5"><Check size={14} strokeWidth={2.5} />组长末签</span>}
             </button>
           )}
           {report?.canConfirm && !reportConfirmed && (
             <button onClick={onConfirmReport} disabled={busy || evaluationOverdue} className="neu-btn-primary is-success">
-              {busy ? '确认中...' : evaluationOverdue ? '评标已超时，确认已锁定' : <span className="inline-flex items-center gap-1.5"><Check size={14} strokeWidth={2.5} />确认评审报告</span>}
+              {busy ? '确认中…' : evaluationOverdue ? '评标时限已到，确认已锁定' : <span className="inline-flex items-center gap-1.5"><Check size={14} strokeWidth={2.5} />确认评标报告</span>}
             </button>
           )}
         </div>
@@ -182,7 +184,7 @@ export function ReportStep({ report, busy, onConfirmReport, evaluationOverdue = 
                 </div>
               </div>
               <div className="page-hero__right">
-                <span className="page-hero__stat page-hero__stat--info">评审专家：{report.expertName}</span>
+                <span className="page-hero__stat page-hero__stat--info">评标专家：{report.expertName}</span>
                 <span className="page-hero__stat">完成度 {report.expertProgress}%</span>
               </div>
             </div>
@@ -347,7 +349,7 @@ export function ReportStep({ report, busy, onConfirmReport, evaluationOverdue = 
                       {supplierDisputes.map((d, j) => (
                         <div key={j} className="text-xs">
                           <span className="font-semibold text-[var(--foreground)]" title={d.tenderContent}>
-                            {d.tenderContent || '（条款原文未提取，请核对招标文件）'}
+                            {d.tenderContent || `（条款原文未提取，请核对${tenderDocLabel}）`}
                           </span>
                           {d.note && <span className="ml-1.5 text-[var(--warning)]">{d.note}</span>}
                         </div>
@@ -373,7 +375,7 @@ export function ReportStep({ report, busy, onConfirmReport, evaluationOverdue = 
           )}
         </div>
       ) : (
-        <div className="py-12 text-center text-[var(--muted-foreground)]">加载报告数据...</div>
+        <div className="py-12 text-center text-[var(--muted-foreground)]">加载报告数据…</div>
       )}
 
       {/* ③ 委员会记录（只读附录） */}

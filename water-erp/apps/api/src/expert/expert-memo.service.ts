@@ -45,7 +45,7 @@ export class ExpertMemoService {
     });
     if (!expert)
       throw new ForbiddenException({
-        error: '您不是该项目的评审专家',
+        error: '您不是该项目的评标专家',
         code: 'NOT_PROJECT_EXPERT',
       });
 
@@ -129,7 +129,7 @@ export class ExpertMemoService {
     });
     if (!expert)
       throw new ForbiddenException({
-        error: '您不是该项目的评审专家',
+        error: '您不是该项目的评标专家',
         code: 'NOT_PROJECT_EXPERT',
       });
     return this.prisma.expertMemo.findMany({
@@ -157,7 +157,7 @@ export class ExpertMemoService {
     });
     if (!expert)
       throw new ForbiddenException({
-        error: '您不是该项目的评审专家',
+        error: '您不是该项目的评标专家',
         code: 'NOT_PROJECT_EXPERT',
       });
     const existing = await this.prisma.expertMemo.findFirst({
@@ -182,7 +182,7 @@ export class ExpertMemoService {
     });
     if (!expert)
       throw new ForbiddenException({
-        error: '您不是该项目的评审专家',
+        error: '您不是该项目的评标专家',
         code: 'NOT_PROJECT_EXPERT',
       });
     const existing = await this.prisma.expertMemo.findFirst({
@@ -203,7 +203,7 @@ export class ExpertMemoService {
     });
     if (!expert)
       throw new ForbiddenException({
-        error: '您不是该项目的评审专家',
+        error: '您不是该项目的评标专家',
         code: 'NOT_PROJECT_EXPERT',
       });
     const memo = await this.prisma.expertMemo.findFirst({

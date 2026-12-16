@@ -170,7 +170,7 @@ test("后端连不上：接口调用拿到「连不上」这一型的中文说�
   assert.match(res.headers.get("content-type") ?? "", /application\/json/);
   const body = (await res.json()) as Record<string, string>;
   assert.equal(body.code, "PROXY_ERROR");
-  assert.equal(body.error, "后端连接失败：后端服务未启动或不可达，请稍后重试或联系管理员");
+  assert.equal(body.error, "服务连接失败：服务未启动或不可达，请稍后重试或联系管理员");
   assert.doesNotMatch(JSON.stringify(body), /ECONNREFUSED|127\.0\.0\.1|fetch failed/);
   assert.ok(logged.mock.calls.some((call) => call.arguments.map(String).join(" ").includes("ECONNREFUSED")), "原始报错应进服务端日志");
 });
@@ -186,7 +186,7 @@ test("后端连不上、点开的是直链：回一页中文说明，说法与�
   assert.equal(res.status, 502);
   assert.match(res.headers.get("content-type") ?? "", /text\/html/);
   const page = await res.text();
-  assert.match(page, /后端连接失败：后端服务未启动或不可达，请稍后重试或联系管理员/);
+  assert.match(page, /服务连接失败：服务未启动或不可达，请稍后重试或联系管理员/);
   assert.doesNotMatch(page, /statusCode|PROXY_ERROR|ECONNREFUSED|127\.0\.0\.1|<script\b/);
   assert.match(page, /智慧水发/);
   assert.match(page, /返回门户首页/);
@@ -203,7 +203,7 @@ test("连上了但传输中断等其余失败：回中性的一句，不把中�
   assert.equal(res.status, 502);
   const body = (await res.json()) as Record<string, string>;
   assert.equal(body.code, "PROXY_ERROR");
-  assert.equal(body.error, "后端请求失败，请稍后重试");
+  assert.equal(body.error, "请求失败，请稍后重试");
   assert.doesNotMatch(body.error, /未启动|不可达|terminated/);
 });
 
@@ -226,7 +226,7 @@ test("后端迟迟不回包（空闲超过上限）：504，说明是超时这�
   assert.equal(res.status, 504);
   const body = (await res.json()) as Record<string, string>;
   assert.equal(body.code, "UPSTREAM_TIMEOUT");
-  assert.match(body.error, /后端响应超时/);
+  assert.match(body.error, /服务响应超时/);
   assert.match(body.error, /\/api\/bid\/projects\/dashboard/);
   assert.match(body.error, /300 秒/);
   assert.doesNotMatch(body.error, /未启动|不可达/);
@@ -248,7 +248,7 @@ test("直链等不到回包：同样回中文页", async (t) => {
   const res = await pending;
   assert.equal(res.status, 504);
   assert.match(res.headers.get("content-type") ?? "", /text\/html/);
-  assert.match(await res.text(), /后端响应超时/);
+  assert.match(await res.text(), /服务响应超时/);
 });
 
 test("上传时有数据在流动就不掐（累计时长超过上限也没关系），停下来超过上限才掐断", async (t) => {
@@ -331,7 +331,7 @@ test("请求体传完后后端一直不回包：等回包的这一段同样按�
   assert.equal(res.status, 504);
   const body = (await res.json()) as Record<string, string>;
   assert.equal(body.code, "UPSTREAM_TIMEOUT");
-  assert.match(body.error, /后端响应超时/);
+  assert.match(body.error, /服务响应超时/);
 });
 
 test("下载到一半后端不再出数据：应答阶段同样按空闲上限掐断，正文以出错结束（不会一直挂着）", async (t) => {

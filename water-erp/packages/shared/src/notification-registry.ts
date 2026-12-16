@@ -14,6 +14,8 @@
  * 其余域 audience 一律 LEGACY 挂起，待进一步思考后再收口。
  * ───────────────────────────────────────────────────────────── */
 
+import { tenderDocumentLabel } from './procurement-method-label';
+
 export type NotificationDomain =
   | 'bid' // 采购执行 / 开评标（场内矩阵）
   | 'expert' // 专家（指派/替补/澄清，场内相关）
@@ -40,7 +42,8 @@ export type NotificationAudience =
   | { kind: 'LEGACY'; note: string }; // 收件策略挂起待议（2026-09-26 冻结域，产生点维持现状）
 
 export interface NotificationRenderCtx {
-  [key: string]: string | number | undefined;
+  procurementMethod?: string | null;
+  [key: string]: string | number | null | undefined;
 }
 
 export interface NotificationTypeSpec {
@@ -132,7 +135,7 @@ const BID_SPECS: NotificationTypeSpec[] = [
     channels: IN_APP,
     render: ctx => ({
       title: `项目${ctx.projectName}已启动评标`,
-      content: `您被指派的评标项目「${ctx.projectName}」已启动，请登录专家门户查看投标文件并完成独立评分。`,
+      content: `您被指派的评标项目「${ctx.projectName}」已启动，请登录专家门户完成独立评分。`,
     }),
     link: ctx => LINKS.expertEvaluate(String(ctx.projectId)),
   },
@@ -315,7 +318,7 @@ const BID_SPECS: NotificationTypeSpec[] = [
     channels: IN_APP,
     render: ctx => ({
       title: `解密窗口即将关闭：${ctx.projectName}`,
-      content: `解密窗口将于 ${ctx.closesAt} 关闭，逾期未解密将按招标文件规定处理，请立即操作。`,
+      content: `解密窗口将于 ${ctx.closesAt} 关闭，逾期未解密将按${tenderDocumentLabel(typeof ctx.procurementMethod === 'string' ? ctx.procurementMethod : null)}规定处理，请立即操作。`,
     }),
     link: ctx => LINKS.supplierOpeningHall(String(ctx.projectId)),
   },
@@ -341,7 +344,7 @@ const BID_SPECS: NotificationTypeSpec[] = [
     channels: IN_APP,
     render: ctx => ({
       title: `投标即将截止：${ctx.projectName}`,
-      content: `项目「${ctx.projectName}」投标将于 ${ctx.deadline} 截止，请尽快提交投标文件。`,
+      content: `项目「${ctx.projectName}」投标将于 ${ctx.deadline} 截止，请尽快投递。`,
     }),
     link: () => LINKS.supplierDashboard(),
   },
@@ -391,7 +394,7 @@ const BID_SPECS: NotificationTypeSpec[] = [
     audiences: [{ kind: 'CONFIRMED_EXPERTS' }],
     channels: IN_APP,
     render: ctx => ({
-      title: `${ctx.kind === 'signin' ? '评审签到' : '评审进度'}提醒：${ctx.projectName}`,
+      title: `${ctx.kind === 'signin' ? '评标签到' : '评标进度'}提醒：${ctx.projectName}`,
       content: String(ctx.content),
     }),
     link: ctx => `/?projectId=${ctx.projectId}`,
@@ -409,7 +412,7 @@ const BID_SPECS: NotificationTypeSpec[] = [
   },
   {
     code: 'BOND_REFUND_DUE',
-    label: '响应担保退还',
+    label: '投标保证金退还',
     domain: 'bid',
     icon: 'HandCoins',
     tone: 'orange',
@@ -484,7 +487,7 @@ const BID_SPECS: NotificationTypeSpec[] = [
   // dual-v3 投标递交知会指派主持人；文案在产生点（项目名+供应商名+版次），链接=主持端开标任务板
   {
     code: 'BID_SUBMITTED_V3',
-    label: '投标递交',
+    label: '投递知会',
     domain: 'bid',
     icon: 'FileUp',
     tone: 'blue',
@@ -504,13 +507,13 @@ const EXPERT_SPECS: NotificationTypeSpec[] = [
   { code: 'EXPERT_SWAP_PROMOTED', label: '专家替补上岗', domain: 'expert', icon: 'UserCheck', tone: 'blue', actionable: false, audiences: [{ kind: 'SUBJECT_USER' }], channels: IN_APP },
   { code: 'EXPERT_SWAP_RELEASED', label: '专家替补释放', domain: 'expert', icon: 'UserMinus', tone: 'gray', actionable: false, audiences: [{ kind: 'SUBJECT_USER' }], channels: IN_APP },
   { code: 'EXPERT_INVITATION_OVERRIDDEN', label: '专家邀请变更', domain: 'expert', icon: 'RefreshCw', tone: 'orange', actionable: false, audiences: [{ kind: 'SUBJECT_USER' }], channels: IN_APP }, // 2026-10-21 代为变更设计适配：工作人员把专家「确认参加」改为「婉拒」时通知本人（含理由与操作人），事件同步计入邀请轨迹
-  { code: 'EXPERT_DECLINE_STREAK', label: '专家连续婉拒预警', domain: 'expert', icon: 'AlertTriangle', tone: 'red', actionable: true, sharedResolve: true, audiences: [{ kind: 'ROLE', roles: ['leader', 'staff'] }], channels: IN_APP, link: (ctx) => `/expert/${ctx.userId}?tab=overview` }, // 2026-11-03 直达该专家「评审项目」页签（连拒记录与历次邀请在此复核）；2026-10-21 邀请信用：连续拒绝评审邀请触发一次预警（同段连拒期不重复；阈值 2026-12-03 由 3 调至 10）
+  { code: 'EXPERT_DECLINE_STREAK', label: '专家连续拒绝预警', domain: 'expert', icon: 'AlertTriangle', tone: 'red', actionable: true, sharedResolve: true, audiences: [{ kind: 'ROLE', roles: ['leader', 'staff'] }], channels: IN_APP, link: (ctx) => `/expert/${ctx.userId}?tab=overview` }, // 2026-11-03 直达该专家「评审项目」页签（连拒记录与历次邀请在此复核）；2026-10-21 邀请信用：连续拒绝评审邀请触发一次预警（同段连拒期不重复；阈值 2026-12-03 由 3 调至 10）
   { code: 'EXPERT_DISPUTE_RESOLVED', label: '专家异议结果', domain: 'expert', icon: 'CheckCircle2', tone: 'green', actionable: false, audiences: [{ kind: 'SUBJECT_USER' }], channels: IN_APP },
   // EXPERT_RETIRE_CANDIDATE（专家退库预警）已删——2026-11-16 两态裁定：退库预警链（扫描/复核页/确认端点）整体下线，退库唯一入口=停用列表行按钮
   // 报告确认重开（受控数据更正）：主持人/管理员书面理由解锁，评分历史保留、须重新确认后重生成结果
   {
     code: 'EVALUATION_REOPEN',
-    label: '评审重开',
+    label: '评标重开',
     domain: 'expert',
     icon: 'RotateCcw',
     tone: 'orange',
@@ -518,7 +521,7 @@ const EXPERT_SPECS: NotificationTypeSpec[] = [
     audiences: [{ kind: 'SUBJECT_USER' }],
     channels: IN_APP,
     render: ctx => ({
-      title: `项目${ctx.projectName}评审报告已重开`,
+      title: `项目${ctx.projectName}评标报告已重开`,
       content: String(ctx.content),
     }),
     link: ctx => LINKS.expertEvaluate(String(ctx.projectId)),
@@ -553,7 +556,7 @@ const SUPPLIER_SPECS: NotificationTypeSpec[] = [
   { code: 'SUPPLIER_LINK_REJECTED', label: '加入公司驳回', domain: 'supplier', icon: 'XCircle', tone: 'red', actionable: false, audiences: [{ kind: 'SUBJECT_USER' }], channels: IN_APP },
   { code: 'SUPPLIER_LINK_DISABLED', label: '加入公司停用', domain: 'supplier', icon: 'UserMinus', tone: 'orange', actionable: false, audiences: [{ kind: 'SUBJECT_USER' }], channels: IN_APP }, // 公司侧库内停用（软移出，可恢复；终审 I1 2026-10-19）——恢复不通知（供应商 myLinks 自见状态）
   { code: 'RSVP_OVERRIDDEN', label: '回执状态变更', domain: 'supplier', icon: 'RefreshCw', tone: 'orange', actionable: false, audiences: [{ kind: 'SUBJECT_USER' }], channels: IN_APP }, // 2026-10-21 回执一次性锁定：工作人员把供应商「确认参加」改为「拒绝」时通知本人（含理由与操作人）
-  { code: 'SUPPLIER_DECLINE_STREAK', label: '供应商连续婉拒预警', domain: 'supplier', icon: 'AlertTriangle', tone: 'red', actionable: true, sharedResolve: true, audiences: [{ kind: 'ROLE', roles: ['leader', 'staff'] }], channels: IN_APP, link: () => '/supplier/repository' }, // 2026-10-21 邀请信用：连续 3 次拒绝采购邀请（自答婉拒/超时弃权/代婉拒均计）触发一次预警——同一段连拒期内不重复；sharedResolve（2026-11-12）：群发复核型，任一人办结整组消解
+  { code: 'SUPPLIER_DECLINE_STREAK', label: '供应商连续拒绝预警', domain: 'supplier', icon: 'AlertTriangle', tone: 'red', actionable: true, sharedResolve: true, audiences: [{ kind: 'ROLE', roles: ['leader', 'staff'] }], channels: IN_APP, link: () => '/supplier/repository' }, // 2026-10-21 邀请信用：连续 3 次拒绝采购邀请（自答婉拒/超时弃权/代婉拒均计）触发一次预警——同一段连拒期内不重复；sharedResolve（2026-11-12）：群发复核型，任一人办结整组消解
   // 2026-10-27 补登记（全量产生点↔注册表对齐扫描）：三处产生点此前未注册，标签退化「其他通知」
   { code: 'SUPPLIER_CHANGE_PENDING', label: '资料变更待审批', domain: 'supplier', icon: 'FilePenLine', tone: 'orange', actionable: true, audiences: [{ kind: 'COMPANY_LEADER_STAFF' }], channels: IN_APP, link: () => '/supplier?tab=changes' }, // supplier-portal.service：供应商档案字段变更申请 → 审批中心·信息更新审批
   { code: 'CERT_EXPIRY_REMINDER', label: 'CA 证书到期提醒', domain: 'supplier', icon: 'CreditCard', tone: 'orange', actionable: true, audiences: [{ kind: 'SUBJECT_USER' }], channels: IN_APP, link: () => '/profile/ukey' }, // scheduler buildCertExpiryNotification（A-13 到期提醒 30/7 天两档+过期补发）
@@ -629,7 +632,7 @@ const SYSTEM_SPECS: NotificationTypeSpec[] = [
   // 2026-10-29 更正：tender-clarification.service 澄清文件发布仍活跃产生（本项目已下载供应商），
   // 此前误标 deprecated（同 SELECTION_NOTIFY 先例）；收件策略词表无「已下载供应商」kind，挂起待议
   // 2026-11-02 降待阅：查看下载型知会，无处理动作
-  { code: 'CLARIFICATION', label: '澄清答疑', domain: 'bid', icon: 'MessageCircle', tone: 'purple', actionable: false, audiences: LEGACY('tender-clarification 产生：本项目已下载供应商'), channels: IN_APP },
+  { code: 'CLARIFICATION', label: '澄清说明', domain: 'bid', icon: 'MessageCircle', tone: 'purple', actionable: false, audiences: LEGACY('tender-clarification 产生：本项目已下载供应商'), channels: IN_APP },
   // 评标现场安全预警（2026-10-13 补登记：产生点直写小写 'security'——口令连错锁定/
   // 跨项目双活跃拦截/冒名登录线索，notifyAdmins 发平台 admin 核实；处置=查看后线下核实，
   // 不设 actionable 维持既有待阅分段）

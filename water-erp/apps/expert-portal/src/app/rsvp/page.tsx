@@ -72,7 +72,7 @@ function ExpertRsvpPage() {
           <div className="rv-head">
             <span className="rv-brand-word">蜀水云采<span>·</span>智慧水发</span>
             <div className="rv-divider" aria-hidden="true">◆</div>
-            <h1 className="rv-title">评审邀请确认</h1>
+            <h1 className="rv-title">评标邀请确认</h1>
           </div>
 
           {phase === 'loading' && <div className="rv-state"><div className="rv-spin" /><p>正在核验邀请链接…</p></div>}
@@ -90,13 +90,13 @@ function ExpertRsvpPage() {
 
               {view.expired && !isDone && (
                 <p className="rv-warn">
-                  {view.expiresAt ? `该邀请链接已于 ${fmt(view.expiresAt)} 过期` : '该邀请链接已过期'}，已自动视为无法参加。如有疑问请联系四川省水利发展集团有限公司。
+                  {view.expiresAt ? `该邀请链接已于 ${fmt(view.expiresAt)} 过期` : '该邀请链接已过期'}，已自动视为已拒绝。如有疑问请联系四川省水利发展集团有限公司。
                 </p>
               )}
 
               {isDone ? (
                 <div className={`rv-done ${view.status === 'confirmed' ? 'rv-done--accept' : 'rv-done--decline'}`}>
-                  <div className="rv-done-badge">{view.status === 'confirmed' ? '✓ 已确认参加' : '✕ 已确认无法参加'}</div>
+                  <div className="rv-done-badge">{view.status === 'confirmed' ? '✓ 已确认参加' : '✕ 已拒绝参加'}</div>
                   {/* 回执号=专家自答凭证（2026-10-21 口径）：工作人员代回应/代变更的行不展示 */}
                   {view.invitationActorType !== 'STAFF' && view.rsvpNo && (
                     <p style={{ marginTop: '10px', fontSize: '12px', color: '#999' }}>回执号：<strong style={{ fontFamily: 'monospace', letterSpacing: '0.1em', color: '#666' }}>{view.rsvpNo}</strong></p>
@@ -105,14 +105,14 @@ function ExpertRsvpPage() {
                   {/* 代变更场景（2026-10-21）：本人的自答时刻与原选择 + 采购方变更时刻一并展示 */}
                   {view.invitationActorType === 'STAFF' && view.expertRespondedAt && (
                     <p style={{ fontSize: '11px', color: '#bbb', marginTop: '2px', lineHeight: 1.7 }}>
-                      您于 {fmt(view.expertRespondedAt)} 回执「{view.expertStatus === 'confirmed' ? '确认参加' : '无法参加'}」，
+                      您于 {fmt(view.expertRespondedAt)} 回执「{view.expertStatus === 'confirmed' ? '确认参加' : '拒绝参加'}」，
                       采购方于 {fmt(view.respondedAt || '')} 将其变更为当前状态。如有疑问请联系采购方。
                     </p>
                   )}
                 </div>
               ) : view.expired ? null : (
                 <div className="rv-actions">
-                  <p className="rv-prompt">{view.expertRole === '候补' ? '请确认是否愿意作为候补待命：' : '请确认是否参加本次评审：'}</p>
+                  <p className="rv-prompt">{view.expertRole === '候补' ? '请确认是否愿意作为候补待命：' : '请确认是否参加本次评标：'}</p>
                   {/* 提交失败内联反馈（深检修正：errMsg 原只在 invalid 阶段渲染，并发双击的
                       ALREADY_RESPONDED 等错误静默无感） */}
                   {actionError && <p className="rv-warn" style={{ marginBottom: '10px' }}>{actionError}</p>}
@@ -121,7 +121,7 @@ function ExpertRsvpPage() {
                       {busy ? '提交中…' : view.expertRole === '候补' ? '愿意待命' : '确认参加'}
                     </button>
                     <button className="rv-btn rv-btn--decline" disabled={busy} onClick={() => respond('declined')}>
-                      无法参加
+                      拒绝参加
                     </button>
                   </div>
                 </div>

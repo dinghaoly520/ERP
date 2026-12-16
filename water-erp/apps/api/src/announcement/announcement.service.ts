@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, ConflictException, ForbiddenException,
 import { assertBidNoticeTiming } from '../bid/bid-timing-rules';
 import { parseFlexibleDate } from '../common/parse-date.util';
 import { userFacingReason } from '../common/filters/describe-exception.util';
+import { isDeadlockError } from '../common/prisma-errors.util';
 import { joinSoftWrappedPlainText } from '../tender-write/announcement-content-html.util';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -17,11 +18,12 @@ import { deriveDeadlineFromOpenTime } from '../bid/opening-deadline.util';
 import { BidService } from '../bid/bid.service';
 import { ProjectManagementService } from '../project-management/project-management.service';
 import { BidDocumentService } from './bid-document.service';
-import { ANNOUNCEMENT_TYPE_LABELS, ANNOUNCEMENT_TYPE_DATA_CLASS, PUBLIC_VISIBLE_CLASSES } from '@water-erp/shared';
+import { ANNOUNCEMENT_TYPE_LABELS, ANNOUNCEMENT_TYPE_DATA_CLASS, PUBLIC_VISIBLE_CLASSES, bidDocumentLabel, tenderDocumentLabel } from '@water-erp/shared';
 import { checkBidNoticeElements, type ChecklistWarning } from './bid-notice-checklist';
 import type { CompanyWhere, CompanyScope } from '../company/company-scope';
 import { GbCodeService } from '../common/gb-code.service';
 import { budgetNumberOrNull } from '../common/budget-number.util';
+import { normalizeQualificationClausesForCreate, type QualificationClauseInput } from './qualification-clauses.util';
 
 /** 回收站操作人上下文（与 confirmWinnerNotice 的 operator 同构，2026-09-26） */
 export type RecycleOperator = { operatorId?: string; operatorName?: string; ipAddress?: string; userAgent?: string };
@@ -126,6 +128,12 @@ export class AnnouncementService {
     // 本次提交是否形成「待发定时草稿」（DRAFT + 定时时刻）——与即时发布同受待发互斥闸与盖章版预检
     const becomesPendingScheduled = isPendingScheduledDraft({ status, metadata: dto.metadata });
 
+    // 资格条款确认稿（2026-12-11 资格条款流）：先校验后落库——类型不符/超限在建行前拒绝
+    const clauseSet = normalizeQualificationClausesForCreate(
+      dto.type, dto.qualificationClauses as QualificationClauseInput[] | undefined,
+      dto.qualificationClauseProvenance, authorId,
+    );
+
     // 项目归属校验（2026-11-24 用户裁定）——置于一切之前：有副作用的闸（赋码自愈、终止闸的回收）
     // 与建行都不得发生。存草稿时就拦，经办人立刻知道。
     await this.assertMayPublishForProject(dto.relatedProjectCode, authorId, scope);
@@ -163,7 +171,7 @@ export class AnnouncementService {
     // 此为 API 直发防线（与 exportAnnouncement 的 INVITED_NO_PROCUREMENT_NOTICE 同口径）
     if (dto.type === 'BID_NOTICE' && ['邀请招标', '直接采购'].includes(String((dto.metadata as Record<string, any> | null)?.method ?? ''))) {
       throw new BadRequestException({
-        error: '该采购方式不发布采购公告：应通过供应商邀请（定向邀请函 + 回执）组织，供应商接受邀请后自动纳入投标项目',
+        error: '该采购方式不发布采购公告：应通过供应商邀请（定向采购邀请书 + 回执）组织，供应商接受邀请后自动纳入投标项目',
         code: 'INVITED_NO_PROCUREMENT_NOTICE',
       });
     }
@@ -182,7 +190,7 @@ export class AnnouncementService {
       const meta = (dto.metadata as Record<string, any>) ?? {};
       if (!dto.publicityEnd || !String(meta.announcementStart ?? '').trim()) {
         throw new BadRequestException({
-          error: '请填写公示期限起止时间（起可用「发布时」、止可按天数推算——均为具体时间点）',
+          error: '请填写公示期起止时间（起可用「发布时」、止可按天数推算——均为具体时间点）',
           code: 'PUBLICITY_PERIOD_REQUIRED',
         });
       }
@@ -242,6 +250,20 @@ export class AnnouncementService {
     } else {
       // 没有互斥键（无项目编号的政策/平台通知等）：不存在同项目并发建行，直接建
       result = await this.prisma.announcement.create({ data: createData, include: ANNOUNCEMENT_CREATE_INCLUDE });
+    }
+
+    // 资格条款集落库（2026-12-11 资格条款流）：发布落库后不可变（改条款=撤回重发）；
+    // 建行成功后写，1:1 挂 announcementId——两路径（locked-tx/直建）汇合于此
+    if (clauseSet) {
+      await this.prisma.announcementQualificationClause.create({
+        data: {
+          announcementId: result.id,
+          clauses: clauseSet.clauses as any,
+          provenance: (clauseSet.provenance ?? undefined) as any,
+          confirmedById: clauseSet.confirmedById,
+          confirmedAt: clauseSet.confirmedAt,
+        },
+      });
     }
 
     // C1（7.5.2）：直接以 PUBLISHED 创建的预成交公示/成交公告同样设公示期（登记制路径，
@@ -366,7 +388,7 @@ export class AnnouncementService {
     const detail = reason ? `（${reason}）` : '';
     return isFailedBidPublish
       ? `流标公告已发布，但联动流标未完成${detail}——项目仍为活动态，收尾决策与再次采购将受阻，请联系管理员处理`
-      : `公告已发布，但联动创建招标项目失败${detail}——请检查元数据时间并重试或联系管理员`;
+      : `公告已发布，但联动创建投标项目失败${detail}——请检查元数据时间并重试或联系管理员`;
   }
 
   /** 摘要后台补写（2026-11-13）：LLM 慢（预算 90s）不挡发布/编辑响应——异步生成后回写；
@@ -578,11 +600,11 @@ export class AnnouncementService {
     if (type !== 'FAILED_BID_NOTICE' && type !== 'WIN_BID_NOTICE' && type !== 'CHANGE_NOTICE') return null;
     const end = new Date(publicityEnd);
     if (Number.isNaN(end.getTime())) {
-      throw new BadRequestException({ error: '公示截止时间格式无效', code: 'PUBLICITY_END_INVALID' });
+      throw new BadRequestException({ error: '公示期结束时间格式无效', code: 'PUBLICITY_END_INVALID' });
     }
     const base = publishDate ? new Date(publishDate) : new Date();
     if (end.getTime() <= base.getTime()) {
-      throw new BadRequestException({ error: '公示截止时间须晚于发布时间', code: 'PUBLICITY_END_TOO_EARLY' });
+      throw new BadRequestException({ error: '公示期结束时间须晚于发布时间', code: 'PUBLICITY_END_TOO_EARLY' });
     }
     return end;
   }
@@ -901,7 +923,7 @@ export class AnnouncementService {
       if (await this.isLinkedProjectTerminated(effectiveCode)) {
         await this.recycleForTerminatedProject(announcement);
         throw new ConflictException({
-          error: '关联采购项目已终止，公告未发布、已移入回收站（可在管理端回收站中查看或恢复）',
+          error: '关联采购项目已终止，公告未发布、已移入回收站（可在采购管理工作台回收站中查看或恢复）',
           code: 'TERMINATED_PROJECT',
         });
       }
@@ -921,7 +943,7 @@ export class AnnouncementService {
       const hasEnd = Boolean(dto.publicityEnd ?? announcement.publicityEnd);
       if (!hasEnd || !String(effectiveMeta.announcementStart ?? '').trim()) {
         throw new BadRequestException({
-          error: '请填写公示期限起止时间（起可用「发布时」、止可按天数推算——均为具体时间点）',
+          error: '请填写公示期起止时间（起可用「发布时」、止可按天数推算——均为具体时间点）',
           code: 'PUBLICITY_PERIOD_REQUIRED',
         });
       }
@@ -1221,7 +1243,7 @@ export class AnnouncementService {
     const code = ann.relatedProjectCode || meta.projectCode;
     if (!code) return {};
 
-    const project = await this.resolveLinkedBidProject(code, { id: true, deadline: true, openTime: true, stage: true, name: true, projectCode: true, projectManagementItemId: true });
+    const project = await this.resolveLinkedBidProject(code, { id: true, deadline: true, openTime: true, stage: true, name: true, projectCode: true, projectManagementItemId: true, procurementMethod: true });
     if (!project) return {};
 
     // ③ 开标时间联动（2026-11-06 用户裁定）：补遗选择「改变开标时间」→ 项目开标/截标
@@ -1318,14 +1340,18 @@ export class AnnouncementService {
       where: { id: { in: supplierIds } },
       select: { id: true, userId: true },
     });
+    // 空串也算没填：回落公告上的采购方式（`??` 会把 '' 当成有值，取词就成了「采购文件」）
+    const method = project.procurementMethod || (meta.method as string | undefined);
+    const tenderDocLabel = tenderDocumentLabel(method);
+    const bidDocLabel = bidDocumentLabel(method);
     let sent = 0;
     for (const s of suppliers) {
       if (!s.userId) continue;
       const isParticipant = participantIds.has(s.id);
       const title = `${isParticipant ? '【与您相关】' : ''}补遗公告：${ann.title}`;
       const content = isParticipant
-        ? `您参与的采购项目发布补遗/澄清公告，请及时查看并按新要求准备响应文件。`
-        : `您获取过采购文件的项目发布补遗/澄清公告，请及时查看并按最新要求编制响应文件。`;
+        ? `您参与的采购项目发布补遗公告，请及时查看并按新要求准备${bidDocLabel}。`
+        : `您获取过${tenderDocLabel}的项目发布补遗公告，请及时查看并按最新要求编制${bidDocLabel}。`;
       try {
         await (this.notifications ? this.notifications.create({
             userId: s.userId,
@@ -1903,8 +1929,8 @@ export class AnnouncementService {
     }
   }
 
-  /** 锁项目行后执行临界区（查互斥 + 写入）。锁等待被数据库判为死锁/写冲突（P2034）时转 409 提示重试，
-   *  不裸露 500；事务超时（P2028）由异常过滤器映射。 */
+  /** 锁项目行后执行临界区（查互斥 + 写入）。锁等待被数据库判成死锁（`isDeadlockError`，三种形态——只判 P2034
+   *  认不出真死锁）时转 409 提示重试，不裸露 500；事务超时（P2028）由异常过滤器映射。 */
   private async runInProjectRowLock<T>(code: string, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -1912,7 +1938,7 @@ export class AnnouncementService {
         return fn(tx);
       });
     } catch (e: any) {
-      if (e?.code === 'P2034') {
+      if (isDeadlockError(e)) {
         throw new ConflictException({ error: '操作与其他请求冲突，请重试', code: 'TX_CONFLICT' });
       }
       throw e;

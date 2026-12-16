@@ -32,7 +32,7 @@ export function SupplierTabBar({
       {/* 固定标签 + 计数 */}
       <div className="flex h-11 flex-shrink-0 items-center gap-1.5">
         <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
-          投标单位
+          投标人
         </span>
         <span className="neu-tab-count">{suppliers.length}</span>
       </div>

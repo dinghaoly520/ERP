@@ -124,7 +124,7 @@ const LEGACY_TAB: Record<string, Tab> = {
 };
 const TABS: { key: Tab; label: string; icon: any }[] = [
   { key: 'info', label: '基本信息', icon: User },
-  { key: 'overview', label: '评审项目', icon: TrendingUp },
+  { key: 'overview', label: '评标项目', icon: TrendingUp },
   { key: 'portrait', label: '画像', icon: TrendingUp },
   { key: 'evaluations', label: '评价历史', icon: History },
   { key: 'risk', label: '风险与违规', icon: AlertTriangle },
@@ -157,7 +157,7 @@ export default function ExpertDetailPage() {
     setInviteProxyBusy(true);
     try {
       const r = await proxyMarkExpertInvitation(inviteProxy.projectId, expertId, inviteProxy.target, inviteProxyReason.trim());
-      toast.success(r.changed ? (inviteProxy.target === 'confirmed' ? '已代为确认' : '已代为婉拒') : '状态未变化，无需重复操作');
+      toast.success(r.changed ? (inviteProxy.target === 'confirmed' ? '已代为确认' : '已代为拒绝') : '状态未变化，无需重复操作');
       setInviteProxy(null); setInviteProxyReason('');
       reload();
     } catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); }
@@ -247,7 +247,7 @@ export default function ExpertDetailPage() {
   const expertAlerts = useExpertAlerts(expertId);
   const alertItems = [
     ...(expertAlerts.consecutiveE ? [{ severity: 'red' as const, title: '连续 2 次 E 级评价', detail: '该专家近期履职评价连续不合格，建议关注' }] : []),
-    ...(expertAlerts.overloaded ? [{ severity: 'orange' as const, title: '评审负荷过载', detail: `同时参与 ${expertAlerts.activeProjectCount} 个未归档项目，超过 3 个上限` }] : []),
+    ...(expertAlerts.overloaded ? [{ severity: 'orange' as const, title: '评标负荷过载', detail: `同时参与 ${expertAlerts.activeProjectCount} 个未归档项目，超过 3 个上限` }] : []),
   ];
 
   // Load tab data（首次进入某 Tab 显示加载态；已缓存则直接复用，避免闪烁）
@@ -578,7 +578,7 @@ export default function ExpertDetailPage() {
             {(expert.invitationSummary.consecutiveDeclined ?? 0) >= 10 && (
               <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold"
                 style={{ color: '#e74c3c', background: '#fef2f2', border: '1px solid #fecaca' }}>
-                <AlertTriangle size={11} />连续婉拒预警
+                <AlertTriangle size={11} />连续拒绝预警
               </span>
             )}
             {expert.invitationSummary.overrideAfterConfirm > 0 && (
@@ -593,7 +593,7 @@ export default function ExpertDetailPage() {
               style={{ borderColor: '#fecaca', backgroundColor: '#fef2f2' }}>
               <AlertTriangle size={15} className="mt-0.5 shrink-0 text-[#e74c3c]" />
               <div className="min-w-0 text-[12px] leading-5 text-[var(--foreground)]">
-                该专家已连续 {expert.invitationSummary.consecutiveDeclined} 次拒绝评审邀请（阈值 10 次，含婉拒/超时弃权/代婉拒）。请复核其参评意愿与库内状态——系统已同步通知 leader 与 staff。
+                该专家已连续 {expert.invitationSummary.consecutiveDeclined} 次拒绝评标邀请（阈值 10 次，含拒绝/超时弃权/代拒绝）。请复核其参评意愿与库内状态——系统已同步通知领导与员工。
               </div>
             </div>
           )}
@@ -619,7 +619,7 @@ export default function ExpertDetailPage() {
         <div className="neu-table-card">
           <div className="overflow-hidden">
             {expert.assignments.length === 0 ? (
-              <div className="py-16 text-center text-sm text-[var(--muted-foreground)]">暂无评审项目记录</div>
+              <div className="py-16 text-center text-sm text-[var(--muted-foreground)]">暂无评标项目记录</div>
             ) : expert.assignments.map((a, i) => {
               const stageColor = STAGE_COLOR[a.project.stage] || STAGE_FALLBACK_COLOR;
               return (
@@ -644,13 +644,13 @@ export default function ExpertDetailPage() {
                       <button
                         onClick={(ev) => { ev.stopPropagation(); setInviteProxy({ projectId: a.project.id, projectName: a.project.name, target: 'declined', current: 'pending' }); setInviteProxyReason(''); }}
                         className="neu-btn-xs is-danger"
-                      >代婉拒</button>
+                      >代拒绝</button>
                     </>}
                     {a.invitationStatus !== 'pending' && (
                       <button
                         onClick={(ev) => { ev.stopPropagation(); setInviteProxy({ projectId: a.project.id, projectName: a.project.name, target: a.invitationStatus === 'confirmed' ? 'declined' : 'confirmed', current: a.invitationStatus as 'confirmed' | 'declined' }); setInviteProxyReason(''); }}
                         className="neu-btn-xs"
-                        title="工作人员代为变更邀请，必填理由并全程留痕"
+                        title="经办人代为变更邀请，必填理由并全程留痕" // copy-lint-allow: 按钮有可见文字，这句只是悬浮补充说明
                       >代为变更</button>
                     )}
                     {a.invitationStatus === 'confirmed' && <StatusBadge tone="green">已确认</StatusBadge>}
@@ -658,7 +658,7 @@ export default function ExpertDetailPage() {
                     {a.invitationActorType === 'STAFF' && (
                       <span className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-bold"
                         style={{ background: 'color-mix(in oklch, var(--warning) 14%, transparent)', color: 'var(--warning)' }}>
-                        工作人员代回应{a.invitationActorName ? ` · ${a.invitationActorName}` : ''}
+                        经办人代回应{a.invitationActorName ? ` · ${a.invitationActorName}` : ''}
                       </span>
                     )}
                   </div>
@@ -666,7 +666,7 @@ export default function ExpertDetailPage() {
                     <div className="mb-3 flex flex-wrap items-center gap-2">
                       {a.invitationActorType === 'STAFF' && a.expertRespondedAt && (
                         <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                          专家自答于 {new Date(a.expertRespondedAt).toLocaleString('zh-CN')}（原{a.expertStatus === 'confirmed' ? '确认参加' : '婉拒'}），后经代变更
+                          专家自答于 {new Date(a.expertRespondedAt).toLocaleString('zh-CN')}（原{a.expertStatus === 'confirmed' ? '确认参加' : '拒绝参加'}），后经代变更
                         </span>
                       )}
                       {a.invitationReason && (
@@ -691,9 +691,9 @@ export default function ExpertDetailPage() {
                               {/* 轨迹动作中文化（2026-12-04 用户裁定：轨迹处不允许出现英文；同日抽取页已改，
                                   本页漏改——NOTIFIED 每次 发邀请 都落一行，缺失即整行裸显英文）。
                                   未知动作兜底「系统操作」，与抽取页同口径 */}
-                              {({ NOTIFIED: '发出通知', RESPONDED: '专家自答', AUTO_DECLINED: '超时自动弃权', STAFF_MARKED: '工作人员代回应/变更', PROMOTED: '递补转正', SWAP_OUT: '替换换出', SWAP_IN: '替换换入' } as Record<string, string>)[t.action] ?? '系统操作'}
-                              {t.actorType === 'STAFF' ? `（${t.actorName || '工作人员'}）` : ''}
-                              {t.fromStatus && t.toStatus && t.fromStatus !== t.toStatus ? `：${t.fromStatus === 'confirmed' ? '确认参加' : t.fromStatus === 'declined' ? '无法到场' : '待回复'} → ${t.toStatus === 'confirmed' ? '确认参加' : '无法到场'}` : ''}
+                              {({ NOTIFIED: '发出通知', RESPONDED: '专家自答', AUTO_DECLINED: '超时自动弃权', STAFF_MARKED: '经办人代回应/变更', PROMOTED: '递补转正', SWAP_OUT: '替换换出', SWAP_IN: '替换换入' } as Record<string, string>)[t.action] ?? '系统操作'}
+                              {t.actorType === 'STAFF' ? `（${t.actorName || '经办人'}）` : ''}
+                              {t.fromStatus && t.toStatus && t.fromStatus !== t.toStatus ? `：${t.fromStatus === 'confirmed' ? '确认参加' : t.fromStatus === 'declined' ? '已拒绝' : '待回复'} → ${t.toStatus === 'confirmed' ? '确认参加' : '已拒绝'}` : ''}
                               {t.fromRole && t.toRole && t.fromRole !== t.toRole ? ` · ${t.fromRole}→${t.toRole}` : ''}
                             </span>
                             {t.reason && <span className="min-w-0 flex-1 text-[var(--warning)]">理由：{t.reason}</span>}
@@ -808,7 +808,7 @@ export default function ExpertDetailPage() {
         </div>
       )}
       {tab === 'portrait' && !portrait && !tabError.portrait && (
-        <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载画像数据中...</div>
+        <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载画像数据中…</div>
       )}
       {tab === 'portrait' && tabError.portrait && (
         <div className="neu-table-card py-14 text-center">
@@ -828,7 +828,7 @@ export default function ExpertDetailPage() {
         </div>
       )}
       {tab === 'risk' && !risk && !riskError && (
-        <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]">正在生成风险简报...</div>
+        <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]">正在生成风险简报…</div>
       )}
       {tab === 'risk' && riskError && (
         <div className="neu-table-card py-14 text-center">
@@ -840,7 +840,7 @@ export default function ExpertDetailPage() {
       {tab === 'evaluations' && (
         <div className="neu-table-card">
           {tabLoading ? (
-            <div className="py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载中...</div>
+            <div className="py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载中…</div>
           ) : tabError.evaluations ? (
             <div className="py-14 text-center">
               <p className="text-sm font-semibold text-[var(--danger)] mb-3">加载失败，请点击刷新</p>
@@ -907,7 +907,7 @@ export default function ExpertDetailPage() {
                 <label className="space-y-1"><span className="text-xs font-semibold text-[var(--muted-foreground)]">违规类型</span><input value={vioType} onChange={e => setVioType(e.target.value)} placeholder="如 迟到、泄密、受贿" className="workbench-input" /></label>
                 <label className="space-y-1"><span className="text-xs font-semibold text-[var(--muted-foreground)]">严重程度</span><NeuSelect value={vioSeverity} onChange={e => setVioSeverity(e.target.value as any)}><option value="warning">警告</option><option value="danger">严重</option></NeuSelect></label>
               </div>
-              <label className="space-y-1 block"><span className="text-xs font-semibold text-[var(--muted-foreground)]">详情</span><textarea value={vioDetail} onChange={e => setVioDetail(e.target.value)} placeholder="详细描述违规事项..." className="neu-input text-sm w-full" rows={2} /></label>
+              <label className="space-y-1 block"><span className="text-xs font-semibold text-[var(--muted-foreground)]">详情</span><textarea value={vioDetail} onChange={e => setVioDetail(e.target.value)} placeholder="详细描述违规事项…" className="neu-input text-sm w-full" rows={2} /></label>
               <div className="flex justify-end gap-2">
                 <button onClick={() => setShowViolationForm(false)} className="neu-btn-xs">取消</button>
                 <button onClick={submitViolation} disabled={vioSaving} className="neu-btn-xs is-danger">{vioSaving ? '...' : '确认记录'}</button>
@@ -915,7 +915,7 @@ export default function ExpertDetailPage() {
             </div>
           )}
           {tabLoading ? (
-            <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载中...</div>
+            <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载中…</div>
           ) : violations.length === 0 ? (
             <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]">暂无违规记录</div>
           ) : (
@@ -949,16 +949,16 @@ export default function ExpertDetailPage() {
           closeOnBackdrop={!inviteProxyBusy}
           closeOnEsc={!inviteProxyBusy}
           size="md"
-          title={inviteProxy.current === 'pending' ? '工作人员代回应专家邀请' : '工作人员代为变更专家邀请'}
+          title={inviteProxy.current === 'pending' ? '经办人代回应专家邀请' : '经办人代为变更专家邀请'}
           description={`${expert?.displayName ?? ''} · ${inviteProxy.projectName} · 当前${
-            inviteProxy.current === 'pending' ? '待回复' : inviteProxy.current === 'confirmed' ? '确认参加' : '已婉拒'
+            inviteProxy.current === 'pending' ? '待回复' : inviteProxy.current === 'confirmed' ? '确认参加' : '已拒绝'
           }`}
           footer={
             <>
               <button onClick={() => setInviteProxy(null)} disabled={inviteProxyBusy} className="neu-btn-soft !h-9 !text-[13px] disabled:opacity-40">取消</button>
               <button onClick={() => void submitInviteProxy()} disabled={inviteProxyBusy} className="neu-btn-primary !h-9 !text-[13px] disabled:opacity-50">
                 {inviteProxyBusy && <Loader2 size={14} className="animate-spin" />}
-                {inviteProxy.target === 'confirmed' ? '确认代为确认参加' : '确认代为婉拒'}
+                {inviteProxy.target === 'confirmed' ? '确认代为确认参加' : '确认代为拒绝'}
               </button>
             </>
           }
@@ -968,17 +968,17 @@ export default function ExpertDetailPage() {
               style={{ background: 'oklch(1 0 0 / 0.45)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
               <span className="text-[12px] font-semibold"
                 style={{ color: inviteProxy.current === 'confirmed' ? 'var(--success)' : inviteProxy.current === 'declined' ? 'var(--danger)' : 'var(--muted-foreground)' }}>
-                {inviteProxy.current === 'pending' ? '待回复' : inviteProxy.current === 'confirmed' ? '确认参加' : '已婉拒'}
+                {inviteProxy.current === 'pending' ? '待回复' : inviteProxy.current === 'confirmed' ? '确认参加' : '已拒绝'}
               </span>
               <span className="text-[var(--muted-foreground)]">→</span>
               <span className="text-[12px] font-bold" style={{ color: inviteProxy.target === 'confirmed' ? 'var(--success)' : 'var(--danger)' }}>
-                {inviteProxy.target === 'confirmed' ? '确认参加' : '婉拒'}
+                {inviteProxy.target === 'confirmed' ? '确认参加' : '拒绝参加'}
               </span>
             </div>
             {inviteProxy.current === 'confirmed' && inviteProxy.target === 'declined' && (
               <div className="rounded-[12px] px-4 py-3 text-[11px] leading-5"
                 style={{ background: 'color-mix(in oklch, var(--warning) 9%, transparent)', color: 'var(--foreground)' }}>
-                确认→婉拒将<b>站内信通知专家本人</b>（含理由与操作人）并计入邀请轨迹；若为正选将自动递补候补。
+                确认→拒绝将<b>站内信通知专家本人</b>（含理由与操作人）并计入邀请轨迹；若为正选将自动递补候补。
               </div>
             )}
             <div>
@@ -1013,7 +1013,7 @@ export default function ExpertDetailPage() {
               编辑专家资料
             </span>
           }
-          description={<span>基础信息用于评审抽取匹配与通知触达</span>}
+          description={<span>基础信息用于评标抽取匹配与通知触达</span>}
           size="lg"
           footer={
             <>

@@ -50,10 +50,9 @@ export interface RegisterParams {
   tags?: string[];
 }
 
+/** 忘记密码申请：登录账号、验证码与新密码——申请人姓名与联系方式由服务端按账号取 */
 export interface PasswordResetRequestParams {
   username: string;
-  applicantName: string;
-  applicantContact: string;
   verificationCode: string;
   newPassword: string;
 }
@@ -81,9 +80,17 @@ export const authApi = {
     return api.get<{ id: string; name: string }[]>("/supplier/tags", { silent: true });
   },
 
-  /** 发送注册短信验证码（公开，3次/分钟限流） */
-  sendRegistrationCode(phone: string, scene?: "supplier_registration" | "supplier_password_reset") {
-    return api.post<any>("/verification/send-registration-code", { phone, scene }, { silent: true });
+  /** 发送注册短信验证码（公开，3次/分钟限流）。重置验证码另走 sendPasswordResetCode */
+  sendRegistrationCode(phone: string) {
+    return api.post<any>("/verification/send-registration-code", { phone }, { silent: true });
+  },
+
+  /**
+   * 忘记密码第一步：只传登录账号——验证码由服务端发到该账号预留的手机，调用方填不了手机号
+   * （2026-12 审计第 6 处）。账号存在、能否申请、有没有预留手机，接口都回同一句，不透露账号是否存在。
+   */
+  sendPasswordResetCode(username: string) {
+    return api.post<{ ok: boolean; message: string }>("/auth/password-reset-code", { username }, { silent: true });
   },
 
   /** 注册验证码预检（不消费；输满 6 位即时反馈 ✓/✗）*/

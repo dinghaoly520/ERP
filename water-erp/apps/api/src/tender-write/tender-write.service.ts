@@ -201,12 +201,15 @@ export class TenderWriteService {
     } else if (documentType === 'INTERNAL_BIDDING') {
       typeLabel = '竞价采购文件';
     } else if (documentType === 'INVITED_BIDDING') {
-      typeLabel = '邀请招标采购文件';
+      // 邀请招标（2026-12-16，术语基线第 3.3 节）：采购人发出的项目文件叫「招标文件」——
+      // 文件名带方式名与公开招标的「招标文件」区分；旧「邀请招标采购文件」不再使用
+      typeLabel = '邀请招标文件';
     } else if (documentType === 'PUBLIC_BIDDING') {
       // 公开招标（2026-11-20）：法定名「招标文件」（tenderDocumentLabel 同口径）
       typeLabel = '招标文件';
     } else {
-      typeLabel = '谈判文件';
+      // 谈判采购（2026-12-16，术语基线第 3.3 节）：「谈判文件」→「谈判采购文件」
+      typeLabel = '谈判采购文件';
     }
 
     // 统一命名：{项目编号}-{项目名称}-{文件类型}-系统导出版-{YYYYMMDDHHmm 北京时间}.docx
@@ -307,7 +310,7 @@ export class TenderWriteService {
   assertExportScoringReady(snapshot: ScoringStandardSnapshot | null): void {
     if (!snapshot || !hasMeaningfulScoringSnapshot(snapshot)) {
       const error =
-        '综合评分法评审标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再导出';
+        '综合评分法的评分标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再导出';
       throw new BadRequestException({ error, code: 'SCORING_NOT_FILLED', message: error });
     }
     const verdict = validateScoringSnapshot(snapshot);
@@ -428,6 +431,8 @@ export class TenderWriteService {
         [
           ...buildInternalBiddingReplacementPlan(
             dto.answers as InternalBiddingAnswers,
+            // 时间／地点行未填提示按方式出词（2026-12-16）：竞价「开启」，招标「开标」
+            { tenderType: dto.documentType },
           ),
           ...tenantPlan,
           ...coverCodePlan,
@@ -624,7 +629,7 @@ export class TenderWriteService {
     // 邀请招标/直接采购改走供应商邀请，不发布采购公告——后端防线堵 API 直发
     if (category === 'procurement_document' && (tenderType === 'INVITED_BIDDING' || tenderType === 'SINGLE_SOURCE')) {
       throw new BadRequestException({
-        error: '该采购方式不发布采购公告：应通过供应商邀请（定向邀请函 + 回执）组织，供应商接受邀请后自动纳入投标项目',
+        error: '该采购方式不发布采购公告：应通过供应商邀请（定向采购邀请书 + 回执）组织，供应商接受邀请后自动纳入投标项目',
         code: 'INVITED_NO_PROCUREMENT_NOTICE',
       });
     }
@@ -650,17 +655,19 @@ export class TenderWriteService {
         );
         replacementPlan = buildInternalBiddingAnnouncementPlan(
           draft as Record<string, string>,
+          { tenderType },
         );
         typeLabel = '竞价采购公告';
       } else if (tenderType === 'COMPETITIVE_NEGOTIATION') {
         // 2026-11-12 用户裁定（流程互换）：谈判采购发布公告——模板=邀请招标公告改造
-        // （术语适配：邀请招标→竞争性谈判），占位符与替换计划完全复用
+        // （术语适配：邀请招标→谈判采购），占位符与替换计划完全复用
         templatePath = path.resolve(
           PROJECT_ROOT,
           COMPETITIVE_NEGOTIATION_ANNOUNCEMENT_TEMPLATE_FILE,
         );
         replacementPlan = buildInvitedBiddingAnnouncementPlan(
           draft as Record<string, string>,
+          { tenderType },
         );
         typeLabel = '谈判采购公告';
       } else if (tenderType === 'INQUIRY_PURCHASE') {
@@ -668,9 +675,10 @@ export class TenderWriteService {
           PROJECT_ROOT,
           INQUIRY_PURCHASE_ANNOUNCEMENT_TEMPLATE_FILE,
         );
-        // 询比采购公示字段与邀请招标公告完全一致，复用同一替换计划
+        // 询比采购公告字段与谈判/竞价采购公告完全一致，复用同一替换计划
         replacementPlan = buildInvitedBiddingAnnouncementPlan(
           draft as Record<string, string>,
+          { tenderType },
         );
         typeLabel = '询比采购公告';
       } else if (tenderType === 'PUBLIC_BIDDING') {
@@ -684,7 +692,7 @@ export class TenderWriteService {
         );
         replacementPlan = buildInvitedBiddingAnnouncementPlan(
           draft as Record<string, string>,
-          { scheduleLabelNo: '4' },
+          { scheduleLabelNo: '4', tenderType },
         );
         // 公告名称「公开招标公告」（2026-11-24 用户裁定，导出文件名同款）；docx 文书
         // 内部标题仍「招标公告」法定口吻（2026-11-20 裁定）——两面对象不同
@@ -697,6 +705,7 @@ export class TenderWriteService {
         );
         replacementPlan = buildInvitedBiddingAnnouncementPlan(
           draft as Record<string, string>,
+          { tenderType },
         );
         typeLabel = '邀请招标公告';
       }
@@ -707,6 +716,7 @@ export class TenderWriteService {
       );
       replacementPlan = buildFailedBidAnnouncementPlan(
         draft as Record<string, string>,
+        { tenderType },
       );
       typeLabel = '流标公告';
     } else if (category === 'winning_bid') {
@@ -716,16 +726,19 @@ export class TenderWriteService {
       );
       replacementPlan = buildWinningBidAnnouncementPlan(
         draft as Record<string, string>,
+        { tenderType },
       );
       typeLabel = '中标公告';
     } else if (category === 'change_notice') {
-      // 变更公告（2026-11-11 变更体系）：开标时间等信息变更的对外公告，轮次对齐 SCM0003
+      // 变更公告（2026-11-11 变更体系）：开标时间等信息变更的对外公告，轮次对齐 SCM0003；
+      // 第四节时间行按方式取词（2026-12-16，基线第 8 节）——非招标「开启时间」、直接采购「商谈时间」
       templatePath = path.resolve(
         PROJECT_ROOT,
         CHANGE_NOTICE_ANNOUNCEMENT_TEMPLATE_FILE,
       );
       replacementPlan = buildChangeNoticeAnnouncementPlan(
         draft as Record<string, string>,
+        { tenderType },
       );
       typeLabel = '变更公告';
     } else if (category === 'addendum') {
@@ -735,6 +748,7 @@ export class TenderWriteService {
       );
       replacementPlan = buildAddendumAnnouncementPlan(
         draft as Record<string, string>,
+        { tenderType },
       );
       typeLabel = '补遗公告';
     } else {
@@ -1410,7 +1424,7 @@ export class TenderWriteService {
     // Auto-increment 序号
     const seqNo = insertRow - 1; // row 2 = seq 1, row 3 = seq 2, etc.
 
-    // Build the row: 序号,时间,类别,项目,项目名称,中标公司,需求部门,控制价,中标价（元）,采购方式,备注
+    // Build the row: 序号,时间,类别,项目,项目名称,中标人,需求部门,最高限价,中标金额（元）,采购方式,备注
     const newRow: unknown[] = [
       seqNo,
       formattedDate,
@@ -1495,8 +1509,8 @@ export class TenderWriteService {
     // Preserve title row (0) and header row (1)
     const titleRow: unknown[] = ['中标通知书台账', ...Array(13).fill('')];
     const headerRow: unknown[] = [
-      '序号', '时间', '类别', '项目', '项目名称', '中标公司',
-      '需求部门', '控制价', '中标价（元）', '采购方式', '备注',
+      '序号', '时间', '类别', '项目', '项目名称', '中标人',
+      '需求部门', '最高限价', '中标金额（元）', '采购方式', '备注',
       '', '', '',
     ];
 

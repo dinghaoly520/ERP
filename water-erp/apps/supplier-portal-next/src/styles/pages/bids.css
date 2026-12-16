@@ -982,7 +982,7 @@ a.cq-att-item:active { opacity: 0.65; box-shadow: inset 1px 1px 2px oklch(0.55 0
   cursor: help;
 }
 
-/* ═══ 拟参与确认 / 取消参与弹窗（2026-11-12 履约闭环；2026-12-09 确认后 24 小时内可取消）：
+/* ═══ 拟参与确认 / 取消参与弹窗（2026-11-12 履约闭环；2026-12-11 起开标前 24 小时前可取消）：
    红色警示 + 取消窗口说明（列表/详情共用组件）═══ */
 .sp-intent-warn {
   color: var(--danger);
@@ -997,6 +997,29 @@ a.cq-att-item:active { opacity: 0.65; box-shadow: inset 1px 1px 2px oklch(0.55 0
   line-height: 1.7;
   margin: 0;
 }
+
+/* ═══ 拟参与确认·资格条件阶段（2026-12-11 资格条款流）：逐条勾选 + AI 检验标注 ═══
+   AI 结论只是提示：只有「不符合」标红——左侧警示红色轨 + 淡红底（同 .opportunity-row 的状态色轨做法），
+   理由用警示红；「待核实」只给一句次要文字色的说明；「符合」不标。三种都照常能勾。
+   条款多时随弹窗正文滚动（.gdlg-b 自带），列表里不再套一层滚动 */
+.sp-clause-wrap { display: flex; flex-direction: column; gap: 12px; }
+.sp-clause-hint { margin: 0; font-size: 13px; line-height: 1.7; color: var(--foreground); }
+.sp-clause-link { color: var(--brand); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; margin: 0 2px; }
+.sp-clause-link:hover { color: var(--brand-deep); }
+.sp-clause-link:focus-visible { outline: 3px solid color-mix(in oklab, var(--brand) 72%, white); outline-offset: 3px; border-radius: 4px; }
+.sp-clause-ai { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; line-height: 1.7; color: var(--muted-foreground); }
+.sp-clause-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sp-clause-item {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 12px 10px 10px; border-left: 3px solid transparent; border-radius: 10px;
+  background: var(--surface);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / .5), 1px 1px 3px oklch(.55 .03 258 / .06), -1px -1px 2px oklch(1 0 0 / .6);
+}
+.sp-clause-item.is-failed { border-left-color: var(--danger); background: color-mix(in oklab, var(--danger) 6%, var(--surface)); }
+.sp-clause-label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.sp-clause-text { min-width: 0; font-size: 13px; line-height: 1.7; color: var(--foreground); overflow-wrap: anywhere; }
+.sp-clause-flag { margin: 0; padding-left: 24px; font-size: 12px; font-weight: 600; line-height: 1.7; color: var(--danger); }
+.sp-clause-pending { margin: 0; padding-left: 24px; font-size: 12px; line-height: 1.7; color: var(--muted-foreground); }
 
 
 /* ═══ 2026-11-24 UI 重构：卡头眉题 + 关键信息分组 ═══ */

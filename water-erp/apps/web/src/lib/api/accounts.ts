@@ -72,7 +72,8 @@ export type SupplierAccount = {
   isActive: boolean;
   isFrozen: boolean;
   createdAt: string;
-  passwordVault: string | null; // 仅判存在，明文走 revealAccountPassword
+  /** 有没有存档密码副本——列表只给这一位，密文不出接口；明文走 revealAccountPassword（仅供应商账号） */
+  hasVault: boolean;
   supplier: {
     name: string;
     creditCode: string;

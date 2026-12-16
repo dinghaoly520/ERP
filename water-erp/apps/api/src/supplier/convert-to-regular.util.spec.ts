@@ -23,7 +23,7 @@ const fullPayload = () => ({
   industry: '土木工程建筑业',
   establishedDate: '2001-01-01',
   registeredCapital: '5000',
-  companyProfile: '主营水利工程施工。',
+  companyProfile: '主营水利工程施工，持有水利水电工程施工总承包资质，业务覆盖河道整治、灌区配套与市政供排水工程，具备大型项目施工管理经验。',
   socialInsuranceHeadcount: 36,
   tags: ['工程施工', '勘测设计'],
   contacts: [{

@@ -86,7 +86,7 @@ export function RadarChart({ axes, bidders, size = 380 }: RadarChartProps) {
                 className="text-[10px]"
                 fill="oklch(0.62 0.008 264)"
               >
-                (满分{axis.max})
+                （满分{axis.max}）
               </text>
             </g>
           );

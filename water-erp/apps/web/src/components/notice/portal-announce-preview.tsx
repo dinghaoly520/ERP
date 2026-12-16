@@ -3,41 +3,42 @@
 import { PhoneCall } from 'lucide-react';
 import { formatYuanExact } from '@/lib/format';
 import { normalizeAnnouncementContentHtml } from '@/lib/announcement-prose';
+import { ANNOUNCEMENT_TYPE_LABELS } from '@water-erp/shared';
 
 /* ── 门户公告发布效果预览（共享组件，2026-12-09 抽取自 components/projects/announcement-publish-wizard.tsx
       Step3 预览件——公告正文 AI+发布预览确认 spec §C：发布向导与新建/编辑公告页的发布预览弹窗共用）：
       复刻信息门户公告详情页（public-portal lib/announcements + announcements/[id]/page）的展示映射与
       版式——口径照抄勿自创；门户侧改字段两处同步（类名/结构/CSS 自向导逐字迁出，勿顺手改版式）。── */
 export const PORTAL_TYPE_TAG: Record<string, { tag: string; color: string }> = {
-  BID_NOTICE: { tag: '采购公告', color: '#064ea2' },
-  WIN_BID_NOTICE: { tag: '中标公告', color: '#18a56c' },
-  PRE_WIN_NOTICE: { tag: '中标公告', color: '#18a56c' },
-  FAILED_BID_NOTICE: { tag: '流标公告', color: '#e08a00' },
-  CHANGE_NOTICE: { tag: '变更公告', color: '#b45309' },
-  ADDENDUM: { tag: '补遗公告', color: '#0e7490' },
+  BID_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.BID_NOTICE, color: '#064ea2' },
+  WIN_BID_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.WIN_BID_NOTICE, color: '#18a56c' },
+  PRE_WIN_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.PRE_WIN_NOTICE, color: '#18a56c' },
+  FAILED_BID_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.FAILED_BID_NOTICE, color: '#e08a00' },
+  CHANGE_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.CHANGE_NOTICE, color: '#b45309' },
+  ADDENDUM: { tag: ANNOUNCEMENT_TYPE_LABELS.ADDENDUM, color: '#0e7490' },
   // 2026-12-09 补三类型（新建/编辑公告页发布预览所需，标签文案取两页 typeLabel，色系与现有标签协调）
-  POLICY: { tag: '政策法规', color: '#7c3aed' },
-  PLATFORM: { tag: '平台通知', color: '#0e7490' },
-  PREQUAL_NOTICE: { tag: '资格预审公告', color: '#064ea2' },
+  POLICY: { tag: ANNOUNCEMENT_TYPE_LABELS.POLICY, color: '#7c3aed' },
+  PLATFORM: { tag: ANNOUNCEMENT_TYPE_LABELS.PLATFORM, color: '#0e7490' },
+  PREQUAL_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.PREQUAL_NOTICE, color: '#064ea2' },
   // 2026-12-09 补四类型（编辑公告页发布预览所需——标签/色值照抄 :3002 TYPE_META，勿自创；
   // 缺条目时兜底会把英文类型码裸露到预览标签上）
-  WIN_NOTICE: { tag: '成交公告', color: '#18a56c' },
-  CONTRACT_NOTICE: { tag: '合同公告', color: '#064ea2' },
-  PERFORMANCE_NOTICE: { tag: '履行结果公告', color: '#4c9a7a' },
-  CLARIFY_NOTICE: { tag: '澄清与修改', color: '#e08a00' },
+  WIN_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.WIN_NOTICE, color: '#18a56c' },
+  CONTRACT_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.CONTRACT_NOTICE, color: '#064ea2' },
+  PERFORMANCE_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.PERFORMANCE_NOTICE, color: '#4c9a7a' },
+  CLARIFY_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.CLARIFY_NOTICE, color: '#e08a00' },
 };
 export type PortalMetaField = { key: string; label: string; area?: boolean; date?: boolean };
 export const PORTAL_META_FIELDS: Record<string, PortalMetaField[]> = {
   BID_NOTICE: [
-    { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '招标方式' }, { key: 'budget', label: '预算金额' },
+    { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '采购方式' }, { key: 'budget', label: '预算金额' },
     { key: 'downloadDeadline', label: '采购文件下载时间' },
-    { key: 'deadline', label: '报名/投标截止', date: true }, { key: 'openTime', label: '开标时间', date: true }, { key: 'contact', label: '联系方式' },
-    // 采购内容/范围、投标人资格要求不在顶部平铺（正文「项目概况」「报名方式及条件」已载同文，2026-11-23 用户裁定；
+    { key: 'deadline', label: '投标截止时间', date: true }, { key: 'openTime', label: '开标时间', date: true }, { key: 'contact', label: '联系方式' },
+    // 采购内容/范围、投标人资格要求不在顶部平铺（正文「项目概况」「供应商资格条件及采购文件获取」已载同文，2026-11-23 用户裁定；
     // meta 仍照常落 budget/scope/qualification 键——仅预览与各门户顶部不展示）
   ],
   WIN_BID_NOTICE: [
-    { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '成交供应商' }, { key: 'amount', label: '成交金额' },
-    { key: 'period', label: '工期/交货期' }, { key: 'quality', label: '质量标准' }, { key: 'experts', label: '评审专家' },
+    { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '中标人' }, { key: 'amount', label: '中标金额' },
+    { key: 'period', label: '工期/交货期' }, { key: 'quality', label: '质量标准' }, { key: 'experts', label: '评标专家' },
     { key: 'publicityPeriod', label: '公示期' },
     // 「异议渠道」行已删（2026-12-04）：与三门户 WIN_BID_NOTICE 关键信息表对齐——该表无此行
   ],
@@ -54,9 +55,9 @@ export const PORTAL_META_FIELDS: Record<string, PortalMetaField[]> = {
     { key: 'projectCode', label: '项目编号' }, { key: 'changeRound', label: '补遗轮次' },
     { key: 'sourceAnnouncement', label: '原采购公告' },
     // 开标时间（2026-12-08 用户裁定：补遗公告无论是否调整都必须展示开标时间——
-    // 未调整=当前生效值（向导自 PMI 预填），调整=补丁新值；递交截止同源推导）
+    // 未调整=当前生效值（向导自 PMI 预填），调整=补丁新值；投标截止时间同源推导）
     { key: 'openTime', label: '开标时间', date: true },
-    { key: 'deadline', label: '递交截止', date: true },
+    { key: 'deadline', label: '投标截止时间', date: true },
     { key: 'changeReason', label: '补遗事由', area: true },
   ],
   // 2026-12-09 补三类型关键信息字段表：键名/label/area/date 与两公告页 TYPE_META 一致
@@ -80,7 +81,7 @@ export const PORTAL_META_FIELDS: Record<string, PortalMetaField[]> = {
   // 编辑公告页 TYPE_META 一致（同 POLICY 等三类型的补齐口径）
   WIN_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '成交供应商' }, { key: 'amount', label: '成交金额' },
-    { key: 'period', label: '工期/交货期' }, { key: 'quality', label: '质量标准' }, { key: 'experts', label: '评审专家' },
+    { key: 'period', label: '工期/交货期' }, { key: 'quality', label: '质量标准' }, { key: 'experts', label: '评标专家' },
     { key: 'publicityPeriod', label: '公示期' }, { key: 'objection', label: '异议渠道', area: true },
   ],
   CONTRACT_NOTICE: [

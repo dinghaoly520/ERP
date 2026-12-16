@@ -39,6 +39,8 @@ export const INDUSTRY_GROUPS: { category: string; items: string[] }[] = [
 
 /** 企业简介字数上限（注册与资料变更共用） */
 export const COMPANY_PROFILE_MAX = 1000
+/** 企业简介字数下限（2026-12-14 全链同尺：注册/转正/补正/变更同一把尺，后端同限） */
+export const COMPANY_PROFILE_MIN = 50
 
 /** 资质/证书材料类型单一来源（B3-1，2026-09-30）：注册下拉/企业信息添加面板/临时转正
  *  弹窗三处共用。此前三套清单漂移（注册 12 / profile 13 / 转正 8 类旧表含已废弃的

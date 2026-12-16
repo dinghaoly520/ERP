@@ -40,9 +40,9 @@ describe('BidPairingService（TAB-SYNC-02 P2-4 主持端远程解绑）', () => 
     expect(registry.revoke).toHaveBeenCalledWith('jti-1');
     expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
-        projectId: 'p1', role: '评审专家', target: '杨睿',
+        projectId: 'p1', role: '评标专家', target: '杨睿',
         action: '平板解除配对',
-        result: expect.stringContaining('主持端远程解绑'),
+        result: expect.stringContaining('开评标管理端远程解绑'),
       }),
     }));
     expect(gateway.notifyPairingRevoked).toHaveBeenCalledWith('p1', 'be1');

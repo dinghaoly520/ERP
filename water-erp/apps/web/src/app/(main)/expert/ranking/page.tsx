@@ -52,7 +52,7 @@ export default function ExpertRankingPage() {
         <div className="page-hero__row">
           <div className="page-hero__left">
             <div className="page-hero__icon"><Trophy size={17} /></div>
-            <div><div className="page-hero__title">专家排名</div><div className="page-hero__sub">按评审表现对专家排名，供抽取专家时参考</div></div>
+            <div><div className="page-hero__title">专家排名</div><div className="page-hero__sub">按评标表现对专家排名，供抽取专家时参考</div></div>
           </div>
           <div className="page-hero__right">
             <button onClick={() => router.push('/expert/repository')} className="neu-btn-soft is-porcelain">

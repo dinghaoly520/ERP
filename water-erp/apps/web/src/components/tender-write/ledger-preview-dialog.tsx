@@ -23,15 +23,15 @@ const HEADERS = [
   { key: "category", label: "类别", width: "min-w-[140px]" },
   { key: "project", label: "项目", width: "min-w-[100px]" },
   { key: "projectName", label: "项目名称", width: "min-w-[340px]" },
-  { key: "winnerName", label: "中标公司", width: "min-w-[260px]" },
+  { key: "winnerName", label: "中标人", width: "min-w-[260px]" },
   { key: "department", label: "需求部门", width: "min-w-[160px]" },
-  { key: "controlPrice", label: "控制价", width: "min-w-[100px]" },
-  { key: "winnerPrice", label: "中标价（元）", width: "min-w-[120px]" },
+  { key: "controlPrice", label: "最高限价", width: "min-w-[100px]" },
+  { key: "winnerPrice", label: "中标金额（元）", width: "min-w-[120px]" },
   { key: "procurementMethod", label: "采购方式", width: "min-w-[130px]" },
   { key: "remark", label: "备注", width: "min-w-[180px]" },
 ];
 
-// Column indices: 0=序号(skip), 1=时间, 2=类别, 3=项目, 4=项目名称, 5=中标公司, 6=需求部门, 7=控制价, 8=中标价（元）, 9=采购方式, 10=备注
+// Column indices: 0=序号(skip), 1=时间, 2=类别, 3=项目, 4=项目名称, 5=中标人, 6=需求部门, 7=最高限价, 8=中标金额（元）, 9=采购方式, 10=备注
 
 export function LedgerPreviewDialog({
   isOpen,
@@ -149,7 +149,7 @@ export function LedgerPreviewDialog({
             <span className="tb-icon tb-anim-bob">
               <FileDown size={13} />
             </span>
-            {exporting ? "导出中..." : "导出台账"}
+            {exporting ? "导出中…" : "导出台账"}
           </button>
         </>
       }
@@ -157,11 +157,11 @@ export function LedgerPreviewDialog({
       {loading ? (
         <div className="flex items-center justify-center gap-3 py-20 text-sm text-[color:var(--muted-foreground)]">
           <Loader2 size={20} className="animate-spin" />
-          加载台账中...
+          加载台账中…
         </div>
       ) : rows.length === 0 ? (
         <div className="py-20 text-center text-sm text-[color:var(--muted-foreground)]">
-          台账为空，请先生成中标通知书或点击"新增行"手动添加。
+          台账为空，请先生成中标通知书或点击「新增行」手动添加。
         </div>
       ) : (
         <div className="overflow-x-auto rounded-[18px] border border-[rgba(230,236,248,0.82)]">

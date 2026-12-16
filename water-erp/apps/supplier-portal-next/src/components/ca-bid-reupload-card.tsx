@@ -15,7 +15,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FileWarning, LoaderCircle, TriangleAlert, UploadCloud } from 'lucide-react';
 import { toast } from 'sonner';
-import { serverNowMs, syncServerClock } from '@water-erp/shared';
+import { serverNowMs, syncServerClock, isLegalTenderMethod } from '@water-erp/shared';
 import { supplierApi } from '@/lib/api/supplier';
 import { useSupplierStatus } from '@/lib/supplier-status-context';
 import { judgeSubmitReadiness, reuploadBlockFor, type SubmitBlock } from '@/lib/submit-readiness';
@@ -45,8 +45,14 @@ interface CtxInfo {
   adminCert: { adminCertId: string; publicKey: string };
 }
 
-const ROLE_LABEL: Record<V3Role, string> = {
-  technical: '技术标', business: '商务标', coverLetter: '投标函', bond: '保证金凭证',
+/** 各文件的叫法与提交页、投递摘要同词（术语基线 §2）：技术部分随采购方式叫「标书文件／响应文件」，没拿到方式按「响应文件」 */
+const roleLabel = (role: V3Role, procurementMethod?: string | null): string => {
+  switch (role) {
+    case 'technical': return isLegalTenderMethod(procurementMethod) ? '标书文件' : '响应文件';
+    case 'business': return '商务文件';
+    case 'coverLetter': return '投标函';
+    case 'bond': return '保证金凭证';
+  }
 };
 
 /** 判一次的结果：可以补传（带着补传要用的信息）／要把原因说出来／没绑证书不出这个入口 */
@@ -98,8 +104,10 @@ export async function loadReuploadEntry(projectId: string): Promise<ReuploadEntr
   };
 }
 
-export function CaBidReuploadCard({ projectId, recheck = 0, onReuploaded }: {
+export function CaBidReuploadCard({ projectId, recheck = 0, procurementMethod, onReuploaded }: {
   projectId: string;
+  /** 项目采购方式：技术部分的叫法按它取词，没传按「响应文件」 */
+  procurementMethod?: string | null;
   /** 每变一次就重新判一次：大厅卡片右上角的「刷新」每点一次加一（2026-12-03 用户裁定） */
   recheck?: number;
   onReuploaded?: () => void;
@@ -248,16 +256,16 @@ export function CaBidReuploadCard({ projectId, recheck = 0, onReuploaded }: {
           <>
             <SpButton variant="soft" disabled={stage === 'running'} onClick={() => setOpen(false)}>取消</SpButton>
             <SpButton variant="primary" disabled={!canSubmit} loading={stage === 'running'} onClick={submit}>
-              {stage === 'running' ? (note || '补传中...') : '重封并补传'}
+              {stage === 'running' ? (note || '补传中…') : '重封并补传'}
             </SpButton>
           </>
         }
       >
-        <p className="text-sm font-medium text-[var(--fg-1)]">重新上传原始标书文件</p>
+        <p className="text-sm font-medium text-[var(--fg-1)]">重新上传原始投递文件</p>
         <p className="mt-1 text-xs text-[var(--fg-2)]">文件须与投递时一致，报价不变</p>
         {ctx?.roles.map((r) => (
           <div key={r.role} className="mt-3">
-            <label className="mb-1 block text-sm font-medium">{ROLE_LABEL[r.role] ?? r.role}</label>
+            <label className="mb-1 block text-sm font-medium">{roleLabel(r.role, procurementMethod)}</label>
             <input
               type="file" accept={reuploadAcceptForRole(r.role)} disabled={stage === 'running'}
               onChange={(e) => { const f = e.target.files?.[0]; if (f) setFiles((p) => ({ ...p, [r.role]: f })); e.target.value = ''; }}

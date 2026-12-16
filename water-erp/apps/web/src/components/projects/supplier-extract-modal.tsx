@@ -78,7 +78,7 @@ export function SupplierExtractModal({ isOpen, onClose, project, onAttachmentUpl
                 <li className="flex gap-2"><span className="flex-shrink-0 font-extrabold text-[var(--success)]">3.</span><strong>多维能力评分</strong>：AI 综合供应商资质匹配度、经营范围与项目契合度、历史履约评价等级（A/B/C/D）、出勤/质量/廉洁三方面评分、评分偏离度与当前负荷，计算 0-100 匹配分。</li>
                 <li className="flex gap-2"><span className="flex-shrink-0 font-extrabold text-[var(--success)]">4.</span><strong>综合排序推荐</strong>：按匹配度降序输出，≥85 强匹配 / ≥70 较匹配 / ≥55 可考虑 / ＜55 弱匹配。AI 服务不可用时自动降级为规则关键词匹配。</li>
                 <li className="flex gap-2"><span className="flex-shrink-0 font-extrabold text-[var(--success)]">5.</span><strong>手动选取模式</strong>：按供应商名称、标签或经营范围直接搜索，无需业务标签匹配，逐家加入候选名单。适用于已明确目标供应商的场景。</li>
-                <li className="flex gap-2"><span className="flex-shrink-0 font-extrabold text-[var(--success)]">6.</span><strong>逐家通知与回执</strong>：候选确认后支持站内信/短信多渠道逐家发送通知（含专属短链接回执），供应商点击链接即可确认参加或无法参加，采购端实时查看回执看板。</li>
+                <li className="flex gap-2"><span className="flex-shrink-0 font-extrabold text-[var(--success)]">6.</span><strong>逐家通知与回执</strong>：候选确认后支持站内信/短信多渠道逐家发送通知（含专属短链接回执），供应商点击链接即可确认参加或拒绝参加，采购管理工作台可实时查看回执看板。</li>
               </ol>
             </RulesPopover>
             <button type="button" onClick={onClose} className="neu-btn-soft !p-2">
@@ -97,7 +97,7 @@ export function SupplierExtractModal({ isOpen, onClose, project, onAttachmentUpl
         >
           <Suspense fallback={
             <div className="flex min-h-[300px] items-center justify-center text-sm text-[var(--muted-foreground)]">
-              加载供应商邀请配置...
+              加载供应商邀请配置…
             </div>
           }>
             <SupplierSelectionPage

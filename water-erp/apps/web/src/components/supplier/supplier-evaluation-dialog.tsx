@@ -7,13 +7,13 @@ import type { DimensionAnalysis, EvaluationAnalysisResult, SupplierEvaluationPro
 import type { Supplier, SupplierEvaluation } from '@/lib/types';
 import { StatusBadge, Modal, NeuSelect } from '@/components/workbench';
 import { Sparkles, Loader2, Brain } from 'lucide-react';
-import { LEVEL_LABEL, LEVEL_COLOR, STAGE_LABEL } from '@water-erp/shared';
+import { BID_SUBMIT_STATUS_LABEL, LEVEL_LABEL, LEVEL_COLOR, STAGE_LABEL } from '@water-erp/shared';
 import { userFacingMessage } from '@water-erp/client';
 
 const GRADES = ['A', 'B', 'C', 'D', 'E'] as const;
 
 const DIMENSIONS: { key: keyof EvalGrades; label: string; hint: string; weight: number }[] = [
-  { key: 'completenessGrade', label: '资料完整性(20%)', hint: '资质材料、投标文件的完整与规范程度', weight: 0.20 },
+  { key: 'completenessGrade', label: '资料完整性(20%)', hint: '资质材料、投递文件的完整与规范程度', weight: 0.20 },
   { key: 'responsivenessGrade', label: '响应及时性(30%)', hint: '沟通回复与问题响应速度', weight: 0.30 },
   { key: 'cooperationGrade', label: '配合协作(20%)', hint: '履约过程中的配合与协作意愿', weight: 0.20 },
   { key: 'complianceGrade', label: '合规守信(20%)', hint: '合同履约、合规与诚信情况', weight: 0.20 },
@@ -142,10 +142,10 @@ export function SupplierEvaluationDialog({
       size="lg"
       footer={
         <div className="flex items-center justify-between w-full">
-          <span className="text-xs text-[var(--muted-foreground)]">{saving ? '提交中...' : '每个维度需填写评价依据'}</span>
+          <span className="text-xs text-[var(--muted-foreground)]">{saving ? '提交中…' : '每个维度需填写评价依据'}</span>
           <div className="flex gap-3">
             <button onClick={onClose} className="neu-btn-soft">取消</button>
-            <button onClick={submit} disabled={saving} className="neu-btn-soft is-success">{saving ? '提交中...' : '提交评价'}</button>
+            <button onClick={submit} disabled={saving} className="neu-btn-soft is-success">{saving ? '提交中…' : '提交评价'}</button>
           </div>
         </div>
       }
@@ -166,7 +166,7 @@ export function SupplierEvaluationDialog({
             <option value="">不关联（通用评价）</option>
             {evalProjects.map(p => (
               <option key={p.projectId} value={p.projectId}>
-                {p.project.name}（{STAGE_LABEL[p.project.stage] ?? p.project.stage} · {p.submitStatus}
+                {p.project.name}（{STAGE_LABEL[p.project.stage] ?? p.project.stage} · {BID_SUBMIT_STATUS_LABEL[p.submitStatus] ?? p.submitStatus}
                 {p.result ? ` · 第${p.result.rank}名${p.result.disqualified ? ' · 废标' : p.result.winner ? ' · 中标' : p.result.recommended ? ' · 中标候选' : ''}` : ''}）
               </option>
             ))}

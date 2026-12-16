@@ -48,6 +48,8 @@ async function build(taskOverrides: Record<string, unknown> = {}) {
     llmUsage: null,
     failureReason: null,
     scoringCriteriaSnapshot: null,
+    // 任务行联查项目（取采购方式定阶段名的称谓）；默认给法定招标方式，上面的断言照旧是「招标文件／招标条款」
+    project: { procurementMethod: '邀请招标' },
     ...taskOverrides,
   };
   const prisma = {
@@ -249,6 +251,62 @@ describe('TenderProcessor', () => {
       await expect(processor.process(job)).rejects.toBeInstanceOf(ServiceUnavailableException);
       expect(failed(prisma).failureReason).toBe('读取招标文件未完成：服务器内部错误，请稍后重试或联系管理员');
       expect(extractor.extract).not.toHaveBeenCalled();
+    });
+
+    /* ── 2026-12-16 术语终审：阶段名按项目的采购方式取词，非招标项目不出现「招标文件」「招标条款」 ── */
+    it('任务行联查项目的采购方式', async () => {
+      const { processor, job, prisma } = await build();
+      await processor.process(job);
+      expect(prisma.aiBidAnalysisTask.findUnique).toHaveBeenCalledWith({
+        where: { id: 'task-1' },
+        include: { project: { select: { procurementMethod: true } } },
+      });
+    });
+
+    it('非招标项目（谈判采购）：读取阶段说「采购文件」', async () => {
+      const { processor, job, prisma, extractor, fetcher } = await build({ project: { procurementMethod: '谈判采购' }, tenderText: null, tenderPages: null });
+      fetcher.fetchTenderPlaintext.mockResolvedValue({ buffer: Buffer.from('pdf'), fileName: 'tender.pdf' });
+      (processFile as jest.Mock).mockRejectedValueOnce(new ServiceUnavailableException('OCR request failed: 500'));
+      await expect(processor.process(job)).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(failed(prisma).failureReason).toBe('读取采购文件未完成：服务器内部错误，请稍后重试或联系管理员');
+      expect(extractor.extract).not.toHaveBeenCalled();
+    });
+
+    it('非招标项目（谈判采购）：提取阶段说「采购条款」', async () => {
+      const { processor, job, prisma, extractor } = await build({ project: { procurementMethod: '谈判采购' } });
+      extractor.extractChunked.mockRejectedValueOnce(new LlmHttpError(429, 'x'));
+      await expect(processor.process(job)).rejects.toBeInstanceOf(LlmHttpError);
+      expect(failed(prisma).failureReason).toBe('提取采购条款未完成：AI 分析服务繁忙，请稍后重试');
+    });
+
+    it('项目在而采购方式为空 → 按共享包默认说「采购文件」', async () => {
+      const { processor, job, prisma, extractor } = await build({ project: { procurementMethod: null } });
+      extractor.extractChunked.mockRejectedValueOnce(new LlmHttpError(429, 'x'));
+      await expect(processor.process(job)).rejects.toBeInstanceOf(LlmHttpError);
+      expect(failed(prisma).failureReason).toBe('提取采购条款未完成：AI 分析服务繁忙，请稍后重试');
+    });
+
+    it('任务行上拿不到项目（联查为空）：读取阶段不带称谓', async () => {
+      const { processor, job, prisma, extractor, fetcher } = await build({ project: null, tenderText: null, tenderPages: null });
+      fetcher.fetchTenderPlaintext.mockResolvedValue({ buffer: Buffer.from('pdf'), fileName: 'tender.pdf' });
+      (processFile as jest.Mock).mockRejectedValueOnce(new ServiceUnavailableException('OCR request failed: 500'));
+      await expect(processor.process(job)).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(failed(prisma).failureReason).toBe('读取项目文件未完成：服务器内部错误，请稍后重试或联系管理员');
+      expect(extractor.extract).not.toHaveBeenCalled();
+    });
+
+    it('任务行上拿不到项目（联查为空）：提取阶段不带称谓', async () => {
+      const { processor, job, prisma, extractor } = await build({ project: null });
+      extractor.extractChunked.mockRejectedValueOnce(new LlmHttpError(429, 'x'));
+      await expect(processor.process(job)).rejects.toBeInstanceOf(LlmHttpError);
+      expect(failed(prisma).failureReason).toBe('提取文件条款未完成：AI 分析服务繁忙，请稍后重试');
+    });
+
+    it('任务行本身读不到：还没拿到项目就出错，阶段名不带称谓、英文报错换成兜底', async () => {
+      const { processor, job, prisma } = await build();
+      prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(null);
+      await expect(processor.process(job)).rejects.toThrow('Task task-1 not found');
+      expect(failed(prisma).failureReason).toBe(`读取项目文件未完成：${FALLBACK}`);
     });
 
     it('提取抛错（模型繁忙）→ FAILED、原因带阶段，已花的用量一并落库', async () => {

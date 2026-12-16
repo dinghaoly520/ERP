@@ -108,7 +108,7 @@ function ensureOverlay() {
   const progress = el(
     "div",
     "flex:1;min-width:0;color:oklch(0.28 0.03 258);font-size:15px;font-weight:600;line-height:1.5;letter-spacing:.01em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere",
-    "正在加密投标文件（国密 SM4 双层密封）…",
+    "正在加密投递文件（国密 SM4 双层密封）…",
   );
   headerRow.appendChild(progress);
   card.appendChild(headerRow);

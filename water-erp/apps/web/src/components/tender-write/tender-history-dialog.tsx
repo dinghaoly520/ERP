@@ -138,7 +138,7 @@ export function TenderHistoryDialog({
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-8 text-sm text-[color:var(--muted-foreground)]">
               <Loader2 size={16} className="animate-spin" />
-              正在加载历史记录...
+              正在加载历史记录…
             </div>
           ) : errorMessage ? (
             <div className="my-4 rounded-[12px] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-4 py-4 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--danger)_20%,transparent)]">

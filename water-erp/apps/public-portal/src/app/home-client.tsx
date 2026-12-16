@@ -55,7 +55,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
     { key: 'win', label: '中标公告', color: '#18a56c', types: ['WIN_BID_NOTICE', 'PRE_WIN_NOTICE'] },
     { key: 'ADDENDUM', label: '补遗公告', color: '#e08a00', types: ['ADDENDUM'] },
     { key: 'CHANGE_NOTICE', label: '变更公告', color: '#e08a00', types: ['CHANGE_NOTICE'] },
-    { key: 'PREQUAL_NOTICE', label: '资格预审', color: '#0b63ce', types: ['PREQUAL_NOTICE'] },
+    { key: 'PREQUAL_NOTICE', label: '资格预审公告', color: '#0b63ce', types: ['PREQUAL_NOTICE'] },
     { key: 'POLICY', label: '政策法规', color: '#d43030', types: ['POLICY'] },
     { key: 'PLATFORM', label: '平台通知', color: '#f5a623', types: ['PLATFORM'] },
   ], []);
@@ -192,8 +192,8 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
   const features = [
     { icon: 'cart', title: '电子商城', desc: '办公集采、员工内购、大宗商品', href: 'https://j.youzan.com/-khlqe?shopAutoEnter=1&kdt_id=157422811' },
     { icon: 'share', title: '供应商门户', desc: '供应商注册、投标、反馈', href: mounted ? SUPPLIER_URL : undefined },
-    { icon: 'users', title: '采购管理端', desc: '信息发布、供应商管理、专家管理', href: mounted ? WEB_URL : undefined },
-    { icon: 'safe', title: '在线开评标系统', desc: '在线开标、专家评审、监督归档', href: mounted ? portalURL('expert', '/login?forceLogin=1') : undefined },
+    { icon: 'users', title: '采购管理工作台', desc: '信息发布、供应商管理、专家管理', href: mounted ? WEB_URL : undefined },
+    { icon: 'safe', title: '在线开评标系统', desc: '在线开标、专家评标、监督归档', href: mounted ? portalURL('expert', '/login?forceLogin=1') : undefined },
   ];
 
 

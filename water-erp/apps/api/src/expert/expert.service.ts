@@ -38,7 +38,7 @@ import { SignatureService } from '../common/crypto/signature.service';
 import { ERR_PUBLIC_KEY_INVALID } from '../common/error-codes';
 import { lockAndReassertStage } from '../bid/bid-state';
 import { formatAmountWithUnit, resolveOpeningAmountUnitMap } from '../bid/opening-amount-unit.util';
-import { parseAmountToWan } from '@water-erp/shared';
+import { parseAmountToWan, bidDocumentLabel, tenderDocumentLabel } from '@water-erp/shared';
 import { closeSignLoopIfDone } from '../bid/sign-loop.util';
 import { isNoneEvaluation } from '../bid/none-evaluation.util';
 import { buildClarificationNotice } from '../bid/clarification-notify.util';
@@ -340,7 +340,7 @@ export class ExpertService {
         },
       },
     });
-    if (!record) throw new NotFoundException({ error: '未找到该项目的评审邀请', code: 'INVITATION_NOT_FOUND' });
+    if (!record) throw new NotFoundException({ error: '未找到该项目的评标邀请', code: 'INVITATION_NOT_FOUND' });
     return {
       projectId: record.projectId,
       projectName: record.project.name,
@@ -364,7 +364,7 @@ export class ExpertService {
         user: { include: { expertProfile: true } },
       },
     });
-    if (!expertRecord) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expertRecord) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
 
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
@@ -585,7 +585,7 @@ export class ExpertService {
       where: { userId, projectId },
       select: { id: true, expertName: true, roomAttempts: true, roomLockedUntil: true },
     });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
 
     if (expert.roomLockedUntil && expert.roomLockedUntil > new Date()) {
       throw new ConflictException({
@@ -616,7 +616,7 @@ export class ExpertService {
     });
     await this.prisma.bidSupervisionLog.create({
       data: {
-        projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+        projectId, time: new Date(), role: '评标专家', target: expert.expertName,
         action: '评标室口令校验失败',
         result: `第 ${attempts} 次错误${locked ? `，已锁定 ${ROOM_CODE_LOCK_MINUTES} 分钟` : ''}（项目 ${project.projectCode}）`,
         riskFlag: '高风险',
@@ -649,7 +649,7 @@ export class ExpertService {
   // 历史流不破坏；候补 pending 同理）。WS 房间门控（bid.gateway）同口径既有先例。
   private assertInvitationActive(expert: { invitationStatus?: string | null }, action = '参与评标'): void {
     if (expert.invitationStatus === 'declined') {
-      throw new ForbiddenException({ error: `您已婉拒该项目的评审邀请，不可${action}`, code: 'EXPERT_DECLINED' });
+      throw new ForbiddenException({ error: `您已拒绝该项目的评标邀请，不可${action}`, code: 'EXPERT_DECLINED' });
     }
   }
 
@@ -671,7 +671,7 @@ export class ExpertService {
     const expert = await this.prisma.bidExpert.findFirst({
       where: { userId, projectId },
     });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
     this.assertRegularExpert(expert, '签到');
     this.assertInvitationActive(expert, '签到');
     // 闸2（2026-09-20 spec §3）：跨项目评标窗口冲突——签到即开窗，同时段双活跃在此硬拦。
@@ -682,7 +682,7 @@ export class ExpertService {
     const rejectWindowConflict = async (wins: Awaited<ReturnType<typeof findOpenEvaluationWindows>>): Promise<never> => {
       await this.prisma.bidSupervisionLog.create({
         data: {
-          projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+          projectId, time: new Date(), role: '评标专家', target: expert.expertName,
           action: '跨项目评标窗口冲突拦截',
           result: `签到被拒——其在【${wins.map(w => w.project.name).join('、')}】评标未结束（未确认报告）`,
           riskFlag: '关注',
@@ -695,7 +695,7 @@ export class ExpertService {
         link: '/bid',
       }).catch(() => {});
       throw new ConflictException({
-        error: `您在项目【${wins.map(w => w.project.name).join('、')}】的评标尚未结束（未确认评审报告），不可同时参与本项目评标`,
+        error: `您在项目【${wins.map(w => w.project.name).join('、')}】的评标尚未结束（未确认评标报告），不可同时参与本项目评标`,
         code: 'EXPERT_WINDOW_CONFLICT',
       });
     };
@@ -747,7 +747,7 @@ export class ExpertService {
       }
       // 预检后夹缝婉拒（admin 代婉拒并发）：锁内重读兜底，拒绝写入签到（婉拒专家不得开评标窗口）
       if (fresh.invitationStatus === 'declined') {
-        throw new ForbiddenException({ error: '您已婉拒该项目的评审邀请，不可签到', code: 'EXPERT_DECLINED' });
+        throw new ForbiddenException({ error: '您已拒绝该项目的评标邀请，不可签到', code: 'EXPERT_DECLINED' });
       }
       txWindows = await findOpenEvaluationWindows(tx, userId, projectId);
       if (txWindows.length > 0) return null;
@@ -770,7 +770,7 @@ export class ExpertService {
       signInResult = `签到成功 [integrity: ${stamp.ts}|${stamp.sig.substring(0, 8)}]`;
     } catch { /* 签名失败不阻塞签到 */ }
     await this.prisma.bidSupervisionLog.create({
-      data: { projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+      data: { projectId, time: new Date(), role: '评标专家', target: expert.expertName,
         action: '身份签到', result: signInResult, riskFlag: '无' },
     }).catch(() => {});
     this.gateway?.notifyExpertPresence(expert.projectId, {
@@ -790,7 +790,7 @@ export class ExpertService {
     const expert = await this.prisma.bidExpert.findFirst({
       where: { userId, projectId },
     });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
 
     // 回避只认专家手动申报——系统不自动检测/合并冲突（原 /D4「自动检测合并且
     // 不可清除」设计废止）。依据：招标投标法第37条回避系专家主动申报义务，系统不得代为申报；
@@ -822,7 +822,7 @@ export class ExpertService {
       ? [...rosterIdName.values()].join('、')
       : '无';
     await this.prisma.bidSupervisionLog.create({
-      data: { projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+      data: { projectId, time: new Date(), role: '评标专家', target: expert.expertName,
         action: '确认利益回避', result: `回避供应商：${conflictNames}`, riskFlag: resolvedConflicts.length > 0 ? '中' : '无' },
     }).catch(() => {});
     // N5（2026-11-20b 复核轮）/F4（递延收口）：回避后该供应商的有效评审人数复核——低于本项目
@@ -851,7 +851,7 @@ export class ExpertService {
             await this.prisma.bidSupervisionLog.create({
               data: { projectId, time: new Date(), role: '系统', target: rosterIdName.get(sid) ?? sid,
                 action: '有效评审人数提示',
-                result: `专家 ${expert.expertName} 回避后，该供应商有效评审专家降为 ${activePanel} 人（低于本项目评标委员会 ${minSize} 人以上单数口径${minSize === MIN_COMMITTEE_WATER ? '（水利工程）' : ''}），请主持端评估委员会组成`,
+                result: `专家 ${expert.expertName} 回避后，该供应商有效评标专家降为 ${activePanel} 人（低于本项目评标委员会 ${minSize} 人以上单数口径${minSize === MIN_COMMITTEE_WATER ? '（水利工程）' : ''}），请开评标管理端评估委员会组成`,
                 riskFlag: '高' },
             }).catch(() => {});
           }
@@ -883,7 +883,7 @@ export class ExpertService {
     const expert = await this.prisma.bidExpert.findFirst({
       where: { userId, projectId },
     });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
 
     // 幂等：重复确认只刷新时间戳，不报错（与签到/回避一致）
     const updated = await this.prisma.bidExpert.update({
@@ -892,7 +892,7 @@ export class ExpertService {
     });
     // AI 辅助评标声明监督日志
     await this.prisma.bidSupervisionLog.create({
-      data: { projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+      data: { projectId, time: new Date(), role: '评标专家', target: expert.expertName,
         action: '确认AI辅助评标声明', result: '已确认', riskFlag: '无' },
     }).catch(() => {});
     return updated;
@@ -906,7 +906,7 @@ export class ExpertService {
       throw new ForbiddenException({ error: '评标尚未启动，请等待主持人启动评标后进行身份核验', code: 'EVALUATION_NOT_STARTED' });
     }
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId } });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
 
     const data: Record<string, unknown> = {};
     if (dto.confidentialityAgreed !== undefined) {
@@ -924,7 +924,7 @@ export class ExpertService {
     if (dto.disciplineAgreed) agreedItems.push('评标纪律');
     if (agreedItems.length > 0) {
       await this.prisma.bidSupervisionLog.create({
-        data: { projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+        data: { projectId, time: new Date(), role: '评标专家', target: expert.expertName,
           action: '签署协议', result: `已签署：${agreedItems.join('、')}`, riskFlag: '无' },
       }).catch(() => {});
     }
@@ -944,13 +944,14 @@ export class ExpertService {
     const expert = await this.prisma.bidExpert.findFirst({
       where: { userId, projectId },
     });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
-    this.assertRegularExpert(expert, '获取投标文件');
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
+    const bidDocLabel = bidDocumentLabel(project.procurementMethod);
+    this.assertRegularExpert(expert, `获取${bidDocLabel}`);
     if (!expert.signedIn || !expert.avoidanceConfirmed || !expert.aiConsentConfirmed || !expert.confidentialityAgreed || !expert.disciplineAgreed) {
       // 审计：专家核验未完成即尝试访问（人话缺失清单替代 signedIn=true 调试串）
       this.prisma.bidSupervisionLog.create({
-        data: { projectId, time: new Date(), role: '评审专家', target: expert.expertName,
-          action: '尝试查看投标文件（被拒：核验未完成）', result: `核验未完成：${verificationMissingList(expert)}`, riskFlag: '无' },
+        data: { projectId, time: new Date(), role: '评标专家', target: expert.expertName,
+          action: `尝试查看${bidDocLabel}（被拒：核验未完成）`, result: `核验未完成：${verificationMissingList(expert)}`, riskFlag: '无' },
       }).catch(() => {});
       throw new ForbiddenException({ error: '请先完成身份核验、回避确认、AI 辅助评标声明、保密承诺与评标纪律确认', code: 'VERIFICATION_REQUIRED' });
     }
@@ -960,8 +961,8 @@ export class ExpertService {
     if (conflictedIds.includes(supplierId)) {
       // 审计：回避冲突访问
       this.prisma.bidSupervisionLog.create({
-        data: { projectId, time: new Date(), role: '评审专家', target: expert.expertName,
-          action: '尝试查看投标文件（被拒：回避冲突）', result: `supplierId=${supplierId}`, riskFlag: '中风险' },
+        data: { projectId, time: new Date(), role: '评标专家', target: expert.expertName,
+          action: `尝试查看${bidDocLabel}（被拒：回避冲突）`, result: `supplierId=${supplierId}`, riskFlag: '中风险' },
       }).catch(() => {});
       throw new ForbiddenException({ error: '该供应商在您的回避名单中', code: 'CONFLICTED_SUPPLIER' });
     }
@@ -1039,17 +1040,17 @@ export class ExpertService {
 
   /** 门控：评标已启动（assertEvaluationStage，2026-10-21 收紧——招标原文/谈判文件亦关，推翻决策 9 前半）
    *  + 调用者是该项目已签到 + 回避确认的专家。覆盖招标文件元信息/下载、谈判文件下载、投标文件解密下载。 */
-  private async assertExpertActiveForProject(userId: string, projectId: string) {
+  private async assertExpertActiveForProject(userId: string, projectId: string, actionLabel = '查阅文件') {
     const project = await this.prisma.bidProject.findUnique({ where: { id: projectId } });
     if (!project) throw new ForbiddenException({ error: '项目不在可获取文件阶段', code: 'PROJECT_NOT_ACTIVE' });
     assertEvaluationStage(project.stage);
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId } });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
-    this.assertRegularExpert(expert, '下载投标文件');
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
+    this.assertRegularExpert(expert, actionLabel);
     if (!expert.signedIn || !expert.avoidanceConfirmed || !expert.aiConsentConfirmed || !expert.confidentialityAgreed || !expert.disciplineAgreed) {
       throw new ForbiddenException({ error: '请先完成身份核验、回避确认、AI 辅助评标声明、保密承诺与评标纪律确认', code: 'VERIFICATION_REQUIRED' });
     }
-    return expert;
+    return { expert, project };
   }
 
   /** 招标文件元信息（供前端「招标文件」卡片展示），无则 null。谈判项目回退 Redis 配置轨。 */
@@ -1162,10 +1163,11 @@ export class ExpertService {
 
   /** 解密下载招标文件明文 PDF，并写一条访问审计日志（不递增 downloadCount）。 */
   async downloadTenderDocument(userId: string, projectId: string): Promise<{ buffer: Buffer; fileName: string; mimeType: string }> {
-    const expert = await this.assertExpertActiveForProject(userId, projectId);
-    const project = await this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { projectCode: true } });
+    const { expert, project: activeProject } = await this.assertExpertActiveForProject(userId, projectId);
+    const project = await this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { projectCode: true, procurementMethod: true } });
+    const tenderDoc = tenderDocumentLabel(project?.procurementMethod ?? activeProject.procurementMethod);
     const doc = await this.findTenderDoc(projectId, project?.projectCode ?? '');
-    if (!doc?.fileAsset) throw new NotFoundException({ error: '招标文件不存在', code: 'NOT_FOUND' });
+    if (!doc?.fileAsset) throw new NotFoundException({ error: `${tenderDoc}不存在`, code: 'NOT_FOUND' });
 
     // 与 BidDocumentService.downloadForSupplier 同款：全量 buffer 解密，兼容未被包裹的旧 key
     const objStream = await minioClient.getObject(MINIO_BUCKET, doc.fileAsset.key);
@@ -1179,9 +1181,9 @@ export class ExpertService {
       data: {
         projectId,
         time: new Date(),
-        role: '评审专家',
+        role: '评标专家',
         target: expert.expertName,
-        action: '访问招标文件',
+        action: `访问${tenderDoc}`,
         result: doc.fileAsset.originalName,
         riskFlag: '无',
       },
@@ -1201,7 +1203,7 @@ export class ExpertService {
     fileId: string,
   ): Promise<{ buffer: Buffer; fileName: string; mimeType: string }> {
     await this.assertRoomUnlocked(projectId, userId);
-    const expert = await this.assertExpertActiveForProject(userId, projectId);
+    const { expert } = await this.assertExpertActiveForProject(userId, projectId);
 
     const raw = await this.redis?.get(`negotiation-config:${projectId}`).catch(() => null);
     const cfg = raw ? (JSON.parse(raw) as { refFileKeys?: string[]; attachFileIds?: string[] }) : null;
@@ -1266,7 +1268,7 @@ export class ExpertService {
       data: {
         projectId,
         time: new Date(),
-        role: '评审专家',
+        role: '评标专家',
         target: expert.expertName,
         action: '访问谈判采购文件',
         result: fileName,
@@ -1330,7 +1332,8 @@ export class ExpertService {
     fileId: string,
   ) {
     await this.assertRoomUnlocked(projectId, userId); // 评标室口令闸（2026-09-20 spec §4）：roomCode 启用且未验 → 403 ROOM_CODE_REQUIRED
-    const expert = await this.assertExpertActiveForProject(userId, projectId); // 含启动闸（2026-10-21 收紧口径）
+    const { expert, project } = await this.assertExpertActiveForProject(userId, projectId); // 含启动闸（2026-10-21 收紧口径）
+    const bidDocLabel = bidDocumentLabel(project.procurementMethod);
 
     // 回避名单检查：与 getAssistData/resolveReviewContext 一致
     const conflictedIds = parseConflictedIds(expert.conflictedSupplierIds);
@@ -1350,7 +1353,7 @@ export class ExpertService {
     const submission = await this.prisma.supplierBidSubmission.findUnique({
       where: { supplierId_projectId: { supplierId: supplier.supplierId, projectId } },
     });
-    if (!submission) throw new NotFoundException({ error: '投标文件不存在', code: 'NOT_FOUND' });
+    if (!submission) throw new NotFoundException({ error: `${bidDocLabel}不存在`, code: 'NOT_FOUND' });
 
     // fileId → which 映射（防越权：fileId 必须是三选一且归属本 supplier）
     let which: BidderFileType | null = null;
@@ -1523,8 +1526,8 @@ export class ExpertService {
     if (!project) throw new ForbiddenException({ error: '项目不在可操作阶段', code: 'PROJECT_NOT_ACTIVE' });
     assertEvaluationStage(project.stage); // 启动闸（2026-10-21）：条款标注属评标工作流
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId } });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
-    this.assertRegularExpert(expert, '下载投标文件');
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
+    this.assertRegularExpert(expert, '标注条款');
     // 回避名单检查先于签到/回避确认检查：回避名单本身即最终阻断信号，避免泄露后续状态细节
     const conflictedIds = parseConflictedIds(expert.conflictedSupplierIds);
     if (conflictedIds.includes(supplierId)) {
@@ -1551,7 +1554,7 @@ export class ExpertService {
     // 报告确认锁（2026-10-19）：条款标注=个人评审工件（条款对比视图/留痕链证据），
     // 与评分/核对同口径——报告确认后不得再写，否则「已确认报告」不再覆盖当前标注集。
     if (expert.reportConfirmed) {
-      throw new BadRequestException({ error: '评审报告已确认，评分已锁定', code: 'SCORE_LOCKED' });
+      throw new BadRequestException({ error: '评标报告已确认，评分已锁定', code: 'SCORE_LOCKED' });
     }
     return this.prisma.bidRequirementReview.upsert({
       where: {
@@ -1588,7 +1591,7 @@ export class ExpertService {
     const expert = await this.prisma.bidExpert.findFirst({
       where: { userId, projectId },
     });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
     this.assertRegularExpert(expert, '查看 AI 辅助数据');
 
     // 身份核验/回避/AI声明门控——未完成前置步骤不可读 AI 分析（服务端强制，前端门控不可绕过）
@@ -1724,7 +1727,7 @@ export class ExpertService {
     const expert = await this.prisma.bidExpert.findFirst({
       where: { userId, projectId },
     });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
     this.assertRegularExpert(expert, '查看 AI 对比分析');
 
     // 身份核验/回避/AI声明门控——未完成前置步骤不可读竞争态势（含 projectFraudSummary）
@@ -1818,7 +1821,7 @@ export class ExpertService {
     if (!project) throw new ForbiddenException({ error: '项目不存在', code: 'NOT_FOUND' });
     assertEvaluationStage(project.stage); // 启动闸（2026-10-21）：多轮报价历史属评标资料（轮次本就建于评标期，此闸补齐阶段缺口）
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId } });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
     // P2-3：核验门+回避过滤——对照 getAssistCompare/getDecryptedDocuments 口径补齐
     //（原仅口令闸+启动闸+本人专家，回避供应商的各轮报价对回避专家全量可见）
     if (!expert.signedIn || !expert.avoidanceConfirmed || !expert.aiConsentConfirmed || !expert.confidentialityAgreed || !expert.disciplineAgreed) {
@@ -1864,7 +1867,7 @@ export class ExpertService {
     if (!project || project.stage !== 'EVALUATING' || !project.evaluationDeadline) return;
     if (new Date(project.evaluationDeadline).getTime() < Date.now()) {
       throw new ConflictException({
-        error: '评标已超时，请联系采购管理端审批延期',
+        error: '评标已超时，请联系主持人延长评标时限',
         code: 'EVALUATION_OVERDUE',
         deadline: project.evaluationDeadline,
       });
@@ -1877,11 +1880,11 @@ export class ExpertService {
     const expert = await this.prisma.bidExpert.findFirst({
       where: { userId, projectId },
     });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
     this.assertRegularExpert(expert, '提交评分');
     this.assertInvitationActive(expert, '提交评分');
     if (expert.reportConfirmed) {
-      throw new BadRequestException({ error: '评审报告已确认，评分已锁定', code: 'SCORE_LOCKED' });
+      throw new BadRequestException({ error: '评标报告已确认，评分已锁定', code: 'SCORE_LOCKED' });
     }
     if (!expert.signedIn || !expert.avoidanceConfirmed || !expert.aiConsentConfirmed || !expert.confidentialityAgreed || !expert.disciplineAgreed) {
       throw new ForbiddenException({ error: '请先完成身份核验、回避确认、AI 辅助评标声明、保密承诺与评标纪律确认', code: 'VERIFICATION_REQUIRED' });
@@ -2096,7 +2099,7 @@ export class ExpertService {
         select: { reportConfirmed: true },
       });
       if (lockedExpert?.reportConfirmed) {
-        throw new BadRequestException({ error: '评审报告已确认，评分已锁定', code: 'SCORE_LOCKED' });
+        throw new BadRequestException({ error: '评标报告已确认，评分已锁定', code: 'SCORE_LOCKED' });
       }
 
       // Batch upsert — unique composite index guarantees idempotency
@@ -2210,7 +2213,7 @@ export class ExpertService {
         data: {
           projectId,
           time: new Date(),
-          role: '评审专家',
+          role: '评标专家',
           target: expert.expertName,
           action: `提交评分（供应商：${bidSuppliers.map(s => s.supplierName).join('、')}）`,
           result: scoreResult,
@@ -2429,7 +2432,7 @@ export class ExpertService {
     const expert = await this.prisma.bidExpert.findFirst({
       where: { userId, projectId },
     });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
     if (!expert.signedIn || !expert.avoidanceConfirmed || !expert.aiConsentConfirmed || !expert.confidentialityAgreed || !expert.disciplineAgreed) {
       throw new ForbiddenException({ error: '请先完成身份核验、回避确认、AI 辅助评标声明、保密承诺与评标纪律确认', code: 'VERIFICATION_REQUIRED' });
     }
@@ -2536,9 +2539,9 @@ export class ExpertService {
     }
 
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId } });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
     this.assertRegularExpert(expert, '核对评分');
-    if (expert.reportConfirmed) throw new BadRequestException({ error: '评审报告已确认，评分已锁定', code: 'SCORE_LOCKED' });
+    if (expert.reportConfirmed) throw new BadRequestException({ error: '评标报告已确认，评分已锁定', code: 'SCORE_LOCKED' });
     // 身份核验/回避/AI声明门控
     if (!expert.signedIn || !expert.avoidanceConfirmed || !expert.aiConsentConfirmed || !expert.confidentialityAgreed || !expert.disciplineAgreed) {
       throw new ForbiddenException({ error: '请先完成身份核验、回避确认、AI 辅助评标声明、保密承诺与评标纪律确认', code: 'VERIFICATION_REQUIRED' });
@@ -2605,7 +2608,7 @@ export class ExpertService {
       data: {
         projectId,
         time: new Date(),
-        role: '评审专家',
+        role: '评标专家',
         target: expert.expertName,
         action: '核对评分完成（供应商）',
         result: noneEvaluation ? '已核对（直接采购·定性审查确认）' : '已核对',
@@ -2628,7 +2631,7 @@ export class ExpertService {
       // submitScores 四路均按 conflictedSupplierIds 拦截，唯澄清漏网——材料隔离一致性）
       select: { id: true, conflictedSupplierIds: true },
     });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
 
     // 回避名单存 BidSupplier 行 id（前端勾选 sup.id 提交），澄清 FK 是 Supplier.id——先换算
     const conflictedRowIds = parseConflictedIds(expert.conflictedSupplierIds);
@@ -2666,7 +2669,7 @@ export class ExpertService {
     const expert = await this.prisma.bidExpert.findFirst({
       where: { userId, projectId },
     });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
 
     // 校验供应商属于本项目（防注入任意 supplierId 污染 QA 线程）。
     // F3：契约统一为行 id 入参；落库须转换为行上的 Supplier.id
@@ -2759,7 +2762,7 @@ export class ExpertService {
     const expert = await this.prisma.bidExpert.findFirst({
       where: { userId, projectId },
     });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
     if (!expert.signedIn || !expert.avoidanceConfirmed || !expert.aiConsentConfirmed || !expert.confidentialityAgreed || !expert.disciplineAgreed) {
       throw new ForbiddenException({ error: '请先完成身份核验、回避确认、AI 辅助评标声明、保密承诺与评标纪律确认', code: 'VERIFICATION_REQUIRED' });
     }
@@ -2940,16 +2943,16 @@ export class ExpertService {
     const expert = await this.prisma.bidExpert.findFirst({
       where: { userId, projectId },
     });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
-    this.assertRegularExpert(expert, '确认评审报告');
-    this.assertInvitationActive(expert, '确认评审报告');
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
+    this.assertRegularExpert(expert, '确认评标报告');
+    this.assertInvitationActive(expert, '确认评标报告');
     if (!expert.signedIn || !expert.avoidanceConfirmed || !expert.aiConsentConfirmed || !expert.confidentialityAgreed || !expert.disciplineAgreed) {
       throw new ForbiddenException({ error: '请先完成身份核验、回避确认、AI 辅助评标声明、保密承诺与评标纪律确认', code: 'VERIFICATION_REQUIRED' });
     }
     // 报告确认幂等闸（2026-10-19）：重复确认此前会重盖 reportConfirmedAt + 重复监督日志
     // （证据噪音）；「已完成评审」窗口=只读，二次调用直接拒绝。
     if (expert.reportConfirmed) {
-      throw new ConflictException({ error: '评审报告已确认，无需重复确认', code: 'REPORT_ALREADY_CONFIRMED' });
+      throw new ConflictException({ error: '评标报告已确认，无需重复确认', code: 'REPORT_ALREADY_CONFIRMED' });
     }
     // P1-5/P1-6（中断审查）：存量 progress 偏低不再一票否决——回避申报/废标翻转后分母已收缩
     // 但重算触发点竞态时会陈旧；事务内按可评集合活体重算自愈，活体仍 <100 才是真实未评完
@@ -3010,9 +3013,9 @@ export class ExpertService {
         data: {
           projectId,
           time: new Date(),
-          role: '评审专家',
+          role: '评标专家',
           target: expert.expertName,
-          action: '确认评审报告',
+          action: '确认评标报告',
           result: reportResult,
           riskFlag: '无',
         },
@@ -3043,7 +3046,7 @@ export class ExpertService {
     await this.assertRoomUnlocked(projectId, userId); // 评标室口令闸（2026-09-20 spec §4）：roomCode 启用且未验 → 403 ROOM_CODE_REQUIRED
     await assertEvaluationStarted(this.prisma, projectId); // 启动闸（2026-10-21）：启动前不得预写评分草稿
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId } });
-    if (!expert) throw new ForbiddenException({ error: '不是项目评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '不是项目评标专家', code: 'NOT_PROJECT_EXPERT' });
     // 报告确认后评分锁定，但「丢弃草稿」的空清载荷（scores 缺失或空对象）
     // 必须放行——否则确认前遗留的草稿永远无法清除（前端丢弃/自动清空均走本端点）。
     const scoresObj = (draft as any)?.scores;
@@ -3051,7 +3054,7 @@ export class ExpertService {
       !scoresObj ||
       (typeof scoresObj === 'object' && !Array.isArray(scoresObj) && Object.keys(scoresObj).length === 0);
     if (expert.reportConfirmed && !isEmptyClear) {
-      throw new BadRequestException({ error: '评审报告已确认，评分已锁定', code: 'SCORE_LOCKED' });
+      throw new BadRequestException({ error: '评标报告已确认，评分已锁定', code: 'SCORE_LOCKED' });
     }
     // TAB-SYNC-01：scoped（平板配对）客户端恒写 tablet 槽——纵深防御，伪报 device=desktop
     // 也不得覆盖桌面槽（controller 已强制 'tablet'，此处双保险直落库层）
@@ -3105,7 +3108,7 @@ export class ExpertService {
     await this.assertRoomUnlocked(projectId, userId); // 评标室口令闸（2026-09-20 spec §4）：roomCode 启用且未验 → 403 ROOM_CODE_REQUIRED
     await assertEvaluationStarted(this.prisma, projectId); // 启动闸（2026-10-21）
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId } });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
 
     const [scoreItems, records, history] = await Promise.all([
       // 全部评分项（含 name + category，用于展示未评分项）
@@ -3213,7 +3216,7 @@ export class ExpertService {
     if (!this.redis) throw new BadRequestException({ error: '暂时无法同步到平板，请稍后重试或联系系统维护人员', code: 'REDIS_UNAVAILABLE' });
     await assertEvaluationStarted(this.prisma, projectId); // 启动闸（2026-10-21）：打分定位联动属评分工作流（写端）
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId }, select: { id: true } });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
     const key = `expert:focus:${expert.id}:${projectId}`;
     const seqKey = `expert:focus:seq:${expert.id}:${projectId}`;
     // seq 计数器刻意不设 TTL：一旦 expire 归零重启计数，平板端「seq > lastSeq」守卫会误判旧
@@ -3253,8 +3256,8 @@ export class ExpertService {
   async createDispute(userId: string, projectId: string, dto: { type: string; title: string; content: string }) {
     await this.assertRoomUnlocked(projectId, userId); // 评标室口令闸（2026-09-20 spec §4）：roomCode 启用且未验 → 403 ROOM_CODE_REQUIRED
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId } });
-    if (!expert) throw new ForbiddenException({ error: '不是项目评审专家', code: 'NOT_PROJECT_EXPERT' });
-    if (!expert.isLead) throw new ForbiddenException({ error: '仅评审组长可提交异议', code: 'NOT_LEAD' });
+    if (!expert) throw new ForbiddenException({ error: '不是项目评标专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert.isLead) throw new ForbiddenException({ error: '仅评标组长可提交异议', code: 'NOT_LEAD' });
     return this.prisma.expertDispute.create({
       data: { projectId, expertId: expert.id, expertName: expert.expertName, type: dto.type, title: dto.title, content: dto.content },
     });
@@ -3265,7 +3268,7 @@ export class ExpertService {
   async listDisputes(userId: string, projectId: string) {
     await this.assertRoomUnlocked(projectId, userId); // 评标室口令闸（2026-09-20 spec §4）：roomCode 启用且未验 → 403 ROOM_CODE_REQUIRED
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId } });
-    if (!expert) throw new ForbiddenException({ error: '不是项目评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '不是项目评标专家', code: 'NOT_PROJECT_EXPERT' });
     return this.prisma.expertDispute.findMany(
       { where: { projectId, expertId: expert.id }, orderBy: { createdAt: 'desc' } },
     );
@@ -3275,7 +3278,7 @@ export class ExpertService {
   async leaderCoSign(userId: string, projectId: string) {
     await this.assertRoomUnlocked(projectId, userId); // 评标室口令闸（2026-09-20 spec §4）：roomCode 启用且未验 → 403 ROOM_CODE_REQUIRED
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId } });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
 
     // 阶段门控 — 仅在评标阶段可末签
     const project = await this.prisma.bidProject.findUnique({
@@ -3292,8 +3295,8 @@ export class ExpertService {
       throw new ForbiddenException({ error: '请先完成身份核验、回避确认、AI 辅助评标声明、保密承诺与评标纪律确认', code: 'VERIFICATION_REQUIRED' });
     }
 
-    if (!expert.isLead) throw new ForbiddenException({ error: '仅评审组长可末签', code: 'NOT_LEADER' });
-    if (!expert.reportConfirmed) throw new BadRequestException({ error: '组长须先确认自己的评审报告', code: 'REPORT_NOT_CONFIRMED' });
+    if (!expert.isLead) throw new ForbiddenException({ error: '仅评标组长可末签', code: 'NOT_LEADER' });
+    if (!expert.reportConfirmed) throw new BadRequestException({ error: '组长须先确认自己的评标报告', code: 'REPORT_NOT_CONFIRMED' });
 
     // 所有正选专家必须已确认报告（候补不参与评标，不阻塞末签）
     // C1（2026-09-24 全链审计）：与 startEvaluation 计数同口径——declined/pending 正选不占席，
@@ -3302,7 +3305,7 @@ export class ExpertService {
       where: { projectId, expertRole: '正选', invitationStatus: 'confirmed', reportConfirmed: false },
     });
     if (unconfirmed > 0) throw new BadRequestException({
-      error: `还有 ${unconfirmed} 位专家未确认报告,无法末签`, code: 'MEMBERS_NOT_CONFIRMED',
+      error: `还有 ${unconfirmed} 位专家未确认报告，无法末签`, code: 'MEMBERS_NOT_CONFIRMED',
     });
 
     const updated = await this.prisma.bidProject.update({
@@ -3312,8 +3315,8 @@ export class ExpertService {
     });
 
     await this.prisma.bidSupervisionLog.create({
-      data: { projectId, time: new Date(), role: '评审组长', target: expert.expertName,
-        action: '组长末签', result: '评审报告经组长末签,可生成评标结果', riskFlag: '无' },
+      data: { projectId, time: new Date(), role: '评标组长', target: expert.expertName,
+        action: '组长末签', result: '评标报告经组长末签，可生成评标结果', riskFlag: '无' },
     }).catch(() => {});
 
     return updated;
@@ -3328,8 +3331,8 @@ export class ExpertService {
   async createInvalidBidReviewMotion(userId: string, projectId: string, dto: { invalidBidId: string; description?: string }) {
     await this.assertRoomUnlocked(projectId, userId);
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId } });
-    if (!expert) throw new ForbiddenException({ error: '不是项目评审专家', code: 'NOT_PROJECT_EXPERT' });
-    if (!expert.isLead) throw new ForbiddenException({ error: '仅评审组长可发起废标复议表决', code: 'NOT_LEAD' });
+    if (!expert) throw new ForbiddenException({ error: '不是项目评标专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert.isLead) throw new ForbiddenException({ error: '仅评标组长可发起废标复议表决', code: 'NOT_LEAD' });
 
     const invalidBid = await this.prisma.bidInvalidBid.findFirst({
       // Final-Minor①（终审）：与 B6 兜底同口径——复议召集只对通过性投票废标开放，
@@ -3374,7 +3377,7 @@ export class ExpertService {
       }
       await tx.bidSupervisionLog.create({
         data: {
-          projectId, time: new Date(), role: '评审组长', target: supplierName,
+          projectId, time: new Date(), role: '评标组长', target: supplierName,
           action: '发起废标复议表决',
           result: `${itemName} 不通过 ${invalidBid.failCount}/${invalidBid.totalCount} 票${customDesc ? `——组长说明：${customDesc}` : '（票数过半自动触发）'}`,
           riskFlag: '高',
@@ -3390,8 +3393,8 @@ export class ExpertService {
   async createMotion(userId: string, projectId: string, dto: { type: string; title: string; description?: string }) {
     await this.assertRoomUnlocked(projectId, userId); // 评标室口令闸（2026-09-20 spec §4）：roomCode 启用且未验 → 403 ROOM_CODE_REQUIRED
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId } });
-    if (!expert) throw new ForbiddenException({ error: '不是项目评审专家', code: 'NOT_PROJECT_EXPERT' });
-    if (!expert.isLead) throw new ForbiddenException({ error: '仅评审组长可发起表决', code: 'NOT_LEAD' });
+    if (!expert) throw new ForbiddenException({ error: '不是项目评标专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert.isLead) throw new ForbiddenException({ error: '仅评标组长可发起表决', code: 'NOT_LEAD' });
 
     const motion = await this.prisma.bidMotion.create({
       data: { projectId, type: dto.type, title: dto.title, description: dto.description, createdBy: expert.id, status: 'voting' },
@@ -3414,7 +3417,7 @@ export class ExpertService {
     const expert = await this.prisma.bidExpert.findFirst({
       where: { userId, projectId: motion.projectId },
     });
-    if (!expert) throw new ForbiddenException({ error: '不是该项目评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '不是该项目评标专家', code: 'NOT_PROJECT_EXPERT' });
     // 成员闸 A（2026-11-12 终审收尾）：与签到/评分/报告确认同构——候补递补前、
     // 已婉拒正选均非评标委员会成员，其票不得进入法定表决（pending 维持既有宽容口径）
     this.assertRegularExpert(expert, '参与表决');
@@ -3422,7 +3425,7 @@ export class ExpertService {
     await this.assertRoomUnlocked(motion.projectId, userId); // 动议表决属评标过程写操作，口令闸不可绕过
 
     const existing = await this.prisma.bidVote.findUnique({ where: { motionId_expertId: { motionId, expertId: expert.id } } });
-    if (existing) throw new BadRequestException({ error: '您已投过票,不可重复投票', code: 'ALREADY_VOTED' });
+    if (existing) throw new BadRequestException({ error: '您已投过票，不可重复投票', code: 'ALREADY_VOTED' });
 
     return this.prisma.bidVote.create({
       data: { motionId, expertId: expert.id, vote, reason },
@@ -3450,10 +3453,10 @@ export class ExpertService {
     const expert = await this.prisma.bidExpert.findFirst({
       where: { userId, projectId: motion.projectId },
     });
-    if (!expert) throw new ForbiddenException({ error: '不是该项目评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '不是该项目评标专家', code: 'NOT_PROJECT_EXPERT' });
     await this.assertRoomUnlocked(motion.projectId, userId); // 动议表决属评标过程写操作，口令闸不可绕过
     if (!expert.isLead && motion.createdBy !== expert.id)
-      throw new ForbiddenException({ error: '仅评审组长或动议发起人可结束投票', code: 'NOT_AUTHORIZED' });
+      throw new ForbiddenException({ error: '仅评标组长或动议发起人可结束投票', code: 'NOT_AUTHORIZED' });
 
     // 结算过滤 B（2026-11-12 终审收尾）：非正选/已婉拒专家的存量票不计入
     // quorum 与多数——其票面仍留档（BidVote 不删），但不得左右裁定结果
@@ -3610,7 +3613,7 @@ export class ExpertService {
   /** 查询项目动议列表（收口：非组长不见逐人投票明细） */
   async listMotions(userId: string, projectId: string) {
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId } });
-    if (!expert) throw new ForbiddenException({ error: '不是项目评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '不是项目评标专家', code: 'NOT_PROJECT_EXPERT' });
     const motions = await this.prisma.bidMotion.findMany({
       where: { projectId },
       include: { votes: true },
@@ -3880,7 +3883,7 @@ export class ExpertService {
       const stamp = createIntegrityStamp(userId, 'expert-report-esign', expert.id);
       await tx.bidSupervisionLog.create({
         data: {
-          projectId, time: now, role: '评审专家', target: expert.expertName,
+          projectId, time: now, role: '评标专家', target: expert.expertName,
           action: '评标报告电子签名（专家本人）',
           result: `证书 SN：${cert.certSn}（签字包指纹 ${packet.sha256.slice(0, 16)}…，审计戳 ${stamp.sig.slice(0, 16)}…）`,
           riskFlag: '无',
@@ -3908,7 +3911,7 @@ export class ExpertService {
   /** 私有：电子签名门控——本人正选 BidExpert + 签字包已生成 + signStatus=PENDING（载荷/提交同前置） */
   private async assertEsignable(userId: string, projectId: string) {
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId } });
-    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
+    if (!expert) throw new ForbiddenException({ error: '您不是该项目的评标专家', code: 'NOT_PROJECT_EXPERT' });
     if (expert.expertRole !== '正选') {
       throw new BadRequestException({ error: '候补专家不参与签字', code: 'SIGN_EXPERT_NOT_FORMAL' });
     }
@@ -3955,7 +3958,7 @@ export class ExpertService {
     await this.redis.set(`expert-transfer:${ticket}`, payload, 'EX', this.TRANSFER_TTL_SECONDS);
     await this.redis.set(`expert-transfer-status:${ticketId}`, JSON.stringify({ userId, status: 'pending' }), 'EX', 180);
     await this.prisma.bidSupervisionLog.create({
-      data: { projectId, time: new Date(), role: '评审专家', target: expert.expertName, action: '平板配对码签发', result: `有效期 ${this.TRANSFER_TTL_SECONDS}s 单次使用；扫码领取需输入登录密码`, riskFlag: '无' },
+      data: { projectId, time: new Date(), role: '评标专家', target: expert.expertName, action: '平板配对码签发', result: `有效期 ${this.TRANSFER_TTL_SECONDS}s 单次使用；扫码领取需输入登录密码`, riskFlag: '无' },
     }).catch(() => {});
     return { ticket, ticketId, expiresInSeconds: this.TRANSFER_TTL_SECONDS };
   }
@@ -4008,7 +4011,7 @@ export class ExpertService {
     });
     await this.prisma.bidSupervisionLog.create({
       data: {
-        projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+        projectId, time: new Date(), role: '评标专家', target: expert.expertName,
         action: '平板配对留档照',
         result: dto.skipped || !dto.photoAssetId
           ? `配对后未拍摄留档照（${dto.skipped ? '跳过' : '未提供'}${expert.transferPhotoExemptAt ? '——主持人已豁免' : ''}）`
@@ -4066,7 +4069,7 @@ export class ExpertService {
     if (revoked) {
       await this.prisma.bidSupervisionLog.create({
         data: {
-          projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+          projectId, time: new Date(), role: '评标专家', target: expert.expertName,
           action: '平板解除配对',
           result: reason?.trim() ? `桌面端主动解除配对（${reason.trim()}）` : '桌面端主动解除配对',
           riskFlag: '无',

@@ -440,7 +440,7 @@ export function ScoreSnapshotSection({ pkg }: { pkg: Partial<HandoverPackage> })
                 <th className="!text-left">角色</th>
                 <th className="!text-right">评分进度</th>
                 <th className="!text-right">个人总分</th>
-                <th className="!text-left">评审报告</th>
+                <th className="!text-left">评标报告</th>
               </tr>
             </thead>
             <tbody>

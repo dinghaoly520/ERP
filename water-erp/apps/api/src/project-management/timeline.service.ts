@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { BID_DEADLINE_BEFORE_OPENING_MS, formatDurationCn } from '@water-erp/shared';
+import { BID_DEADLINE_BEFORE_OPENING_MS, formatDurationCn, bidDocumentLabel, tenderDocumentLabel } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { parseFlexibleDate } from '../common/parse-date.util';
 
@@ -75,7 +75,7 @@ export class TimelineService {
   async getTimeline(pmiId: string): Promise<{ rounds: TimelineRound[]; currentRound: number }> {
     const item = await this.prisma.projectManagementItem.findUnique({
       where: { id: pmiId },
-      select: { id: true, projectCode: true, createdAt: true, initiationDate: true, bidOpeningTime: true, archivedAt: true, currentRound: true },
+      select: { id: true, projectCode: true, procurementMethod: true, createdAt: true, initiationDate: true, bidOpeningTime: true, archivedAt: true, currentRound: true },
     });
     if (!item) throw new NotFoundException('未找到对应项目');
 
@@ -318,7 +318,7 @@ export class TimelineService {
       const deadlineIso = deadlineRaw ?? (openingIso
         ? new Date(new Date(openingIso).getTime() - BID_DEADLINE_BEFORE_OPENING_MS).toISOString()
         : null);
-      const deadlineSource = deadlineRaw ? '招标项目' : openingIso ? `按开标时间推算（前${formatDurationCn(BID_DEADLINE_BEFORE_OPENING_MS)}）` : '招标项目';
+      const deadlineSource = deadlineRaw ? '投标项目' : openingIso ? `按开标时间推算（前${formatDurationCn(BID_DEADLINE_BEFORE_OPENING_MS)}）` : '投标项目';
       const isLast = r === maxRound;
 
       const nodes: TimelineNode[] = [
@@ -332,7 +332,7 @@ export class TimelineService {
         { key: 'supplierActivity', label: '供应商参与', time: null, source: '供应商参与' } as TimelineNode,
         { key: 'bidDeadline', label: '投标截止', time: deadlineIso, source: deadlineSource },
         { key: 'expertExtraction', label: '专家抽取', time: extractStampByRound.get(r) ?? null, source: '专家抽取' },
-        { key: 'bidOpening', label: '开标', time: openingIso, source: '招标项目' },
+        { key: 'bidOpening', label: '开标', time: openingIso, source: '投标项目' },
         { key: 'evaluationEnd', label: '评标结束', time: evalEndByRound.get(r) || null, source: '评标回流包' },
         { key: 'winNoticePublish', label: '中标公告发布', time: publishTimeOf(r, ['WIN_BID_NOTICE', 'PRE_WIN_NOTICE', 'WIN_NOTICE']), source: '公告' },
         { key: 'awardLetter', label: '中标通知书发布', time: awardLetterByRound.get(r) ?? null, source: '中标通知书' },
@@ -356,8 +356,8 @@ export class TimelineService {
             key: 'supplierActivity', label: '供应商参与', time: latestAll, source: '供应商参与',
             group: [
               toSub('拟参与/回执', trackRows),
-              toSub('下载采购文件', a.dl),
-              toSub('提交标书', a.sb.map((x) => ({ name: knownNames.get(x.supplierId) ?? '未知供应商', t: x.t }))),
+              toSub(`下载${tenderDocumentLabel(item.procurementMethod)}`, a.dl),
+              toSub(`投递${bidDocumentLabel(item.procurementMethod)}`, a.sb.map((x) => ({ name: knownNames.get(x.supplierId) ?? '未知供应商', t: x.t }))),
             ],
           };
         } else if (idx >= 0) {

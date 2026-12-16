@@ -8,6 +8,7 @@ import { BidGateway } from './bid.gateway';
 import { BidService } from './bid.service'; // 值导入：emitDecoratorMetadata 需运行时引用，import type 会退化为 Object 致 DI 失败
 import { assertPriceMatchesSealed, assertPeriodMatchesSubmitted } from './opening-record-assert.util';
 import { notifySupplierDecryptAttribution } from './decrypt-notify.util';
+import { decryptFaultDocumentLabels } from '@water-erp/shared';
 import { assertDecryptCheckInQuorum } from './decrypt-quorum.util';
 import { encryptBuffer, decryptBuffer, streamToBuffer, verifyIntegrity, classifyDecryptOutcome } from './bid-submission.crypto';
 import { wrapKey, unwrapKey, isWrappedKey } from '../common/crypto/envelope-crypto';
@@ -237,7 +238,7 @@ export class BidDecryptService {
           });
         }
         const asset = await this.prisma.fileAsset.findUnique({ where: { id: assetId } });
-        if (!asset) throw new BadRequestException({ error: `投标文件记录缺失: ${assetId}`, code: 'FILE_RECORD_MISSING' });
+        if (!asset) throw new BadRequestException({ error: `投递文件记录缺失: ${assetId}`, code: 'FILE_RECORD_MISSING' });
         // 读密文口径 sealedPath 优先：存量记录的 sealedPath 是旧方式补传（2026-12-07 退役）写入的补传件，没有的回退 key
         const readKey = asset.sealedPath || asset.key;
         const stream = await minioClient.getObject(MINIO_BUCKET, readKey);
@@ -402,7 +403,7 @@ export class BidDecryptService {
       const written: Array<{ role: EnvelopeRole; objectKey: string; innerBytes: number; innerSha256: string }> = [];
       for (const [role, entry] of roles) {
         const asset = await this.prisma.fileAsset.findUnique({ where: { id: entry.assetId } });
-        if (!asset) throw new BadRequestException({ error: `投标文件记录缺失: ${entry.assetId}`, code: 'FILE_RECORD_MISSING' });
+        if (!asset) throw new BadRequestException({ error: `投递文件记录缺失: ${entry.assetId}`, code: 'FILE_RECORD_MISSING' });
         const readKey = asset.sealedPath || asset.key;
         // pass1：C_outer 完整性闸（原生流式 SHA-256——闸语义/文案与整读版逐字一致，先于任何解密）
         const gateHash = crypto.createHash('sha256');
@@ -606,14 +607,14 @@ export class BidDecryptService {
       throw new BadRequestException({ error: '裁决原因必填（写入监督日志与审计）', code: 'REASON_REQUIRED' });
     }
     const project = await this.prisma.bidProject.findUnique({
-      where: { id: projectId }, select: { stage: true, name: true },
+      where: { id: projectId }, select: { stage: true, name: true, procurementMethod: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
     if (project.stage !== 'OPENING') {
       throw new BadRequestException({ error: '仅开标阶段可裁决解密失败归因', code: 'PROJECT_NOT_OPENING' });
     }
     // 惰性归因先跑一次（幂等）：主持端直接从待裁决清单进入时，UNKNOWN 标记可能尚未落库
-    await this.bidService.attributePendingDualSuppliers(projectId);
+    await this.bidService.attributePendingDualSuppliers(projectId, project.procurementMethod);
 
     const bidSupplier = await this.prisma.bidSupplier.findFirst({ where: { projectId, id: supplierId } });
     if (!bidSupplier) throw new BadRequestException({ error: '供应商投标记录不存在', code: 'NOT_FOUND' });
@@ -667,25 +668,29 @@ export class BidDecryptService {
         code: 'NOT_UNKNOWN',
       });
     }
+    // 监督日志里的归因判定（开标大厅监督视图与开标文件包都原样带出）与发给供应商的通知、开评标管理端的裁决弹窗用同一套文件称谓；
+    // 归因写作中文名（与开评标管理端徽标同词），落库的 decryptError 与监督日志都不带枚举码
+    const { bidLabel } = decryptFaultDocumentLabels(project.procurementMethod);
+    const ATTRIBUTION_LABEL = { BIDDER: '投标人责任', PLATFORM: '平台责任' } as const;
     const RESULT_TEXT = {
-      BIDDER: '归因判定：BIDDER——因投标人原因未完成解密，视为撤销投标文件',
-      PLATFORM: '归因判定：PLATFORM——因平台原因未完成解密，视为撤回投标文件',
+      BIDDER: `归因判定：投标人责任——因投标人原因未完成解密，视为撤销${bidLabel}`,
+      PLATFORM: `归因判定：平台责任——因平台原因未完成解密，视为撤回${bidLabel}`,
     } as const;
     await this.prisma.$transaction(async (tx) => {
       // 已 DANGER（双闸失败家/改判家）仅落归因；PENDING 家同时落终局态。
       // Task 15 顺带 Minor：改判（BIDDER→PLATFORM）时同步改写 decryptError，消除与归因字段矛盾的「投标人过错」残留文案
       const data: Prisma.BidSupplierUpdateInput = bidSupplier.decryptStatus === 'DANGER'
         ? (isRejudge
-            ? { dangerAttribution: attribution, decryptError: `归因改判（PLATFORM）：${reason}` }
+            ? { dangerAttribution: attribution, decryptError: `归因改判（平台责任）：${reason}` }
             : { dangerAttribution: attribution })
-        : { decryptStatus: 'DANGER', confirmStatus: 'EXCEPTION', decryptError: `归因裁决（${attribution}）：${reason}`, dangerAttribution: attribution };
+        : { decryptStatus: 'DANGER', confirmStatus: 'EXCEPTION', decryptError: `归因裁决（${ATTRIBUTION_LABEL[attribution]}）：${reason}`, dangerAttribution: attribution };
       await tx.bidSupplier.update({ where: { id: supplierId }, data });
       await tx.bidSupervisionLog.create({
         data: {
           projectId, time: new Date(), role: '开标主持人', target: supplierName,
           action: '解密失败归因裁决',
           result: isRejudge
-            ? `归因改判：BIDDER→PLATFORM——因平台原因未完成解密，视为撤回投标文件（原因：${reason}）`
+            ? `归因改判：投标人责任→平台责任——因平台原因未完成解密，视为撤回${bidLabel}（原因：${reason}）`
             : `${RESULT_TEXT[attribution]}（原因：${reason}）`,
           riskFlag: '高风险',
         },
@@ -700,7 +705,7 @@ export class BidDecryptService {
       }
     });
     this.gateway?.notifyDecryptStatus(projectId, supplierId, supplierName, 'DANGER');
-    if (bidSupplier.supplierId) notifySupplierDecryptAttribution(this.prisma, this.notificationService, bidSupplier.supplierId, supplierName, projectId, attribution);
+    if (bidSupplier.supplierId) notifySupplierDecryptAttribution(this.prisma, this.notificationService, bidSupplier.supplierId, supplierName, projectId, attribution, project.procurementMethod);
     // 裁决完成=该供应商 DANGER 待办的「联系主持人」指引失效（2026-11-02 评审采纳：
     // 提前从事项自然终点消解，不必等项目终局；link 与创建点全等）
     this.notificationService

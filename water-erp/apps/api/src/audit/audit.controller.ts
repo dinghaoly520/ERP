@@ -46,7 +46,7 @@ export class AuditController {
    * 与 canViewAllUserActivity（tender 域 admin 专用闸）口径不同，勿合并。
    */
   @Get('all-activities')
-  @ApiOperation({ summary: '全中心操作留痕（leader/admin）' })
+  @ApiOperation({ summary: '全中心操作留痕（领导和管理员）' })
   @Roles('leader', 'admin')
   async getAllActivities(
     @CurrentUser() _user: AuthenticatedUser,

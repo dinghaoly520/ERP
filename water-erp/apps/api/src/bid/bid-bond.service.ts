@@ -26,7 +26,7 @@ export class BidBondService {
       select: { id: true, name: true, projectCode: true, bondRequired: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
-    if (!project.bondRequired) throw new BadRequestException({ error: '该项目未要求响应担保', code: 'NO_BOND' });
+    if (!project.bondRequired) throw new BadRequestException({ error: '该项目未要求投标保证金', code: 'NO_BOND' });
     if (!dto.returned && !dto.reason?.trim()) {
       throw new BadRequestException({ error: '不予退还必须填写理由（对应 7.5.3.3 情形）', code: 'REASON_REQUIRED' });
     }
@@ -41,7 +41,7 @@ export class BidBondService {
       await this.prisma.bidSupervisionLog.create({
         data: {
           projectId, time: new Date(), role: '采购人',
-          action: '响应担保不予退还', target: project.name,
+          action: '投标保证金不予退还', target: project.name,
           result: dto.reason!.trim(), riskFlag: '高',
         },
       }).catch(e => this.logger.warn(`保证金不退留痕失败: ${(e as Error).message}`));
@@ -97,7 +97,7 @@ export class BidBondService {
       select: { id: true, name: true, bondRequired: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
-    if (!project.bondRequired) throw new BadRequestException({ error: '该项目未要求响应担保', code: 'NO_BOND' });
+    if (!project.bondRequired) throw new BadRequestException({ error: '该项目未要求投标保证金', code: 'NO_BOND' });
     const supplier = await this.prisma.bidSupplier.findFirst({
       where: { projectId, supplierName: dto.supplierName },
       select: { id: true, supplierName: true },
@@ -126,7 +126,7 @@ export class BidBondService {
       await tx.bidSupervisionLog.create({
         data: {
           projectId, time: new Date(), role: '采购人',
-          action: dto.returned ? '响应担保退还（逐家）' : '响应担保不予退还（逐家）',
+          action: dto.returned ? '投标保证金退还（逐家）' : '投标保证金不予退还（逐家）',
           target: project.name,
           result: dto.returned ? `${dto.supplierName}：已退还` : `${dto.supplierName}：${dto.reason!.trim()}`,
           riskFlag: dto.returned ? '无' : '高',
@@ -145,8 +145,8 @@ export class BidBondService {
         type: 'BOND_REFUND_RESULT',
         title: dto.returned ? `保证金已退还：${project.name}` : `保证金不予退还：${project.name}`,
         content: dto.returned
-          ? `项目「${project.name}」的响应担保已登记退还，请查收。`
-          : `项目「${project.name}」的响应担保不予退还。理由：${dto.reason!.trim()}。如有异议请按规定提出。`,
+          ? `项目「${project.name}」的投标保证金已登记退还，请查收。`
+          : `项目「${project.name}」的投标保证金不予退还。理由：${dto.reason!.trim()}。如有异议请按规定提出。`,
         link: `/my-bids/${projectId}/opening-hall`,
       }).catch(() => {});
     }

@@ -387,7 +387,7 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
                   <button
                     onClick={() => openLinks(p)}
                     className="neu-btn-xs !h-6 shrink-0 gap-1 !px-1.5 !text-[11px]"
-                    title="关联招标条款（专家端条款核对就地打分/批注依据；可随时修改，不受发布锁限制）"
+                    title="关联招标条款（专家门户条款核对就地打分/批注依据；可随时修改，不受发布锁限制）" /* copy-lint-allow: 按钮有可见文字「关联条款」，这句只是悬浮补充说明；完整说明在弹窗里可见 */
                   >
                     <Link2 size={12} />
                     {(p.linkedRequirementIds?.length ?? 0) > 0 ? `${p.linkedRequirementIds!.length} 条款` : '关联条款'}
@@ -535,7 +535,7 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
           size="lg"
           title={
             <span className="flex items-center gap-1.5">
-              AI 提取得分点建议（来自招标文件） · <span className="font-mono">{suggestions.length}</span> 项
+              AI 提取得分点建议（来自采购文件） · <span className="font-mono">{suggestions.length}</span> 项
             </span>
           }
           footer={
@@ -584,7 +584,7 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
             </span>
           }
           description={
-            '勾选与该得分点相关的招标条款。专家端「条款响应核对」标注异议/存疑时，命中映射的争议会精确关联到该得分点（异议徽章可一键按异议扣分、存疑可插入备注）；未映射的争议按评分大类提示。修改映射不受发布锁限制。'
+            '勾选与该得分点相关的招标条款。专家门户「条款响应核对」标注异议/存疑时，命中映射的争议会精确关联到该得分点（异议徽章可一键按异议扣分、存疑可插入备注）；未映射的争议按评分大类提示。修改映射不受发布锁限制。'
           }
           footer={
             <div className="flex w-full flex-wrap items-center justify-between gap-2">

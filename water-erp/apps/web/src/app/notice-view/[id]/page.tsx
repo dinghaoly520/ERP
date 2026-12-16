@@ -35,21 +35,21 @@ const TYPE_META: Record<AnnouncementType, MetaField[]> = {
     { key: 'changes', label: '澄清/修改内容', area: true },
     // 开标时间恒展示（2026-12-08 用户裁定：补遗公告无论是否调整都带开标时间——未调整=当前值，调整=新值）
     { key: 'openTime', label: '开标时间', date: true },
-    { key: 'deadline', label: '递交截止', date: true },
+    { key: 'deadline', label: '投标截止时间', date: true },
   ],
   BID_NOTICE: [
-    { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '招标方式' }, { key: 'budget', label: '预算金额' },
+    { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '采购方式' }, { key: 'budget', label: '预算金额' },
     // 采购内容/范围、投标人资格要求不在顶部平铺（正文已载同文，2026-11-23 用户裁定；与编辑页 noHeader 同口径）
     { key: 'downloadDeadline', label: '采购文件下载时间' },
-    { key: 'deadline', label: '报名/投标截止', date: true }, { key: 'openTime', label: '开标时间', date: true }, { key: 'contact', label: '联系方式' },
+    { key: 'deadline', label: '投标截止时间', date: true }, { key: 'openTime', label: '开标时间', date: true }, { key: 'contact', label: '联系方式' },
   ],
   PRE_WIN_NOTICE: [
-    { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '预成交供应商' }, { key: 'amount', label: '预成交价格' },
+    { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '中标人' }, { key: 'amount', label: '中标金额' },
     { key: 'period', label: '工期/交货期/服务期限' }, { key: 'publicityPeriod', label: '公示期' }, { key: 'objection', label: '异议渠道', area: true },
   ],
   WIN_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '成交供应商' }, { key: 'amount', label: '成交金额' },
-    { key: 'period', label: '工期/交货期' }, { key: 'quality', label: '质量标准' }, { key: 'experts', label: '评审专家' },
+    { key: 'period', label: '工期/交货期' }, { key: 'quality', label: '质量标准' }, { key: 'experts', label: '评标专家' },
     { key: 'publicityPeriod', label: '公示期' }, { key: 'objection', label: '异议渠道', area: true },
   ],
   CONTRACT_NOTICE: [
@@ -74,7 +74,7 @@ const TYPE_META: Record<AnnouncementType, MetaField[]> = {
   ],
   WIN_BID_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '采购方式' }, { key: 'budget', label: '最高限价' },
-    { key: 'openTime', label: '开标时间' }, { key: 'bidder1Name', label: '中标供应商' }, { key: 'bidder1Price', label: '中标价格' },
+    { key: 'openTime', label: '开标时间' }, { key: 'bidder1Name', label: '中标人' }, { key: 'bidder1Price', label: '中标金额' },
     { key: 'remark', label: '备注' },
   ],
   CHANGE_NOTICE: [
@@ -97,9 +97,9 @@ function MetaBlock({ ann }: { ann: AnnouncementListItem }) {
     if (!meta.deadline && meta.newDeadline) meta.deadline = meta.newDeadline;
   }
   const hasVal = (f: { key: string }) => !!meta[f.key] || (f.key === 'amount' && meta.winner?.price != null);
-  // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标价格」随列名；
-  // 多家中标（同日）：中标供应商/价格按中标行聚合写回 meta（无标记回退第一家，存量单家零变化）
-  const valueLabel = meta.bidderPriceMode === 'discount' ? '折扣比例' : meta.bidderPriceMode === 'score' ? '综合评分' : '中标价格';
+  // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标金额」随列名；
+  // 多家中标（同日）：中标人/金额按中标行聚合写回 meta（无标记回退第一家，存量单家零变化）
+  const valueLabel = meta.bidderPriceMode === 'discount' ? '折扣比例' : meta.bidderPriceMode === 'score' ? '综合评分' : '中标金额';
   const winnerRows = [
     { name: meta.bidder1Name, price: meta.bidder1Price, win: meta.bidder1Winner },
     { name: meta.bidder2Name, price: meta.bidder2Price, win: meta.bidder2Winner },

@@ -157,7 +157,7 @@ test("提交标书页：守卫照挂、确认框照渲染，文案不变", () =>
 test("提交标书页：提交成功后的跳转先放行再走——那一步文件与 PIN 状态还在，不放行会被自己拦住", () => {
   const code = flat(submit);
   assert.ok(
-    /releaseLeaveGuard\(\); toast\.success\("标书提交成功"\); router\.push\("\/my-bids"\);/.test(code),
+    /releaseLeaveGuard\(\); toast\.success\(`\$\{bidDocName\}投递成功`\); router\.push\("\/my-bids"\);/.test(code),
     "提交成功后要先 releaseLeaveGuard 再跳到「我的投标」",
   );
   assert.equal(count(code, "releaseLeaveGuard()"), 1, "只在该放行的那一处调用");
@@ -185,7 +185,7 @@ test("开标解密卡片：守卫挂在 busy 上，文案是劝人留在本页�
   const code = flat(decrypt);
   // 2026-12-03 用户验收时定稿：只要劝人等待的这一句，句末不带「确定离开吗？」——按钮已经是「取消」「确认」
   assert.ok(
-    code.includes("useLeaveGuard(busy, '正在解密/上传标书，请在本页等待完成，不要离开。')"),
+    code.includes("useLeaveGuard(busy, `正在解密/上传${bidDoc}，请在本页等待完成，不要离开。`)"),
     "解密卡的守卫调用或文案变了",
   );
   assert.equal(count(code, "{leaveGuardDialog}"), 1, "确认框要渲染且只渲染一处");

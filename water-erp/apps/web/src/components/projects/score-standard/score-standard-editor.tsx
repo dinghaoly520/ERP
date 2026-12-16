@@ -5,12 +5,12 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Eraser,
   FileSpreadsheet,
   FolderOpen,
   Lock,
   Pencil,
   Plus,
-  Save,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -174,6 +174,8 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<ItemFormDraft>(emptyItemDraft());
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; name: string } | null>(null);
+  // 清空当前设置确认（2026-12-16 用户裁定新增按钮）：destructive 动作，确认弹窗拦一道
+  const [clearConfirm, setClearConfirm] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   // 行级「新增得分点」聚焦信号（2026-12-08 用户裁定：评分项右侧新增按钮=为该项加得分点）：
   // 点击展开该行面板并让得分点编辑器把焦点落进「得分点名称」输入框
@@ -430,13 +432,8 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
       {/* 左侧：模板与提取（viewOnly 全隐藏——应用模板是写操作，存为模板对纯查看属噪音） */}
       <div className="flex flex-wrap items-center gap-2">
-        {/* 「存为模板」绑定 BidProject（快照走 bid API）——local 无 BP 不出现；
+        {/* 「存为模板」2026-12-16 用户裁定移入「应用模板」弹窗（顶部工具行不再单列按钮）；
             「应用模板」live 走 bid API、local 走草稿合入（Task 11），两形态都可用 */}
-        {!viewOnly && !!bpId && items.length > 0 && (
-          <button onClick={() => setShowSaveTpl(true)} className="neu-btn-xs gap-1.5">
-            <Save size={13} />存为模板
-          </button>
-        )}
         {!viewOnly && tplEntryReady && (
           <button onClick={() => setShowLib(true)} className="neu-btn-xs gap-1.5">
             <FileSpreadsheet size={13} />应用模板
@@ -464,21 +461,26 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
         {!locked ? (
           <>
-            <button onClick={() => { setShowAdd(true); setDraft(emptyItemDraft()); }} className="neu-btn-soft gap-1.5">
-              <Plus size={14} />新增评分项
+            {/* 清空当前设置（2026-12-16 用户裁定新增）：删除全部评分项与得分点，确认弹窗拦一道。
+                同日二次裁定：三个操作件缩为 neu-btn-xs，与左侧「应用模板」同号 */}
+            {items.length > 0 && (
+              <button onClick={() => setClearConfirm(true)} className="neu-btn-xs is-danger gap-1.5">
+                <Eraser size={13} />清空当前设置
+              </button>
+            )}
+            <button onClick={() => { setShowAdd(true); setDraft(emptyItemDraft()); }} className="neu-btn-xs is-primary gap-1.5">
+              <Plus size={13} />新增评分项
             </button>
             {validatedAt ? (
-              /* 2026-09-28 用户裁定：校验后状态由彩色胶囊改软按钮态（neu-btn-soft is-success）——
-                  与「新增评分项」同几何同语言，工具行不再混入异形元素 */
-              <span
-                className="neu-btn-soft is-success !cursor-default"
-                title={`当前版本已通过完整性校验（${new Date(validatedAt).toLocaleString('zh-CN')}）；开标前仍可修改，修改后需重新校验`}
-              >
-                <Check size={14} strokeWidth={2} /> 已校验 · 开标前可修改
+              /* 2026-09-28 用户裁定：校验后状态由彩色胶囊改软按钮态——与「新增评分项」同几何同语言。
+                  2026-12-16 用户裁定：文案只留「已校验」（删「开标前可修改」）；悬浮提示同日撤
+                  （校验时刻由锁定横幅与查看徽标承载，工具行不进 S3 说明句） */
+              <span className="neu-btn-xs is-success !cursor-default">
+                <Check size={13} strokeWidth={2} /> 已校验
               </span>
             ) : (
-              <button onClick={c.handleValidate} className="neu-btn-soft gap-1.5">
-                <ShieldCheck size={14} />校验评分标准
+              <button onClick={c.handleValidate} className="neu-btn-xs is-primary gap-1.5">
+                <ShieldCheck size={13} />校验评分标准
               </button>
             )}
           </>
@@ -707,8 +709,8 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
             {viewOnly
               ? '查看模式——「采购文件」步骤已完成，此处仅可查看评分标准与评标办法；如需修改请先重开该步骤，开标后评分标准锁定不可再改。'
               : validatedAt
-                ? `评分标准最后校验通过于 ${new Date(validatedAt).toLocaleString('zh-CN')},项目已进入「${STAGE_LABEL[stage] || stage}」阶段,锁定不可修改。`
-                : `项目处于「${STAGE_LABEL[stage] || stage}」阶段,评分标准已锁定,不可修改。${stage === 'EVALUATING' ? ' 专家已开始打分。' : ''}`}
+                ? `评分标准最后校验通过于 ${new Date(validatedAt).toLocaleString('zh-CN')}，项目已进入「${STAGE_LABEL[stage] || stage}」阶段，锁定不可修改。`
+                : `项目处于「${STAGE_LABEL[stage] || stage}」阶段，评分标准已锁定，不可修改。${stage === 'EVALUATING' ? ' 专家已开始打分。' : ''}`}
           </span>
         </div>
       )}
@@ -786,6 +788,31 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
         </p>
       </Modal>
 
+      {/* 清空当前设置确认弹窗（2026-12-16 用户裁定） */}
+      <Modal
+        open={clearConfirm}
+        onClose={() => setClearConfirm(false)}
+        title="确认清空"
+        size="sm"
+        footer={
+          <>
+            <button onClick={() => setClearConfirm(false)} className="neu-btn-soft">
+              取消
+            </button>
+            <button
+              onClick={() => { setClearConfirm(false); void c.clearAll(); }}
+              className="neu-btn-primary is-danger !h-[38px] !text-xs"
+            >
+              确认清空
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-[var(--muted-foreground)]">
+          确定要清空当前全部评分项与得分点吗？此操作不可撤销。
+        </p>
+      </Modal>
+
       {/* AI 生成结果预览确认（一体化 spec §5「预览确认后写入」）；写入中不可关 */}
       {aiSnapshot && (
         <ScoringAiPreviewDialog
@@ -796,17 +823,9 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
         />
       )}
 
-      {bpId && (
-        <SaveTemplateDialog
-          open={showSaveTpl}
-          onClose={() => setShowSaveTpl(false)}
-          projectId={bpId}
-          procurementMethod={tplDims.procurementMethod}
-          projectCategory={tplDims.projectCategory}
-        />
-      )}
       {/* 模板库：live 绑定 BP 走 bid API；local（全局台草稿）无 BP——标准模板/删除隐藏，
-          「应用」经 onApplyLocal 用模板载荷合入草稿（Task 11 local 侧） */}
+          「应用」经 onApplyLocal 用模板载荷合入草稿（Task 11 local 侧）。
+          「存为模板」入口 2026-12-16 用户裁定移入本弹窗（顶部工具行不再单列）——live 且有评分项时传入 */}
       {(bpId || c.localPointOps) && (
         <TemplateLibraryDialog
           open={showLib}
@@ -817,6 +836,17 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
           projectCategory={bpId ? tplDims.projectCategory : undefined}
           onChanged={c.applyTemplateResult}
           onApplyLocal={c.localPointOps ? handleApplyTemplateLocal : undefined}
+          onSaveTemplate={!viewOnly && bpId && items.length > 0 ? () => setShowSaveTpl(true) : undefined}
+        />
+      )}
+      {/* 存为模板弹窗挂在模板库之后：同 z-[600] 下后挂者盖上——从模板库内点「存为模板」时叠于其上 */}
+      {bpId && (
+        <SaveTemplateDialog
+          open={showSaveTpl}
+          onClose={() => setShowSaveTpl(false)}
+          projectId={bpId}
+          procurementMethod={tplDims.procurementMethod}
+          projectCategory={tplDims.projectCategory}
         />
       )}
 

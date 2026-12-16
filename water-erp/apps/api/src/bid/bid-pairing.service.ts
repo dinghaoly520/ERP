@@ -38,9 +38,9 @@ export class BidPairingService {
       }).catch(() => null);
       await this.prisma.bidSupervisionLog.create({
         data: {
-          projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+          projectId, time: new Date(), role: '评标专家', target: expert.expertName,
           action: '平板解除配对',
-          result: `主持端远程解绑（操作人 ${operator?.displayName ?? operatorUserId}）`,
+          result: `开评标管理端远程解绑（操作人 ${operator?.displayName ?? operatorUserId}）`,
           riskFlag: '无',
         },
       }).catch(() => {});

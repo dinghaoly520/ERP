@@ -19,7 +19,7 @@ import {
 } from "@/lib/api/supplier";
 import { normalizeEnterpriseType } from "@/lib/enterprise-type";
 import { compactWanLabel, compactYuan } from "@/lib/amount-format";
-import { LEVEL_LABEL } from "@water-erp/shared";
+import { LEVEL_LABEL, PMI_STAGE_LABEL } from "@water-erp/shared";
 import {
   Award, Search, ClipboardList, Megaphone, ChartNoAxesCombined,
   AlertCircle,
@@ -65,14 +65,10 @@ import { RANGES, shiftYearIso, todayIso, type PresetKey, type RangeKey } from "@
 import { deltaOf, ratioCls, ratioTxt, type DeltaR } from "@/lib/ratios";
 import { SAVINGS_BAR_COLORS, barColorAt, barFill } from "@/lib/bar-style";
 
-/** PMI 阶段键→中文（数据分析进行中区；与进展页 STAGE_META 同 canon 词面） */
+/** PMI 阶段键→中文（数据分析进行中区；与进展页 STAGE_META 同 canon 词面）
+ *  ——词面取共享包单源（2026-12-11 用户裁定） */
 function PMI_STAGE_LABELS_OF(key: string): string {
-  const m: Record<string, string> = {
-    PROCUREMENT_DEMAND: "采购需求", INITIATION: "采购立项", TENDER_DOCUMENT: "采购文件",
-    SUPPLIER_INVITATION: "供应商邀请", PUBLIC_ANNOUNCEMENT: "采购公告公示", EXPERT_SELECTION: "专家抽取",
-    BID_EVALUATION: "开标评标", AWARD_DECISION: "定标", CONTRACT: "合同", DIRECT_PURCHASE_FILING: "直接采购备案表",
-  };
-  return m[key] ?? key;
+  return PMI_STAGE_LABEL[key] ?? key;
 }
 
 /* 比例条色板/填充统一走 @/lib/bar-style（2026-11-23 所有比例条增色裁定） */
@@ -1483,7 +1479,7 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
             </AnalysisZone>
 
             {/* ══ 进行中数据（PMI 进展清单五卡）══ */}
-            <AnalysisZone icon={Milestone} title="进行中数据" count={`${pmDist.total} 项在办`} color="var(--success)">
+            <AnalysisZone icon={Milestone} title="进行中数据" count={`${pmDist.total} 项进行中`} color="var(--success)">
               {analysisPm ? (
                 <>
                   {/* 阶段分布：垂直阶段管线 */}
@@ -1526,7 +1522,7 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
                                 <path key={i} d={donutPath(75, 75, 64, 42, seg.a0, seg.a1)} fill={seg.color} opacity={0.88} className="m-seg-in" style={{ animationDelay: `${i * 60}ms` }} />
                               ))}
                               <text x={75} y={71} textAnchor="middle" fontSize={20} fontWeight={700} fill="var(--foreground)">{total}</text>
-                              <text x={75} y={86} textAnchor="middle" fontSize={12} fill="var(--muted-foreground)">在办</text>
+                              <text x={75} y={86} textAnchor="middle" fontSize={12} fill="var(--muted-foreground)">进行中</text>
                             </svg>
                             <div className="min-w-0 flex-1 space-y-1.5">
                               {segs.slice(0, 6).map((seg, i) => (
@@ -1878,9 +1874,9 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
                   const st = supplierLibStats;
                   if (!st) return <div className="py-2"><Skeleton lines={3} height={40} /></div>;
                   const segs = [
-                    { name: "在库", count: st.approved, color: "var(--success)" },
-                    { name: "已停用", count: st.disabled, color: "var(--muted-foreground)" },
-                    { name: "黑名单", count: st.blacklist, color: "var(--danger)" },
+                    { name: SUPPLIER_STATUS_LABELS.APPROVED, count: st.approved, color: "var(--success)" },
+                    { name: SUPPLIER_STATUS_LABELS.DISABLED, count: st.disabled, color: "var(--muted-foreground)" },
+                    { name: SUPPLIER_STATUS_LABELS.BLACKLIST, count: st.blacklist, color: "var(--danger)" },
                   ].filter((x) => x.count > 0);
                   const total = segs.reduce((s2, x) => s2 + x.count, 0) || 1;
                   let acc = 0;
@@ -1907,8 +1903,8 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
                         ))}
                         <div className="flex flex-wrap gap-x-3 gap-y-0.5 pt-1 text-[11px] text-[var(--muted-foreground)]">
                           {st.temporaryApproved > 0 ? <span>含临时供应商 {st.temporaryApproved} 家</span> : null}
-                          {st.pending > 0 ? <span>待审核 {st.pending} 家</span> : null}
-                          {st.returned > 0 ? <span>已退回 {st.returned} 家</span> : null}
+                          {st.pending > 0 ? <span>{SUPPLIER_STATUS_LABELS.PENDING} {st.pending} 家</span> : null}
+                          {st.returned > 0 ? <span>{SUPPLIER_STATUS_LABELS.RETURNED} {st.returned} 家</span> : null}
                         </div>
                       </div>
                     </div>
@@ -2224,7 +2220,7 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
                               <div className="flex items-center gap-2.5">
                                 <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px] text-[11px] font-black`} style={{ background: `color-mix(in oklch, ${color} 14%, transparent)`, color }}>{grade}</span>
                                 <span className="min-w-0 flex-1 text-[14px] font-semibold text-[var(--foreground)]">
-                                  {grade === 'A' ? '优秀' : grade === 'B' ? '良好' : grade === 'C' ? '一般' : grade === 'D' ? '较差' : grade === 'E' ? '差' : grade}
+                                  {LEVEL_LABEL[grade] ?? grade}
                                 </span>
                                 <span className="shrink-0 text-[13px] font-bold tabular-nums text-[var(--foreground)]">{n}</span>
                                 <span className="shrink-0 text-[11px] font-semibold tabular-nums text-[var(--muted-foreground)]">{((n / total) * 100).toFixed(1)}%</span>
@@ -2585,7 +2581,7 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <MetricCard label="控制价" value={activeSaving.controlAmountLabel} />
-              <MetricCard label="中标价" value={activeSaving.awardAmountLabel} tone="accent" />
+              <MetricCard label="中标金额" value={activeSaving.awardAmountLabel} tone="accent" />
               <MetricCard label="节资额" value={activeSaving.savingsLabel} tone="success" />
               <MetricCard label="节资率" value={`${activeSaving.savingsRate}%`} tone="success" />
             </div>
@@ -2610,7 +2606,7 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
               ) : null}
               {activeSaving.awardedSupplierName ? (
                 <div className="flex justify-between gap-3">
-                  <span className="shrink-0 text-[var(--muted-foreground)]">中标供应商</span>
+                  <span className="shrink-0 text-[var(--muted-foreground)]">中标人</span>
                   <span className="truncate font-medium text-[var(--foreground)]">{activeSaving.awardedSupplierName}</span>
                 </div>
               ) : null}

@@ -170,14 +170,14 @@ export function ExpertEntryDialog({ open, onClose, onSubmitted }: ExpertEntryDia
       onClose={onClose}
       size="lg"
       title="录入专家"
-      description="录入评审专家基础资料、专业方向和可用状态，录入后专家即可参与项目评审抽取"
+      description="录入评标专家基础资料、专业方向和可用状态，录入后专家即可参与项目评标抽取"
       footer={
         <div className="flex items-center justify-between gap-3 w-full">
           <p className="text-xs text-[var(--muted-foreground)]"><span className="text-[var(--danger)]">*</span> 为必填项</p>
           <div className="flex gap-3">
             <button onClick={onClose} className="neu-btn-soft">取消</button>
             <button onClick={submit} disabled={saving} className="neu-btn-soft is-info">
-              {saving ? '保存中...' : <><UserPlus size={14} />录入专家</>}
+              {saving ? '保存中…' : <><UserPlus size={14} />录入专家</>}
             </button>
           </div>
         </div>
@@ -205,7 +205,7 @@ export function ExpertEntryDialog({ open, onClose, onSubmitted }: ExpertEntryDia
           <legend className="flex items-center gap-2 mb-3 text-xs font-bold uppercase tracking-[0.1em] text-[var(--muted-foreground)]"><Step n={1} />基本信息</legend>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <label className="space-y-1"><span className="text-xs font-semibold text-[var(--muted-foreground)]">专家姓名 <span className="text-[var(--danger)]">*</span></span><input value={form.displayName} onChange={e => set('displayName', e.target.value)} placeholder="真实姓名" className={inputCls('displayName')} /><FieldError field="displayName" /></label>
-            <div className="flex items-end pb-1 text-[10px] leading-relaxed text-[var(--muted-foreground)]/70">登录凭证自动生成：账号=姓名，初始口令=身份证号</div>
+            <div className="flex items-end pb-1 text-[10px] leading-relaxed text-[var(--muted-foreground)]/70">登录凭证自动生成：账号=姓名，初始密码=身份证号</div>
           </div>
         </fieldset>
         <hr className="wb-section-rule" />

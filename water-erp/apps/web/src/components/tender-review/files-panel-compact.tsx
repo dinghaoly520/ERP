@@ -181,7 +181,7 @@ export default function FilesPanelCompact() {
           ) : (
             <Upload className="h-4 w-4" />
           )}
-          {uploading ? '上传中...' : '上传文件'}
+          {uploading ? '上传中…' : '上传文件'}
         </button>
         {upRows.length > 0 && (
           <div className="min-w-0 flex-1 space-y-1">

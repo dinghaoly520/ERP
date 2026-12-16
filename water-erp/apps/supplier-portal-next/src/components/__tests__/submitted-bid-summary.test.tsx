@@ -45,14 +45,14 @@ const renderWith = (overrides: Partial<SummaryProps>): string => {
 };
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
-test('摘要列出回执编号、递交时间、平台确认时间、版本号', () => {
+test('摘要列出回执编号、投递时间、平台确认时间、版本号', () => {
   const t = text(render(DIRECT_SUBMIT));
   assert.ok(t.includes('回执编号') && t.includes('TB-20261105-619'), '回执编号');
   // 两个时间取不同值并各断言各的——写反了要能发现
   const submitted = dayjs(DIRECT_SUBMIT.submittedAt).format('YYYY-MM-DD HH:mm');
   const confirmed = dayjs(DIRECT_SUBMIT.serverSubmittedAt).format('YYYY-MM-DD HH:mm');
   assert.notEqual(submitted, confirmed, '夹具里两个时间必须不同');
-  assert.ok(t.includes(`递交时间 ${submitted}`), `递交时间：${t}`);
+  assert.ok(t.includes(`投递时间 ${submitted}`), `投递时间：${t}`);
   assert.ok(t.includes(`平台确认时间 ${confirmed}`), `平台确认时间：${t}`);
   assert.ok(t.includes('版本号') && t.includes('第 1 版'), '版本号用中文表述');
 });
@@ -65,14 +65,14 @@ test('版本号：撤回重投后照实显示第 2 版；投递记录上没有�
 test('回执还没生成、信封里没记原文件大小：如实写「待生成」「已加密上传」', () => {
   const t = text(render({ ...DIRECT_SUBMIT, receiptNo: null, envelope: { files: { technical: {} } } }));
   assert.ok(t.includes('回执编号 待生成'), `回执编号：${t}`);
-  assert.ok(t.includes('标书文件 已加密上传'), `文件行：${t}`);
+  assert.ok(t.includes('响应文件 已加密上传'), `文件行：${t}`);
   assert.ok(!t.includes('原文件大小'), `没有大小就不编一个：${t}`);
 });
 
 test('拿不到截止时间：不下「是否已截止」的结论，两个按钮都给', () => {
   for (const deadline of [undefined, null, '', '不是时间']) {
     const t = text(renderWith({ deadline }));
-    assert.ok(!t.includes('撤回后重新提交') && !t.includes('不能再修改'), `不下结论：${t}`);
+    assert.ok(!t.includes('撤回后重新投递') && !t.includes('不能再修改'), `不下结论：${t}`);
     assert.ok(t.includes('前往我的投标') && t.includes('返回项目详情'), `两个按钮都在：${t}`);
   }
 });
@@ -81,22 +81,26 @@ test('已加密上传的文件按角色列出并带原文件大小，顺序固�
   const four = { bond: { plainBytes: 51200 }, technical: { plainBytes: 207243 }, business: { plainBytes: 1048576 }, coverLetter: { plainBytes: 2048 } };
   const t = text(render({ ...DIRECT_SUBMIT, envelope: { files: four } }));
   // 拆分上传时「其他材料」在没传投标函的情况下也归到这一个角色（信封不记原文件名），叫法要两种都说得通
-  const order = ['标书文件', '商务文件', '投标函/其他材料', '保证金凭证'].map((label) => t.indexOf(label));
+  const order = ['响应文件', '商务文件', '投标函/其他材料', '保证金凭证'].map((label) => t.indexOf(label));
   assert.ok(order.every((i) => i >= 0), `四个角色都在：${t}`);
   assert.deepEqual([...order].sort((a, b) => a - b), order, '不依赖对象键序');
   assert.ok(t.includes('已加密上传的文件'), '小标题');
   assert.ok(t.includes('202.4 KB') && t.includes('1.0 MB') && t.includes('2.0 KB') && t.includes('50.0 KB'), `原文件大小：${t}`);
 });
 
-test('说明报价等已随标书加密、开标解密前不显示；投递行上的文字不当「已提交内容」回显', () => {
+test('说明报价等已随标书/响应文件加密、开标解密前不显示；投递行上的文字不当「已提交内容」回显', () => {
   const t = text(render({ ...DIRECT_SUBMIT, deliveryPeriod: '1111', qualityCommitment: 'cs ' }));
   assert.ok(t.includes('投标报价') && t.includes('开标解密前'), `封存说明：${t}`);
   assert.ok(!t.includes('1111') && !t.includes('cs '), '提交前草稿（可能与实际封存内容不一致）不回显');
+  const tenderAfter = text(renderWith({ procurementMethod: '公开招标', nowMs: AFTER_DEADLINE }));
+  assert.ok(tenderAfter.includes('标书文件') && tenderAfter.includes('随标书一起') && tenderAfter.includes('标书不能再修改或撤回'), `招标方式按「标书」：${tenderAfter}`);
+  const negoAfter = text(renderWith({ procurementMethod: '谈判采购', nowMs: AFTER_DEADLINE }));
+  assert.ok(negoAfter.includes('响应文件') && negoAfter.includes('随响应文件一起') && negoAfter.includes('响应文件不能再修改或撤回'), `非招标方式按「响应文件」：${negoAfter}`);
 });
 
-test('截止前：给出到「我的投标」撤回后重新提交的指引和入口', () => {
+test('截止前：给出到「我的投标」撤回后重新投递的指引和入口', () => {
   const t = text(render(DIRECT_SUBMIT, BEFORE_DEADLINE));
-  assert.ok(t.includes('撤回后重新提交'), `指引：${t}`);
+  assert.ok(t.includes('撤回后重新投递'), `指引：${t}`);
   assert.ok(t.includes('前往我的投标'), '入口');
   assert.ok(!t.includes('不能再修改'), '截止前不说不能修改');
 });
@@ -104,7 +108,7 @@ test('截止前：给出到「我的投标」撤回后重新提交的指引和�
 test('截止后：提示不能再修改，不给撤回指引', () => {
   const t = text(render(DIRECT_SUBMIT, AFTER_DEADLINE));
   assert.ok(t.includes('不能再修改'), `提示：${t}`);
-  assert.ok(!t.includes('前往我的投标') && !t.includes('撤回后重新提交'), '截止后依法不得撤回');
+  assert.ok(!t.includes('前往我的投标') && !t.includes('撤回后重新投递'), '截止后依法不得撤回');
 });
 
 test('早期双信封投递（无版本号、信封里没有文件清单）：不列文件、不显版本号，其余照常', () => {
@@ -144,10 +148,13 @@ test('界面文案不夹内部术语', () => {
 test('summarizeSubmittedFiles：按角色取原文件大小，缺大小的如实留空', () => {
   assert.deepEqual(summarizeSubmittedFiles(null), []);
   assert.deepEqual(summarizeSubmittedFiles({ files: { business: { plainBytes: 5 }, technical: { plainBytes: 7 } } }), [
-    { role: 'technical', label: '标书文件', plainBytes: 7 },
+    { role: 'technical', label: '响应文件', plainBytes: 7 },
     { role: 'business', label: '商务文件', plainBytes: 5 },
   ]);
-  assert.deepEqual(summarizeSubmittedFiles({ files: { technical: {} } }), [{ role: 'technical', label: '标书文件', plainBytes: null }]);
+  assert.deepEqual(summarizeSubmittedFiles({ files: { technical: { plainBytes: 7 } } }, '公开招标'), [
+    { role: 'technical', label: '标书文件', plainBytes: 7 },
+  ]);
+  assert.deepEqual(summarizeSubmittedFiles({ files: { technical: {} } }), [{ role: 'technical', label: '响应文件', plainBytes: null }]);
   assert.deepEqual(summarizeSubmittedFiles({ files: { coverLetter: { plainBytes: 4 } } }), [{ role: 'coverLetter', label: '投标函/其他材料', plainBytes: 4 }]);
   assert.deepEqual(summarizeSubmittedFiles({ files: { other: { plainBytes: 4 } } }), [{ role: 'other', label: 'other', plainBytes: 4 }]);
 });
@@ -226,10 +233,10 @@ test('页面接线：提交页已提交态渲染摘要、不再渲染表单；�
     detailSrc.includes('if (intentGateBlocks({ intentApplicable: project?.intentApplicable, myIntentConfirmedAt }, submission))'),
     '详情页与提交页共用同一判定',
   );
-  // 按代码行断言：注释里也写着「查看已提交标书」，只搜字符串会被注释满足
+  // 按代码行断言：注释里也写着旧称谓，只搜字符串会被注释满足
   assert.ok(
-    /\{submitted \? "查看已提交标书" : canSubmit \? "提交标书" : "不可投标"\}/.test(detailSrc),
-    '详情页按钮文案',
+    /\{submitted \? `查看已投递\$\{bidDocName\}` : canSubmit \? `投递\$\{bidDocName\}` : "不可投标"\}/.test(detailSrc),
+    '详情页按钮文案按采购方式取词',
   );
   assert.ok(detailSrc.includes('disabled={!canSubmit && !submitted}'), '已提交后仍可点进去看');
   assert.ok(
@@ -270,10 +277,12 @@ test('页面接线：「刷新」与初始加载走同一段加载，该拦的�
     assert.equal(submitSrc.split(once).length - 1, 1, `只有一处：${once}`);
   }
   // 意向闸提示全页两处：加载段里的意向闸，和提交时后端拒绝（INTENT_REQUIRED）的提示——加载代码里只能有前一处
-  const intentToast = 'toast.warning("请先确认参与意向，再投递标书");';
+  const intentToastLoad = 'toast.warning(`请先确认参与，再投递${bidDocumentLabel(p?.procurementMethod)}`);';
+  const intentToastSubmit = 'toast.warning(`请先确认参与，再投递${bidDocumentLabel(project?.procurementMethod)}`);';
   const loadCode = submitSrc.slice(sharedLoadStart, submitSrc.indexOf(RETRY_END, retryStart));
-  assert.equal(loadCode.split(intentToast).length - 1, 1, '加载代码里意向闸提示只有一处');
-  assert.equal(submitSrc.split(intentToast).length - 1, 2, '全页只有意向闸与提交时的后端拒绝提示两处');
+  assert.equal(loadCode.split(intentToastLoad).length - 1, 1, '加载代码里意向闸提示只有一处');
+  assert.equal(submitSrc.split('toast.warning(`请先确认参与，再投递${bidDocumentLabel(').length - 1, 2, '全页只有意向闸与提交时的后端拒绝提示两处');
+  assert.equal(submitSrc.split(intentToastSubmit).length - 1, 1, '提交时后端拒绝提示只有一处');
   // 共用段是两条路径 try 块里的最后一步：被闸拦下（已提示并弹回详情页）之后，调用方没有别的步骤可走
   for (const [name, code, call] of [['初始加载', initialLoad, INITIAL_CALL], ['「刷新」', retryLoad, RETRY_CALL]] as const) {
     const at = code.indexOf(call);

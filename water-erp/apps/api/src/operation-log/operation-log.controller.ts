@@ -14,21 +14,21 @@ export class OperationLogController {
 
   @Get()
   @Roles('admin', 'bid_host')
-  @ApiOperation({ summary: '查询全部操作日志（admin/bid_host）' })
+  @ApiOperation({ summary: '查询全部操作日志（管理员或开标主持）' })
   async findAll(@CurrentUser() user: AuthenticatedUser, @Query() q: OperationLogQuery) {
     return this.service.findAll(this.normalize(q), user.role);
   }
 
   @Get('archive')
   @Roles('admin')
-  @ApiOperation({ summary: '操作日志归档清单（P1-12 法定留存，admin）' })
+  @ApiOperation({ summary: '操作日志归档清单（法定留存；仅管理员）' })
   async listArchives() {
     return this.service.listArchives();
   }
 
   @Get('archive/verify/:month')
   @Roles('admin')
-  @ApiOperation({ summary: '操作日志归档完整性验证（sha256 比对，admin）' })
+  @ApiOperation({ summary: '操作日志归档完整性验证（按留存指纹比对；仅管理员）' })
   async verifyArchive(@Param('month') month: string) {
     if (!/^\d{4}_\d{2}$/.test(month)) {
       throw new BadRequestException({ error: '月份格式应为 YYYY_MM', code: 'INVALID_MONTH' });

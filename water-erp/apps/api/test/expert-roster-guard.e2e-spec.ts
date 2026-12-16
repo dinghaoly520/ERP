@@ -32,6 +32,17 @@ async function loginAs(app: INestApplication, username: string, password: string
   return Array.isArray(cookie) ? cookie : cookie ? [cookie] : [];
 }
 
+/** 轮询等到条件成立 */
+async function eventually<T>(probe: () => Promise<T>, ok: (value: T) => boolean, what: string, tries = 30): Promise<T> {
+  let last: T | undefined;
+  for (let i = 0; i < tries; i += 1) {
+    last = await probe();
+    if (ok(last)) return last;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`等不到：${what}（最后一次取到 ${JSON.stringify(last)}）`);
+}
+
 describe('专家库的破坏性动作与留痕（审计第 4 处）', () => {
   let app: INestApplication;
   let prisma: PrismaService;
@@ -53,6 +64,10 @@ describe('专家库的破坏性动作与留痕（审计第 4 处）', () => {
       idNumber: `99000019900101${String(seq).padStart(3, '0')}X`,
     };
   };
+  /** 等锁的连接数。交回数字——eventually 等不到时要把最后取到的值拼进报错 */
+  const lockWaits = () =>
+    prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
+      .then((rows) => Number(rows[0]?.n ?? 0));
 
   /** 带 Cookie 与 X-Portal: web 的 POST（web 门户 cookie=token_web） */
   function post(cookie: string[], path: string, body: object = {}) {
@@ -83,6 +98,7 @@ describe('专家库的破坏性动作与留痕（审计第 4 处）', () => {
     const projectIds = (await prisma.bidProject.findMany({ where: { projectCode: { startsWith: PROJECT_PREFIX } }, select: { id: true } })).map((p) => p.id);
     await prisma.bidExpert.deleteMany({ where: { OR: [{ userId: { in: userIds } }, { projectId: { in: projectIds } }] } });
     await prisma.sensitiveAccessLog.deleteMany({ where: { actorUserId: { in: userIds } } });
+    await prisma.passwordResetRequest.deleteMany({ where: { requestedUsername: { startsWith: PREFIX } } }); // 直接建的忘记密码申请（清名单不清它）
     await prisma.auditLog.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.bidProject.deleteMany({ where: { id: { in: projectIds } } });
@@ -200,6 +216,96 @@ describe('专家库的破坏性动作与留痕（审计第 4 处）', () => {
       expect(await prisma.user.findUnique({ where: { id: expert.id }, select: { id: true } })).toBeNull();
       expect(await prisma.bidExpert.count({ where: { userId: expert.id } })).toBe(0);
     });
+
+    /**
+     * 三个批准事务都是「先占申请行、再改账号」；清空名单原先先删账号行、再级联到申请行——两边各持一半互相等死
+     * （数据库判成死锁、回滚清名单这一边，管理员看到 500）。现在清名单先删本人提的改密、资料变更申请，
+     * 先断「匹配到本人」的忘记密码申请，再删账号行（清单与顺序同删账号；2026-12-16 评审遗留小项）。
+     */
+    let resetSeq = 0;
+    /** 三种申请各一行取法；改密、资料变更没有「匹配到本人」这一列，取回来是整行（类型上允许缺这一列） */
+    const APPROVAL_LOCKS: Array<{
+      kind: string; tag: string; table: string;
+      approvePath: (id: string) => string;
+      mkRequest: (userId: string) => Promise<{ id: string }>;
+      row: (id: string) => Promise<{ status: string; matchedUserId?: string | null } | null>;
+    }> = [
+      {
+        kind: '改密', tag: 'change', table: 'PasswordChangeRequest',
+        approvePath: (id: string) => `/api/auth/admin/password-change-requests/${id}/approve`,
+        mkRequest: (userId: string) => prisma.passwordChangeRequest.create({ data: { userId, requestedPasswordHash: hashSync(PASSWORD, 10) }, select: { id: true } }),
+        row: (id: string) => prisma.passwordChangeRequest.findUnique({ where: { id } }),
+      },
+      {
+        kind: '资料变更', tag: 'profile', table: 'ProfileChangeRequest',
+        approvePath: (id: string) => `/api/auth/admin/profile-change-requests/${id}/approve`,
+        mkRequest: (userId: string) => prisma.profileChangeRequest.create({ data: { userId, payload: { displayName: 'e2e-rg-批准中' } }, select: { id: true } }),
+        row: (id: string) => prisma.profileChangeRequest.findUnique({ where: { id } }),
+      },
+      {
+        kind: '忘记密码', tag: 'reset', table: 'PasswordResetRequest',
+        approvePath: (id: string) => `/api/auth/admin/password-reset-requests/${id}/approve`,
+        // 管理端批准口只看「匹配到内部账号、带着新口令、待审」——直接建行，不走发码（发码口每分钟每 IP 限 5 次）
+        mkRequest: (userId: string) => prisma.passwordResetRequest.create({
+          data: {
+            requestedUsername: `${PREFIX}重置-${(resetSeq += 1)}`, applicantName: 'e2e-rg-申请人', applicantContact: 'e2e-rg',
+            matchedUserId: userId, requestedPasswordHash: hashSync(PASSWORD, 10),
+          },
+          select: { id: true },
+        }),
+        row: (id: string) => prisma.passwordResetRequest.findUnique({ where: { id } }),
+      },
+    ];
+
+    it.each(APPROVAL_LOCKS)('批准$kind停在「占了申请行、还没改账号」时清空这个专家：不互相等死，清空照常成功', async (r) => {
+      const { phone, idNumber } = nextIdentity();
+      const expert = await mkExpert(`e2e-rg-清名单-${r.tag}`, companyAId, phone, idNumber);
+      const req = await r.mkRequest(expert.id);
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      let locked = () => {};
+      const lockedP = new Promise<void>((resolve) => { locked = resolve; });
+      // 模拟一个停在两步之间的批准事务（与三个批准事务同一个加锁顺序：先占申请行，再改账号）
+      const approving = prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`UPDATE "${r.table}" SET "status" = 'APPROVED' WHERE "id" = $1`, req.id);
+        locked(); // 申请行占住了，告诉外面可以清名单
+        await gate; // 等外面发话，再走第二步
+        await tx.user.update({ where: { id: expert.id }, data: { displayName: 'e2e-rg-批准中' } });
+      }, { timeout: 15000 });
+      approving.catch(() => undefined); // 后面等不到锁而抛错时，别让它成了没人接的拒绝
+
+      await lockedP;
+      const clearing = clearRoster([expert.id]).then((res) => res); // 接上 then 请求才发得出去
+      try {
+        await eventually(lockWaits, (n) => n >= 1, '清空名单在等锁');
+      } finally {
+        release();
+      }
+      await approving;
+      const res = await clearing;
+
+      expect([200, 201]).toContain(res.status);
+      expect(res.body?.clearedExperts).toBe(1);
+      expect(await prisma.user.findUnique({ where: { id: expert.id } })).toBeNull();
+      // 改密、资料变更申请随账号一起没了；忘记密码申请留着（留痕），「匹配到本人」的链断开
+      if (r.tag === 'reset') expect(await r.row(req.id)).toMatchObject({ status: 'APPROVED', matchedUserId: null });
+      else expect(await r.row(req.id)).toBeNull();
+    }, 20000);
+
+    it.each(APPROVAL_LOCKS)('护栏：同一专家「批准$kind」与「清空名单」同刻到达，连来 3 轮——两边都不回 500，终态自洽', async (r) => {
+      for (let round = 0; round < 3; round += 1) {
+        const { phone, idNumber } = nextIdentity();
+        const expert = await mkExpert(`e2e-rg-清名单竞速-${r.tag}-${round}`, companyAId, phone, idNumber);
+        const req = await r.mkRequest(expert.id);
+        const [approved, cleared] = await Promise.all([post(adminCookie, r.approvePath(req.id), {}), clearRoster([expert.id])]);
+        // 谁先谁后都行：批准可能是 201（先到）、400 已处理或没匹配到账号、404（申请或账号没了）；清名单最后总是成功
+        expect([201, 400, 404]).toContain(approved.status);
+        expect([200, 201]).toContain(cleared.status);
+        expect(await prisma.user.findUnique({ where: { id: expert.id } })).toBeNull();
+        if (r.tag === 'reset') expect((await r.row(req.id))?.matchedUserId ?? null).toBeNull();
+        else expect(await r.row(req.id)).toBeNull();
+      }
+    }, 30000);
   });
 
   describe('批量画像', () => {

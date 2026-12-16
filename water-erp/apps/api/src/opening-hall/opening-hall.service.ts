@@ -2,7 +2,7 @@ import { Injectable, Optional, Inject, ForbiddenException, BadRequestException, 
 import { PrismaService } from '../prisma/prisma.service';
 import { BidGateway } from '../bid/bid.gateway';
 import { NotificationService } from '../notification/notification.service';
-import type { OpeningHallRoomType, OpeningHallSenderRole, HallMessagePayload } from '@water-erp/shared';
+import { bidDocumentLabel, type OpeningHallRoomType, type OpeningHallSenderRole, type HallMessagePayload } from '@water-erp/shared';
 
 export const HOST_ROLES_SET = new Set(['admin', 'bid_host', 'leader', 'staff']);
 
@@ -275,7 +275,7 @@ export class OpeningHallService {
     // A-106：签到前置——须已成功递交（受邀未投递/已撤回者不得签到；递交事实与解密结果解耦）
     if (member.submitStatus !== '已提交') {
       throw new BadRequestException({
-        error: `签到前须成功递交投标文件（当前状态：${member.submitStatus ?? '未递交'}）`,
+        error: `签到前须成功投递${bidDocumentLabel(project.procurementMethod)}（当前状态：${member.submitStatus ?? '未投递'}）`,
         code: 'CHECKIN_SUBMIT_REQUIRED',
       });
     }

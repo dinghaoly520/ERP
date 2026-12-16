@@ -4,8 +4,8 @@ import { buildSessionMeta } from '../common/session-device.util';
 import { randomUUID } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
 import { compareSync, hashSync } from 'bcryptjs';
-import { encryptPasswordVault } from './password-vault.util';
 import { sealPii, openPii, openPiiForMask, blindIndexPii } from '../common/crypto/sm-field-crypto';
+import { assertPhoneNotUsed } from './phone-uniqueness.util';
 import { NotificationService } from '../notification/notification.service';
 import { NotificationGateway } from '../notification/notification.gateway';
 import { forwardRef } from '@nestjs/common';
@@ -118,7 +118,7 @@ export class AuthService {
         companyId: companyRecord.id,
         officeLocation: dto.officeLocation,
         passwordHash: hashSync(dto.password, 10),
-        passwordVault: encryptPasswordVault(dto.password) ?? null,
+        // 不存口令副本（审计第 6 处 P5-2）：可恢复的副本只给供应商账号，工作人员口令只留哈希
         role: 'internal_user',
         isActive: false,
         requestedRole: dto.requestedRole,
@@ -467,7 +467,8 @@ export class AuthService {
     try {
       updated = await this.prisma.user.update({
         where: { id: userId },
-        data: { isActive: true, role: finalRole },
+        // 口令副本只给供应商账号：发版前注册的账号可能带着副本，转正时一并清空（审计第 6 处 P5-2）
+        data: { isActive: true, role: finalRole, passwordVault: null },
         select: { id: true, username: true, role: true, company: true },
       });
     } catch (e: any) {
@@ -545,7 +546,7 @@ export class AuthService {
       for (const w of windows) {
         await this.prisma.bidSupervisionLog.create({
           data: {
-            projectId: w.projectId, time: new Date(), role: '评审专家', target: display,
+            projectId: w.projectId, time: new Date(), role: '评标专家', target: display,
             action: '评标期登录锁定拒绝',
             result: `评标窗口内的新登录被拒（IP ${ip ?? '未知'}；UA ${(userAgent ?? '').slice(0, 80)}）——如非本人换设备，疑似冒名登录（项目 ${w.projectName}）`,
             riskFlag: '高风险',
@@ -561,13 +562,13 @@ export class AuthService {
             userId: admin.id,
             type: 'ACCOUNT_SECURITY_FEEDBACK',
             title: '专家账号评标期登录被拒',
-            content: `「${who}」在评标期间尝试登录被工位锁定拒绝（IP：${ip ?? '未知'}）——若非本人换设备，疑似冒名，请在开评标端核实。`,
+            content: `「${who}」在评标期间尝试登录被工位锁定拒绝（IP：${ip ?? '未知'}）——若非本人换设备，疑似冒名，请在开评标管理端核实。`,
             link: '/bid',
           }) : this.prisma.notification.create({ data: {
             userId: admin.id,
             type: 'ACCOUNT_SECURITY_FEEDBACK',
             title: '专家账号评标期登录被拒',
-            content: `「${who}」在评标期间尝试登录被工位锁定拒绝（IP：${ip ?? '未知'}）——若非本人换设备，疑似冒名，请在开评标端核实。`,
+            content: `「${who}」在评标期间尝试登录被工位锁定拒绝（IP：${ip ?? '未知'}）——若非本人换设备，疑似冒名，请在开评标管理端核实。`,
             link: '/bid',
           } })).catch(() => {});
       }
@@ -649,7 +650,16 @@ export class AuthService {
     })));
   }
 
+  /**
+   * `PATCH /auth/me`（仅 admin 运维通道）。审计第 6 处 P5-3：邮箱、手机国密密封落库、
+   * 手机同步盲索引，与账号管理编辑同口径。phoneIdx 在库里是普通索引（唯一化迁移因存量重复值推迟），
+   * 手机号与账号唯一绑定靠落库前查重（assertPhoneNotUsed，排除本人）——
+   * 此前明文落库且不写 phoneIdx。含 * 的掩码回声视为「未修改」（不把掩码串密封入库）；
+   * 空串与 null 都是清空；返回值拆封回明文（宽容拆封：存量明文行原样返回）。
+   */
   async updateProfile(userId: string, dto: UpdateProfileDto) {
+    if (dto.phone?.includes('*')) dto.phone = undefined;
+    if (dto.email?.includes('*')) dto.email = undefined;
     if (dto.departmentId) {
       const dept = await this.prisma.department.findUnique({
         where: { id: dto.departmentId },
@@ -658,6 +668,10 @@ export class AuthService {
         throw new NotFoundException('指定的部门不存在');
       }
     }
+    // 预留手机查重（审计第 6 处评审修复）：排除本人——原样保存自己的手机号不算占用。
+    // 排在按名字建档之前（2026-12-16 评审遗留小项）：同时填新公司名和别人的手机号时，不然会先建出一条公司记录再被拦下
+    await assertPhoneNotUsed(this.prisma, dto.phone, userId);
+
     // 改公司全链路联动（2026-11-06 用户裁定）：company 显示名与 companyId 真归属
     // （隔离/编号段/归属快照的依据）成对变更——只写一侧即名实分离。空串=成对清除。
     let companySync: { company: string | null; companyId: string | null } | undefined;
@@ -670,36 +684,44 @@ export class AuthService {
       }
     }
 
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        ...(dto.displayName !== undefined && { displayName: dto.displayName }),
-        ...(dto.email !== undefined && { email: dto.email }),
-        ...(dto.departmentId !== undefined && { departmentId: dto.departmentId }),
-        ...(dto.phone !== undefined && { phone: dto.phone }),
-        ...(dto.officeLocation !== undefined && { officeLocation: dto.officeLocation }),
-        ...(companySync && { ...companySync }),
-        ...(dto.avatar !== undefined && { avatar: dto.avatar }),
-      },
-      select: {
-        id: true,
-        username: true,
-        displayName: true,
-        email: true,
-        phone: true,
-        avatar: true,
-        officeLocation: true,
-        company: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-        department: {
-          select: { id: true, name: true, code: true },
+    try {
+      const updated = await this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          ...(dto.displayName !== undefined && { displayName: dto.displayName }),
+          ...(dto.email !== undefined && { email: sealPii(dto.email || null) ?? null }),
+          ...(dto.departmentId !== undefined && { departmentId: dto.departmentId }),
+          ...(dto.phone !== undefined && { phone: sealPii(dto.phone || null) ?? null, phoneIdx: dto.phone ? blindIndexPii(dto.phone) : null }),
+          ...(dto.officeLocation !== undefined && { officeLocation: dto.officeLocation }),
+          ...(companySync && { ...companySync }),
+          ...(dto.avatar !== undefined && { avatar: dto.avatar }),
         },
-      },
-    });
-
-    return updated;
+        select: {
+          id: true,
+          username: true,
+          displayName: true,
+          email: true,
+          phone: true,
+          avatar: true,
+          officeLocation: true,
+          company: true,
+          role: true,
+          isActive: true,
+          createdAt: true,
+          department: {
+            select: { id: true, name: true, code: true },
+          },
+        },
+      });
+      return { ...updated, phone: openPiiForMask(updated.phone), email: openPiiForMask(updated.email) };
+    } catch (e: any) {
+      // 这次更新不碰用户名与角色，动了手机时的唯一键冲突只会是 phoneIdx。
+      // 留作第二道：库里现在是普通索引，这一道要等唯一化迁移落地后才走得到，眼下靠上面的查重
+      if (e?.code === 'P2002' && dto.phone !== undefined) {
+        throw new ConflictException({ error: '该手机号已被其他账号使用', code: 'PHONE_ALREADY_USED' });
+      }
+      throw e;
+    }
   }
 
   /**
@@ -836,7 +858,7 @@ export class AuthService {
         // 终审 Fix2c：烧票落监督日志（中风险）——暴力试密码是配对码安全事件，须可审计
         await this.prisma.bidSupervisionLog.create({
           data: {
-            projectId: t.projectId, time: new Date(), role: '评审专家', target: t.expertName,
+            projectId: t.projectId, time: new Date(), role: '评标专家', target: t.expertName,
             action: '平板配对码烧毁',
             result: '密码连续错误 3 次，配对码作废',
             riskFlag: '中',
@@ -847,7 +869,7 @@ export class AuthService {
       // 终审 Fix2b：密码错落监督日志（中风险）——留次数痕迹，烧票事件有前因可循
       await this.prisma.bidSupervisionLog.create({
         data: {
-          projectId: t.projectId, time: new Date(), role: '评审专家', target: t.expertName,
+          projectId: t.projectId, time: new Date(), role: '评标专家', target: t.expertName,
           action: '平板配对密码错误',
           result: `第 ${attempts} 次错误（剩余 ${3 - attempts} 次机会）`,
           riskFlag: '中',
@@ -902,7 +924,7 @@ export class AuthService {
     await redis.set(`expert-transfer-status:${t.ticketId}`, JSON.stringify({ userId: t.userId, status: 'paired' }), 'EX', 180);
     await this.prisma.bidSupervisionLog.create({
       data: {
-        projectId: t.projectId, time: new Date(), role: '评审专家', target: t.expertName,
+        projectId: t.projectId, time: new Date(), role: '评标专家', target: t.expertName,
         action: '平板配对成功',
         // 终审 Fix2a：register 单飞替换旧配对时留痕（监督视图可辨「换平板」而非「首配」）
         result: `桌面→平板配对（配对码单次使用，密码重证通过）；新设备 ${device.uaSummary}；桌面会话不受影响${replaced ? '（替换旧平板，旧配对已吊销）' : ''}`,

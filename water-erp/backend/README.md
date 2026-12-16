@@ -86,6 +86,7 @@ docker compose -f docker-compose.backend-run.yml up -d postgres redis minio
 # 8. 建表 + 灌数据（空库才 seed；都在容器内跑，无需源码）
 docker compose -f docker-compose.backend-run.yml --profile tools run --rm migrate
 docker compose -f docker-compose.backend-run.yml --profile tools run --rm seed   # 已有数据可跳过
+docker compose -f docker-compose.backend-run.yml --profile tools run --rm score-template-backfill   # 已有数据的库补公共评分模板（幂等，不 TRUNCATE）
 # 9. 起 API
 docker compose -f docker-compose.backend-run.yml up -d api
 curl -s http://127.0.0.1:4001/api/health     # 期望 {"status":"ok",...,"database":"ok","redis":"ok"}
@@ -107,6 +108,12 @@ docker compose -f docker-compose.backend-run.yml ps
 3. **密钥一致性**：`.env.backend` 从 A 机原样带过去（JWT/KMS 等沿用仓库原值），
    保证 B 机新 seed 的数据与密钥自洽。不要改密钥，除非打算重灌数据。
 4. 端口若与 B 机已有服务冲突，改 run 版文件里的 `15432/16380/19000/19001` 映射即可（4001 尽量保留，前端固化的是它）。
+5. **compose 是手工副本，改了仓库版要同步**：生产机部署目录（如 `/root/develop-back`）里的
+   `docker-compose.backend-run.yml` 不会随发布自动更新——仓库版新增了 `tools` profile 的
+   `score-template-backfill` 一次性任务（2026-12-16），生产机要用它补公共评分模板前，先把仓库版
+   compose 拷过去（diff 确认后覆盖）；不拷则 `--profile tools run --rm score-template-backfill`
+   会报 no such service。模板数据本身在镜像内（`apps/api/prisma/seed-data/ScoreTemplate.json`
+   随 `COPY apps/api/` 打包），换新版镜像即可。
 
 ## 四、日常运维
 

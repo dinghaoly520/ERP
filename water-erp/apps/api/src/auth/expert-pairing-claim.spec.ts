@@ -245,7 +245,7 @@ describe('AuthService.claimExpertPairing（Task 5 配对语义）', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           projectId: 'p1',
-          role: '评审专家',
+          role: '评标专家',
           target: '杨睿',
           action: '平板配对密码错误',
           result: '第 1 次错误（剩余 2 次机会）',
@@ -269,7 +269,7 @@ describe('AuthService.claimExpertPairing（Task 5 配对语义）', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           projectId: 'p1',
-          role: '评审专家',
+          role: '评标专家',
           target: '杨睿',
           action: '平板配对码烧毁',
           result: '密码连续错误 3 次，配对码作废',

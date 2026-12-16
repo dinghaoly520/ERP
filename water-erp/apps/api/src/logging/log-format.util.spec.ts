@@ -15,8 +15,8 @@ describe('中文标签（设计稿附录 A）', () => {
     expect(roleLabelZh('anonymous')).toBe('匿名');
     expect(roleLabelZh('mall')).toBe('mall');
     expect(roleLabelZh(null)).toBe('');
-    expect(portalLabelZh('web')).toBe('采购管理端');
-    expect(portalLabelZh('bid')).toBe('开评标端');
+    expect(portalLabelZh('web')).toBe('采购管理工作台');
+    expect(portalLabelZh('bid')).toBe('开评标管理端');
     expect(portalLabelZh('assistant')).toBe('水叮当助手');
     expect(portalLabelZh('nope')).toBe('nope');
     expect(portalLabelZh(null)).toBeNull();
@@ -46,7 +46,7 @@ describe('行格式', () => {
 
   it('身份：姓名(账号·角色)；姓名与账号相同或没有姓名时只显示账号·角色；无身份匿名', () => {
     expect(identityLabel({ userId: 'u1', username: 'Swhi-CGZX-05', role: 'staff', displayName: '王强' })).toBe('王强(Swhi-CGZX-05·员工)');
-    expect(identityLabel({ userId: 'u2', username: '杨睿', role: 'bid_expert', displayName: '杨睿' })).toBe('杨睿·评审专家');
+    expect(identityLabel({ userId: 'u2', username: '杨睿', role: 'bid_expert', displayName: '杨睿' })).toBe('杨睿·评标专家');
     expect(identityLabel({ userId: 'u1', username: 'Swhi-CGZX-05', role: 'staff' })).toBe('Swhi-CGZX-05·员工');
     expect(identityLabel({ userId: 'u1', username: 'a', role: 'mall' })).toBe('a·mall');
     expect(identityLabel(undefined)).toBe('匿名');
@@ -66,7 +66,7 @@ describe('行格式', () => {
   it('上下文段：[req=请求号] 身份[@门户] [IP]；WS 用连接号；没有上下文是空串', () => {
     const who = { userId: 'u1', username: 'Swhi-CGZX-05', role: 'staff', displayName: '王强' };
     expect(formatLogContextTag({ requestId: '7f3a9c12', kind: 'http', startedAt: 0, identity: who, portal: 'web', ip: '10.60.3.17' }))
-      .toBe('[req=7f3a9c12] 王强(Swhi-CGZX-05·员工)@采购管理端 10.60.3.17');
+      .toBe('[req=7f3a9c12] 王强(Swhi-CGZX-05·员工)@采购管理工作台 10.60.3.17');
     expect(formatLogContextTag({ requestId: '7f3a9c12', kind: 'http', startedAt: 0, portal: 'public', ip: '10.60.3.17' }))
       .toBe('[req=7f3a9c12] 匿名@信息门户 10.60.3.17');
     expect(formatLogContextTag({ requestId: 'ab12cd34', kind: 'ws', startedAt: 0, portal: 'web', source: 'mobile-3011' }))
@@ -81,10 +81,10 @@ describe('行格式', () => {
     expect(logContextParts(ctx)).toEqual([
       { secondary: true, text: '[req=7f3a9c12]' },
       { secondary: false, text: ' 王强(Swhi-CGZX-05·员工)' },
-      { secondary: true, text: '@采购管理端' },
+      { secondary: true, text: '@采购管理工作台' },
       { secondary: true, text: ' 10.60.3.17' },
     ]);
-    expect(formatLogContextTag(ctx)).toBe('[req=7f3a9c12] 王强(Swhi-CGZX-05·员工)@采购管理端 10.60.3.17');
+    expect(formatLogContextTag(ctx)).toBe('[req=7f3a9c12] 王强(Swhi-CGZX-05·员工)@采购管理工作台 10.60.3.17');
     // 没有门户与 IP 时只剩请求号与身份两段；WS 连接号同样处理
     expect(logContextParts({ requestId: 'ab12cd34', kind: 'ws', startedAt: 0 })).toEqual([
       { secondary: true, text: '[ws=ab12cd34]' },
@@ -102,7 +102,7 @@ describe('行格式', () => {
     expect(formatLogContextTag({ requestId: '7f3a9c12', kind: 'http', startedAt: 0, portal: 'web] [req=deadbeef] 匿名@x', ip: '10.0.0.1 [req=deadbeef]' }))
       .toBe('[req=7f3a9c12] 匿名@web???req=deadbeef??匿名?x 10.0.0.1??req=deadbeef?');
     // 合法值原样：已知门户出中文名，IPv6（含区域标识）不带这些字符
-    expect(formatLogContextTag({ requestId: '7f3a9c12', kind: 'http', startedAt: 0, portal: 'web' })).toBe('[req=7f3a9c12] 匿名@采购管理端');
+    expect(formatLogContextTag({ requestId: '7f3a9c12', kind: 'http', startedAt: 0, portal: 'web' })).toBe('[req=7f3a9c12] 匿名@采购管理工作台');
     expect(formatLogContextTag({ requestId: '7f3a9c12', kind: 'http', startedAt: 0, ip: 'fe80::1%eth0' })).toBe('[req=7f3a9c12] 匿名 fe80::1%eth0');
   });
 

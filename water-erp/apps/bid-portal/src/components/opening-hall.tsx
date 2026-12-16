@@ -10,7 +10,7 @@ import {
   Unlock, Clock, Shield, CheckCircle, AlertTriangle, ExternalLink,
   Volume2, Zap, Loader, LoaderCircle, FileText, RotateCcw, PencilLine, Lock, Gavel,
   Eye, ShieldCheck } from "lucide-react";
-import { DECRYPT_LABEL, BOND_STATUS_OPTIONS, deriveOpeningSessionStatus, deriveOpeningStageStep, evaluateBondCompliance } from '@water-erp/shared';
+import { DECRYPT_LABEL, BOND_STATUS_OPTIONS, deriveOpeningSessionStatus, deriveOpeningStageStep, evaluateBondCompliance, tenderDocumentLabel, bidDocumentLabel } from '@water-erp/shared';
 import { toast } from 'sonner';
 import { ExchangeDrawer } from '@/components/bid/exchange-drawer';
 import { portalURL } from '@water-erp/config';
@@ -34,10 +34,10 @@ const decryptColors: Record<string, { cls: string }> = {
 };
 
 // #79（2026-11-12 用户裁定 A 案）：步 0 改「待开标」——大厅可见时（OPENING 起）截标已完成，
-// 「投递中」在现场语义失真；ABORTED 终局变体「已流标」（danger 色）——流标非完成，旧并到
-// 「已完成」是为避开「投递中脉动」的历史权宜（步 0 语义修正后该权宜不再必要）。
+// 「投递中」在现场语义失真；ABORTED 终局变体「流标」（danger 色，与共享包 STAGE_LABEL 同名）——
+// 流标非完成，旧并到「已完成」是为避开「投递中脉动」的历史权宜（步 0 语义修正后该权宜不再必要）。
 const STAGES = ['待开标', '解密中', '确认中', '已完成'] as const;
-const STAGES_FAILED = ['待开标', '解密中', '确认中', '已流标'] as const;
+const STAGES_FAILED = ['待开标', '解密中', '确认中', '流标'] as const;
 
 /** 双信封轨判据（阶段2.5 收口：dual-v2|dual-v3 同走新轨——旧轨主持端代解密 decryptSupplier 已于 2026-10-14 剪除） */
 const isDualTrack = (v?: string | null): boolean => v === 'dual-v2' || v === 'dual-v3';
@@ -938,7 +938,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
             {/* Wave 5-6：阶段已离 OPENING 后才开抽屉时，initialStageClosed 让输入框初始即禁用（免首次发送撞 403）；
                 sessionActive：未组建会话时交流输入禁用（后端 SESSION_NOT_CREATED 闸的前端映射）；
                 sessionEnded：完成开标·移交后 stage 停留 OPENING，会话终局须独立传递（2026-11-05） */}
-            {projectId && <ExchangeDrawer projectId={projectId} initialStageClosed={project.stage !== 'OPENING'} sessionActive={!!session} sessionEnded={sessionEnded} />}
+            {projectId && <ExchangeDrawer projectId={projectId} initialStageClosed={project.stage !== 'OPENING'} sessionActive={!!session} sessionEnded={sessionEnded} documentLabel={bidDocumentLabel(project.procurementMethod)} />}
           </div>
         </div>
 
@@ -998,7 +998,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                 <span className="text-[var(--success)]">{decryptProgress.success}</span>
                 <span className="text-[color:var(--muted-foreground)]">/{decryptProgress.total} 成功</span>
                 {decryptProgress.danger > 0 && <span className="text-[var(--danger)]"> · {decryptProgress.danger} 异常</span>}
-                <span className="ml-1 text-[color:var(--muted-foreground)]">({Math.round(decryptProgress.pct * 100)}% 已处理)</span>
+                <span className="ml-1 text-[color:var(--muted-foreground)]">（{Math.round(decryptProgress.pct * 100)}% 已处理）</span>
               </span>
             </div>
           </div>
@@ -1008,7 +1008,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
           <table className="neu-table is-dense w-full">
             <thead>
               <tr className="text-[color:var(--muted-foreground)]">
-                <th className="px-5 py-3 text-[11px] font-medium uppercase tracking-wider">投标单位</th>
+                <th className="px-5 py-3 text-[11px] font-medium uppercase tracking-wider">投标人</th>
                 <th className="px-5 py-3 text-[11px] font-medium uppercase tracking-wider">回执编号</th>
                 <th className="px-5 py-3 text-[11px] font-medium uppercase tracking-wider">密文状态</th>
                 <th className="px-5 py-3 text-[11px] font-medium uppercase tracking-wider">解密状态</th>
@@ -1255,7 +1255,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
           <h2 className="text-sm font-bold text-[color:var(--foreground)]">保证金到账台账</h2>
           <span className="text-[11px] text-[color:var(--muted-foreground)]">
             {project.bondAmount != null ? `要求缴纳 ${Number(project.bondAmount).toLocaleString('zh-CN')} 元 · ` : '未设金额要求 · '}
-            截标 {project.deadline ? new Date(project.deadline).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '—'} 前到账
+            投标截止时间 {project.deadline ? new Date(project.deadline).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '—'} 前到账
           </span>
         </div>
         {/* 登记表单（一家一条，重复登记按缴纳人覆盖更正） */}
@@ -1457,7 +1457,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                                 <textarea
                                   value={disputeHandleResult}
                                   onChange={e => setDisputeHandleResult(e.target.value)}
-                                  placeholder="输入处理结果说明..."
+                                  placeholder="输入处理结果说明…"
                                   className="h-20 w-full resize-y rounded-xl bg-[oklch(0.99_0.004_258)] px-3 py-2 text-xs text-[color:var(--foreground)] shadow-[inset_2px_2px_4px_oklch(0.55_0.03_258_/_0.08),inset_-2px_-2px_4px_oklch(1_0_0_/_0.6)] focus:outline-none"
                                 />
                               </div>
@@ -1499,6 +1499,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
         open={adjudgeTarget !== null}
         supplierName={adjudgeTarget?.name ?? ''}
         mode={adjudgeTarget?.mode ?? 'unknown'}
+        procurementMethod={project.procurementMethod}
         windowOpen={!windowExpired}
         submitting={adjudgeSubmitting}
         onConfirm={handleAdjudge}
@@ -1630,7 +1631,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                   const statutoryValue = f.key === 'amount' ? recordDraft.amount
                     : f.key === 'period' ? recordDraft.period : recordDraft.qualityTarget;
                   const statutoryPlaceholder = f.key === 'amount' ? (recordDraft.amountUnit === '万元' ? '如 153.95（万元）' : '如 980000')
-                    : f.key === 'period' ? '如 180天' : '如 满足招标文件要求（按投标承诺）';
+                    : f.key === 'period' ? '如 180天' : `如 满足${tenderDocumentLabel(project.procurementMethod)}要求（按投标承诺）`;
                   return (
                     <label key={f.key} className="text-xs font-semibold text-[color:var(--muted-foreground)]">
                       {labelText}
@@ -1661,7 +1662,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                       <input value={value} onChange={e => onCustomChange(e.target.value)}
                         inputMode={f.type === 'number' ? 'decimal' : undefined}
                         className={`neu-input mt-1 w-full ${f.type === 'number' ? 'font-mono' : ''}`}
-                        placeholder={f.type === 'number' ? '如 120' : '按招标文件约定填写'} />
+                        placeholder={f.type === 'number' ? '如 120' : `按${tenderDocumentLabel(project.procurementMethod)}约定填写`} />
                     )}
                   </label>
                 );

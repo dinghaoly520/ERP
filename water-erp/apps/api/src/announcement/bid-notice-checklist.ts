@@ -1,4 +1,4 @@
-import { isDirectProcurementMethod } from '@water-erp/shared';
+import { isDirectProcurementMethod, tenderDocumentLabel } from '@water-erp/shared';
 
 /**
  * 采购公告要素完整性检查（GB/T 43711—2024 7.2.2.5 / 7.2.4.5）。
@@ -40,17 +40,17 @@ export function checkBidNoticeElements(input: BidNoticeChecklistInput): Checklis
 
   // 3. 供应商资格条件（7.2.2.5；直接采购类无投标竞争，向导有意省略，跳过）
   if (!isDirectProcurementMethod(meta.method) && !meta.qualification && !/资格|资质/.test(content)) {
-    warnings.push({ item: '供应商资格条件', clause: '7.2.2.5', message: '未填写供应商资格条件——请在公告制作的报名方式及条件中补充' });
+    warnings.push({ item: '供应商资格条件', clause: '7.2.2.5', message: '未填写供应商资格条件——请在公告制作的供应商资格条件及采购文件获取中补充' });
   }
 
   // 4. 采购文件获取方法（7.2.2.5）
   if (!meta.downloadDeadline && !/获取|下载/.test(content)) {
-    warnings.push({ item: '采购文件获取方法', clause: '7.2.2.5', message: '未说明采购文件获取/下载方式或时限' });
+    warnings.push({ item: '采购文件获取方法', clause: '7.2.2.5', message: `未说明${tenderDocumentLabel(meta.method)}获取／下载方式或时限` });
   }
 
   // 5. 响应文件递交截止时间（竞价采购为报价开始时间）（7.2.2.5）
   if (!meta.deadline) {
-    warnings.push({ item: '递交截止时间', clause: '7.2.2.5', message: '未填写响应文件递交截止/竞价开始时间——填写开标时间后自动推导' });
+    warnings.push({ item: '投标截止时间', clause: '7.2.2.5', message: '未填写投标截止时间／竞价开始时间——填写开标时间后自动推导' });
   }
 
   // 6. 异议渠道（7.2.2.5 / 4.1.4.1）

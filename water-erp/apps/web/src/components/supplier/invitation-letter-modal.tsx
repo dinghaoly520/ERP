@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import { uploadProjectStageAttachment } from '@/lib/api/project-management';
 import { apiFetch } from '@/lib/api/api-fetch';
 import { userFacingMessage } from '@water-erp/client';
+import { invitationLetterLabel } from '@water-erp/shared';
 
 /**
  * 采购邀请书（供应商邀请·第 5 步附件选择）：
@@ -37,6 +38,7 @@ export function InvitationLetterModal({
   open,
   projectId,
   pmiId,
+  procurementMethod,
   times,
   onClose,
   onExported,
@@ -45,6 +47,8 @@ export function InvitationLetterModal({
   projectId: string;
   /** 项目管理项 id：传入时导出的邀请书同步挂到「供应商邀请」阶段，纳入项目文件分析 */
   pmiId?: string;
+  /** 项目采购方式：文书名按它取（邀请招标「投标邀请书」，其余「采购邀请书」），没传按「采购邀请书」 */
+  procurementMethod?: string | null;
   times: InvitationLetterTimes;
   onClose: () => void;
   onExported: (file: { id: string; name: string; size: number }) => void;
@@ -56,6 +60,9 @@ export function InvitationLetterModal({
   const [bodyText, setBodyText] = useState('');
   const lastProjectId = useRef('');
   const attemptedRef = useRef(false);
+
+  // 文书名随采购方式（术语基线 3.3）：邀请招标「投标邀请书」，其余「采购邀请书」
+  const letterName = invitationLetterLabel(procurementMethod);
 
   const runGenerate = useCallback(async () => {
     if (!projectId) return;
@@ -132,7 +139,7 @@ export function InvitationLetterModal({
       }
       // 自动加入本步骤附件清单
       onExported({ id: res.id, name: res.originalName, size: res.size });
-      toast.success(`采购邀请书已导出并加入附件清单${pmiId ? '，同步至「供应商邀请」阶段供文件分析' : ''}`);
+      toast.success(`${letterName}已导出并加入附件清单${pmiId ? '，同步至「供应商邀请」阶段供文件分析' : ''}`);
       onClose();
     } catch (e) {
       toast.error(userFacingMessage(e, '导出失败，请稍后重试'));
@@ -152,7 +159,7 @@ export function InvitationLetterModal({
               <Mail size={14} />
             </span>
             <div className="min-w-0">
-              <h2 className="text-lg font-bold tracking-[-0.02em] text-[color:var(--foreground)]">采购邀请书</h2>
+              <h2 className="text-lg font-bold tracking-[-0.02em] text-[color:var(--foreground)]">{letterName}</h2>
               <p className="mt-1 text-xs text-[var(--muted-foreground)]">
                 AI 依据项目信息起草的公文体正文，可直接修改后导出 Word；导出后自动加入附件清单。
                 {result && result.source === 'fallback' && '（AI 服务暂不可用，已按项目数据成稿）'}

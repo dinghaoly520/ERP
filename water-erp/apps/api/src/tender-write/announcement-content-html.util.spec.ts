@@ -69,8 +69,8 @@ describe('extractAnnouncementContentHtml（公告正文 HTML：表格保结构�
 
     expect(html).toContain('<table>');
     expect(html).toContain('<td');
-    // 模板单元格内有软换行（「中标候选<br />人排序」），断言用连续文本列
-    expect(html).toContain('中标候选人名称');
+    // 模板单元格内有软换行（「评审<br />排序」），断言用连续文本列
+    expect(html).toContain('投标人（供应商）名称');
     expect(html).toContain('{{投标单位1}}');
     // 备注列纵向合并（rowspan="3"）须保留——表格语义的一部分
     expect(html).toContain('rowspan="3"');

@@ -314,7 +314,7 @@ export function AccountManagementPanel() {
       <div className="flex min-h-[360px] items-center justify-center">
         <div className="inline-flex items-center gap-3 text-sm text-[color:var(--muted-foreground)]">
           <Loader2 size={18} className="animate-spin" />
-          正在加载账号列表...
+          正在加载账号列表…
         </div>
       </div>
     );
@@ -456,7 +456,7 @@ export function AccountManagementPanel() {
               className="neu-segment-btn"
             >
               <UserCog size={13} strokeWidth={1.9} />
-              工作人员账号
+              内部人员账号
               <span className="neu-segment-count">{accounts.length}</span>
             </button>
             <button
@@ -541,7 +541,7 @@ export function AccountManagementPanel() {
                       <div className="truncate font-medium text-[color:var(--foreground)]" title={account.username}>
                         {account.username}
                         {self ? (
-                          <span className="ml-1.5 text-[10px] text-[color:var(--muted-foreground)]">(我)</span>
+                          <span className="ml-1.5 text-[10px] text-[color:var(--muted-foreground)]">（我）</span>
                         ) : null}
                       </div>
                       <div className="truncate text-xs text-[color:var(--muted-foreground)]" title={account.phone ?? ''}>{account.phone ?? "—"}</div>
@@ -1046,18 +1046,21 @@ function ResetPasswordModal({
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   // 2026-09-14：改密窗口显示原密码（passwordVault 解密；无副本=本功能上线前的旧密码）
+  // 2026-12 审计第 6 处：存档密码只有供应商账号才有，工作人员口令只存哈希——非供应商账号不查、不显示
+  const canReveal = account.role === "supplier";
   const [currentPassword, setCurrentPassword] = useState<string | null>(null);
   const [currentLoading, setCurrentLoading] = useState(true);
   const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
   useEffect(() => {
+    if (!canReveal) return;
     let alive = true;
     revealAccountPassword(account.id)
       .then((r) => { if (alive) setCurrentPassword(r.password); })
       .catch(() => { if (alive) setCurrentPassword(null); })
       .finally(() => { if (alive) setCurrentLoading(false); });
     return () => { alive = false; };
-  }, [account.id]);
+  }, [account.id, canReveal]);
 
   const submit = async () => {
     setError(null);
@@ -1103,38 +1106,40 @@ function ResetPasswordModal({
       }
     >
       <div className="space-y-4">
-        {/* 原密码：内凹展示盒（carved，与代码块同语言）+ 显隐切换 */}
-        <div>
-          <span className="mb-1.5 block text-xs font-medium text-[color:var(--muted-foreground)]">
-            原密码（系统存档的当前密码）
-          </span>
-          <div className="neu-pre flex items-center gap-2.5 rounded-[10px] px-3 py-2.5">
-            <Fingerprint size={14} strokeWidth={1.9} className="shrink-0 text-[color:var(--muted-foreground)]" />
-            {currentLoading ? (
-              <span className="flex flex-1 items-center gap-2 text-xs text-[color:var(--muted-foreground)]">
-                <Loader2 size={12} className="animate-spin" /> 正在读取存档的密码…
-              </span>
-            ) : currentPassword ? (
-              <>
-                <span className="flex-1 truncate font-mono text-sm tracking-wider text-[color:var(--foreground)]">
-                  {showCurrent ? currentPassword : "••••••••"}
+        {/* 原密码：内凹展示盒（carved，与代码块同语言）+ 显隐切换——存档密码只有供应商账号才有 */}
+        {canReveal ? (
+          <div>
+            <span className="mb-1.5 block text-xs font-medium text-[color:var(--muted-foreground)]">
+              原密码（系统存档的当前密码）
+            </span>
+            <div className="neu-pre flex items-center gap-2.5 rounded-[10px] px-3 py-2.5">
+              <Fingerprint size={14} strokeWidth={1.9} className="shrink-0 text-[color:var(--muted-foreground)]" />
+              {currentLoading ? (
+                <span className="flex flex-1 items-center gap-2 text-xs text-[color:var(--muted-foreground)]">
+                  <Loader2 size={12} className="animate-spin" /> 正在读取存档的密码…
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setShowCurrent((v) => !v)}
-                  className="neu-btn-xs !h-7 !px-2"
-                  title={showCurrent ? "隐藏原密码" : "显示原密码"}
-                >
-                  {showCurrent ? <EyeOff size={12} strokeWidth={1.9} /> : <Eye size={12} strokeWidth={1.9} />}
-                </button>
-              </>
-            ) : (
-              <span className="flex-1 text-xs leading-5 text-[color:var(--muted-foreground)]">
-                没有存档的密码——这个密码是在旧审批流程里改的，或在本功能上线前设置的，查不到；重置一次后就可以查看。
-              </span>
-            )}
+              ) : currentPassword ? (
+                <>
+                  <span className="flex-1 truncate font-mono text-sm tracking-wider text-[color:var(--foreground)]">
+                    {showCurrent ? currentPassword : "••••••••"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrent((v) => !v)}
+                    className="neu-btn-xs !h-7 !px-2"
+                    title={showCurrent ? "隐藏原密码" : "显示原密码"}
+                  >
+                    {showCurrent ? <EyeOff size={12} strokeWidth={1.9} /> : <Eye size={12} strokeWidth={1.9} />}
+                  </button>
+                </>
+              ) : (
+                <span className="flex-1 text-xs leading-5 text-[color:var(--muted-foreground)]">
+                  没有存档的密码——这个密码是在旧审批流程里改的，或在本功能上线前设置的，查不到。
+                </span>
+              )}
+            </div>
           </div>
-        </div>
+        ) : null}
         {/* 新密码：neu-input + 显隐切换 */}
         <label className="block">
           <span className="mb-1.5 block text-xs font-medium text-[color:var(--muted-foreground)]">

@@ -25,7 +25,7 @@ import {
   X,
   ScrollText,
 } from 'lucide-react';
-import { BID_DEADLINE_BEFORE_OPENING_MS, BID_OPENING_IMMINENT_WARNING_MS, formatDurationCn, BID_ABORT_WINDOW_BEFORE_OPENING_MS } from '@water-erp/shared';
+import { BID_DEADLINE_BEFORE_OPENING_MS, BID_OPENING_IMMINENT_WARNING_MS, formatDurationCn, BID_ABORT_WINDOW_BEFORE_OPENING_MS, bidDocumentLabel, ANNOUNCEMENT_TYPE_LABELS } from '@water-erp/shared';
 // 间隔展示标签（formatDurationCn：<1 小时显示分钟）
 const DEADLINE_GAP_LABEL = formatDurationCn(BID_DEADLINE_BEFORE_OPENING_MS);
 import type { ProjectManagementItem } from '@/lib/types/project-management';
@@ -706,7 +706,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
               <div className="wb-tone-banner wb-tone-banner--info ml-auto max-w-[560px] shrink">
                 <Shield size={16} className="shrink-0" />
                 <div className="text-[11px] leading-relaxed text-[color:var(--foreground)]">
-                  <strong>已开标</strong>——供应商名单、采购文件、评分标准均已锁定；专家组仅在正选签到前可替换（评标启动后不可替换）。其余仅供查看。
+                  <strong>已开标</strong>——供应商名单、采购文件、评分标准均已锁定；专家组仅在正选签到前可替换（启动评标后不可替换）。其余仅供查看。
                 </div>
               </div>
             )}
@@ -764,7 +764,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                         })();
                       }}
                       className="neu-btn-soft !h-[32px] !text-xs"
-                      title={showRsvpColumn ? '导出 PDF：选取设置条件、邀请批次与多轮补选回执明细' : '导出 PDF：供应商意向确认与投递情况'}
+                      title={showRsvpColumn ? '导出 PDF：选取设置条件、邀请批次与多轮补选回执明细' : '导出 PDF：供应商拟参与与投递情况'}
                     >
                       {exportBusy ? <Loader2 size={13} className="animate-spin" /> : <FileText size={13} />}
                       导出供应商参标情况
@@ -780,11 +780,11 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                     text={
                       publicEnroll
                         ? (participationOpened
-                            ? '开标后仅保留已投递标书的供应商——暂无已投递记录。'
-                            : '暂无确认参与的供应商。供应商在投标门户点击「拟参与」后显示于此；仅下载采购文件不计入。')
+                            ? `开标后仅保留已投递${bidDocumentLabel(project?.procurementMethod)}的供应商——暂无已投递记录。`
+                            : '暂无已确认参与的供应商。供应商在供应商门户点击「拟参与」后显示于此；仅下载采购文件不计入。')
                         : isNegotiation
                         ? '暂无受邀供应商。请先在「供应商邀请」步骤完成邀请，受邀名单与回执将在此同步。'
-                        : '暂无投标供应商。邀请招标/竞价等项目，供应商在投标门户响应后会出现。'
+                        : '暂无投标的供应商。邀请招标/竞价等项目，供应商在供应商门户响应后会出现。'
                     }
                   />
                 ) : (
@@ -796,7 +796,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                           <th style={{ width: 160 }}>业务标签</th>
                           {/* 文件下载列在前（2026-11-24 用户裁定，与公告列表投标情况弹窗/PDF 导出同序） */}
                           <th style={{ width: 90 }}>文件下载</th>
-                          {!showRsvpColumn && <th style={{ width: 110 }}>意向</th>}
+                          {!showRsvpColumn && <th style={{ width: 110 }}>拟参与</th>}
                           {showRsvpColumn && <th style={{ width: 80 }}>回执情况</th>}
                           <th style={{ width: 70 }}>投递状态</th>
                           <th style={{ width: 130 }}>投递时间</th>
@@ -806,7 +806,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                         {displayRows.map((r) => {
                           const tone = r.submitted ? 'success' : r.withdrawn ? 'warning' : 'muted';
                           const label = r.submitted ? '已投递' : r.withdrawn ? '已撤回' : '未投递';
-                          const rsvpLabel = r.rsvpStatus === 'ACCEPTED' ? '参加' : r.rsvpStatus === 'DECLINED' ? '无法参加' : '未回执';
+                          const rsvpLabel = r.rsvpStatus === 'ACCEPTED' ? '参加' : r.rsvpStatus === 'DECLINED' ? '拒绝' : '未回执';
                           const rsvpTone = r.rsvpStatus === 'ACCEPTED' ? 'success' : r.rsvpStatus === 'DECLINED' ? 'danger' : 'muted';
                           const downloaded = r.downloadStatus === '已下载';
                           return (
@@ -862,7 +862,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                         })();
                       }}
                       disabled={exportBusy}
-                      title="生成 PDF 证明材料：本次专家抽取方式细节 + 各轮接受/婉拒记录 + 正选/候补专家详情表"
+                      title="生成 PDF 证明材料：本次专家抽取方式细节 + 各轮接受/拒绝记录 + 正选/候补专家详情表" /* copy-lint-allow: 按钮有可见文字「导出专家抽取情况」，这句只是悬浮补充说明（原行在基线，本次只改术语） */
                       className="neu-btn-soft !h-[32px] !text-xs"
                     >
                       {exportBusy ? <Loader2 size={13} className="animate-spin" /> : <FileText size={13} />}
@@ -941,7 +941,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                                     {e.isLead && (
                                       <span
                                         className="ml-2 inline-flex items-center gap-0.5 rounded-full bg-[color-mix(in_oklch,var(--warning)_16%,transparent)] px-1.5 py-0.5 text-[10px] font-bold text-[color-mix(in_oklch,var(--warning)_70%,black)]"
-                                        title="评审组长（专家抽取步骤第 5 步选定）"
+                                        title="评标组长（专家抽取步骤第 5 步选定）" /* copy-lint-allow: 徽章有可见文字「组长」，这句只是悬浮补充说明（原行在基线，本次只改术语） */
                                       >
                                         <Crown size={11} /> 组长
                                       </span>
@@ -953,7 +953,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                                   <td className="text-[var(--muted-foreground)]">{resolveTitle(e) || '—'}</td>
                                   <td>
                                     {e.invitationStatus === 'declined'
-                                      ? (isAlt ? <StatusBadge tone="gray">已婉拒</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>)
+                                      ? <StatusBadge tone={isAlt ? 'gray' : 'red'}>已拒绝</StatusBadge>
                                       : isAlt ? <StatusBadge tone="orange">候补</StatusBadge>
                                       : reExtracted ? <StatusBadge tone="purple">补抽</StatusBadge>
                                       : <StatusBadge tone="blue">正选</StatusBadge>}
@@ -1034,7 +1034,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                         <div className="neu-icon-well flex h-12 w-12 items-center justify-center rounded-2xl">
                           <UserRound size={20} className="text-[var(--muted-foreground)]" />
                         </div>
-                        <p className="text-sm text-[var(--muted-foreground)]">无可用候补专家（已婉拒或已被递补）</p>
+                        <p className="text-sm text-[var(--muted-foreground)]">无可用候补专家（已拒绝或已被递补）</p>
                       </div>
                     ) : replaceModalAlt ? (
                       (() => {
@@ -1073,7 +1073,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                             <div className="flex items-start gap-1.5 rounded-[10px] px-3 py-2 text-[11px] leading-4 text-[color-mix(in_oklch,var(--warning)_75%,black)]"
                               style={{ background: 'color-mix(in oklch, var(--warning) 8%, transparent)' }}>
                               <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-                              该正选为评审组长，替换后组长由【{inc.name}】接任。
+                              该正选为评标组长，替换后组长由【{inc.name}】接任。
                             </div>
                           )}
                           {!currentAlt && (
@@ -1147,7 +1147,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                                   <div className="flex items-center gap-2">
                                     <span className="text-sm font-bold text-[var(--foreground)]">{meta.name}</span>
                                     {meta.title && <span className="text-[11px] text-[var(--muted-foreground)]">{meta.title}</span>}
-                                    {cannotLeadSwap && <span className="text-[10px] font-semibold text-[color-mix(in_oklch,var(--danger)_85%,black)]">采购人代表 · 不可接任组长</span>}
+                                    {cannotLeadSwap && <span className="text-[10px] font-semibold text-[color-mix(in_oklch,var(--danger)_85%,black)]">需求方代表 · 不可接任组长</span>}
                                   </div>
                                   <div className="mt-0.5 truncate text-[11px] text-[var(--muted-foreground)]">
                                     {[meta.major, meta.employer, meta.dept].filter(Boolean).join(' · ') || '—'}
@@ -1473,7 +1473,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                   {pendingNotify?.decision === 'DELAY' ? (
                     <>开标时间已更新为<span className="mx-1 font-semibold tabular-nums text-[var(--foreground)]">{formatDateTime(pendingNotify.openTime)}</span>，</>
                   ) : '已确定开标，'}
-                  但通知发送失败。通知为强制步骤——请重试通知全部投标供应商与评标专家（沿用弹窗内配置的渠道与文案）。
+                  但通知发送失败。通知为强制步骤——请重试通知全部投标人与评标专家（沿用弹窗内配置的渠道与文案）。
                 </p>
               </div>
               <div className="shrink-0 px-6 pb-4 pt-2">
@@ -1596,7 +1596,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
           <div className="wb-note px-3.5 py-2.5 text-[11px]">
             <div className="flex items-center gap-4 text-[color:var(--muted-foreground)]">
               <span>供应商 <strong className="text-[color:var(--foreground)]">{workspace.suppliers.length}</strong> 家</span>
-              <span>已确认意向 <strong className="text-[color:var(--accent)]">{workspace.stats.intentConfirmed}</strong></span>
+              <span>已确认参与 <strong className="text-[color:var(--accent)]">{workspace.stats.intentConfirmed}</strong></span>
               <span>已投递 <strong className="text-[color:var(--success)]">{workspace.suppliers.filter(s => s.submitted).length}</strong></span>
               <span>未投递 <strong className="text-[color:var(--warning)]">{workspace.suppliers.filter(s => !s.submitted && !s.withdrawn).length}</strong></span>
               <span>已撤回 <strong className="text-[color:var(--danger)]">{workspace.suppliers.filter(s => s.withdrawn).length}</strong></span>
@@ -1657,7 +1657,7 @@ function EmptyHint({ text }: { text: string }) {
 
 /** 公示载体公告类型 → 中文名（publicity-status.announcement.type 展示用；系统实际只有中标公告一轨，2026-10-19） */
 const PUBLICITY_CARRIER_LABEL: Record<string, string> = {
-  WIN_BID_NOTICE: '中标公告',
+  WIN_BID_NOTICE: ANNOUNCEMENT_TYPE_LABELS.WIN_BID_NOTICE,
 };
 
 /** A1+A3: 公示期状态指示 + 中标通知书推送——归档后显示公示倒计时 / 期满可发通知书 */

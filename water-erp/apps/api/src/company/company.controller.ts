@@ -130,7 +130,7 @@ export class CompanyController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get()
-  @ApiOperation({ summary: '公司列表（含用户数，管理端公司选择器用）' })
+  @ApiOperation({ summary: '公司列表（含用户数，公司选择器用）' })
   async list() {
     // 账号计数拆口径（2026-09-26）：专家库公司隔离后专家账号也挂 companyId，
     // 单一 users 计数会把「办公 6 + 专家 29」误读成 35 个办公人员——按角色分组后合并
@@ -166,7 +166,7 @@ export class CompanyController {
       弹窗（companies-modal.tsx）经组件内局部 helper 拼 `/api/companies${path}` 调
       `api("/management")`，字面 grep 扫不到端点名，生产弹窗 404（ Cannot GET 实录） */
   @Get('management')
-  @ApiOperation({ summary: '单位管理视图（A-205~207）：主数据 + 账号/项目业绩聚合' })
+  @ApiOperation({ summary: '单位管理视图（主数据与账号、项目业绩汇总）' })
   async management() {
     const [companies, roleCounts, pmCounts, awardedAgg, entryCounts] = await Promise.all([
       this.prisma.company.findMany({
@@ -239,7 +239,7 @@ export class CompanyController {
   /** 公司信息管理（2026-10-10）：登录人本公司信息——公司信息管理页数据源，
       亦是采购文件编写/公告编写按登录人公司预填监督/采购人/开标信息的取数口径 */
   @Get('my-info')
-  @ApiOperation({ summary: '本公司信息（按登录人 companyId 解析）' })
+  @ApiOperation({ summary: '本公司信息（按登录人所属公司解析）' })
   async myInfo(@CurrentUser() user: AuthenticatedUser) {
     const companyId = await this.resolveOwnCompanyId(user);
     const company = await this.prisma.company.findUnique({
@@ -422,7 +422,7 @@ export class CompanyController {
 
   @Get(':id/info')
   @Roles('admin')
-  @ApiOperation({ summary: '指定公司信息 + 三类条目（admin 编辑窗口数据源）' })
+  @ApiOperation({ summary: '指定公司信息 + 三类条目（管理员 编辑窗口数据源）' })
   async companyInfoById(@Param('id') id: string) {
     const company = await this.prisma.company.findUnique({
       where: { id },
@@ -444,7 +444,7 @@ export class CompanyController {
 
   @Post(':id/purchasers')
   @Roles('admin')
-  @ApiOperation({ summary: '为指定公司新增采购人条目（admin 编辑窗口）' })
+  @ApiOperation({ summary: '为指定公司新增采购人条目（管理员 编辑窗口）' })
   async adminAddPurchaser(@Param('id') id: string, @Body() dto: PurchaserBodyDto) {
     await this.assertCompanyExists(id);
     return this.entryMutation(id, 'companyPurchaser', null, this.buildPurchaserCreate(dto));
@@ -452,21 +452,21 @@ export class CompanyController {
 
   @Patch(':id/purchasers/:pid')
   @Roles('admin')
-  @ApiOperation({ summary: '编辑指定公司采购人条目（admin 编辑窗口）' })
+  @ApiOperation({ summary: '编辑指定公司采购人条目（管理员 编辑窗口）' })
   async adminUpdatePurchaser(@Param('id') id: string, @Param('pid') pid: string, @Body() dto: PurchaserBodyDto) {
     return this.entryMutation(id, 'companyPurchaser', pid, this.buildPurchaserUpdate(dto));
   }
 
   @Delete(':id/purchasers/:pid')
   @Roles('admin')
-  @ApiOperation({ summary: '删除指定公司采购人条目（admin 编辑窗口）' })
+  @ApiOperation({ summary: '删除指定公司采购人条目（管理员 编辑窗口）' })
   async adminDeletePurchaser(@Param('id') id: string, @Param('pid') pid: string) {
     return this.entryDelete(id, 'companyPurchaser', pid);
   }
 
   @Post(':id/places')
   @Roles('admin')
-  @ApiOperation({ summary: '为指定公司新增开标地点条目（admin 编辑窗口）' })
+  @ApiOperation({ summary: '为指定公司新增开标地点条目（管理员 编辑窗口）' })
   async adminAddPlace(@Param('id') id: string, @Body() dto: PlaceBodyDto) {
     await this.assertCompanyExists(id);
     return this.entryMutation(id, 'companyPlace', null, this.buildPlaceCreate(dto));
@@ -474,21 +474,21 @@ export class CompanyController {
 
   @Patch(':id/places/:pid')
   @Roles('admin')
-  @ApiOperation({ summary: '编辑指定公司开标地点条目（admin 编辑窗口）' })
+  @ApiOperation({ summary: '编辑指定公司开标地点条目（管理员 编辑窗口）' })
   async adminUpdatePlace(@Param('id') id: string, @Param('pid') pid: string, @Body() dto: PlaceBodyDto) {
     return this.entryMutation(id, 'companyPlace', pid, this.buildPlaceUpdate(dto));
   }
 
   @Delete(':id/places/:pid')
   @Roles('admin')
-  @ApiOperation({ summary: '删除指定公司开标地点条目（admin 编辑窗口）' })
+  @ApiOperation({ summary: '删除指定公司开标地点条目（管理员 编辑窗口）' })
   async adminDeletePlace(@Param('id') id: string, @Param('pid') pid: string) {
     return this.entryDelete(id, 'companyPlace', pid);
   }
 
   @Post(':id/supervisions')
   @Roles('admin')
-  @ApiOperation({ summary: '为指定公司新增监督举报条目（admin 编辑窗口）' })
+  @ApiOperation({ summary: '为指定公司新增监督举报条目（管理员 编辑窗口）' })
   async adminAddSupervision(@Param('id') id: string, @Body() dto: SupervisionBodyDto) {
     await this.assertCompanyExists(id);
     return this.entryMutation(id, 'companySupervision', null, this.buildSupervisionCreate(dto));
@@ -496,14 +496,14 @@ export class CompanyController {
 
   @Patch(':id/supervisions/:pid')
   @Roles('admin')
-  @ApiOperation({ summary: '编辑指定公司监督举报条目（admin 编辑窗口）' })
+  @ApiOperation({ summary: '编辑指定公司监督举报条目（管理员 编辑窗口）' })
   async adminUpdateSupervision(@Param('id') id: string, @Param('pid') pid: string, @Body() dto: SupervisionBodyDto) {
     return this.entryMutation(id, 'companySupervision', pid, this.buildSupervisionUpdate(dto));
   }
 
   @Delete(':id/supervisions/:pid')
   @Roles('admin')
-  @ApiOperation({ summary: '删除指定公司监督举报条目（admin 编辑窗口）' })
+  @ApiOperation({ summary: '删除指定公司监督举报条目（管理员 编辑窗口）' })
   async adminDeleteSupervision(@Param('id') id: string, @Param('pid') pid: string) {
     return this.entryDelete(id, 'companySupervision', pid);
   }
@@ -603,7 +603,7 @@ export class CompanyController {
   /** D4：单位主数据维护（改名/改码同步唯一约束校验；仅 admin）——2026-10-10 起同表单可维护公司信息字段 */
   @Patch(':id')
   @Roles('admin')
-  @ApiOperation({ summary: '编辑单位（名称/简称/编码/公司信息；A-205 单位信息维护）' })
+  @ApiOperation({ summary: '编辑单位（名称、简称、编码、公司信息）' })
   async update(@Param('id') id: string, @Body() body: CompanyInfoBody) {
     return this.updateCompany(id, body);
   }

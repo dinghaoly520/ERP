@@ -85,7 +85,7 @@ export function QuoteHistoryPanel({ projectId, defaultCollapsed = false }: Props
                       <tr>
                         <th className="!px-3 !py-1.5">排名</th>
                         <th className="!px-3 !py-1.5">供应商</th>
-                        <th className="!px-3 !py-1.5 !text-right">报价(元)</th>
+                        <th className="!px-3 !py-1.5 !text-right">报价（元）</th>
                       </tr>
                     </thead>
                     <tbody>

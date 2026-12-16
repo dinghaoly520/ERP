@@ -1,6 +1,7 @@
 /** 供应商库（2026-11-19 供应商板块：GET /supplier/list——:3005 供应商库同源；
  *  2026-11-23 扩面：库状态/行业/企业类型/评价四统计 + 详情/时间线/资质/评价/参评项目） */
 import { api } from '../api';
+import { SUPPLIER_STATUS_LABEL as SHARED_SUPPLIER_STATUS_LABEL } from '@water-erp/shared';
 
 export type SupplierStatus = 'PENDING' | 'RETURNED' | 'APPROVED' | 'REJECTED' | 'DISABLED' | 'BLACKLIST';
 
@@ -61,14 +62,8 @@ export async function fetchSupplierLibrary(params?: {
   return api.get<SupplierListResult>(`/supplier/list${qs ? `?${qs}` : ''}`);
 }
 
-export const SUPPLIER_STATUS_LABELS: Record<SupplierStatus, string> = {
-  PENDING: '待审核',
-  RETURNED: '已退回',
-  APPROVED: '已入库',
-  REJECTED: '已拒绝',
-  DISABLED: '已停用',
-  BLACKLIST: '黑名单',
-};
+/* 状态词面取共享包单源（2026-12-11 用户裁定） */
+export const SUPPLIER_STATUS_LABELS: Record<SupplierStatus, string> = SHARED_SUPPLIER_STATUS_LABEL;
 
 /* ── 库统计（公司隔离，admin 可逗号多选 ?companyId=）── */
 

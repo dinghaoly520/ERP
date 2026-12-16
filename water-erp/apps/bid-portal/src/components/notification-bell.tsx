@@ -116,7 +116,7 @@ export default function NotificationBell() {
         <div className="bid-bell-panel">
           <div className="flex items-center justify-between border-b border-[oklch(0.6_0.04_258_/_0.14)] px-4 py-3">
             <span className="text-[13px] font-semibold text-[oklch(0.18_0.012_265)] tracking-tight">
-              通知 <span className="text-[oklch(0.62_0.008_264)] font-medium">({unread} 未读)</span>
+              通知 <span className="text-[oklch(0.62_0.008_264)] font-medium">（{unread} 未读）</span>
             </span>
             {unread > 0 && (
               <button onClick={handleAllRead} className="flex items-center gap-1 text-[12px] text-[oklch(0.42_0.14_260)] hover:text-[oklch(0.50_0.16_258)] font-medium tracking-tight transition-colors">

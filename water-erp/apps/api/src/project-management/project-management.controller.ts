@@ -45,6 +45,9 @@ import { PmiPending } from './pmi-pending.interceptor';
 import { PmiStageUploadService } from './pmi-stage-upload.service';
 import { isInlineAttachmentMime } from '../upload/file-content-policy';
 import { ApiOperation } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { ExtractQualificationClausesDto } from './dto/extract-qualification-clauses.dto';
+import { QualificationClauseExtractService } from './qualification-clause-extract.service';
 
 @Roles('leader', 'admin', 'staff')
 @UseGuards(PmiOwnershipGuard) // 读写分级（2026-10-10）：读=创建人+本公司 leader+admin；写=仅创建人
@@ -57,6 +60,7 @@ export class ProjectManagementController {
     private readonly tenderDraftService: TenderDraftService,
     private readonly changeService: ProjectChangeService,
     private readonly stageUpload: PmiStageUploadService,
+    private readonly qualificationClauseExtractService: QualificationClauseExtractService,
   ) {}
 
   // ── 变更体系（2026-11-11 spec）：基本信息唯一人工编辑通道=变更登记；写=仅创建人（类级守卫），读=创建人+本公司 leader+admin ──
@@ -90,7 +94,7 @@ export class ProjectManagementController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'PMI 项目列表' })
+  @ApiOperation({ summary: '项目管理项 项目列表' })
   list(
     @Query() query: QueryProjectManagementDto,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -212,7 +216,7 @@ export class ProjectManagementController {
    *  再经 allowIncomplete 带过归档写 AWARDED 轮次）。向导（台账·历史导入）是唯一调用方；
    *  走这条口是一个显式、单独入操作日志的动作。 */
   @Post('import')
-  @ApiOperation({ summary: '历史数据导入·建项目（打 importedAt 标记；普通新建不带标记）' })
+  @ApiOperation({ summary: '历史数据导入·建项目（打历史导入标记；普通新建不带标记）' })
   async createImported(
     @Body() dto: CreateProjectFromInitiationDto,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -334,6 +338,16 @@ export class ProjectManagementController {
   @ApiOperation({ summary: '解析公告字段' })
   parseAnnouncementFields(@Param('id') id: string) {
     return this.projectManagementService.parseAnnouncementFields(id);
+  }
+
+  /** AI 提取资格条件条款（2026-12-11 资格条款流）：公告向导预览步右侧面板消费；
+   *  只读分析（不落库），@PmiPending 慢接口契约。 */
+  @PmiPending('extract-qualification-clauses')
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @Post(':id/qualification-clauses/extract')
+  @ApiOperation({ summary: 'AI 提取资格条件条款（公告向导预览步）' })
+  extractQualificationClauses(@Param('id') id: string, @Body() body: ExtractQualificationClausesDto) {
+    return this.qualificationClauseExtractService.extract(id, body?.sourceAttachmentId);
   }
 
   /** 开标确认：获取（必要时创建）指定轮次的 BidProject */

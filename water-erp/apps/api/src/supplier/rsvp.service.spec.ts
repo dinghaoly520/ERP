@@ -264,7 +264,7 @@ describe('RsvpService.manualMark（代回应/代变更）', () => {
       expect.objectContaining({
         userId: 'u-supplier',
         type: 'RSVP_OVERRIDDEN',
-        content: expect.stringContaining('确认参加 → 无法参加'),
+        content: expect.stringContaining('确认参加 → 拒绝参加'),
       }),
     );
   });
@@ -481,8 +481,12 @@ describe('RsvpService.maybeAlertDeclineStreak（连续拒绝预警）', () => {
     expect(notification.sendToCompanyRoles).toHaveBeenCalledWith(
       'co-x',
       ['leader', 'staff'],
-      expect.objectContaining({ type: 'SUPPLIER_DECLINE_STREAK' }),
+      expect.objectContaining({ type: 'SUPPLIER_DECLINE_STREAK', title: '供应商连续拒绝预警' }),
     );
+    // 文案口径（2026-12-14 用户裁定）：回执统一「拒绝」，不再出现「婉拒」
+    const payload = notification.sendToCompanyRoles.mock.calls[0][2];
+    expect(payload.content).toBe('供应商「供应商A」已连续 3 次拒绝采购邀请（含拒绝/超时弃权/代拒绝），请复核其合作意愿与库内资格。');
+    expect(payload.content).not.toContain('婉拒');
   });
 
   it('连拒 4 次（跨阈值发生在更早那次）→ 不重复打扰', async () => {

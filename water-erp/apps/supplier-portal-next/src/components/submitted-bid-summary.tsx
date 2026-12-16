@@ -10,6 +10,7 @@
 "use client";
 import dayjs from "dayjs";
 import { CircleCheck, FileLock2, Info, TriangleAlert } from "lucide-react";
+import { bidDocumentLabel, isLegalTenderMethod } from '@water-erp/shared';
 import { SpButton } from "@/components/ui";
 
 export interface SubmittedFile { role: string; label: string; plainBytes: number | null }
@@ -52,15 +53,16 @@ export function intentGateBlocks(
  *  信封只记角色、不记原文件名和上传栏目：拆分上传时没传投标函的话，「其他材料」也归到
  *  coverLetter 这一个角色，所以这一格两种叫法都写上，不说成人家没传过的「投标函」。 */
 const ROLE_LABEL: Record<string, string> = {
-  technical: "标书文件", business: "商务文件", coverLetter: "投标函/其他材料", bond: "保证金凭证",
+  technical: "响应文件", business: "商务文件", coverLetter: "投标函/其他材料", bond: "保证金凭证",
 };
 const ROLE_ORDER: string[] = ["technical", "business", "coverLetter", "bond"];
 
 /** 已加密上传的文件：信封 files 以角色为键，plainBytes 是原文件大小。没有信封的存量投递返回空 */
-export function summarizeSubmittedFiles(envelope: unknown): SubmittedFile[] {
+export function summarizeSubmittedFiles(envelope: unknown, procurementMethod?: string | null): SubmittedFile[] {
   const files = (envelope as { files?: unknown } | null | undefined)?.files;
   if (!files || typeof files !== "object" || Array.isArray(files)) return [];
   const byRole = files as Record<string, { plainBytes?: unknown } | null | undefined>;
+  const techLabel = isLegalTenderMethod(procurementMethod) ? "标书文件" : "响应文件";
   const order = (role: string) => {
     const i = ROLE_ORDER.indexOf(role);
     return i < 0 ? ROLE_ORDER.length : i;
@@ -69,7 +71,8 @@ export function summarizeSubmittedFiles(envelope: unknown): SubmittedFile[] {
     .sort((a, b) => order(a) - order(b))
     .map((role) => {
       const plainBytes = byRole[role]?.plainBytes;
-      return { role, label: ROLE_LABEL[role] ?? role, plainBytes: typeof plainBytes === "number" ? plainBytes : null };
+      const label = role === "technical" ? techLabel : (ROLE_LABEL[role] ?? role);
+      return { role, label, plainBytes: typeof plainBytes === "number" ? plainBytes : null };
     });
 }
 
@@ -108,25 +111,28 @@ function Notice({ type, icon: Icon, children }: {
   );
 }
 
-export function SubmittedBidSummary({ submission, deadline, nowMs, onBackToDetail, onGoMyBids }: {
+export function SubmittedBidSummary({ submission, deadline, nowMs, procurementMethod, onBackToDetail, onGoMyBids }: {
   /** 读投递记录接口的返回（只用到 SubmittedBidRecord 里的字段） */
   submission: SubmittedBidRecord | null | undefined;
   /** 项目投标截止时间；拿不到时不就「是否已截止」下结论 */
   deadline?: string | null;
   nowMs: number;
+  /** 项目采购方式：标书／响应文件按它取词；拿不到按「响应文件」 */
+  procurementMethod?: string | null;
   onBackToDetail: () => void;
   onGoMyBids: () => void;
 }) {
-  const files = summarizeSubmittedFiles(submission?.envelope);
+  const files = summarizeSubmittedFiles(submission?.envelope, procurementMethod);
   const version = typeof submission?.revision === "number" ? submission.revision : 0;
   const deadlineMs = deadline ? new Date(deadline).getTime() : NaN;
   const beforeDeadline = Number.isFinite(deadlineMs) ? deadlineMs > nowMs : null;
+  const docLabel = bidDocumentLabel(procurementMethod);
 
   return (
     <div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Fact label="回执编号">{submission?.receiptNo || "待生成"}</Fact>
-        <Fact label="递交时间">{fmtTime(submission?.submittedAt)}</Fact>
+        <Fact label="投递时间">{fmtTime(submission?.submittedAt)}</Fact>
         <Fact label="平台确认时间">{fmtTime(submission?.serverSubmittedAt)}</Fact>
         {version >= 1 && <Fact label="版本号">第 {version} 版</Fact>}
       </div>
@@ -151,15 +157,15 @@ export function SubmittedBidSummary({ submission, deadline, nowMs, onBackToDetai
       )}
 
       <Notice type="info" icon={FileLock2}>
-        投标报价、交货/工期、质量承诺已随标书一起由贵司 U盾 加密提交，开标解密前不在页面显示。
+        投标报价、交货/工期、质量承诺已随{docLabel}一起由贵司 U盾 加密投递，开标解密前不在页面显示。
       </Notice>
       {beforeDeadline === true && (
         <Notice type="warning" icon={TriangleAlert}>
-          如需修改，请在投标截止（{fmtTime(deadline)}）前到「我的投标」撤回后重新提交。
+          如需修改，请在投标截止（{fmtTime(deadline)}）前到「我的投标」撤回后重新投递。
         </Notice>
       )}
       {beforeDeadline === false && (
-        <Notice type="info" icon={Info}>投标截止时间已过，标书不能再修改或撤回。</Notice>
+        <Notice type="info" icon={Info}>投标截止时间已过，{docLabel}不能再修改或撤回。</Notice>
       )}
 
       <div className="submit-actions">

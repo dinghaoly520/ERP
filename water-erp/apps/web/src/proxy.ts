@@ -223,7 +223,7 @@ export async function proxy(request: NextRequest) {
           request,
           504,
           'UPSTREAM_TIMEOUT',
-          `后端响应超时：${request.nextUrl.pathname} 超过 ${upstreamTimeoutFor(request.nextUrl.pathname) / 1000} 秒代理时限——耗时操作（批量导入、文档解析、AI 分析等）后端通常仍在执行，请稍后刷新查看结果，勿立即重试`,
+          `服务响应超时：${request.nextUrl.pathname} 超过 ${upstreamTimeoutFor(request.nextUrl.pathname) / 1000} 秒仍无响应——耗时操作（批量导入、文档解析、AI 分析等）通常仍在执行，请稍后刷新查看结果，勿立即重试`,
         );
       }
       console.error(`[proxy] upstream 失败 ${request.method} ${targetUrl}:`, upstreamFailureDetail(err));

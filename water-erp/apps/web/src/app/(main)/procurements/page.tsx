@@ -228,7 +228,7 @@ function PageHero({
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[color:var(--muted-foreground)] z-10" />
           <input
             type="text"
-            placeholder="搜索项目名称、供应商..."
+            placeholder="搜索项目名称、供应商…"
             value={searchInput}
             onChange={(e) => onFilterChange("searchKeyword", e.target.value)}
             className="neu-input neu-input-sm !pl-9"
@@ -649,10 +649,10 @@ function LedgerRow({
               </div>
             ) : null)}
 
-            {/* 中标单位 */}
+            {/* 中标人 */}
             {awardedSupplier && (
               <div className="mt-2.5">
-                <div className="text-[10px] font-semibold text-[rgba(92,181,150,0.8)] uppercase tracking-wide">中标单位</div>
+                <div className="text-[10px] font-semibold text-[rgba(92,181,150,0.8)] uppercase tracking-wide">中标人</div>
                 <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-[8px] bg-[rgba(92,181,150,0.12)] px-3 py-1.5 text-xs font-medium text-[rgba(92,181,150,1)]">
                   <Trophy size={14} />
                   {awardedSupplier}
@@ -660,10 +660,10 @@ function LedgerRow({
               </div>
             )}
 
-            {/* 未中标单位 - 仅非项目管理来源显示 */}
+            {/* 未中标人 - 仅非项目管理来源显示 */}
             {item.sourceType !== "PROJECT_MANAGEMENT" && nonAwardedSuppliers.length > 0 && (
               <div className="mt-2.5">
-                <div className="text-[10px] font-semibold text-[color:var(--muted-foreground)] uppercase tracking-wide">未中标单位</div>
+                <div className="text-[10px] font-semibold text-[color:var(--muted-foreground)] uppercase tracking-wide">未中标人</div>
                 <div className="mt-1.5 flex flex-wrap gap-2">
                   {nonAwardedSuppliers.map((name, i) => (
                     <span key={i} className="rounded-[6px] bg-[rgba(96,139,239,0.08)] px-2.5 py-1 text-[11px] text-[color:var(--muted-foreground)]">
@@ -682,7 +682,7 @@ function LedgerRow({
                   {summaryLoading ? (
                     <div className="flex items-center gap-2 text-[11px] text-[color:var(--muted-foreground)]">
                       <Loader2 size={12} className="animate-spin" />
-                      加载中...
+                      加载中…
                     </div>
                   ) : projectSummary ? (
                     <p className="text-[11px] leading-6 text-[color:var(--foreground)]">{projectSummary}</p>
@@ -760,7 +760,7 @@ function RecycleConfirmModal({
       </div>
 
       <div className="rounded-[14px] bg-[rgba(230,129,102,0.07)] px-4 py-3 text-xs leading-5 text-[rgba(145,82,62,1)]">
-        该记录将移入采购台账回收站，不会再出现在正常台账列表中。你可以在本页面切换到“回收站”后恢复或彻底删除。
+        该记录将移入采购台账回收站，不会再出现在正常台账列表中。你可以在本页面切换到「回收站」后恢复或彻底删除。
       </div>
 
       {error && (
@@ -1215,7 +1215,7 @@ export default function ProcurementsPage() {
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-[rgba(96,139,239,0.3)] border-t-[rgba(96,139,239,1)]" />
-          <span className="text-sm text-[color:var(--muted-foreground)]">验证访问权限...</span>
+          <span className="text-sm text-[color:var(--muted-foreground)]">验证访问权限…</span>
         </div>
       </div>
     );

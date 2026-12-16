@@ -25,8 +25,8 @@ const submit = flatOf(read(SUBMIT_PAGE));
 const detail = flatOf(read(DETAIL_PAGE));
 const quote = flatOf(read(QUOTE_PAGE));
 
-/** 检查表里靠重新填写能解决的必填项（与提交页检查表静态项一致，下面有断言） */
-const FIXABLE = new Set(['投标报价', '交货工期', '完整标书文件', '拆分标书文件', '投标保证金凭证']);
+/** 检查表里靠重新填写能解决的必填项（与提交页检查表静态项一致，下面有断言）——文件名按方式取词：招标=标书、其余=响应文件 */
+const FIXABLE = new Set(['投标报价', '交货工期', '完整标书文件', '拆分标书文件', '完整响应文件', '拆分响应文件', '投标保证金凭证']);
 
 /**
  * 从提交页源码里读出静态检查表项：每一项的名字、是不是必填、是不是可修复。
@@ -153,6 +153,7 @@ test('提交页·提交前检查：没通过出红条（取自纯函数、入参
     submit.includes('const failedRequiredItems = preflightItems .filter((i) => i.required && !i.ok) .map(({ label, fixable }) => ({ label, fixable }));'),
     '没通过的必填项怎么算出来的，按代码行断言',
   );
+
   for (const old of ['存在未通过的必填项', '请完善后重新提交', '请检查以上必填项', '随后开始双层加密与盾签名']) {
     assert.ok(!submit.includes(old), `旧说法不得回来：${old}`);
   }

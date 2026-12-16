@@ -26,7 +26,7 @@ describe('checkBidNoticeElements（GB/T 43711 7.2.2.5）', () => {
     expect(items).toContain('采购交易方式');
     expect(items).toContain('供应商资格条件');
     expect(items).toContain('采购文件获取方法');
-    expect(items).toContain('递交截止时间');
+    expect(items).toContain('投标截止时间');
     expect(items).toContain('异议渠道');
     expect(items).toContain('采购人签名签章');
   });

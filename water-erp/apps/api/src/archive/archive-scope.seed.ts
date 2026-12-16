@@ -53,7 +53,7 @@ export const ARCHIVE_SCOPE_SEED: Array<{
   { code: '3.3', stage: '投标', materialName: '投标回执文件', sourceType: 'manual', stageKeys: ['BID_EVALUATION'], keepByBidder: true, keepByAgency: true },
   // ── 4 开标阶段 ──
   { code: '4.1', stage: '开标', materialName: '开标过程记录', sourceType: 'fileAsset', fileCategories: ['bid_opening_handover', 'opening_sign_page', 'opening_sign_scan'], isRequired: false, keepByAgency: true },
-  { code: '4.2', stage: '开标', materialName: '评审委员会名单', sourceType: 'manual', stageKeys: ['EXPERT_SELECTION'] },
+  { code: '4.2', stage: '开标', materialName: '评标委员会名单', sourceType: 'manual', stageKeys: ['EXPERT_SELECTION'] },
   // ── 5 评标阶段 ──
   { code: '5.1', stage: '评标', materialName: '评标标准', sourceType: 'manual', stageKeys: ['BID_EVALUATION'], keepByBidder: true, keepByAgency: true },
   { code: '5.2', stage: '评标', materialName: '评标澄清文件', sourceType: 'manual', stageKeys: ['BID_EVALUATION'], keepByAgency: true },

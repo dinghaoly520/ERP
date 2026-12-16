@@ -102,12 +102,12 @@ function buildExpertTemplate(bp: BidProjectRef, mode: OpeningDecisionMode, fmt: 
   // 专家短信不透露项目名称（2026-11-10 用户裁定）：名称只进 title（短信不携带标题），正文仅编号
   return mode === 'ontime'
     ? {
-        title: `评审出席提醒：${bp.name}`,
-        body: `{专家姓名} 专家：\n\n项目 ${bp.projectCode} 将按计划于 ${fmt} 开标，请您提前安排行程，准时出席评审工作。`,
+        title: `评标出席提醒：${bp.name}`,
+        body: `{专家姓名} 专家：\n\n项目 ${bp.projectCode} 将按计划于 ${fmt} 开标，请您提前安排行程，准时出席评标工作。`,
       }
     : {
         title: `开标时间变更：${bp.name}`,
-        body: `{专家姓名} 专家：\n\n项目 ${bp.projectCode} 开标时间调整至 ${fmt}，请以最新时间为准安排出席评审。`,
+        body: `{专家姓名} 专家：\n\n项目 ${bp.projectCode} 开标时间调整至 ${fmt}，请以最新时间为准安排评标出席。`,
       };
 }
 
@@ -244,7 +244,7 @@ export function OpeningDecisionModal({
               <span className="text-[var(--muted-foreground)]">计划开标时间</span>
               <span className="font-semibold tabular-nums text-[var(--foreground)]">{fmtDateTime(bidProject.openTime)}</span>
               <span className="text-[var(--muted-foreground)]">·</span>
-              <span className="text-[var(--muted-foreground)]">截标</span>
+              <span className="text-[var(--muted-foreground)]">投标截止</span>
               <span className="font-semibold tabular-nums text-[var(--foreground)]">{fmtDateTime(bidProject.deadline)}</span>
               <span className="ml-auto shrink-0 text-[var(--muted-foreground)]">
                 供应商 {supplierNames.length} 家 · 专家 {expertChips.length} 人

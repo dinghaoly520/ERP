@@ -3,7 +3,7 @@
 /**
  * 归档端（只读回看）——方案 A 恢复 + 日期筛选 + 分页。
  * :3007 为纯开标执行终端，归档操作（触发/导出/资料清单）归 :3005。
- * 本页展示所有已归档/已流标项目，支持搜索、日期范围筛选，默认按归档时间降序，点击进入工作区回看。
+ * 本页展示所有已归档/流标项目，支持搜索、日期范围筛选，默认按归档时间降序，点击进入工作区回看。
  */
 
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
@@ -111,7 +111,7 @@ export default function BidArchivePage() {
             <div className="page-hero__icon"><Archive size={17} strokeWidth={1.9} /></div>
             <div>
               <div className="page-hero__title">归档端</div>
-              <div className="page-hero__sub">查阅已归档、已流标与已终止的项目，回看归档材料和开评标记录</div>
+              <div className="page-hero__sub">查阅已归档、流标与已终止的项目，回看归档材料和开评标记录</div>
             </div>
           </div>
           <div className="page-hero__right">
@@ -166,7 +166,7 @@ export default function BidArchivePage() {
         </div>
       ) : !error && filtered.length === 0 ? (
         <div className="neu-card-static flex min-h-[200px] items-center justify-center text-[13px] text-[color:var(--muted-foreground)]">
-          {search || dateRange.start || dateRange.end ? '没有匹配的项目，请调整筛选条件' : '暂无已归档、已流标或已终止的项目'}
+          {search || dateRange.start || dateRange.end ? '没有匹配的项目，请调整筛选条件' : '暂无已归档、流标或已终止的项目'}
         </div>
       ) : filtered.length === 0 ? null : (
         <>
@@ -174,7 +174,7 @@ export default function BidArchivePage() {
           <div className="neu-card-static overflow-hidden p-0">
             <div className="divide-y divide-[oklch(0.6_0.04_258_/_0.1)]">
               {paged.map(p => {
-                // 终态三分（2026-10-27 用户口径）：点「流标」→已流标（红）；PMI「终止」
+                // 终态三分（2026-10-27 用户口径）：点「流标」→流标（红，与共享包 STAGE_LABEL 同名）；PMI「终止」
                 // 下游联动置 ABORTED（riskNote 前缀「项目终止联动流标」）→已终止（灰）——
                 // 终止不一定是流标原因，独立标记；其余 ARCHIVED →已归档（绿）
                 const aborted = p.stage === 'ABORTED';
@@ -201,14 +201,14 @@ export default function BidArchivePage() {
                           {terminated
                             ? <><XCircle size={9} /> 已终止</>
                             : aborted
-                              ? <><Ban size={9} /> 已流标</>
+                              ? <><Ban size={9} /> 流标</>
                               : '已归档'}
                         </span>
                       </div>
                       <div className="mt-1 truncate text-sm font-bold tracking-tight text-[color:var(--foreground)]">{p.name}</div>
                     </div>
                     <div className="flex items-center gap-4 text-[11px] text-[color:var(--muted-foreground)]">
-                      <span>截标 {fmtDateOnly(p.deadline)}</span>
+                      <span>投标截止时间 {fmtDateOnly(p.deadline)}</span>
                       <span>{p.supplierCount} 家供应商</span>
                       <span className="hidden sm:inline">归档 {fmtDateOnly(p.updatedAt)}</span>
                     </div>

@@ -1,5 +1,6 @@
 import {
   buildCompetitiveNegotiationReplacementPlan,
+  buildInquiryPurchaseReplacementPlan,
   buildInternalBiddingReplacementPlan,
   highlightUnresolvedPlaceholders,
   normalizeCompetitiveNegotiationTemplateXml,
@@ -7,7 +8,9 @@ import {
   renderTemplateXml,
 } from './tender-write.template';
 import type { InternalBiddingAnswers } from './tender-write.types';
+import { stripComments } from '../../test/helpers/strip-comments';
 import { buildStandardFileName, beijingMinuteStamp } from '@water-erp/shared';
+import { TenderWriteService } from './tender-write.service';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as JSZip from 'jszip';
@@ -890,6 +893,123 @@ describe('single-source tender template helpers', () => {
     expect(result).toContain('第四章 采购需求');
   });
 
+  it('removes comprehensive scoring table when heading uses 评审标准 (JJ-01 C-class compatibility)', () => {
+    const xml = `<w:body><w:p><w:r><w:t>六、</w:t></w:r><w:r><w:t>综合评分法评审标准</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>评分标准</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>第四章 采购需求</w:t></w:r></w:p></w:body>`;
+
+    const result = renderTemplateXml(
+      xml,
+      buildInternalBiddingReplacementPlan({
+        projectName: '测试项目',
+        coverDate: '2026-06-02',
+        projectOverview: '项目概况内容',
+        procurementContent: '采购内容',
+        maxPrice: '1000元',
+        qualificationRequirements: '特定资质要求',
+        consortiumForm: '',
+        consortiumFormType: 'reject',
+        documentPrice: '0元',
+        responseSubmissionTime: '2026-06-04',
+        contactName: '张三',
+        contactPhone: '13800000000',
+        contactEmail: 'test@example.com',
+        responseDepositType: 'none',
+        responseDepositAmount: '',
+        responseDepositForm: 'cash',
+        responseDepositBankInfo: '',
+        responseDepositOtherForm: '',
+        responseDepositOtherRequirement: '',
+        responseDepositOtherRequirementType: 'none',
+        responseDepositNonRefundType: 'none',
+        responseDepositNonRefundContent: '',
+        performanceDepositType: 'none',
+        performanceDepositAmount: '',
+        performanceDepositForm: 'cash',
+        performanceDepositOtherForm: '',
+        evaluationMethod: '最低评标价法',
+        contractSubcontracting: '',
+        contractSubcontractingType: 'none',
+        siteSurvey: '',
+        siteSurveyType: 'none',
+        copyCount: '1',
+        businessRequirements: '商务要求',
+        technicalRequirements: '技术要求',
+        submissionRequirements: '',
+        submissionRequirementsType: 'none',
+        quotationLetterType: 'text',
+        quotationLetter: '',
+      }),
+    );
+
+    expect(result).not.toContain('综合评分法评审标准');
+    expect(result).not.toContain('<w:tbl>');
+    expect(result).toContain('第四章 采购需求');
+  });
+
+  it('real template: removes comprehensive scoring heading & table on 竞价采购文件模板 for lowest price evaluation', async () => {
+    const projectRoot = path.resolve(__dirname, '..', '..');
+    const tplPath = path.resolve(projectRoot, INTERNAL_BIDDING_TEMPLATE_FILE);
+    const zip = await JSZip.loadAsync(fs.readFileSync(tplPath));
+    const xml = await zip.file('word/document.xml')!.async('string');
+
+    const baseAnswers: InternalBiddingAnswers = {
+      projectName: '真实模板删表测试项目',
+      coverDate: '2026-12',
+      projectOverview: '项目概况内容',
+      procurementContent: '采购内容',
+      maxPrice: '100000元',
+      qualificationRequirements: '特定资格要求',
+      consortiumForm: '',
+      consortiumFormType: 'reject',
+      documentPrice: '0元',
+      responseSubmissionTime: '2026-12-25',
+      contactName: '张三',
+      contactPhone: '13800000000',
+      contactEmail: 'test@example.com',
+      responseDepositType: 'none',
+      responseDepositAmount: '',
+      responseDepositForm: 'cash',
+      responseDepositBankInfo: '',
+      responseDepositOtherForm: '',
+      responseDepositOtherRequirement: '',
+      responseDepositOtherRequirementType: 'none',
+      responseDepositNonRefundType: 'none',
+      responseDepositNonRefundContent: '',
+      performanceDepositType: 'none',
+      performanceDepositAmount: '',
+      performanceDepositForm: 'cash',
+      performanceDepositOtherForm: '',
+      evaluationMethod: '最低评标价法',
+      contractSubcontracting: '',
+      contractSubcontractingType: 'none',
+      siteSurvey: '',
+      siteSurveyType: 'none',
+      copyCount: '1',
+      businessRequirements: '商务要求',
+      technicalRequirements: '技术要求',
+      submissionRequirements: '',
+      submissionRequirementsType: 'none',
+      quotationLetterType: 'text',
+      quotationLetter: '',
+    };
+
+    const origTables = (xml.match(/<w:tbl\b/g) ?? []).length;
+    const lowestXml = renderTemplateXml(xml, buildInternalBiddingReplacementPlan(baseAnswers));
+    const lowestText = lowestXml.replace(/<[^>]+>/g, '');
+    const lowestTables = (lowestXml.match(/<w:tbl\b/g) ?? []).length;
+
+    expect(lowestText).not.toMatch(/六、\s*综合评分法评[审标]标准/);
+    expect(lowestTables).toBe(origTables - 1);
+    expect(lowestText).toContain('第四章');
+
+    const compXml = renderTemplateXml(
+      xml,
+      buildInternalBiddingReplacementPlan({ ...baseAnswers, evaluationMethod: '综合评分法' }),
+    );
+    const compText = compXml.replace(/<[^>]+>/g, '');
+    expect(compText).toMatch(/六、\s*综合评分法评[审标]标准/);
+    expect((compXml.match(/<w:tbl\b/g) ?? []).length).toBe(origTables);
+  });
+
   it('generates Word table from table data', () => {
     const result = buildSingleSourceReplacementPlan({
       projectName: '测试项目',
@@ -942,11 +1062,32 @@ describe('导出文件命名（系统导出版+分钟级时间，2026-11-12）',
       buildStandardFileName({
         code: 'SWHI-TP-2026111201',
         name: '便携式钻机采购',
-        docType: '谈判文件',
+        docType: '谈判采购文件',
         tag: '系统导出版',
         dateSuffix: '202611121530',
       }),
-    ).toBe('SWHI-TP-2026111201-便携式钻机采购-谈判文件-系统导出版-202611121530.docx');
+    ).toBe('SWHI-TP-2026111201-便携式钻机采购-谈判采购文件-系统导出版-202611121530.docx');
+  });
+
+  // 文件类型名按术语基线第 3.3 节（2026-12-16 终审）：邀请招标→「邀请招标文件」、谈判→「谈判采购文件」；
+  // 其余四种不变。新名字仍命中 isTenderMainFile 的「招标文件／采购文件」。
+  it('resolveDownloadFileName：邀请招标出「邀请招标文件」、谈判出「谈判采购文件」，旧名不得残留', () => {
+    const svc = new TenderWriteService({} as any, {} as any, {} as any);
+    const resolve = (documentType: string) =>
+      (svc as any).resolveDownloadFileName(documentType, '便携式钻机采购', 'SWHI-TP-2026111201') as string;
+
+    const invited = resolve('INVITED_BIDDING');
+    expect(invited).toContain('-邀请招标文件-系统导出版-');
+    expect(invited).not.toContain('邀请招标采购文件');
+
+    const negotiation = resolve('COMPETITIVE_NEGOTIATION');
+    expect(negotiation).toContain('-谈判采购文件-系统导出版-');
+    expect(negotiation).not.toContain('-谈判文件-');
+
+    expect(resolve('PUBLIC_BIDDING')).toContain('-招标文件-系统导出版-');
+    expect(resolve('INQUIRY_PURCHASE')).toContain('-询比采购文件-系统导出版-');
+    expect(resolve('INTERNAL_BIDDING')).toContain('-竞价采购文件-系统导出版-');
+    expect(resolve('SINGLE_SOURCE')).toContain('-直接采购文件-系统导出版-');
   });
 
   it('beijingMinuteStamp 输出北京时间分钟级 YYYYMMDDHHmm（UTC 输入 +8h）', () => {
@@ -988,4 +1129,108 @@ describe('封面项目编号（2026-11-12 用户裁定：项目名称下方裸�
       { targetText: '项目编号', replacementText: '', highlight: false },
     ]);
   });
+});
+
+/** 采购文件时间／地点两行的未填提示按方式出词（2026-12-16，协调订正）：
+ *  谈判、询比、竞价模板的时间行已改「开启时间：{{开标时间}}」，直接采购改「商谈时间：」，
+ *  招标两份仍是「开标时间／开标地点」——占位符名一律不动，只有「请填写××」随节名。
+ *  注意：各计划开头的 applyTimeFallbacks 会把空时间兜底成具体日期（今天+8 工作日 14:00），
+ *  所以正常导出永远走不到「请填写开标/开启/商谈时间」——这段提示是防御分支（兜底值被下游
+ *  清掉、或直调计划时才出现）。因此 label 本身用读源码守，填值路径用真实模板渲染守。 */
+describe('采购文件时间／地点行未填提示按方式出词', () => {
+  const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
+  const TEMPLATE_SRC = path.resolve(__dirname, 'tender-write.template.ts'); // 与本 spec 同目录
+  const xmlText = (xml: string) => xml.replace(/<[^>]+>/g, '');
+  async function loadTemplateXml(file: string): Promise<string> {
+    const buf = fs.readFileSync(path.resolve(PROJECT_ROOT, file));
+    const zip = await JSZip.loadAsync(buf);
+    return zip.file('word/document.xml')!.async('string');
+  }
+  const hit = (plan: Array<{ targetText: string }>, target: string) =>
+    plan.find((r) => r.targetText === target) as { targetText: string; replacementText: string; highlight: boolean } | undefined;
+
+  it('读源码：四处 buildReplacement 的 label 随各自模板节名（开标时间→开启时间／商谈时间；开标地点→开启地点／商谈地点）', () => {
+    const src = stripComments(fs.readFileSync(TEMPLATE_SRC, 'utf8'));
+    const fn = (name: string) => {
+      const s = src.indexOf(`export function ${name}(`);
+      expect(s).toBeGreaterThanOrEqual(0);
+      // 止于下一个顶层声明（export function / function / const）
+      const rest = src.slice(s + 1);
+      const m = rest.search(/\n(?:export function |function |const )[A-Za-z_]/);
+      return m >= 0 ? src.slice(s, s + 1 + m) : src.slice(s);
+    };
+    // 谈判／询比：各自计划里写死「开启时间」「开启地点」
+    for (const name of ['buildCompetitiveNegotiationReplacementPlan', 'buildInquiryPurchaseReplacementPlan']) {
+      const body = fn(name);
+      expect(body).toContain("...buildReplacement('开启时间',");
+      expect(body).toContain("...buildReplacement('开启地点',");
+      expect(body).not.toContain("...buildReplacement('开标时间',");
+      expect(body).not.toContain("...buildReplacement('开标地点',");
+    }
+    // 直接采购：写死「商谈时间」「商谈地点」
+    const direct = fn('buildSingleSourceReplacementPlan');
+    expect(direct).toContain("'商谈时间',");
+    expect(direct).toContain("...buildReplacement('商谈地点',");
+    expect(direct).not.toContain("...buildReplacement('开标时间',");
+    expect(direct).not.toContain("...buildReplacement('开标地点',");
+    // 竞价／招标共用：经 opts.tenderType 取词，仅 INTERNAL_BIDDING 走「开启」
+    const shared = fn('buildInternalBiddingReplacementPlan');
+    expect(shared).toContain("const isOpening = opts.tenderType === 'INTERNAL_BIDDING';");
+    expect(shared).toContain("const openTimeLabel = isOpening ? '开启时间' : '开标时间';");
+    expect(shared).toContain("const openPlaceLabel = isOpening ? '开启地点' : '开标地点';");
+    expect(shared).toContain('...buildReplacement(openTimeLabel,');
+    expect(shared).toContain('...buildReplacement(openPlaceLabel,');
+    expect(shared).not.toContain("...buildReplacement('开标时间',");
+  });
+
+  it('直调计划：时间空值被兜底成具体日期（highlight 关），不再是「请填写」——兜底先于提示', () => {
+    const neg = buildCompetitiveNegotiationReplacementPlan({ projectName: 'x', responseDeadline: '', bidOpeningPlace: '' } as any);
+    expect(hit(neg, '开标时间')).toMatchObject({ highlight: false });
+    expect(hit(neg, '开标时间')!.replacementText).toMatch(/^\d{4}年\d{2}月\d{2}日\d{2}:\d{2}$/);
+    // 地点 allowEmpty：空串出空串
+    expect(hit(neg, '开标地点')).toMatchObject({ replacementText: '', highlight: false });
+  });
+
+  // 真实模板渲染按模板拆成轻用例（2026-12-16 校验修复）：一份采购文件模板 1.5～2 MB，解压 + 渲染
+  // 空载约 2 秒/份；原先一条用例连渲三份，机器负载一高就冲破 jest 默认 20 秒超时（干净检出上跑
+  // verify-ci-local 实录）。每条只渲一份，并显式给 120 秒——慢机器上稳过，不靠默认值。
+  const REAL_TEMPLATE_TIMEOUT_MS = 120_000;
+  const filled = { projectName: 'x', responseSubmissionTime: '2026年12月20日9时30分', bidOpeningPlace: '1号开标室' } as any;
+
+  it('真实模板渲染：询比填值后落「开启时间：」，地点行仍是「地　　点：」', async () => {
+    const inquiryXml = await loadTemplateXml(INQUIRY_PURCHASE_TEMPLATE_FILE);
+    const inquiryText = xmlText(renderTemplateXml(inquiryXml, buildInquiryPurchaseReplacementPlan(filled)));
+    expect(inquiryText).toContain('开启时间：2026年12月20日9时30分。');
+    expect(inquiryText).toContain('地        点：1号开标室。');
+    expect(inquiryText).not.toContain('开标时间：');
+  }, REAL_TEMPLATE_TIMEOUT_MS);
+
+  it('真实模板渲染：竞价填值后落「开启时间：」，不出「开标时间：」', async () => {
+    const internalXml = await loadTemplateXml(INTERNAL_BIDDING_TEMPLATE_FILE);
+    const internalText = xmlText(renderTemplateXml(internalXml, buildInternalBiddingReplacementPlan(filled, { tenderType: 'INTERNAL_BIDDING' })));
+    expect(internalText).toContain('开启时间：2026年12月20日9时30分。');
+    expect(internalText).not.toContain('开标时间：');
+  }, REAL_TEMPLATE_TIMEOUT_MS);
+
+  it('真实模板渲染：邀请招标填值后仍「开标时间：」，不出「开启时间：」', async () => {
+    const invitedXml = await loadTemplateXml(INVITED_BIDDING_TEMPLATE_FILE);
+    const invitedText = xmlText(renderTemplateXml(invitedXml, buildInternalBiddingReplacementPlan(filled, { tenderType: 'INVITED_BIDDING' })));
+    expect(invitedText).toContain('开标时间：2026年12月20日9时30分。');
+    expect(invitedText).not.toContain('开启时间：');
+  }, REAL_TEMPLATE_TIMEOUT_MS);
+
+  it('真实模板渲染：直接采购填值后落「商谈时间：」「递交和商谈地点：」，前附表两格同词', async () => {
+    const directXml = await loadTemplateXml(SINGLE_SOURCE_TEMPLATE_FILE);
+    const directText = xmlText(
+      renderTemplateXml(
+        directXml,
+        buildSingleSourceReplacementPlan({ projectName: 'x', submissionAndNegotiationTime: '2026年12月20日9时30分', bidOpeningPlace: '3号商谈室' } as any),
+      ),
+    );
+    expect(directText).toContain('1．商谈时间：2026年12月20日9时30分。');
+    expect(directText).toContain('2．递交和商谈地点： 3号商谈室。');
+    expect(directText).toContain('商谈时间2026年12月20日9时30分');
+    expect(directText).not.toContain('开标时间');
+    expect(directText).not.toContain('递交截止及商谈时间');
+  }, REAL_TEMPLATE_TIMEOUT_MS);
 });

@@ -7,7 +7,7 @@
  * - 后端 ExpertInvitationLog 全量动作值（NOTIFIED/RESPONDED/AUTO_DECLINED/STAFF_MARKED/
  *   PROMOTED/SWAP_OUT/SWAP_IN）在两份渲染器里都有中文标签——后端新增动作而页面漏配会红；
  * - 未知动作不得裸显代码（两页兜底都是「系统操作」，不再 `?? t.action`）；
- * - 轨迹里的状态流转统一「无法到场」（declined；2026-12-04 抽取页统一后的同一口径）。
+ * - 轨迹里的状态流转统一「已拒绝」（declined；2026-12-14 用户裁定：专家回执与邀请状态统一用「拒绝」）。
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -46,10 +46,11 @@ for (const rel of TRAIL_RENDERERS) {
     assert.ok(src.includes("'系统操作'"), '须有「系统操作」兜底');
   });
 
-  test(`${rel}：轨迹状态流转 declined 统一「无法到场」`, () => {
+  test(`${rel}：轨迹状态流转 declined 统一「已拒绝」`, () => {
     const src = stripComments(readFileSync(join(SRC, rel), 'utf8'));
-    // 只查状态标签映射（declined → …），句子里的「无法参加」（候补通知模板、补选说明等）不在此列
-    assert.ok(!/'declined'\s*\?\s*'无法参加'/.test(src), 'declined 状态标签不得写「无法参加」——统一「无法到场」（2026-12-04 抽取页统一后的口径）');
-    assert.match(src, /===\s*'declined'\s*\?\s*'无法到场'/, 'declined 状态标签须为「无法到场」');
+    // 只查状态标签映射（declined → …），句子里的「无法参加」（候补通知固定模板等）不在此列
+    assert.ok(!/'declined'\s*\?\s*'无法参加'/.test(src), 'declined 状态标签不得写「无法参加」——统一「已拒绝」（2026-12-14 裁定）');
+    assert.ok(!/'declined'\s*\?\s*'无法到场'/.test(src), 'declined 状态标签不得写「无法到场」——统一「已拒绝」（2026-12-14 裁定）');
+    assert.match(src, /===\s*'declined'\s*\?\s*'已拒绝'/, 'declined 状态标签须为「已拒绝」');
   });
 }

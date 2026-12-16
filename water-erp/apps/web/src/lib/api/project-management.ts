@@ -12,7 +12,7 @@ import type {
   FieldComparison,
 } from '@/lib/types/project-management';
 import { apiFetch } from './api-fetch';
-import { parseJsonWithPending, resolvePending, type PendingPollOptions } from './pm-pending';
+import { PM_PENDING_MAX_WAIT_MS, parseJsonWithPending, resolvePending, type PendingPollOptions } from './pm-pending';
 import { trackStageExtraction } from './pmi-extraction-tracker';
 import { api } from '../api';
 
@@ -244,6 +244,36 @@ export async function extractDemandFields(
     extractedText: string;
   }>('/project-management/extract-demand', formData, opts);
   return resolvePending(result, { signal: opts?.signal });
+}
+
+export interface QualificationClauseExtractResult {
+  status: 'ok' | 'no_source' | 'not_found';
+  sourceAttachmentId?: string;
+  sourceFileName?: string;
+  clauses?: Array<{ content: string; sourceExcerpt?: string; sourcePage?: number | null; verified: boolean }>;
+  provenance?: { model: string | null; promptVersion: string; extractedAt: string };
+}
+
+/**
+ * 从 03 步正式盖章版采购文件里提取资格条件条款（2026-12-11 资格条款流）：公告向导预览步的条款面板消费，不落库。
+ * 慢接口——等待上限内没跑完时回 202，这里凭单号重取到结果才返回；轮询总上限显式设为 20 分钟（PM_PENDING_MAX_WAIT_MS），
+ * 超限转失败态后自然放行发布（2026-12-14 用户裁定）；取消信号对首发和重取都生效，面板离开时据此中止。
+ */
+export async function extractQualificationClauses(
+  projectId: string,
+  sourceAttachmentId?: string,
+  opts?: { signal?: AbortSignal; maxWaitMs?: number },
+): Promise<QualificationClauseExtractResult> {
+  const response = await apiFetch(`${API_BASE}/project-management/${projectId}/qualification-clauses/extract`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(sourceAttachmentId ? { sourceAttachmentId } : {}),
+    signal: opts?.signal,
+  });
+  const pollOpts: PendingPollOptions = { signal: opts?.signal, maxWaitMs: opts?.maxWaitMs ?? PM_PENDING_MAX_WAIT_MS };
+  const result = await parseJsonResponse<QualificationClauseExtractResult>(response, pollOpts);
+  return resolvePending(result, pollOpts);
 }
 
 /** 历史数据导入（2026-11-30 台账向导）：识别文件（≤4 件）提取台账字段草稿。

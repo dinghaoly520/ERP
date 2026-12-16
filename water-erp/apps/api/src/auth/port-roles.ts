@@ -23,11 +23,11 @@ export const PORT_ALLOWED_ROLES: Record<string, ReadonlySet<string>> = {
 
 /** 端口对应的中文描述，用于错误提示 */
 const PORT_LABEL: Record<string, string> = {
-  web: '采购管理端(:3005)',
-  bid: '开评标管理端(:3007)',
-  expert: '专家门户(:3006)',
-  supplier: '供应商门户(:3004)',
-  public: '信息门户(:3002)',
+  web: '采购管理工作台',
+  bid: '开评标管理端',
+  expert: '专家门户',
+  supplier: '供应商门户',
+  public: '信息门户',
 };
 
 /** 角色建议跳转的端口 */

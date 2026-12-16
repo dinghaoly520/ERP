@@ -50,7 +50,7 @@ export class ProcurementsController {
 
   /** 按采购单位（创建人所属公司）全量分组计数——「按采购单位规整」chip 的全量口径（与列表同 where） */
   @Get('company-counts')
-  @ApiOperation({ summary: '采购台账按采购单位分组计数' })
+  @ApiOperation({ summary: '采购台账按采购人分组计数' })
   @Roles('leader', 'admin')
   async getCompanyCounts(
     @Query() query: QueryProcurementsDto,

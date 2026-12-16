@@ -41,7 +41,7 @@ export class WorkTemplateController {
   }
 
   /** A-115：修改模板（name/content；kind 不可改） */
-  @ApiOperation({ summary: '修改模板（name/content；kind 不可改）' })
+  @ApiOperation({ summary: '修改模板（名称和内容；类型不可改）' })
   @Patch(':id')
   update(@Param('id') id: string, @Body() body: { name?: string; content?: object }) {
     return this.svc.update(id, body);
@@ -49,7 +49,7 @@ export class WorkTemplateController {
 
   /** A-113：把开标记录模板的唱标字段配置应用到项目（写 BidProject.openingFieldConfig，
    *  与 PUT /bid/projects/:id/opening-field-config 复用同一写径/阶段闸——开标开始后 409 锁定） */
-  @ApiOperation({ summary: 'A-113：开标记录模板的唱标字段配置应用到项目（开标开始后锁定）' })
+  @ApiOperation({ summary: '把开标记录模板的唱标字段配置应用到项目（开标开始后锁定）' })
   @Post(':id/apply/:projectId')
   @UseGuards(BidProjectConfigOwnerGuard) // 与 PUT /bid/projects/:id/opening-field-config 同一道闸：项目配置仅立项创建人可写
   async apply(

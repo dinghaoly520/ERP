@@ -218,7 +218,7 @@ export function OverdueTasksDialog({
                   onClick={() => handleComplete(item.id)}
                 >
                   <CheckCheck size={11} />
-                  <span>{loading === 'complete' ? '处理中...' : '标记完成'}</span>
+                  <span>{loading === 'complete' ? '处理中…' : '标记完成'}</span>
                 </button>
 
                 <button
@@ -228,7 +228,7 @@ export function OverdueTasksDialog({
                   onClick={() => handleCancel(item.id)}
                 >
                   <XCircle size={11} />
-                  <span>{loading === 'cancel' ? '处理中...' : '取消任务'}</span>
+                  <span>{loading === 'cancel' ? '处理中…' : '取消任务'}</span>
                 </button>
 
                 <button
@@ -238,7 +238,7 @@ export function OverdueTasksDialog({
                   onClick={() => handlePostpone(item.id)}
                 >
                   <Clock3 size={11} />
-                  <span>{loading === 'postpone' ? '处理中...' : '推迟一天'}</span>
+                  <span>{loading === 'postpone' ? '处理中…' : '推迟一天'}</span>
                 </button>
 
                 <button

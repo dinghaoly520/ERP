@@ -17,6 +17,7 @@ import {
 } from './expert-id-number.util';
 import { refreshAllExpertAiEvaluations } from './expert-ai-evaluation';
 import type { AuthenticatedUser } from '../auth/auth.types';
+import { DELETE_BEFORE_ACCOUNT_REFS } from '../auth/account-delete-guard.util';
 import { EmbeddingService } from '../local-ai/embedding.service';
 import { LlmService } from '../local-ai/llm.service';
 import { OCR_UNLIMITED_PAGES, OcrService } from '../local-ai/ocr.service';
@@ -1050,7 +1051,7 @@ export class ExpertAdminService {
 
     const system = [
       '你是评标组长选定助手。根据专家的职称、学历、专业、工作单位等维度，',
-      '推荐最合适的评审组长（通常选职称最高、学历最高、综合资历最深的专家）。',
+      '推荐最合适的评标组长（通常选职称最高、学历最高、综合资历最深的专家）。',
       '只输出 JSON：{"leaderId":"e0","reason":"≤40字说明为什么推荐此人"}',
     ].join('');
     const userPrompt = `已确认参加的专家：\n${lines}`;
@@ -1106,7 +1107,7 @@ export class ExpertAdminService {
     // declined 组长=末签/异议/表决全链死锁。
     if (target.invitationStatus !== 'confirmed') throw new BadRequestException('仅已确认参加的正选专家可设为组长');
     // P1-7（#47）：采购人代表不得担任评审组长（多地采购管理办法明确规定）
-    if (target.isPurchaserRepresentative) throw new BadRequestException('采购人代表不得担任评审组长');
+    if (target.isPurchaserRepresentative) throw new BadRequestException('需求方代表不得担任评标组长');
 
     await this.prisma.$transaction([
       // 取消所有现有组长
@@ -1151,7 +1152,7 @@ export class ExpertAdminService {
           } });
       }
       await tx.bidSupervisionLog.create({ data: { projectId, time: new Date(), role: '系统', target: '评标委员会',
-        action: '评委分工设置', result: dto.assignments.map(a => {
+        action: '评标专家分工设置', result: dto.assignments.map(a => {
           // bug#43①：显专家姓名（cuid 对人不友好；名重时监督侧可经专家库反查）
           const name = roster.find(r => r.userId === a.userId)?.expertName ?? a.userId;
           return `${name}:${a.reviewGroup ?? '—'}/${a.dutyRole ?? '—'}`;
@@ -1317,7 +1318,7 @@ export class ExpertAdminService {
       await writeInvitationLog(this.prisma, {
         bidExpertId: record.id, projectId, userId,
         action: 'RESPONDED', actorType: 'EXPERT', actorName: record.expertName,
-        fromStatus: 'pending', toStatus: 'declined', reason: '专家登录端婉拒',
+        fromStatus: 'pending', toStatus: 'declined', reason: '专家登录端拒绝',
       });
       // 连拒预警（2026-10-21）：自答婉拒入账后计算连拒段
       await this.maybeAlertExpertDeclineStreak(userId, record.expertName);
@@ -1349,7 +1350,7 @@ export class ExpertAdminService {
     if (!record) throw new NotFoundException('未找到该项目的邀请记录');
     if (record.invitationStatus === 'confirmed') return { success: true, status: 'confirmed' }; // 幂等：重复确认直接成功
     if (record.invitationStatus === 'declined') {
-      throw new ConflictException({ error: '您已婉拒该邀请，如需参加请联系采购方', code: 'ALREADY_DECLINED' });
+      throw new ConflictException({ error: '您已拒绝该邀请，如需参加请联系采购方', code: 'ALREADY_DECLINED' });
     }
     const guard = await this.prisma.bidExpert.updateMany({
       where: { id: record.id, invitationStatus: 'pending' },
@@ -1394,8 +1395,8 @@ export class ExpertAdminService {
       if (streak === DECLINE_STREAK_ALERT_THRESHOLD) {
         const payload = {
           type: 'EXPERT_DECLINE_STREAK',
-          title: '专家连续婉拒预警',
-          content: `专家「${expertName}」已连续 ${streak} 次拒绝评审邀请（含婉拒/超时弃权/代婉拒），请复核其参评意愿与库内状态。`,
+          title: '专家连续拒绝预警',
+          content: `专家「${expertName}」已连续 ${streak} 次拒绝评标邀请（含拒绝/超时弃权/代拒绝），请复核其参评意愿与库内状态。`,
           // 直达该专家详情页（2026-11-03 用户裁定：点通知应落在涉事专家的页面，而非专家库首页）
           link: `/expert/${userId}?tab=overview`, // 评审项目页签——连拒记录与历次邀请在此复核
         };
@@ -1433,7 +1434,7 @@ export class ExpertAdminService {
   }
 
   /**
-   * 工作人员代回应/代变更（2026-10-21 代为变更设计适配专家域）：
+   * 经办人代回应/代变更（2026-10-21 代为变更设计适配专家域）：
    * - 专家未回链接（电话核实）→ 代确认/代婉拒；专家已确认但需调整 → 代为变更；
    * - 理由必填（≥5 字）落 invitationReason 展示；每次变更落 ExpertInvitationLog 轨迹；
    * - 「确认 → 婉拒」联动站内信通知专家本人（EXPERT_INVITATION_OVERRIDDEN）并触发递补；
@@ -1457,7 +1458,7 @@ export class ExpertAdminService {
     const record = await this.prisma.bidExpert.findFirst({ where: { projectId, userId } });
     if (!record) throw new NotFoundException('未找到该项目的邀请记录');
     if (record.signedIn && status === 'declined') {
-      throw new ConflictException({ error: '该专家已签到，不可代为婉拒（如需调整走替换/裁决渠道）', code: 'EXPERT_SIGNED_IN' });
+      throw new ConflictException({ error: '该专家已签到，不可代为拒绝（如需调整走替换/裁决渠道）', code: 'EXPERT_SIGNED_IN' });
     }
     // 同态幂等：不产生新轨迹不刷通知
     if (record.invitationStatus === status) {
@@ -1513,7 +1514,7 @@ export class ExpertAdminService {
         await this.notification.sendToUser(userId, ['in_app'], {
           type: 'EXPERT_INVITATION_OVERRIDDEN',
           title: '专家邀请状态变更通知',
-          content: `您对项目【${project?.name ?? ''}】评审邀请的确认已被采购方变更：确认参加 → 婉拒。理由：${reason}（操作人：${actorName}）。如有疑问请联系采购中心。`,
+          content: `您对项目【${project?.name ?? ''}】评标邀请的确认已被采购方变更：确认参加 → 拒绝参加。理由：${reason}（操作人：${actorName}）。如有疑问请联系采购中心。`,
         });
       } catch { /* 通知失败不阻断 */ }
     }
@@ -1687,13 +1688,13 @@ export class ExpertAdminService {
         });
         // 发送留痕（2026-10-27）：NOTIFIED 日志=服务端「已通知」真值
         const logNotified = this.prisma.expertInvitationLog.create({
-          data: { bidExpertId: be?.id ?? '', projectId, userId: expert.id, action: 'NOTIFIED', actorType: 'SYSTEM', reason: noRsvpLink ? '发送候补专家通知（无确认链接）' : '发送评审邀请通知' },
+          data: { bidExpertId: be?.id ?? '', projectId, userId: expert.id, action: 'NOTIFIED', actorType: 'SYSTEM', reason: noRsvpLink ? '发送候补专家通知（无确认链接）' : '发送评标邀请通知' },
         }).catch(() => {});
         // 候补文案（noRsvpLink，2026-10-27）：正文原样直发——不刷过期、不追加链接
         if (noRsvpLink) {
           const r = await this.notification.sendToUser(expert.id, channels, {
             type: 'EXPERT_ASSIGNED',
-            title: `评审任务通知 - ${project.name}`,
+            title: `评标任务通知 - ${project.name}`,
             content: body,
           });
           await logNotified;
@@ -1717,7 +1718,7 @@ export class ExpertAdminService {
             : `${body}\n确认链接（${rsvpTtlLabel()}内有效）：${rsvpLink}`;
         const sent = await this.notification.sendToUser(expert.id, channels, {
           type: 'EXPERT_ASSIGNED',
-          title: `评审任务通知 - ${project.name}`,
+          title: `评标任务通知 - ${project.name}`,
           content: contentWithLink,
           link: rsvpLink,
         });
@@ -1955,7 +1956,7 @@ export class ExpertAdminService {
     try {
       const recentLevels = evals.slice(0, 5).map(e => e.overallGrade).join('、') || '无';
       const raw = await this.llm.chat(
-        '你是评审专家履职评价助手。根据专家历史履职数据，给出本次评价的三维建议等级（A=优秀/B=良好/C=合格/D=待改进/E=不合格）与简明分析（150字内，说明依据与关注点）。客观中立，等级须与历史表现匹配，不得无依据拔高或打压。',
+        '你是评标专家履职评价助手。根据专家历史履职数据，给出本次评价的三维建议等级（A=优秀/B=良好/C=合格/D=待改进/E=不合格）与简明分析（150字内，说明依据与关注点）。客观中立，等级须与历史表现匹配，不得无依据拔高或打压。',
         `专家：${user.displayName}（${user.expertProfile?.specialty ?? '专业未填写'} / ${user.expertProfile?.title ?? '职称未填写'}）。
 近 ${evals.length} 次履职评价：综合等级序列 ${recentLevels}。
 评分偏离度（与评审共识的偏差）：${meanDeviation ?? '无数据'}。
@@ -3150,7 +3151,7 @@ export class ExpertAdminService {
       project.name && `项目名称：${project.name}`,
       project.procurementMethod && `采购方式：${project.procurementMethod}`,
       project.scope && `招标范围：${project.scope}`,
-      project.qualification && `资质要求：${project.qualification}`,
+      project.qualification && `资格要求：${project.qualification}`,
       project.qualityRequirement && `质量目标：${project.qualityRequirement}`,
       project.riskNote && `风控备注：${project.riskNote}`,
       project.budget && `预算金额：${Number(project.budget).toLocaleString('zh-CN')} 元`,
@@ -3199,9 +3200,9 @@ export class ExpertAdminService {
 
     try {
       const raw = await this.llm.chat(
-        '你是招标采购评审专家抽取助手。判断评审所需专业时：首先抓住"采购标的的技术学科归属"定核心技术专业，然后判断是否涉及设备/机械（需要设备或机电专业评估），最后补充造价、法律等辅助专业。每个项目至少应包含核心技术专业，设备类采购还需包含设备/机械类专业，不可偏废。每个席位组建议 1-2 人（不超过 2，即使席位多也不堆给一个组）。相近专业（同一技术学科、评审可互替）必须合并为一个席位组：写入该组 specialties 数组（1-4 个，主专业放首位），不得拆成多行。',
-        `请阅读以下项目信息，推断评审专家抽取需求。严格以 JSON 返回（不要 markdown 包裹，直接输出纯 JSON 对象）：
-{"requiredSpecialties":[{"specialty":"主专业名","specialties":["主专业名","相近专业1","相近专业2"],"count":建议人数,"reason":"为何需要该席位组(30字内，须点明采购标的与该专业的对应关系)"}],"totalExperts":评审专家总数,"analysis":"推断依据说明(100字内)"}
+        '你是采购评标专家抽取助手。判断评审所需专业时：首先抓住"采购标的的技术学科归属"定核心技术专业，然后判断是否涉及设备/机械（需要设备或机电专业评估），最后补充造价、法律等辅助专业。每个项目至少应包含核心技术专业，设备类采购还需包含设备/机械类专业，不可偏废。每个席位组建议 1-2 人（不超过 2，即使席位多也不堆给一个组）。相近专业（同一技术学科、评审可互替）必须合并为一个席位组：写入该组 specialties 数组（1-4 个，主专业放首位），不得拆成多行。',
+        `请阅读以下项目信息，推断评标专家抽取需求。严格以 JSON 返回（不要 markdown 包裹，直接输出纯 JSON 对象）：
+{"requiredSpecialties":[{"specialty":"主专业名","specialties":["主专业名","相近专业1","相近专业2"],"count":建议人数,"reason":"为何需要该席位组(30字内，须点明采购标的与该专业的对应关系)"}],"totalExperts":评标专家总数,"analysis":"推断依据说明(100字内)"}
 
 要求：
 1. 必须包含采购标的的核心技术学科专业（如钻机/岩心→地质，水泵/闸门→水利工程）；
@@ -3299,9 +3300,9 @@ ${context}${poolHint}`,
     let companiesBySpec = new Map<string, Set<string>>();
     try {
       const raw = await this.llm.chat(
-        '你是招标采购评审专家抽取助手。用户会提供一份或多份项目相关文件（可能是招标公告、采购需求、项目背景等）。你需要【理解项目背景与采购内容】，推断该项目评审需要哪些专业的专家、各专业建议人数，以及评审专家总数。文件里未必直接写明专业和人数，你要根据项目性质、采购内容、技术要求自行推理。专业请用水发/水利采购常见表述（如水利工程、机电设备及安装、造价咨询、工程造价、信息技术、法律、财务等）。相近专业（同一技术学科、评审可互替）必须合并为一个席位组：写入该组 specialties 数组（1-4 个，主专业放首位），不得拆成多行。',
-        `请阅读以下项目文件内容，推断评审专家抽取需求。严格以 JSON 返回（不要 markdown 包裹，直接输出纯 JSON 对象）：
-{"suggestedName":"建议的项目名称(简短)","projectBackground":"项目背景与采购内容概述(100字内)","procurementType":"推断的采购方式(如公开招标/邀请招标/竞争性谈判等)","requiredSpecialties":[{"specialty":"主专业名","specialties":["主专业名","相近专业1","相近专业2"],"count":建议人数,"reason":"为何需要该席位组(30字内)"}],"totalExperts":评审专家总数,"analysis":"推断依据说明(100字内)"}
+        '你是采购评标专家抽取助手。用户会提供一份或多份项目相关文件（可能是招标公告、采购需求、项目背景等）。你需要【理解项目背景与采购内容】，推断该项目评审需要哪些专业的专家、各专业建议人数，以及评标专家总数。文件里未必直接写明专业和人数，你要根据项目性质、采购内容、技术要求自行推理。专业请用水发/水利采购常见表述（如水利工程、机电设备及安装、造价咨询、工程造价、信息技术、法律、财务等）。相近专业（同一技术学科、评审可互替）必须合并为一个席位组：写入该组 specialties 数组（1-4 个，主专业放首位），不得拆成多行。',
+        `请阅读以下项目文件内容，推断评标专家抽取需求。严格以 JSON 返回（不要 markdown 包裹，直接输出纯 JSON 对象）：
+{"suggestedName":"建议的项目名称(简短)","projectBackground":"项目背景与采购内容概述(100字内)","procurementType":"推断的采购方式(如公开招标/邀请招标/竞争性谈判等)","requiredSpecialties":[{"specialty":"主专业名","specialties":["主专业名","相近专业1","相近专业2"],"count":建议人数,"reason":"为何需要该席位组(30字内)"}],"totalExperts":评标专家总数,"analysis":"推断依据说明(100字内)"}
 
 要求：互不相近的专业不得混入同一 specialties 组。
 文件内容：
@@ -3630,17 +3631,29 @@ ${combined}`,
       // 正在参加开评标的专家一停用就被挡在门外，所以提醒先等项目结束（终审 2026-12-08）。
       const named = ids.filter(id => boundIds.has(id)).map(id => nameOf.get(id) ?? '');
       throw new ConflictException({
-        error: `勾选的专家中有 ${named.length} 人上过项目（${named.slice(0, 3).join('、')}${named.length > 3 ? ' 等' : ''}），清空会连同他们的评审记录一起删掉。上过项目的专家请在专家列表里先停用、再退库，或取消勾选这些专家；正在参加开评标的专家请等项目结束（或流标）后再办理`,
+        error: `勾选的专家中有 ${named.length} 人上过项目（${named.slice(0, 3).join('、')}${named.length > 3 ? ' 等' : ''}），清空会连同他们的评标记录一起删掉。上过项目的专家请在专家列表里先停用、再退库，或取消勾选这些专家；正在参加开评标的专家请等项目结束（或流标）后再办理`,
         code: 'EXPERT_HAS_REVIEW_HISTORY',
       });
     }
 
     const counts = await this.prisma.$transaction(async (tx) => {
-      // ① 断审计链：AuditLog.userId → User onDelete Cascade，不先置 null 删号即毁全部留痕
+      // 加锁顺序与删账号、三个批准事务一致（2026-12-16 评审遗留小项）：申请行在前、留痕链居中、账号行最后。
+      // 三个批准事务都是「先占申请行、再改账号」；这里原先先删账号行、再级联到申请行，两边各持一半互相等死
+      // （数据库判成死锁、回滚清名单这一边，管理员看到 500）。
+      // ① 先删本人提的改密、资料变更申请：本来随账号级联删除，终态不变。清单与删账号是同一份——
+      //    新加「先占申请行、再改账号」的审批事务时在 account-delete-guard.util 登记，这里自动跟上
+      for (const ref of DELETE_BEFORE_ACCOUNT_REFS) {
+        await (tx as unknown as Record<string, {
+          deleteMany: (args: { where: Record<string, unknown> }) => Promise<unknown>;
+        }>)[ref.model].deleteMany({ where: { [ref.field]: { in: ids } } });
+      }
+      // ② 断审计链：AuditLog.userId → User onDelete Cascade，不先置 null 删号即毁全部留痕
       const auditDetached = await tx.auditLog.updateMany({ where: { userId: { in: ids } }, data: { userId: null } });
-      // ② 审查任务随人走（ReviewTask.userId 无显式 onDelete，防 Restrict 挡删号）
+      // ③ 审查任务随人走（ReviewTask.userId 无显式 onDelete，防 Restrict 挡删号）
       const reviewTasksRemoved = await tx.reviewTask.deleteMany({ where: { userId: { in: ids } } });
-      // ③ 删名单：Cascade 带走 ExpertProfile/ExpertCert/ExpertEvaluation/Notification/AssistantConversation 等
+      // ④ 断「匹配到本人」的忘记密码申请：外键本来就是删号时置空，提前到删账号行之前，理由同 ①
+      await tx.passwordResetRequest.updateMany({ where: { matchedUserId: { in: ids } }, data: { matchedUserId: null } });
+      // ⑤ 删名单：Cascade 带走 ExpertProfile/ExpertCert/ExpertEvaluation/Notification/AssistantConversation 等
       const clearedExperts = await tx.user.deleteMany({ where: { id: { in: ids } } });
       // 三处批量写入回的都是 { count }，对外给数字（工作台把计数拼进成功提示）
       return {

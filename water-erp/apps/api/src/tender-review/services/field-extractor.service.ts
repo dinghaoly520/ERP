@@ -32,8 +32,8 @@ const FIELD_EXTRACTION_PROMPT = `你是一个采购文件字段提取专家。�
   "expertPanelSize": 评标委员会人数（整数，如5人以上单数填5），
   "bidValidDays": 投标有效期天数（整数，如90日填90），
   "warrantyMonths": 质保期月数（整数；文档以年计则换算为月），
-  "announcementDate": "公告发布日期，格式 YYYY-MM-DD",
-  "deadlineDate": "投标截止日期，格式 YYYY-MM-DD",
+  "announcementDate": "公告发布时间（日期格式 YYYY-MM-DD）",
+  "deadlineDate": "投标截止时间（日期格式 YYYY-MM-DD）",
   "procurementMethod": "采购方式，如公开招标、邀请招标、谈判采购、询价、单一来源",
   "hasRenewalJustification": 是否包含续约必要性说明（boolean），
   "hasPublicAnnouncement": 是否发布了公示（boolean），

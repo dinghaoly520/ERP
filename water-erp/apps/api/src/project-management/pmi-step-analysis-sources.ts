@@ -1,4 +1,5 @@
 import { AnnouncementType, ScoreCategory } from '@prisma/client';
+import { STAGE_LABEL, ANNOUNCEMENT_TYPE_LABELS, CONTRACT_STATUS_LABEL } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -83,7 +84,7 @@ type StepPrisma = Pick<
 export const STAGE_REQUIRED_MATERIALS: Record<string, string[]> = {
   PROCUREMENT_DEMAND: ['采购需求审批表', '业务部门需求说明', '市场调研情况'],
   INITIATION: ['采购立项申请表', '预算及资金来源证明', '采购方式论证意见（如适用）'],
-  TENDER_DOCUMENT: ['采购文件（.docx）', '评分标准及评审办法'],
+  TENDER_DOCUMENT: ['采购文件（.docx）', '评分标准及评标办法'],
   SUPPLIER_INVITATION: ['供应商邀请名单', '邀请通知发送记录'],
   PUBLIC_ANNOUNCEMENT: ['采购公告发布稿', '公告附件（如有）'],
   EXPERT_SELECTION: ['专家抽取方案（专业配额）', '专家确认及回避声明记录'],
@@ -93,14 +94,12 @@ export const STAGE_REQUIRED_MATERIALS: Record<string, string[]> = {
   DIRECT_PURCHASE_FILING: ['直接采购备案表', '备案佐证资料（商谈报告/确认单/通知书/合同书）'],
 };
 
-/* ── 标签映射（分析文案禁裸枚举：所有枚举值出字前必须过映射） ── */
+/* ── 标签映射（分析文案禁裸枚举：所有枚举值出字前必须过映射；
+   投标项目阶段、公告类型、合同状态三张取共享包单源——2026-12-11，此处只做转发） ── */
 
-const BP_STAGE_LABELS: Record<string, string> = {
-  DOWNLOAD: '标书下载', SUBMIT: '投标递交', OPENING: '开标中',
-  EVALUATING: '评标中', ARCHIVED: '已归档', ABORTED: '已流标',
-};
+const BP_STAGE_LABELS: Record<string, string> = STAGE_LABEL;
 const EXPERT_INVITE_LABELS: Record<string, string> = {
-  pending: '待回复', confirmed: '已确认', declined: '已婉拒',
+  pending: '待回复', confirmed: '已确认', declined: '已拒绝',
 };
 const EXTRACT_MODE_LABELS: Record<string, string> = {
   specialty_match: '专业匹配', random: '随机抽取', merit_best: '择优抽取',
@@ -121,15 +120,8 @@ const ROUND_STATUS_LABELS: Record<string, string> = {
 const ANN_ACTION_LABELS: Record<string, string> = {
   CREATE: '创建', PUBLISH: '发布', UPDATE: '编辑', UNPUBLISH: '下架', ARCHIVE: '归档', DELETE: '删除',
 };
-const ANN_TYPE_LABELS: Record<string, string> = {
-  BID_NOTICE: '招标公告', ADDENDUM: '补遗公告', PREQUAL_NOTICE: '资格预审公告', PRE_WIN_NOTICE: '预成交公示',
-  WIN_NOTICE: '成交公告', CONTRACT_NOTICE: '合同公告', PERFORMANCE_NOTICE: '履约结果公告',
-  FAILED_BID_NOTICE: '流标公告', WIN_BID_NOTICE: '中标公告', CLARIFY_NOTICE: '澄清修改公告',
-};
-const CONTRACT_STATUS_LABELS: Record<string, string> = {
-  drafting: '起草中', internal_review: '内审中', approved_for_signing: '待签署',
-  signed: '已签署', performing: '履行中', accepted: '已验收', terminated: '已终止',
-};
+const ANN_TYPE_LABELS: Record<string, string> = ANNOUNCEMENT_TYPE_LABELS;
+const CONTRACT_STATUS_LABELS: Record<string, string> = CONTRACT_STATUS_LABEL;
 /** 评标办法枚举 → 法定名（evaluation-method.config.ts 同口径；PMI 自由文本原样透传） */
 const EVAL_METHOD_LABELS: Record<string, string> = {
   comprehensive: '综合评估法', lowest_price: '最低价法', qualified_lowest_price: '经评审的最低价法',
@@ -217,17 +209,17 @@ async function assembleExpertSelection(prisma: StepPrisma, ctx: AssembleStageCtx
         .join('、');
       const byStatus = (s: string) => roster.filter((e) => e.invitationStatus === s).length;
       const countRole = (fn: (e: (typeof roster)[number]) => boolean) => roster.filter(fn).length;
-      facts.push(`评委名册（实时，共 ${roster.length} 人）：${rosterText}`);
+      facts.push(`评标专家名册（实时，共 ${roster.length} 人）：${rosterText}`);
       conclusions.push(
-        `最终评委会 ${roster.length} 人：组长 ${countRole((e) => e.isLead)} 人、正选 ${countRole((e) => e.expertRole === '正选' && !e.isPurchaserRepresentative)} 人、候补 ${countRole((e) => e.expertRole === '候补')} 人、需求方代表 ${countRole((e) => e.isPurchaserRepresentative)} 人`,
+        `最终评标委员会 ${roster.length} 人：组长 ${countRole((e) => e.isLead)} 人、正选 ${countRole((e) => e.expertRole === '正选' && !e.isPurchaserRepresentative)} 人、候补 ${countRole((e) => e.expertRole === '候补')} 人、需求方代表 ${countRole((e) => e.isPurchaserRepresentative)} 人`,
       );
       const confirmed = byStatus('confirmed');
       const declined = byStatus('declined');
       const pending = byStatus('pending');
       conclusions.push(
-        `邀请回执：确认 ${confirmed} 人、婉拒 ${declined} 人、待回复 ${pending} 人${pending > 0 ? '（尚有待回复成员，组建未完毕）' : ''}`,
+        `邀请回执：确认 ${confirmed} 人、拒绝 ${declined} 人、待回复 ${pending} 人${pending > 0 ? '（尚有待回复成员，组建未完毕）' : ''}`,
       );
-      if (declined > 0) conclusions.push(`婉拒 ${declined} 人已按递补/替换处置或留空缺（见过程时间线）`);
+      if (declined > 0) conclusions.push(`拒绝 ${declined} 人已按递补/替换处置或留空缺（见过程时间线）`);
       const signed = roster.filter((e) => e.signedIn).length;
       if (signed > 0) conclusions.push(`评标签到 ${signed}/${roster.length}`);
     }
@@ -275,15 +267,15 @@ async function assembleExpertSelection(prisma: StepPrisma, ctx: AssembleStageCtx
       }
     }
     if (roster.length === 0 && audits.length > 0) {
-      conclusions.push('有抽取确认留痕但评委表已无成员（整体重抽或数据被清理），以审计留痕为准');
+      conclusions.push('有抽取确认记录但评标专家名册已无成员（整体重抽或数据被清理），以审计记录为准');
     }
   }
 
   // 兜底：无链路数据时用基本信息快照名册（快照可能冻结在抽取确认时刻，仅供参照）
   const snapshot = (ctx.project.expertInfo ?? '').trim();
   if (facts.length === 0 && snapshot) {
-    facts.push(`评委名册（基本信息快照，非实时）：${formatExpertSnapshotRoster(snapshot)}`);
-    conclusions.push('本项目无投标侧评委链路数据，名册取自基本信息快照（生成时刻可能早于后续回执/递补变化）');
+    facts.push(`评标专家名册（基本信息快照，非实时）：${formatExpertSnapshotRoster(snapshot)}`);
+    conclusions.push('本项目无投标侧评标专家链路数据，名册取自基本信息快照（生成时刻可能早于后续回执/递补变化）');
   }
   return { facts, timeline, conclusions };
 }
@@ -398,7 +390,7 @@ async function assembleBidProcess(prisma: StepPrisma, ctx: AssembleStageCtx): Pr
   if (!bp) return { facts, timeline, conclusions };
 
   facts.push(`投标项目状态：${BP_STAGE_LABELS[bp.stage] ?? bp.stage}`);
-  if (bp.deadline) facts.push(`截标时间：${fmt(bp.deadline)}`);
+  if (bp.deadline) facts.push(`投标截止时间：${fmt(bp.deadline)}`);
   if (bp.openTime) facts.push(`开标时间：${fmt(bp.openTime)}`);
   const evalMethod = bp.evaluationMethod || ctx.project.evaluationMethod;
   if (evalMethod) facts.push(`评标办法：${EVAL_METHOD_LABELS[evalMethod] ?? evalMethod}`);
@@ -410,7 +402,7 @@ async function assembleBidProcess(prisma: StepPrisma, ctx: AssembleStageCtx): Pr
     const note = bp.riskNote?.trim();
     facts.push(`流标记录：${note || '（未填流标原因）'}${bp.abortedAt ? `（流标时间 ${fmt(bp.abortedAt)}）` : ''}`);
     conclusions.push(
-      `本轮流标${note ? `（${note}）` : ''}，评审未产生成交结果；收尾路径为发布流标公告后继续采购（新轮重启）或终止项目`,
+      `本轮流标${note ? `（${note}）` : ''}，评标未产生成交结果；收尾路径为发布流标公告后继续采购（新轮重启）或终止项目`,
     );
   }
 
@@ -443,11 +435,11 @@ async function assembleBidProcess(prisma: StepPrisma, ctx: AssembleStageCtx): Pr
   if (bidSuppliers.length > 0) {
     facts.push(`参评供应商：${bidSuppliers.map((s) => cell(s.supplierName)).join('、')}`);
     const submitted = bidSuppliers.filter((s) => s.submitStatus === '已提交').length;
-    conclusions.push(`登记供应商 ${bidSuppliers.length} 家，其中递交投标 ${submitted} 家`);
+    conclusions.push(`登记供应商 ${bidSuppliers.length} 家，其中已投递 ${submitted} 家`);
   }
   if (evalResults.length > 0) {
     facts.push(
-      `评审结果（按总分降序）：${evalResults
+      `评标结果（按总分降序）：${evalResults
         .map((r) => {
           const price = r.bidPrice != null ? `/报价${yuan(r.bidPrice)}元` : '';
           // 中标人判据＝winner 列（票 81a）：recommended 是候选人标记（默认办法前三名都有）
@@ -462,7 +454,7 @@ async function assembleBidProcess(prisma: StepPrisma, ctx: AssembleStageCtx): Pr
     } else if (winners.length === 1) {
       conclusions.push(`中标人：${cell(winners[0].supplierName)}（报价 ${yuan(winners[0].bidPrice) ?? '—'} 元）`);
     } else {
-      conclusions.push('评审结果未产生中标人（流标或未定标）');
+      conclusions.push('评标结果未产生中标人（流标或未定标）');
     }
   }
   // 报价轮次全史（此前只取最近一轮——多轮谈判过程不可只看尾部）
@@ -483,7 +475,7 @@ async function assembleBidProcess(prisma: StepPrisma, ctx: AssembleStageCtx): Pr
     conclusions.push(`标记废标 ${invalidBids.length} 家，不参与基准与候选排序`);
   }
   if (disputes.length > 0 || clarifications.length > 0) {
-    facts.push(`评审过程记录：异议工单 ${disputes.length} 件、澄清纪要 ${clarifications.length} 条`);
+    facts.push(`评标过程记录：异议工单 ${disputes.length} 件、澄清纪要 ${clarifications.length} 条`);
   }
   if (session) {
     timeline.push(`${fmt(session.decryptWindowStart)} 开标会话：主持人 ${cell(session.host)}${session.supervisor ? `、监督 ${cell(session.supervisor)}` : ''}，解密窗口至 ${fmt(session.decryptWindowEnd)}`);
@@ -512,7 +504,7 @@ async function assembleBidProcess(prisma: StepPrisma, ctx: AssembleStageCtx): Pr
     if (winAnn) facts.push(`成交公告：《${winAnn.title}》${winAnn.publishDate ? `（${fmt(winAnn.publishDate)}发布）` : ''}`);
     conclusions.push(
       letters.length > 0
-        ? `定标链条：评审结果→中标通知书${letters.some((l) => l.signedAt) ? '（已签收）' : ''}${winAnn ? '→成交公告' : '（成交公告未见发布记录）'}`
+        ? `定标链条：评标结果→中标通知书${letters.some((l) => l.signedAt) ? '（已签收）' : ''}${winAnn ? '→成交公告' : '（成交公告未见发布记录）'}`
         : '未见中标通知书发出记录',
     );
   }

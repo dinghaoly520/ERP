@@ -890,7 +890,7 @@ describe('ExpertAdminService', () => {
     it('采购人代表被拒绝担任组长', async () => {
       // I5：confirmed 前置闸通过，专测采购人代表禁任组长
       prisma.bidExpert.findUnique.mockResolvedValue({ projectId: 'p1', userId: 'u1', expertRole: '正选', invitationStatus: 'confirmed', isPurchaserRepresentative: true });
-      await expect(service.setLeader('p1', 'u1')).rejects.toThrow('采购人代表不得担任评审组长');
+      await expect(service.setLeader('p1', 'u1')).rejects.toThrow('需求方代表不得担任评标组长');
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
@@ -923,7 +923,7 @@ describe('ExpertAdminService', () => {
         data: { reviewGroup: '技术组', dutyRole: '主审' },
       }));
       expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
-        data: expect.objectContaining({ projectId: 'p1', action: '评委分工设置', riskFlag: '无' }),
+        data: expect.objectContaining({ projectId: 'p1', action: '评标专家分工设置', riskFlag: '无' }),
       }));
       await expect(service.setCommitteeAssignment('p1', { assignments: [{ userId: 'uX', reviewGroup: '技术组' }] } as any))
         .rejects.toMatchObject({ response: { code: 'EXPERT_NOT_IN_COMMITTEE' } });

@@ -24,6 +24,6 @@ it('stats：概览 metric + 类型分布（中文标签）', async () => {
   const metrics = (cards[0].metrics as Array<{ label: string; value: string }>).map((m) => `${m.label}=${m.value}`);
   expect(metrics).toEqual(['通知总数=6', '未读=6']);
   const rows = cards[1].rows as Array<Record<string, unknown>>;
-  expect(rows[0]).toEqual({ type: '采购公告发布', count: 4 });
-  expect(rows[1]).toEqual({ type: '专家指派通知', count: 2 });
+  expect(rows[0]).toEqual({ type: '采购项目发布', count: 4 });
+  expect(rows[1]).toEqual({ type: '专家指派', count: 2 });
 });

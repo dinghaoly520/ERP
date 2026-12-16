@@ -101,7 +101,7 @@ function ConcordanceList({ items }: { items: ConcordanceItem[] }) {
                 </span>
               </div>
               <div>
-                <span className="text-[var(--muted-foreground)]">OCR：</span>
+                <span className="text-[var(--muted-foreground)]">文字识别：</span>
                 <span className="font-medium text-[var(--foreground)]">
                   {check.docValue != null ? String(check.docValue) : '—'}
                 </span>
@@ -316,7 +316,7 @@ export function EvidenceLayer({ assistData, supplierName }: { assistData: Assist
         <KeyInfoSection keyInfo={assistData.keyInfo} supplierName={supplierName} />
         <div>
           <div className="mb-2 flex items-center gap-2 text-xs font-bold text-[var(--muted-foreground)]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-strong)]" /> 数据一致性（系统 vs OCR）
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-strong)]" /> 数据一致性（系统与文字识别）
           </div>
           <ConcordanceSection concordance={assistData.concordance} concordanceStatus={assistData.concordanceStatus} />
         </div>

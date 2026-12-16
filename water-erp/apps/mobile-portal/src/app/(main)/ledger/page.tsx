@@ -598,7 +598,7 @@ export default function LedgerPage() {
       {/* 展开更多 / 末尾（2026-11-17：触底自动加载改手动，防滚动即翻页回到长页） */}
       {loadingMore ? (
         <div className="flex items-center justify-center gap-2 py-2 text-[15px] text-[var(--muted-foreground)]">
-          <Loader2 size={13} className="animate-spin" /> 加载中...
+          <Loader2 size={13} className="animate-spin" /> 加载中…
         </div>
       ) : visibleCount < items.length || page < totalPages ? (
         <button
@@ -691,9 +691,9 @@ export default function LedgerPage() {
               </div>
             </div>
 
-            {/* 关键指标（:3005 同序五行：中标单位/预算/合同/节约/节资率） */}
+            {/* 关键指标（:3005 同序五行：中标人/预算/合同/节约/节资率） */}
             <div className="grid grid-cols-2 gap-2">
-              <MetricCard label="中标单位" value={archiveDetail.extractedInfo["中标单位"] || activeItem.awardedSupplierName || "-"} />
+              <MetricCard label="中标人" value={archiveDetail.extractedInfo["中标单位"] || activeItem.awardedSupplierName || "-"} />
               <MetricCard label="预算金额" value={fmtAmount(activeItem.budgetAmount)} />
               <MetricCard label="合同金额" value={archiveDetail.extractedInfo["合同金额"] && archiveDetail.extractedInfo["合同金额"] !== "-" ? fmtAmount(archiveDetail.extractedInfo["合同金额"]) : fmtAmount(activeItem.contractAmount)} tone="accent" />
               <MetricCard label="节资" value={(() => { const b = Number(activeItem.budgetAmount ?? 0); const a = Number(activeItem.awardAmount ?? 0); return b > 0 && a > 0 && b >= a ? compactYuan(b - a) : "-"; })()} tone="success" />
@@ -701,7 +701,7 @@ export default function LedgerPage() {
             </div>
 
             {/* 基本信息（:3005 同序固定清单，basicInfo ∪ extractedInfo 双源取值——
-                无内容恒显 "-"，2026-11-19 用户裁定：内容与台账高度一致） */}
+                无内容恒显 "-"，2026-11-19 用户裁定：内容与台账高度一致；后端键名不变，展示标签按术语基线映射） */}
             <div>
               <div className="mb-1.5 px-1 text-[11px] font-bold tracking-[0.08em] text-[var(--muted-foreground)]">基本信息</div>
               <div className="space-y-0.5 rounded-[12px] m-tile px-3 py-2.5 text-[15px]">
@@ -726,7 +726,7 @@ export default function LedgerPage() {
                 ].map((k) => (
                   <DetailRow
                     key={k}
-                    label={k}
+                    label={k === "投标单位" ? "投标人" : k === "中标单位" ? "中标人" : k}
                     value={
                       (k === "申请立项事由" || k === "对供方主要要求"
                         ? archiveDetail.basicInfo[k] || archiveDetail.extractedInfo[k] || ""
@@ -820,15 +820,15 @@ export default function LedgerPage() {
                   {group("基本信息", [
                     <DetailRow key="c" label="项目编号" value={activeItem.projectCode} />,
                     <DetailRow key="r" label="采购轮次" value={`第 ${activeItem.roundNo} 轮`} />,
-                    activeItem.purchaserName ? <DetailRow key="u" label="采购单位" value={activeItem.purchaserName} /> : null,
+                    activeItem.purchaserName ? <DetailRow key="u" label="归属公司" value={activeItem.purchaserName} /> : null,
                     <DetailRow key="d" label="采购部门" value={activeItem.departmentName} />,
                     <DetailRow key="pd" label="采购日期" value={activeItem.procurementDate ?? "—"} />,
                     activeItem.initiationDate ? <DetailRow key="id" label="立项日期" value={activeItem.initiationDate} /> : null,
                   ])}
-                  {group(activeItem.resultStatus === "AWARDED" ? "成交与签约" : "评审信息", [
-                    activeItem.awardedSupplierName ? <DetailRow key="s" label="中标供应商" value={activeItem.awardedSupplierName} tone="accent" /> : null,
-                    activeItem.expertInfo ? <DetailRow key="e" label="评审专家" value={activeItem.expertInfo} /> : null,
-                    activeItem.biddingUnits ? <DetailRow key="b" label="投标单位" value={activeItem.biddingUnits} /> : null,
+                  {group(activeItem.resultStatus === "AWARDED" ? "成交与签约" : "评标信息", [
+                    activeItem.awardedSupplierName ? <DetailRow key="s" label="中标人" value={activeItem.awardedSupplierName} tone="accent" /> : null,
+                    activeItem.expertInfo ? <DetailRow key="e" label="评标专家" value={activeItem.expertInfo} /> : null,
+                    activeItem.biddingUnits ? <DetailRow key="b" label="投标人" value={activeItem.biddingUnits} /> : null,
                     activeItem.contractNumber ? <DetailRow key="n" label="合同编号" value={activeItem.contractNumber} /> : null,
                     activeItem.archivedAt ? <DetailRow key="a" label="归档时间" value={activeItem.archivedAt.slice(0, 10)} /> : null,
                   ])}
