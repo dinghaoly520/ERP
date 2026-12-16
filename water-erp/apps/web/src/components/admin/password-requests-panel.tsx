@@ -202,12 +202,13 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
   const [confirmState, setConfirmState] = useState<ConfirmState>(null);
   const [isPending, startTransition] = useTransition();
 
+  // 三类申请只有管理员能审（接口 @Roles('admin')）；领导进不到这个面板——父页面对非管理员先拦
   const loadRequests = useCallback(async () => {
     try {
       const user = await fetchCurrentUser();
       setRole(user.role);
       setMyId(user.id);
-      if (user.role !== "admin" && user.role !== "leader") {
+      if (user.role !== "admin") {
         setChangeRequests([]);
         setResetRequests([]);
         setProfileRequests([]);
@@ -386,7 +387,7 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
     );
   }
 
-  if (role !== "admin" && role !== "leader") {
+  if (role !== "admin") {
     return (
       <div className="rounded-[16px] bg-[color-mix(in_oklch,var(--accent)_6%,transparent)] px-6 py-6 text-sm leading-7 text-[var(--muted-foreground)] shadow-[inset_0_1px_0_oklch(1_0_0/0.5)]">
         当前账号无密码审批权限，请使用管理员账号登录。

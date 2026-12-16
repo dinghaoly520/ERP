@@ -160,3 +160,18 @@ test("the real request path: a network error is not already reviewed and still r
     globalThis.fetch = saved;
   }
 });
+
+// ── 2026-12-16 评审遗留小项 ──
+
+test("the approval panel is for admins only, like its three list endpoints and the page that mounts it", () => {
+  // 列表：不是管理员一行都不拉（三个列表接口只有管理员能调）
+  assert.match(panel, /if \(user\.role !== "admin"\) \{\s*setChangeRequests\(\[\]\);/);
+  assert.doesNotMatch(panel, /user\.role !== "leader"/);
+  // 渲染前的闸同理；无权限提示那句话不变
+  assert.match(panel, /if \(role !== "admin"\) \{/);
+  assert.doesNotMatch(panel, /role !== "leader"/);
+  assert.ok(panel.includes("当前账号无密码审批权限，请使用管理员账号登录。"));
+  // 父页面自己的闸还在——领导本来就到不了这个面板
+  const parent = stripComments(readFileSync(new URL("../components/admin/account-management-panel.tsx", import.meta.url), "utf8"));
+  assert.match(parent, /if \(currentUser !== "admin"\) \{/);
+});
