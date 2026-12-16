@@ -8,6 +8,7 @@ import { BidGateway } from './bid.gateway';
 import { BidService } from './bid.service'; // 值导入：emitDecoratorMetadata 需运行时引用，import type 会退化为 Object 致 DI 失败
 import { assertPriceMatchesSealed, assertPeriodMatchesSubmitted } from './opening-record-assert.util';
 import { notifySupplierDecryptAttribution } from './decrypt-notify.util';
+import { decryptFaultDocumentLabels } from '@water-erp/shared';
 import { assertDecryptCheckInQuorum } from './decrypt-quorum.util';
 import { encryptBuffer, decryptBuffer, streamToBuffer, verifyIntegrity, classifyDecryptOutcome } from './bid-submission.crypto';
 import { wrapKey, unwrapKey, isWrappedKey } from '../common/crypto/envelope-crypto';
@@ -599,9 +600,11 @@ export class BidDecryptService {
         code: 'NOT_UNKNOWN',
       });
     }
+    // 监督日志里的归因判定（开标大厅监督视图与开标文件包都原样带出）与发给供应商的通知、开评标管理端的裁决弹窗用同一套文件称谓
+    const { bidLabel } = decryptFaultDocumentLabels(project.procurementMethod);
     const RESULT_TEXT = {
-      BIDDER: '归因判定：BIDDER——因投标人原因未完成解密，视为撤销投标文件',
-      PLATFORM: '归因判定：PLATFORM——因平台原因未完成解密，视为撤回投标文件',
+      BIDDER: `归因判定：BIDDER——因投标人原因未完成解密，视为撤销${bidLabel}`,
+      PLATFORM: `归因判定：PLATFORM——因平台原因未完成解密，视为撤回${bidLabel}`,
     } as const;
     await this.prisma.$transaction(async (tx) => {
       // 已 DANGER（双闸失败家/改判家）仅落归因；PENDING 家同时落终局态。
@@ -617,7 +620,7 @@ export class BidDecryptService {
           projectId, time: new Date(), role: '开标主持人', target: supplierName,
           action: '解密失败归因裁决',
           result: isRejudge
-            ? `归因改判：BIDDER→PLATFORM——因平台原因未完成解密，视为撤回投标文件（原因：${reason}）`
+            ? `归因改判：BIDDER→PLATFORM——因平台原因未完成解密，视为撤回${bidLabel}（原因：${reason}）`
             : `${RESULT_TEXT[attribution]}（原因：${reason}）`,
           riskFlag: '高风险',
         },

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Gavel, Loader, X } from 'lucide-react';
+import { decryptFaultDocumentLabels } from '@water-erp/shared';
 import type { DecryptAdjudgeAttribution } from '@/lib/api';
 
 /* ═══ 解密失败归因裁决弹窗（§5.5，T17）═══
@@ -19,29 +20,35 @@ interface OptionMeta {
   danger?: boolean;
 }
 
-const OPTIONS: OptionMeta[] = [
-  {
-    value: 'BIDDER',
-    label: '投标人责任（视为撤销）',
-    desc: '因投标人原因未完成解密——视为撤销投标文件，保证金依招标文件规定处理',
-    danger: true,
-  },
-  {
-    value: 'PLATFORM',
-    label: '平台责任（视为撤回）',
-    desc: '因平台原因未完成解密——视为撤回投标文件，投标人有权要求责任方赔偿直接损失',
-  },
-  {
-    value: 'RESET_PENDING',
-    label: '重置解密机会',
-    desc: '重置为待解密状态，供应商可在解密窗口内重新解密上传；窗口关闭后不可用',
-  },
-];
+/** 两条归因的说明句与接口发给供应商的通知、落库的归因判定是同一句（称谓经共享包按采购方式取词） */
+function buildOptions(procurementMethod?: string | null): OptionMeta[] {
+  const { bidLabel, tenderLabel } = decryptFaultDocumentLabels(procurementMethod);
+  return [
+    {
+      value: 'BIDDER',
+      label: '投标人责任（视为撤销）',
+      desc: `因投标人原因未完成解密——视为撤销${bidLabel}，保证金依${tenderLabel}规定处理`,
+      danger: true,
+    },
+    {
+      value: 'PLATFORM',
+      label: '平台责任（视为撤回）',
+      desc: `因平台原因未完成解密——视为撤回${bidLabel}，投标人有权要求责任方赔偿直接损失`,
+    },
+    {
+      value: 'RESET_PENDING',
+      label: '重置解密机会',
+      desc: '重置为待解密状态，供应商可在解密窗口内重新解密上传；窗口关闭后不可用',
+    },
+  ];
+}
 
 interface Props {
   open: boolean;
   supplierName: string;
   mode: AdjudgeMode;
+  /** 项目采购方式——归因说明里的文件称谓按它取词（招标=标书／招标文件，其余=响应文件／采购文件） */
+  procurementMethod?: string | null;
   submitting?: boolean;
   /** 解密窗口是否开启——关闭时禁用 RESET_PENDING（后端窗口关时 409，需先延长窗口） */
   windowOpen?: boolean;
@@ -49,7 +56,7 @@ interface Props {
   onClose: () => void;
 }
 
-export default function AdjudicateDialog({ open, supplierName, mode, submitting, windowOpen = true, onConfirm, onClose }: Props) {
+export default function AdjudicateDialog({ open, supplierName, mode, procurementMethod, submitting, windowOpen = true, onConfirm, onClose }: Props) {
   const [choice, setChoice] = useState<DecryptAdjudgeAttribution | null>(null);
   const [reason, setReason] = useState('');
 
@@ -60,7 +67,7 @@ export default function AdjudicateDialog({ open, supplierName, mode, submitting,
 
   if (!open) return null;
 
-  const options = OPTIONS.filter(o => {
+  const options = buildOptions(procurementMethod).filter(o => {
     if (mode === 'rejudge') return o.value === 'PLATFORM';
     if (mode === 'reset') return o.value === 'RESET_PENDING';
     return true;

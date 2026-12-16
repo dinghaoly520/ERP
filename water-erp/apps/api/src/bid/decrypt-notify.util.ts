@@ -1,4 +1,4 @@
-import { renderNotificationPayload, bidDocumentLabel, tenderDocumentLabel } from '@water-erp/shared';
+import { renderNotificationPayload, decryptFaultDocumentLabels } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
 
@@ -11,9 +11,9 @@ import { NotificationService } from '../notification/notification.service';
  * §5.5 归因/重置通知（fire-and-forget，复用既有站内信通道）：文案按归因分流并告知权利。
  * BIDDER → 视为撤销，保证金依招标文件／采购文件规定处理；PLATFORM → 视为撤回 + 赔偿请求权（办法第31条）；
  * RESET_PENDING → 重置解密机会提示（T13 硬前置：DANGER 后重试路径）。
- * 文件称谓按采购方式取词（2026-12-16）：招标项目写「标书／招标文件」，其余写「响应文件／采购文件」；
- * 调用方已加载项目，把采购方式传进来——这里不再查库（发送前多一拍会让 fire-and-forget 的断言跑在发送之前）；
- * 采购方式缺失或为空时回落「投标文件／招标文件」。
+ * 文件称谓按采购方式取词（2026-12-16）：招标项目写「标书／招标文件」，其余写「响应文件／采购文件」，
+ * 取词与回落规则只有共享包 decryptFaultDocumentLabels 一份（落库的归因判定与开评标管理端的裁决弹窗同用它）；
+ * 调用方已加载项目，把采购方式传进来——这里不再查库（发送前多一拍会让 fire-and-forget 的断言跑在发送之前）。
  */
 export async function notifySupplierDecryptAttribution(
   prisma: PrismaService,
@@ -24,8 +24,7 @@ export async function notifySupplierDecryptAttribution(
   kind: 'BIDDER' | 'PLATFORM' | 'RESET_PENDING',
   procurementMethod?: string | null,
 ) {
-  const bidLabel = procurementMethod ? bidDocumentLabel(procurementMethod) : '投标文件';
-  const tenderLabel = procurementMethod ? tenderDocumentLabel(procurementMethod) : '招标文件';
+  const { bidLabel, tenderLabel } = decryptFaultDocumentLabels(procurementMethod);
   const MESSAGES = {
     BIDDER: { title: '解密未完成通知', content: `因投标人原因未完成解密，视为撤销${bidLabel}，保证金依${tenderLabel}规定处理。` },
     PLATFORM: { title: '解密未完成通知', content: `因平台原因未完成解密，视为撤回${bidLabel}，您有权要求责任方赔偿直接损失。` },

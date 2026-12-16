@@ -192,6 +192,28 @@ describe('BidDecryptService — 解密失败归因裁决（Task 15, §5.5）', (
       expect(sendToUser).toHaveBeenCalledWith('user-s1', ['in_app'], expect.objectContaining({
         content: expect.stringContaining('因投标人原因未完成解密，视为撤销投标文件，保证金依招标文件规定处理'),
       }));
+      // 监督日志里的归因判定与通知同一套称谓：夹具项目没有采购方式 → 两边都回落「投标文件」
+      expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ result: expect.stringContaining('视为撤销投标文件（原因：主持人现场确认供应商弃标）') }),
+      }));
+    });
+
+    it('非招标项目：监督日志的归因判定与通知都按采购方式取词（谈判采购写「响应文件／采购文件」，不写「投标文件／招标文件」）', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ stage: 'OPENING', name: 'P', procurementMethod: '谈判采购' });
+      prisma.bidSupplier.findFirst.mockResolvedValue({
+        id: 'bs1', supplierId: 's1', supplierName: '甲公司',
+        decryptStatus: 'PENDING', confirmStatus: 'PENDING', dangerAttribution: 'UNKNOWN',
+      });
+
+      await service.adjudicateDecryptFault('p1', 'bs1', 'BIDDER', '主持人现场确认供应商弃标', 'op1');
+      expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          result: '归因判定：BIDDER——因投标人原因未完成解密，视为撤销响应文件（原因：主持人现场确认供应商弃标）',
+        }),
+      }));
+      expect(sendToUser).toHaveBeenCalledWith('user-s1', ['in_app'], expect.objectContaining({
+        content: expect.stringContaining('因投标人原因未完成解密，视为撤销响应文件，保证金依采购文件规定处理'),
+      }));
     });
 
     it('UNKNOWN+DANGER（双闸失败）→ 裁决 PLATFORM 仅落归因，文案含「有权要求责任方赔偿直接损失」', async () => {
@@ -267,7 +289,8 @@ describe('BidDecryptService — 解密失败归因裁决（Task 15, §5.5）', (
       expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({
           action: '解密失败归因裁决',
-          result: expect.stringContaining('改判'),
+          // 改判句的文件称谓同样经共享函数取词（夹具项目没有采购方式 → 回落「投标文件」）
+          result: '归因改判：BIDDER→PLATFORM——因平台原因未完成解密，视为撤回投标文件（原因：平台密钥分发故障复查）',
         }),
       }));
       expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({

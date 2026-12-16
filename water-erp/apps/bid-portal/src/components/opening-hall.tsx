@@ -1473,6 +1473,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
         open={adjudgeTarget !== null}
         supplierName={adjudgeTarget?.name ?? ''}
         mode={adjudgeTarget?.mode ?? 'unknown'}
+        procurementMethod={project.procurementMethod}
         windowOpen={!windowExpired}
         submitting={adjudgeSubmitting}
         onConfirm={handleAdjudge}
