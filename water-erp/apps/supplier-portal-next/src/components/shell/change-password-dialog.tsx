@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Lock, View, X } from "lucide-react";
 import { toast } from "sonner";
 import { getErrorMessage } from "@/lib/registration-validation";
@@ -62,8 +63,11 @@ export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose
   }
 
   if (!open) return null;
-  return (
-    <div className="pwd-ov" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  // Portal 挂 body + inline 定位兜底——理由同 ui.tsx 的 gdlg-ov：
+  // transform 祖先（.neu-card:hover 等）会劫持 fixed 定位；LightningCSS/React19 会吞 longhand；
+  // 无 DOM 环境（静态标记单测）退回原地渲染
+  const dialog = (
+    <div className="pwd-ov" style={{ position: "fixed", top: 0, left: 0, width: "100%", height: "100%" }} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="pwd-pn">
         <div className="pwd-h">
           <div className="pwd-hl">
@@ -153,4 +157,5 @@ export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose
       </div>
     </div>
   );
+  return typeof document !== "undefined" ? createPortal(dialog, document.body) : dialog;
 }
