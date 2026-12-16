@@ -6,7 +6,7 @@
 
 **Architecture:** 生产上由用户以 root 手工执行（Task 2、3、4、5、7），每一步后面带核对，不是预期结果就停下贴输出；仓库侧由执行者做（Task 1、6）。Task 1 与 Task 2–4 可以并行，Task 5 依赖 Task 1，Task 6 要等 Task 4 验证通过。
 
-**Tech Stack:** 麒麟 x86_64、docker-compose v1（命令一律写 `docker-compose -f …`）、GNU parted / mkfs.xfs / findmnt、systemd drop-in、MinIO 自带的 `mc`、bash 自测脚本。
+**Tech Stack:** 麒麟 x86_64、docker-compose v2.24.7（命令仍写 `docker-compose -f …`；`up` 点名服务并带 `--no-deps`，见 Task 4）、GNU parted / mkfs.xfs / findmnt、systemd drop-in、MinIO 自带的 `mc`、bash 自测脚本。
 
 **Spec:** `docs/superpowers/specs/2026-12-16-prod-data-disks-minio-migration-design.md`
 
@@ -168,12 +168,22 @@ docker ps --format '{{.Names}}\t{{.Status}}' | wc -l
 Expected:
 - vdb 是 1000G、vdc 是 7T，TYPE 都是 `disk`，FSTYPE 和 MOUNTPOINT 为空；`blkid` 无输出。
 - `ls -ld` 报「没有那个文件或目录」；`grep` 无输出。
-- 有 `docker.service enabled`；`is-active` 是 `active`；docker-compose 是 1.x；shell 是 `/bin/bash`。
-- `command -v` 找得到 `flock`、`mountpoint`、`docker` 三个命令，docker 在 `/usr/bin` 下（定时任务的 PATH 找得到）。缺哪个就停；docker 在别的目录的话，Task 5 步骤 4 的定时那一行前面加 `PATH=/usr/bin:/bin:<docker 所在目录> `。
+- 有 `docker.service enabled`；`is-active` 是 `active`；docker-compose 是 2.x（12-16 实测 v2.24.7）；shell 是 `/bin/bash`。
+- `command -v` 找得到 `flock`、`mountpoint`（都在 `/usr/bin`）和 `docker`（12-16 实测在 `/usr/local/bin`，不在定时任务默认的 PATH 里，所以 Task 5 步骤 4 的定时那一行自带 PATH）。缺哪个就停。
 - 挂载点是 `/var/lib/docker/volumes/water-erp-be-minio-data/_data`。
 - 三个数字依次是 1、1、0；容器数 8。
 
 任何一个不符就停在这里，把输出贴回来。第三个数字是 1 的话，说明之前那一轮 `uploads/` 挂卷已经做过，也要先说。
+
+**12-16 首跑之后补的四条（都只读）：**
+
+```bash
+cd /home/develop-back
+echo "--- compose 认不认得现有的容器 ---"; docker-compose -f docker-compose.backend-run.yml ps
+echo "--- docker 是哪一个、登录 shell 的 PATH（对照用）、现有的定时任务 ---"; type -a docker; ls -l /usr/local/bin/docker; echo "$PATH"; crontab -l
+```
+
+Expected: `ps` 列表里有 `water-erp-be-minio`、`water-erp-be-api`、`water-erp-be-ai-worker`、`water-erp-be-redis`、`water-erp-be-postgres`（列表是空的就停：说明在这个目录下解析出的项目名与现有那套容器对不上，Task 4 的 `up` 会另起一套容器，不会替换现有的）；`type -a docker` 第一行是 `/usr/local/bin/docker`；`crontab -l` 原样贴回来（加定时那一行之前要先知道已有什么）。
 
 ---
 
@@ -252,6 +262,8 @@ Expected: 输出 `RequiresMountsFor=/data`；Docker 仍是 `active`，容器数�
 **Files:** 生产编排 `/home/develop-back/docker-compose.backend-run.yml`（两处）、`/data/water-erp/minio`、`/data/water-erp/api-uploads`。
 
 Task 4 全程在同一个终端里做（步骤 2 定下的 `C`、`T` 后面要用）。任何一步不是预期结果就停下，把输出发回来。
+
+生产的 docker-compose 是 v2。步骤 8–10 的 `up` 一律带 `--no-deps`：只动点名的那个服务，不去启动、不去等、也不去重建它依赖的 postgres、redis——这个窗口里它们一直在正常运行。不带的话，v2 也只会在依赖的配置变了时才重建它们（开发机 Compose 2.40 用两个一次性容器实测过；生产是 2.24.7，没实测），带上就不靠这条规矩。代价是接口启动时不再等 postgres、redis 就绪，所以步骤 9 先看一眼它们在运行。`--force-recreate` 后面一定要跟服务名：不带的话整栈重建。
 
 - [ ] **Step 1: 选窗口**
 
@@ -332,7 +344,7 @@ Expected: `diff` 只有两段——原来 `- water-erp-be-minio-data:/data` 那�
 - [ ] **Step 8: 起 MinIO 并核对**
 
 ```bash
-docker-compose -f docker-compose.backend-run.yml up -d --force-recreate minio
+docker-compose -f docker-compose.backend-run.yml up -d --no-deps --force-recreate minio
 sleep 5
 docker inspect -f '{{.State.Status}}' water-erp-be-minio
 docker inspect water-erp-be-minio --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
@@ -344,8 +356,9 @@ Expected: `running`；`/data/water-erp/minio -> /data`；对象数与大小等�
 - [ ] **Step 9: 起接口与分析进程并核对**
 
 ```bash
-docker-compose -f docker-compose.backend-run.yml up -d --force-recreate api
-docker-compose -f docker-compose.backend-run.yml up -d ai-worker
+docker ps --format '{{.Names}}\t{{.Status}}' | grep -E 'water-erp-be-(postgres|redis)\b'
+docker-compose -f docker-compose.backend-run.yml up -d --no-deps --force-recreate api
+docker-compose -f docker-compose.backend-run.yml up -d --no-deps ai-worker
 sleep 40
 docker inspect -f '{{.State.Health.Status}}' water-erp-be-api
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4001/api/health
@@ -353,7 +366,7 @@ docker inspect water-erp-be-api --format '{{range .Mounts}}{{.Source}} -> {{.Des
 docker ps --format '{{.Names}}\t{{.Status}}' | wc -l
 ```
 
-Expected: `healthy`（启动宽限 90 秒内可能先显示 `starting`，再等一会儿）；`200`；两行挂载（`/home/develop-back/data/api-data`、`/data/water-erp/api-uploads`）；容器数 8。
+Expected: 头两行 postgres、redis 都是 `Up`（带健康检查的后面跟着 `(healthy)`；不是就停）。然后 `healthy`（启动宽限 90 秒内可能先显示 `starting`，再等一会儿）；`200`；两行挂载（`/home/develop-back/data/api-data`、`/data/water-erp/api-uploads`）；容器数 8。
 
 再在门户上手工过一遍：打开任意项目的一个附件；下载任意一个文件；在项目管理里新传一个附件，然后 `find /data/water-erp/api-uploads -type f | wc -l` 比步骤 5 的数多 1。
 
@@ -361,7 +374,7 @@ Expected: `healthy`（启动宽限 90 秒内可能先显示 `starting`，再等�
 
 ```bash
 cp -p docker-compose.backend-run.yml.bak-20261216 docker-compose.backend-run.yml
-docker-compose -f docker-compose.backend-run.yml up -d --force-recreate minio api ai-worker
+docker-compose -f docker-compose.backend-run.yml up -d --no-deps --force-recreate minio api ai-worker
 ```
 
 回到旧数据卷，步骤 8 之后新写入的对象只在新目录里（`/data/water-erp/minio`），不会丢。把输出发回来再查原因。
@@ -374,13 +387,16 @@ docker-compose -f docker-compose.backend-run.yml up -d --force-recreate minio ap
 
 - [ ] **Step 1: 把脚本拷到生产（在开发机上做）**
 
+脚本在分支上，合回 main 之前主检出里没有这个文件：
+
 ```bash
-scp /home/asus/桌面/ERP/water-erp/backend/backup-databak.sh root@10.60.14.14:/home/develop-back/
-sha256sum /home/asus/桌面/ERP/water-erp/backend/backup-databak.sh
+SRC=/home/asus/桌面/ERP/.claude/worktrees/prod-data-disks-minio-migration/water-erp/backend/backup-databak.sh   # 合回 main 之后换成 /home/asus/桌面/ERP/water-erp/backend/backup-databak.sh
+ls -l "$SRC" && sha256sum "$SRC"
+scp "$SRC" root@10.60.14.14:/home/develop-back/
 ```
 
 生产上：`chmod 700 /home/develop-back/backup-databak.sh; sha256sum /home/develop-back/backup-databak.sh`。
-Expected: 两边 sha256 相同。
+Expected: 开发机上是 `-rwxr-xr-x`；两边 sha256 相同，都是 `18138753545c545b5d2faaa1f3c9b8959a0323be932f72168bf80f8c4aec88cc`。
 
 - [ ] **Step 2: 干跑**
 
@@ -410,13 +426,22 @@ Expected: 末行 `备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒`
 - [ ] **Step 4: 加定时**
 
 ```bash
-(crontab -l 2>/dev/null; echo '10 4 * * * /home/develop-back/backup-databak.sh') | crontab -
+(crontab -l 2>/dev/null; echo '10 4 * * * /home/develop-back/backup-databak.sh >> /var/log/water-erp-backup.log 2>&1') | crontab -
 crontab -l | grep backup-databak
 ```
 
-Expected: 那一行在。此后每天 04:10 运行，日志进 `/var/log/water-erp-backup.log`，可用 `tail -5` 看最近一轮。
+只执行一次，重复执行会多出一行相同的。Expected: 那一行在。这一行不用写 PATH：定时任务默认的 PATH（`/usr/bin:/bin`）里没有 docker（生产在 `/usr/local/bin`），脚本自己把它补进去。输出追加进同一个日志文件：开头两行也落在里面，一轮完整的备份是 6 行。
 
-第二天 04:10 之后执行 `tail -3 /var/log/water-erp-backup.log`，末行应是「备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒」——定时任务的环境（PATH、HOME）与手工登录的不一样，第一次要确认它自己跑得通；不是就把那几行贴回来。
+加完立刻照定时任务的环境再跑一次（环境变量清空，只留 cron 给的那几个；命令与定时那一行相同），不用等到第二天才知道它自己跑不跑得通：
+
+```bash
+env -i HOME=/root LOGNAME=root SHELL=/bin/bash PATH=/usr/bin:/bin /bin/bash -c '/home/develop-back/backup-databak.sh >> /var/log/water-erp-backup.log 2>&1'; echo "rc=$?"
+tail -6 /var/log/water-erp-backup.log
+```
+
+Expected: 屏幕上只有 `rc=0`；日志最后 6 行是一轮完整的备份——「开始备份」「日志写入」「MinIO 镜像」「私钥目录」「附件目录」「备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒」。附件目录不在时第 5 行是「跳过｜附件目录…」、末行带「没备份：附件目录」。
+
+第二天 04:10 之后执行 `tail -6 /var/log/water-erp-backup.log`：第一行「开始备份」的时间是当天 04:10，末行是「备份完成｜…」——上一条是照着定时任务的环境手工跑的，这一条确认定时任务自己确实触发了；不是就把那几行贴回来。
 
 以后看这份日志只看末行：带「没备份：附件目录」是 `/data/water-erp/api-uploads` 不在；「备份失败｜…」按那句话查。其中「上一轮备份还没结束」连续出现，是有备份容器卡住、占着锁，用 `docker ps --filter ancestor=minio/minio:latest --format '{{.ID}}\t{{.Names}}\t{{.Command}}\t{{.Status}}'` 找出 `water-erp-be-minio` 以外的那一行，`docker rm -f <它的 ID>`。这套备份没有告警，失败只有日志里这一行。
 
@@ -544,3 +569,10 @@ Expected: 两行挂载；`active`；容器数 8；`200`。Docker 没起来的话
 - 验证：31 条改坏方式全部被自测抓到。开发机上对着真的 MinIO：3189 个对象 6–18 秒，`mc diff` 零差异；只让一部分对象拷不动时 `mc` 报错、脚本以 1 退出。
 - 评审（Task 1 区间）：严重 0、要紧 1（上面那条，已修）、小项 3 条没改——①日志文件打不开时脚本照常备份、这一轮的输出退回标准输出（没加「打不开日志就停」，那样比没日志更糟）；②干跑「不写任何东西」说得偏宽，锁文件照真建；③上面 Task 1 Step 2、Step 4 的期望文字没改。
 - 进度：Task 2–5 等用户在生产上执行；Task 6 等 Task 4 核对通过。
+
+**Task 2 预检通过（12-16）。** 输出与 Expected 逐项对上。有两处是手册原先的假设不对，已按实测改在正文里；脚本跟着改了一处：
+
+- 生产的 `docker-compose` 是 **v2.24.7**，不是 v1（v1 的说法出自 `backend.sh` 里 11-10 的一句注释）。命令写法不变。Task 4 的 `up` 改成点名服务并带 `--no-deps`（理由见该任务开头）。
+- `docker` 在 **`/usr/local/bin`**，定时任务默认的 PATH 里没有它。不写在定时那一行里（那样只有手册守着它），改进脚本：PATH 里没有这个目录就补到最前；找不到 docker 时说「备份失败｜找不到 docker 命令」，不再说成「MinIO 镜像出错」。自测添了用例 17（定时任务的环境）、18（找不到 docker）：18 个用例 93 项，变异 38 条全部抓到。开发机照定时任务的环境对真的 MinIO 跑过两轮（按定时那一行的写法：日志一轮 6 行，第二轮增量 1 秒）。
+- 定时那一行改成输出追加进日志文件（原先不重定向）：开头两行和重定向之前的失败也落在同一个日志里，不依赖本机邮件。Task 5 步骤 4 加一条照定时任务环境的试跑。
+- Task 2 补四条只读检查（compose `ps`、docker 的位置、PATH、现有的 crontab），Task 5 步骤 1 的源文件路径改成分支上的（合回 main 之前主检出里没有这个文件）。
