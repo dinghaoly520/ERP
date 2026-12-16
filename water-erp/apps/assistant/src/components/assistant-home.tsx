@@ -25,7 +25,7 @@ type Card = {
 
 function buildCards(s: QuickStats | null): Card[] {
   const LOADING: Card[] = Array.from({ length: 7 }, () => ({
-    icon: Gauge, label: '加载中...', subtitle: '',
+    icon: Gauge, label: '加载中…', subtitle: '',
   }));
 
   if (!s) return LOADING;
@@ -181,7 +181,7 @@ const promptKits: PromptKit[] = [
     ],
     aspects: [
       '开评标环节是否有异常报价模式、投标人关联关系或围标串标迹象',
-      '供应商端是否有信用评级下滑、资质到期、履约异常或黑名单关联的风险',
+      '供应商是否存在信用评级下滑、资质到期、履约异常或黑名单关联的风险',
       '评标环节是否存在进度严重滞后、专家回避不到位、评分异常离散等程序风险',
       '哪些项目临近投标截止、开标或合同签订等关键节点',
       '预算执行是否存在超支风险或资金使用异常',

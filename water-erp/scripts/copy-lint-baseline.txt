@@ -180,7 +180,6 @@ S3	apps/web/src/components/projects/project-stage-timeline.tsx	title="开标已�
 S3	apps/web/src/components/projects/project-stage-timeline.tsx	title="点击可将该步骤重新设置为进行中"
 S3	apps/web/src/components/projects/project-stage-timeline.tsx	title="该步骤属已完成的历史轮次，仅供查看"
 S3	apps/web/src/components/projects/score-standard/score-points-editor.tsx	<span className={objPillCls(p.objective)} title="客观=专家勾选制；主观=专家直接给分">{p.objective ? '客观' : '主观'}</span>
-S3	apps/web/src/components/projects/score-standard/score-points-editor.tsx	title="关联招标条款（专家端条款核对就地打分/批注依据；可随时修改，不受发布锁限制）"
 S3	apps/web/src/components/projects/score-standard/score-points-editor.tsx	title="客观=专家勾选制；主观=专家直接给分"
 S3	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	title={`当前版本已通过完整性校验（${new Date(validatedAt).toLocaleString('zh-CN')}）`}
 S3	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	title={`当前版本已通过完整性校验（${new Date(validatedAt).toLocaleString('zh-CN')}）；开标前仍可修改，修改后需重新校验`}

@@ -78,7 +78,7 @@ export const CHANGE_FIELD_GROUPS: ChangeFieldGroup[] = [
     zone: 'pre',
     label: '采购公告',
     stageKey: 'PUBLIC_ANNOUNCEMENT',
-    stageLabel: '公告公示',
+    stageLabel: '采购公告公示',
     fields: [
       { field: 'maxPriceNumeric', label: '预算金额（元）', kind: 'number', target: 'ANN' },
       // 工期要求/供应商资格条件及采购文件获取（2026-12-07 用户裁定）：AI 提取并优化——散文字段，走

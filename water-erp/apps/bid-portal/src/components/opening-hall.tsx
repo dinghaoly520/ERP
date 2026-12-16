@@ -1431,7 +1431,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                                 <textarea
                                   value={disputeHandleResult}
                                   onChange={e => setDisputeHandleResult(e.target.value)}
-                                  placeholder="输入处理结果说明..."
+                                  placeholder="输入处理结果说明…"
                                   className="h-20 w-full resize-y rounded-xl bg-[oklch(0.99_0.004_258)] px-3 py-2 text-xs text-[color:var(--foreground)] shadow-[inset_2px_2px_4px_oklch(0.55_0.03_258_/_0.08),inset_-2px_-2px_4px_oklch(1_0_0_/_0.6)] focus:outline-none"
                                 />
                               </div>

@@ -124,8 +124,8 @@ export function BusinessTagField({
         {filteredOptions.length === 0 && (
           <p className="reg-tagpool__empty">
             {options.length === 0
-              ? "标签库暂无可选标签——请在下方自行创建，创建后将由采购端审核入池供后续选择。"
-              : "无匹配的已有标签——可在下方自行创建，创建后将由采购端审核入池。"}
+              ? "标签库暂无可选标签——请在下方自行创建，创建后将由平台审核入池供后续选择。"
+              : "无匹配的已有标签——可在下方自行创建，创建后将由平台审核入池。"}
           </p>
         )}
       </div>

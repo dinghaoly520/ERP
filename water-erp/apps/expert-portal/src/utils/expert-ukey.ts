@@ -36,7 +36,7 @@ export async function openExpertUkey(password: string): Promise<OpenedExpertUkey
     throw new Error(
       `电子签署需浏览器安全上下文（WebCrypto）——当前来源 ${window.location.origin} 非 https/localhost，浏览器未开放 crypto.subtle。` +
       `请在浏览器地址栏打开 chrome://flags/#unsafely-treat-insecure-origin-as-secure，添加 ${window.location.origin} 并重启浏览器` +
-      `（与采购商城演示机同款配置），或改用 https / 本机 localhost 访问`,
+      `，或改用 https / 本机 localhost 访问`,
     );
   }
   if (await VendorUKeyAdapter.probe()) {

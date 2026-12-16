@@ -215,7 +215,7 @@ export function ClarificationsBlock({ bidProjectId, detail, onChanged, refreshSi
           <div className="rounded-[14px] border border-[oklch(0.6_0.04_258/0.14)]">
             <div className="border-b border-[oklch(0.6_0.04_258/0.1)] bg-[oklch(0.975_0.012_258/0.5)] px-3.5 py-2.5">
               <span className="text-[11px] font-bold text-[var(--foreground)]">书面来函</span>
-              <span className="ml-2 text-[10px] text-[var(--muted-foreground)]">供应商提问由主持端在此登记并答复，答复全文随函展示（含受保护附件）</span>
+              <span className="ml-2 text-[10px] text-[var(--muted-foreground)]">供应商提问由主持人在此登记并答复，答复全文随函展示（含受保护附件）</span>
             </div>
             {letters.length === 0 ? (
               <div className="px-3.5 py-6 text-center text-xs text-[var(--muted-foreground)]">暂无书面来函</div>

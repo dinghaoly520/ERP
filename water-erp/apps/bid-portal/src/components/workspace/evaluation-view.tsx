@@ -1411,8 +1411,8 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
             <p className="mb-1.5 flex items-center gap-1.5 text-[10px] text-[var(--muted-foreground)]">
               {/* U9（2026-11-23）：caption 限定语义——本端是主持人视图（专家实名可见），
                   匿名编号是专家端的呈现规则，原文案与同屏真名自相矛盾。 */}
-              专家端评分明细按匿名编号呈现；本端为主持人视图，显示真实名称
-              <HelpTip text={`专家端评分明细按「专家 1/2/…」稳定编号呈现（互不可见他人分数）；全部专家确认评标报告后恢复实名。本端为主持人/管理员特权视图，专家实名可见。${alternateExperts.length > 0 ? `另有 ${alternateExperts.length} 名候补专家不参与评分，未列入矩阵。` : ''}`} />
+              专家门户评分明细按匿名编号呈现；开评标管理端为主持人视图，显示真实名称
+              <HelpTip text={`专家门户评分明细按「专家 1/2/…」稳定编号呈现（互不可见他人分数）；全部专家确认评标报告后恢复实名。开评标管理端为主持人/管理员特权视图，专家实名可见。${alternateExperts.length > 0 ? `另有 ${alternateExperts.length} 名候补专家不参与评分，未列入矩阵。` : ''}`} />
             </p>
             <div className="overflow-x-auto rounded-[14px] border border-[oklch(0.6_0.04_258/0.14)]">
             <table className="neu-table is-dense w-full min-w-[560px]">
@@ -2056,7 +2056,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
             <div className="px-6 py-5">
               <p className="mb-4 flex items-start gap-1.5 text-xs leading-5 text-[var(--muted-foreground)]">
                 <span>专家「{exemptFor.expertName}」签到未留档照，配对平板后<strong className="text-[var(--foreground)]">本应强制补拍</strong>。仅在摄像头确实不可用时，请<span className="font-semibold text-[var(--warning)]">现场核实</span>后豁免。</span>
-                <HelpTip text="豁免操作将记入监督日志（中等风险）并显示在监督时间线；专家平板随后解锁进入评审。" className="mt-px shrink-0" />
+                <HelpTip text="豁免操作将记入监督日志（中等风险）并显示在监督时间线；专家平板随后解锁进入评标。" className="mt-px shrink-0" />
               </p>
               <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">豁免理由（必填）</label>
               <textarea

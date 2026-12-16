@@ -303,7 +303,7 @@ export default function ExpertRepositoryPage() {
                 <SortableTh label="评价次数" field="_count.expertEvaluations" sortKey={sortKey} sortDir={sortDir} onToggle={sortToggle} center />
                 <th className="text-center">平均等级</th>
                 <th className="text-center">最近评价</th>
-                <th className="text-center" title="入库状态（待审核/在库/暂停/退库）；在库时同时显示当前状态（空闲/已被抽取/候补待命/正在评标）">状态</th>
+                <th className="text-center" title="入库状态（待审核/在库/已停用/暂停/退库）；在库时同时显示当前状态（空闲/已被抽取/候补待命/正在评标）">状态</th>
                 <th className="text-center">操作</th>
               </tr>
             </thead>

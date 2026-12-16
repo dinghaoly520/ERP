@@ -131,7 +131,7 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
     finally { setBusy(false); }
   };
   const confirmPay = async (id: string) => { if (!annId) return; try { await confirmBidDocPayment(annId, id); toast.success("已确认"); onChanged(); } catch (e: any) { toast.error(userFacingMessage(e, "失败")); } };
-  const removeDoc = async () => { if (!bidDoc || !annId || !(await confirm({ message: "删除该采购文件？删除后供应商端不再提供下载。", danger: true }))) return; try { await removeBidDocument(annId); toast.success("已删除"); onChanged(); } catch (e: any) { toast.error(userFacingMessage(e, "失败")); } };
+  const removeDoc = async () => { if (!bidDoc || !annId || !(await confirm({ message: "删除该采购文件？删除后供应商门户不再提供下载。", danger: true }))) return; try { await removeBidDocument(annId); toast.success("已删除"); onChanged(); } catch (e: any) { toast.error(userFacingMessage(e, "失败")); } };
 
   return (
     <div className="neu-table-card p-4 text-sm w-full max-w-[640px]">

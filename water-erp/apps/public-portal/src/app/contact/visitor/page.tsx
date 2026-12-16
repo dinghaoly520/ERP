@@ -149,7 +149,7 @@ export default function VisitorPage() {
               {/* 提交 — 居中定宽主按钮（type=submit，回车同效） */}
               <div className="mt-6 flex justify-center">
                 <button type="submit" disabled={submitting} className="neu-btn-primary w-56">
-                  {submitting ? '提交中...' : '提交登记'}
+                  {submitting ? '提交中…' : '提交登记'}
                 </button>
               </div>
               <p className="text-[12px] text-[var(--fg-3)] text-center mt-3.5">提交后请保持手机畅通，我们会尽快与您联系</p>

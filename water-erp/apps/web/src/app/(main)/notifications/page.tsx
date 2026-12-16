@@ -889,7 +889,7 @@ function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClos
       fetchPendingRegistrations().then(rs => setter((rs as any[]).map(r => ({
         id: r.id,
         title: `${r.displayName ?? r.username}${r.company ? `（${r.company}）` : ''}`,
-        sub: '申请管理端账号',
+        sub: '申请采购管理工作台账号',
       })))).catch(() => setter([]));
     } else if (item.type === 'SUPPLIER_PENDING') {
       // 无直达 id（新政 link=/supplier/approval 或旧 link=/supplier）→ 在审供应商列表

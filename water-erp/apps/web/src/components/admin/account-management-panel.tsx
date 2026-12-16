@@ -456,7 +456,7 @@ export function AccountManagementPanel() {
               className="neu-segment-btn"
             >
               <UserCog size={13} strokeWidth={1.9} />
-              工作人员账号
+              内部人员账号
               <span className="neu-segment-count">{accounts.length}</span>
             </button>
             <button

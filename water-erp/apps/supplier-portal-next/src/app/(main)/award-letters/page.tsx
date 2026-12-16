@@ -189,7 +189,7 @@ function AwardLetterListContent() {
                         </button>
                       </>
                     ) : (
-                      <span className="text-sm text-amber-700">采购端尚未附加通知书文件，暂不可签收</span>
+                      <span className="text-sm text-amber-700">采购人尚未附加通知书文件，暂不可签收</span>
                     )}
                     {canSignAwardLetter(letter) && (
                       <SpButton

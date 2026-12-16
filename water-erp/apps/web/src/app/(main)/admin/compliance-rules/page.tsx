@@ -178,7 +178,7 @@ export default function ComplianceRulesPage() {
                 onClick={() => void initFromBuiltin()}
                 className="neu-btn-xs"
                 disabled={busy}
-                title="将内置规则导入数据库，之后可行内编辑与启停" /* copy-lint-allow: 按钮有可见文字「从内置初始化」，这句只是悬浮补充说明（原行在基线，本次只改术语） */
+                title="将内置规则导入数据库，之后可在行内编辑与启停" /* copy-lint-allow: 按钮有可见文字「从内置初始化」，这句只是悬浮补充说明（原行在基线，本次只改术语） */
               >
                 <Sparkles size={13} /> 从内置初始化
               </button>

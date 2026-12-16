@@ -2117,7 +2117,7 @@ export default function ExpertEvaluatePage() {
                   M-2（终审）：与 D1 单家横幅同口径挂 !scoreLocked——已确认报告的专家已无行动意义。 */}
               {!scoreLocked && project.suppliers.length > 0 && scorableSupplierCount === 0 && (
                 <div className="exp-alert exp-alert--warn mb-4">
-                  当前项目已无可评供应商（全部废标/回避/异常）——请通过开评标管理端联系主持人处理（组长复议可恢复误废标，或按流标程序办理）。
+                  当前项目已无可评供应商（全部废标/回避/异常）——请联系主持人处理（组长复议可恢复误废标，或按流标程序办理）。
                 </div>
               )}
 

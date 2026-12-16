@@ -92,7 +92,7 @@ export default function Page() {
       description: isTimeout
         ? 'AI 生成耗时较长，可等待几秒后重试'
         : isNetwork
-          ? '网络连接异常，正在自动重试...'
+          ? '网络连接异常，正在自动重试…'
           : '请稍后重试',
       action: {
         label: '重试',

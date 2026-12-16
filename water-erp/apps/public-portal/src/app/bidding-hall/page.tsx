@@ -52,7 +52,7 @@ export default function BiddingHallPage() {
       <div className="flow-pipe-shell flow-rise-4">
         <div className="flow-pipe-shell-head">
           <h2>供应商投标全流程图谱</h2>
-          <span className="text-[13px] text-[#7d8798]">中段与平台投标项目阶段机一致：文件下载 → 加密投递 → 在线开标 → 专家评标 → 资料归档</span>
+          <span className="text-[13px] text-[#7d8798]">{`与平台投标项目阶段一致：${[STAGE_LABEL.DOWNLOAD, STAGE_LABEL.SUBMIT, STAGE_LABEL.OPENING, STAGE_LABEL.EVALUATING, STAGE_LABEL.ARCHIVED].join(' → ')}`}</span>
         </div>
         <FlowTrack stages={STAGES} accent="water" />
       </div>
