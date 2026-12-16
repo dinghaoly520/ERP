@@ -201,22 +201,40 @@ test('OpeningFieldConfigCard 与项目详情面板：非创建人查看当前轮
   );
 });
 
-test('阶段卡标题行放不下时换行：标题列按内容宽度占位，03 卡加了唱标字段入口后标题不被按钮列挤成竖排', () => {
+// 排布 v4（2026-12-16 用户二次裁定「按钮放在右侧、上下排列」，提交 0fb7175e7）：按钮列恒在标题右侧纵列、不落行。
+// 本条取代 2026-12-15 的换行契约（放不下时按钮整列落到标题下方）——那一版把卡片拖长，已被裁定撤回。
+test('阶段卡标题与操作按钮左右分列：标题列占余宽自然换行，按钮列恒在右侧纵列、不落行、不被挤窄', () => {
   const timeline = readComponent('project-stage-timeline.tsx');
   const titleIdx = timeline.indexOf('pm-stage-card__title');
   assert.ok(titleIdx > 0, '未找到阶段卡标题');
   const titleColOpen = timeline.lastIndexOf('<div className="', titleIdx);
   const rowOpen = timeline.lastIndexOf('<div className="', titleColOpen - 1);
   assert.ok(rowOpen > 0 && titleColOpen > rowOpen, '未定位到标题列与所在行');
+  const firstBtn = timeline.indexOf('pm-stage-action-btn', titleIdx);
+  assert.ok(firstBtn > titleIdx, '阶段卡里没有操作按钮');
+  const btnColOpen = timeline.lastIndexOf('<div className="', firstBtn);
+  assert.ok(
+    btnColOpen > titleColOpen && btnColOpen < firstBtn,
+    '未定位到操作按钮列——它应开在标题列之后、第一个按钮之前（与标题列同在一行、靠右）',
+  );
   const classOf = (open: number, end: number): string => timeline.slice(open, end).match(/className="([^"]*)"/)?.[1] ?? '';
   const has = (cls: string, name: string): boolean => new RegExp(`(^|\\s)${name}($|\\s)`).test(cls);
-  const titleCol = classOf(titleColOpen, titleIdx);
   const row = classOf(rowOpen, titleColOpen);
+  const titleCol = classOf(titleColOpen, titleIdx);
+  const btnCol = classOf(btnColOpen, firstBtn);
 
-  assert.ok(has(row, 'flex-wrap'), `标题与操作按钮所在行须允许换行（flex-wrap），放不下时按钮整列落到标题下方：实际「${row}」`);
-  assert.ok(
-    has(titleCol, 'basis-max') && has(titleCol, 'grow'),
-    `标题列须以内容宽度为换行基准并可增长（basis-max + grow）：实际「${titleCol}」`,
+  assert.ok(has(row, 'flex'), `标题列与操作按钮列所在行须是弹性行（flex）：实际「${row}」`);
+  assert.equal(
+    has(row, 'flex-wrap'),
+    false,
+    `按钮列恒在右侧、不落行（2026-12-16 用户二次裁定）——这一行不得再写 flex-wrap；要让按钮落回标题下方，连同这条契约一起改：实际「${row}」`,
   );
-  assert.equal(has(titleCol, 'flex-1'), false, `标题列不得用 flex-1（基准宽 0，min-w-0 下会被按钮列挤到竖排）：实际「${titleCol}」`);
+  assert.ok(
+    has(titleCol, 'min-w-0') && has(titleCol, 'flex-1'),
+    `标题列须占余宽、放不下自然换行（min-w-0 + flex-1）：实际「${titleCol}」`,
+  );
+  assert.ok(
+    has(btnCol, 'shrink-0') && has(btnCol, 'flex-col'),
+    `按钮列须保持自身宽度、上下排列（shrink-0 + flex-col）——卡片变窄时让出宽度的只能是标题列：实际「${btnCol}」`,
+  );
 });

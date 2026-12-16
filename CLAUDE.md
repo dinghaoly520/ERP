@@ -364,6 +364,7 @@ The NestJS API (`apps/api`, :4001):
 - **JWT 密钥**：`common/jwt-secret.helper.ts` 的 `getJwtSecret()` 在生产缺失/<32 字符时抛错拒绝启动；`auth`/`audit`/`user-settings` 三处 `JwtModule` 共用它（这三处的 `JwtModule.register` **非死代码**——全局 `AuthGuard` 在被守卫模块作用域内解析 `JwtService`，删了启动崩溃）。
 - **存储型 XSS**：公告 `content` 写时消毒（`common/html-sanitize.util.ts`，`sanitize-html`），DTO `@Transform`。
 - **TS import 约定**：tsconfig 无 `esModuleInterop`（仅 `allowSyntheticDefaultImports`）。对 CJS 函数导出包（`module.exports = fn`，如 `sanitize-html`）用 `import x = require('pkg')`——默认 import 编译成 `.default`→运行时 `undefined`。
+- **关联账号的查询只取要用的列（2026-12-16，审计 N4-1）**：`include`/`select` 里不许把指向账号的关系写成 `createdBy: true` 这类整行——账号行的 `passwordHash`、`passwordVault`、`webSessionId`、`sessionMeta`、`phoneIdx` 会跟着响应出去（项目列表 `GET /project-management` 一处，leader/admin/staff 可见；已改成 `select: { id, displayName, username }`，平铺的 `createdByName`/`terminatedByName` 不变，验收 `test/project-management-list-user-row.e2e-spec.ts`）。要姓名取 `displayName`/`username`，要手机走既有明文出口并留痕。同款绊线 `common/user-relation-whole-row.spec.ts`：关系名取自 Prisma DMMF（表里加了指向账号的新关系、客户端重新生成后自动纳入），整行读法须在册、写明为什么不外泄、处数对得上。
 - **投标文件密钥信封加密**：`common/crypto/envelope-crypto.ts` 的 `wrapKey`/`unwrapKey` 用 `KMS_SECRET` 主密钥加密供应商投标文件的解密密钥（per-asset data key）；`supplier-portal.service.ts` 在投递/解密时封口/拆封。`KMS_SECRET` 缺失→运行时抛 `KMS_SECRET is not configured`。投标保密性核心，勿当死代码删。
 
 ### AI Bid Analysis Worker (separate process)
