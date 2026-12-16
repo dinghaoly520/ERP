@@ -1075,6 +1075,45 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
       expect({ status: created.status, code: created.body.code }).toEqual({ status: 201, code: undefined });
       expect(await phoneOf(created.body.id)).toBe(phone);
     });
+
+    /** 下面两条建出来的公司名字带这个前缀，用完按前缀清（清理函数只认甲、乙两家公司） */
+    const COMPANY_MARK = 'E2E-A06-查重之后才建档';
+    const companiesNamed = () => prisma.company.count({ where: { name: { startsWith: COMPANY_MARK } } });
+    const dropCompanies = () => prisma.company.deleteMany({ where: { name: { startsWith: COMPANY_MARK } } });
+
+    // 2026-12-16 评审遗留小项：查重排在按名字建档之前——此前会先建出一条公司记录再被拦下
+    it('编辑账号时同时填新公司名和别人的手机号 → 409，不按名字建出公司记录；换成没人用的号才建档', async () => {
+      const ownId = await mkUser(`${PREFIX}phone-with-company`, 'staff');
+      const before = await companiesNamed();
+      try {
+        const blocked = await api().patch(`/api/auth/admin/accounts/${ownId}`).set(as(adminCookie))
+          .send({ company: `${COMPANY_MARK}甲`, phone: HOLDER_PHONE });
+        expect({ status: blocked.status, code: blocked.body.code }).toEqual({ status: 409, code: 'PHONE_ALREADY_USED' });
+        expect(await companiesNamed()).toBe(before);
+
+        const ok = await api().patch(`/api/auth/admin/accounts/${ownId}`).set(as(adminCookie))
+          .send({ company: `${COMPANY_MARK}甲`, phone: '13900001083' });
+        expect(ok.status).toBe(200);
+        expect(await companiesNamed()).toBe(before + 1);
+      } finally {
+        await prisma.user.delete({ where: { id: ownId } }); // 先删账号：公司记录还被它引用着
+        await dropCompanies();
+      }
+    });
+
+    it('PATCH /auth/me 同时填新公司名和别人的手机号 → 409，不按名字建出公司记录', async () => {
+      const me = await prisma.user.findUniqueOrThrow({ where: { id: adminId }, select: { companyId: true } });
+      const before = await companiesNamed();
+      try {
+        const blocked = await api().patch('/api/auth/me').set(as(adminCookie)).send({ company: `${COMPANY_MARK}乙`, phone: HOLDER_PHONE });
+
+        expect({ status: blocked.status, code: blocked.body.code }).toEqual({ status: 409, code: 'PHONE_ALREADY_USED' });
+        expect(await companiesNamed()).toBe(before);
+      } finally {
+        expect((await prisma.user.findUniqueOrThrow({ where: { id: adminId }, select: { companyId: true } })).companyId).toBe(me.companyId);
+        await dropCompanies(); // 回归时（先建档后被拦）管理员并没挂到这条公司上，直接按前缀清
+      }
+    });
   });
 
 });

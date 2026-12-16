@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { blindIndexPii, isSealedFieldSm, openPii } from '../common/crypto/sm-field-crypto';
 import type { UpdateProfileDto } from './dto/update-profile.dto';
@@ -124,6 +124,31 @@ describe('AuthService.updateProfile 预留手机查重', () => {
     expect((err as ConflictException).getStatus()).toBe(409);
     expect((err as ConflictException).getResponse()).toEqual(TAKEN);
     expect(update).not.toHaveBeenCalled();
+  });
+
+  // 2026-12-16 评审遗留小项：查重排在按名字建档之前
+  it('同时填新公司名和别人的手机号 → 先查重 409，不按名字建出公司记录', async () => {
+    const update = echoUpdate();
+    const { service } = mk(update, { id: 'u-other' });
+    const resolve = jest.fn().mockResolvedValue({ id: 'c9', name: '一家新公司' });
+    (service as unknown as { companyScope: unknown }).companyScope = { resolveCompanyRecord: resolve };
+
+    const err: unknown = await service.updateProfile('u1', { phone: '13900139000', company: '一家新公司' } as UpdateProfileDto).catch((e: unknown) => e);
+
+    expect((err as ConflictException).getResponse()).toEqual(TAKEN);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('护栏：部门不存在仍先回 404（只读校验的先后不变）', async () => {
+    const update = echoUpdate();
+    const { service, prisma } = mk(update);
+    prisma.department.findUnique.mockResolvedValue(null);
+
+    const err: unknown = await service.updateProfile('u1', { departmentId: 'no-dept', phone: '13900139000' } as UpdateProfileDto).catch((e: unknown) => e);
+
+    expect((err as NotFoundException).getStatus()).toBe(404);
+    expect(prisma.user.findFirst).not.toHaveBeenCalled();
   });
 
   it('查重排除本人：只有自己用着这个号 → 放行', async () => {

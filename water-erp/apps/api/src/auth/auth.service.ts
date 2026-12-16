@@ -668,6 +668,10 @@ export class AuthService {
         throw new NotFoundException('指定的部门不存在');
       }
     }
+    // 预留手机查重（审计第 6 处评审修复）：排除本人——原样保存自己的手机号不算占用。
+    // 排在按名字建档之前（2026-12-16 评审遗留小项）：同时填新公司名和别人的手机号时，不然会先建出一条公司记录再被拦下
+    await assertPhoneNotUsed(this.prisma, dto.phone, userId);
+
     // 改公司全链路联动（2026-11-06 用户裁定）：company 显示名与 companyId 真归属
     // （隔离/编号段/归属快照的依据）成对变更——只写一侧即名实分离。空串=成对清除。
     let companySync: { company: string | null; companyId: string | null } | undefined;
@@ -679,9 +683,6 @@ export class AuthService {
         companySync = { company: null, companyId: null };
       }
     }
-
-    // 预留手机查重（审计第 6 处评审修复）：排除本人——原样保存自己的手机号不算占用
-    await assertPhoneNotUsed(this.prisma, dto.phone, userId);
 
     try {
       const updated = await this.prisma.user.update({

@@ -659,6 +659,19 @@ describe('AccountAdminController — 预留手机查重', () => {
     expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 
+  // 2026-12-16 评审遗留小项：查重排在按名字建档之前——同时填新公司名和别人的手机号时，此前会先建出一条公司记录再被拦下
+  it('编辑时同时填新公司名和别人的手机号 → 先查重 409，不按名字建出公司记录', async () => {
+    prisma.user.findFirst.mockResolvedValue({ id: 'u-other' });
+    const resolve = jest.fn().mockResolvedValue({ id: 'c-new', name: '一家新公司' });
+    (controller as unknown as { companyScope: { resolveCompanyRecord: unknown } }).companyScope.resolveCompanyRecord = resolve;
+
+    const err: any = await controller.update('u1', { company: '一家新公司', phone: '13800138000' }, ADMIN).catch((e: unknown) => e);
+
+    expect(err.getResponse()).toEqual(TAKEN);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
   it('编辑时原样保存自己的手机号 → 放行；查重时排除本人', async () => {
     await expect(controller.update('u1', { phone: '13812345678' }, ADMIN)).resolves.toMatchObject({ id: 'u1' });
 
