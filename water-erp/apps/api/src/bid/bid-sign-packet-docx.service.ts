@@ -34,6 +34,7 @@ export interface SignPacketSnapshot {
   reportNotes?: Array<{ section: string; content: string }>;
   openingRecords: Array<{ supplierName: string; amount: string; amountUnit?: string | null; period: string; qualityTarget: string; bondStatus: string; confirmStatus: string; objectionReason?: string | null; handleResult?: string | null }>;
   bids: Array<{ supplierName: string; amount: string; period: string; submittedAt: string | null }>;
+  /** 五、否决投标的情况说明：每家一行（buildSnapshot 已按供应商归并，多条原因以「；」拼接），原因取结果行落列文案、无结果行的取否决记录 */
   invalidBids: Array<{ supplierName: string; reason: string | null }>;
   scoreStandard: Array<{ category: string; name: string; maxScore: number; points: string[] }>;
   /** disqualifiedReason：结果行落列的否决原因（与监督日志「废标决议」同源同文）——第五节兜底合并时取用 */
@@ -193,17 +194,25 @@ export class BidSignPacketDocxService {
 
   /** 五、否决投标的情况说明——每家一行，被否决必有说明。来源一：快照 invalidBids（buildSnapshot 已并入
    *  只有结果行否决标记的家，如超限价判废）；来源二：渲染层按 results.disqualified 再兜底补一次，
-   *  不依赖上游口径；原因出字换法定词。 */
+   *  不依赖上游口径；原因出字换法定词。
+   *  终审修复（2026-12-16）：按投标人归并——快照里同一家的多条否决记录去重后以「；」拼接成一行
+   *  （家序按首次出现）；结果行落在已列出的家里时，只在记录原因全空时才用结果行落列原因补上，
+   *  快照里已有该家原因的不叠加重复；结果行自己没有原因时沿用记录里的原因（存量无原因的结果行
+   *  不再显示「—」）。 */
   private rejectedBidRows(s: SignPacketSnapshot): Array<[string, string]> {
-    const rows: Array<[string, string]> = s.invalidBids.map(b => [b.supplierName, b.reason ?? '—']);
-    const listed = new Set(rows.map(([name]) => name));
+    const reasonsOf = new Map<string, string[]>();
+    const add = (name: string, reason: string | null | undefined): void => {
+      const list = reasonsOf.get(name) ?? [];
+      if (reason && !list.includes(reason)) list.push(reason);
+      reasonsOf.set(name, list);
+    };
+    for (const b of s.invalidBids) add(b.supplierName, b.reason);
     for (const r of s.results) {
-      if (r.disqualified && !listed.has(r.supplierName)) {
-        rows.push([r.supplierName, r.disqualifiedReason ?? '—']);
-        listed.add(r.supplierName);
-      }
+      if (!r.disqualified) continue;
+      if (!reasonsOf.has(r.supplierName)) add(r.supplierName, r.disqualifiedReason);
+      else if (reasonsOf.get(r.supplierName)!.length === 0) add(r.supplierName, r.disqualifiedReason);
     }
-    return rows.map(([name, reason]) => [name, toRejectionWording(reason)]);
+    return Array.from(reasonsOf, ([name, reasons]) => [name, toRejectionWording(reasons.join('；') || '—')]);
   }
 
   /** 主报告：《暂行规定》第四十二条十项内容 */

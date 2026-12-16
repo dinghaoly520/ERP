@@ -196,6 +196,42 @@ describe('BidSignPacketDocxService', () => {
     expect(sec5Text).not.toContain('裁决');
   });
 
+  it('终审修复：第五节按投标人归并——快照里同一家的多条记录只有一行、原因以「；」拼接；结果行无原因时沿用记录原因，记录原因全空时用结果行原因补上', () => {
+    const snap: SignPacketSnapshot = {
+      ...baseSnapshot,
+      invalidBids: [
+        { supplierName: '甲公司', reason: '主持人标记：资质证书过期' },
+        { supplierName: '甲公司', reason: '通过性审查不通过票过半（2/3）' },
+        // 同文重复（两个通过性项票数一样）不重复出
+        { supplierName: '甲公司', reason: '通过性审查不通过票过半（2/3）' },
+        { supplierName: '乙公司', reason: null },
+        { supplierName: '丙公司', reason: '异议否决：报价与开标记录不一致' },
+      ],
+      results: [
+        { supplierName: '合格公司', totalScore: 88.5, averageScore: 88.5, rank: 1, recommended: true, disqualified: false, disqualifiedReason: null, bidPrice: 4800000 },
+        // 甲公司在结果行里另有一句落列原因——快照记录已有原因时不叠加
+        { supplierName: '甲公司', totalScore: 0, averageScore: 0, rank: 2, recommended: false, disqualified: true, disqualifiedReason: '经评标委员会表决，资格审查不通过（不通过 2/3 票）', bidPrice: 5000000 },
+        // 乙公司记录原因为空、结果行有原因——用结果行的补上
+        { supplierName: '乙公司', totalScore: 0, averageScore: 0, rank: 3, recommended: false, disqualified: true, disqualifiedReason: '最终报价超过最高限价，依据招标文件规定予以否决投标', bidPrice: 6000000 },
+        // 丁公司只在结果行且没有原因——没有记录可回退，仍为 —
+        { supplierName: '丁公司', totalScore: 0, averageScore: 0, rank: 4, recommended: false, disqualified: true, disqualifiedReason: null, bidPrice: 7000000 },
+      ],
+    };
+    const text = textOf(svc.buildChildren(snap));
+    const sec5Text = text.slice(text.indexOf('五、否决投标的情况说明'), text.indexOf('六、评标标准、评标方法一览表'));
+    expect(sec5Text).toContain('投标人否决原因');
+    expect(sec5Text).toContain('甲公司主持人标记：资质证书过期；通过性审查不通过票过半（2/3）');
+    expect(sec5Text).toContain('乙公司最终报价超过最高限价，依据招标文件规定予以否决投标');
+    expect(sec5Text).toContain('丙公司异议否决：报价与开标记录不一致');
+    expect(sec5Text).toContain('丁公司—');
+    // 一家只有一行；结果行的落列原因不叠加到已有原因之后
+    expect(sec5Text.split('甲公司').length - 1).toBe(1);
+    expect(sec5Text).not.toContain('经评标委员会表决，资格审查不通过');
+    // 家序按首次出现：快照记录里的甲、乙、丙在前，只在结果行的丁在后
+    expect(sec5Text.indexOf('甲公司')).toBeLessThan(sec5Text.indexOf('乙公司'));
+    expect(sec5Text.indexOf('丙公司')).toBeLessThan(sec5Text.indexOf('丁公司'));
+  });
+
   it('第八节：附注（八）留空时写明「签订合同前要处理的事宜：无」；主持人填了附注则以附注呈现、不再另写「无」', () => {
     const withoutNote = textOf(svc.buildChildren(baseSnapshot));
     expect(withoutNote).toContain('第 1 名：重庆蜀通岩土工程有限公司（总分 88.5）签订合同前要处理的事宜：无。');

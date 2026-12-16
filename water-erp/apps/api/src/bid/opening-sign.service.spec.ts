@@ -273,5 +273,19 @@ describe('OpeningSignService — P1-3①A 开标记录纸面签字', () => {
         else vm.runInThisContext(`process.env.TZ = ${JSON.stringify(origTz)}`);
       }
     });
+
+    it('终审修复（术语基线 3.4）：二、开标异议记录的答复用「异议答复」（与评标签字包同词），不再写「处理」；未答复的仍标待处理', async () => {
+      const text = await extractDocxText(svc.buildDocx({
+        ...sampleSnap,
+        disputes: [
+          { supplierName: '乙公司', reason: '唱标金额与密封报价不符', handleResult: '以密封报价为准' },
+          { supplierName: '丁公司', reason: '工期口径异议', handleResult: null },
+        ],
+      }));
+      expect(text).toContain('二、开标异议记录');
+      expect(text).toContain('· 乙公司：唱标金额与密封报价不符（异议答复：以密封报价为准）');
+      expect(text).toContain('· 丁公司：工期口径异议（异议答复：待处理）');
+      expect(text).not.toContain('（处理：');
+    });
   });
 });

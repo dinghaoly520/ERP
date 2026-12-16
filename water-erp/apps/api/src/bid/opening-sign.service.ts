@@ -310,8 +310,9 @@ export class OpeningSignService {
         cell(r.supplierName), cell(r.amount), cell(r.period), cell(r.qualityTarget), cell(r.bondStatus), cell(confirmStatusLabel(r.confirmStatus)),
       ],
     }));
+    // 开标异议的事由与答复入纸面：对外文书用「异议答复」（术语基线 3.4，与评标签字包第三节同词；终审修复 2026-12-16）
     const disputeParas = snap.disputes.length > 0
-      ? snap.disputes.map(d => new Paragraph({ children: [new TextRun({ text: `· ${d.supplierName}：${d.reason}（处理：${d.handleResult ?? '待处理'}）`, size: 20 })] }))
+      ? snap.disputes.map(d => new Paragraph({ children: [new TextRun({ text: `· ${d.supplierName}：${d.reason}（异议答复：${d.handleResult ?? '待处理'}）`, size: 20 })] }))
       : [new Paragraph({ children: [new TextRun({ text: '无', size: 20 })] })];
 
     return new Document({

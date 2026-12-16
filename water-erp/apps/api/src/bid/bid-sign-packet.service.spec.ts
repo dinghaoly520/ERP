@@ -1191,4 +1191,72 @@ describe('BidSignPacketService.buildSnapshot（QP-07 符合要求的投标一览
     // 否决记录按创建时间排序读取=出字确定
     expect(prisma.bidInvalidBid.findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: { createdAt: 'asc' } }));
   });
+
+  it('终审修复①：兜底路径按供应商归并——一家两条否决记录（没有结果行）第五节只有一行、原因两句都在，同文记录去重，家序按记录创建时间', async () => {
+    arrangeRejectedAndQualified();
+    (prisma.bidInvalidBid.findMany as jest.Mock).mockResolvedValue([
+      { id: 'ib-4', supplierId: 's-manual', status: 'invalid', reason: '主持人标记：资质证书过期', createdAt: new Date('2026-08-11T09:03:00Z') },
+      // 逐评分项的通过性否决：另一条记录、另一种原因
+      { id: 'ib-5', supplierId: 's-manual', status: 'invalid', reason: '通过性审查不通过票过半（2/3）', createdAt: new Date('2026-08-11T09:04:00Z') },
+      // 同一家的第三条记录但原因与前一条相同（两个通过性项票数一样）——同文不重复出
+      { id: 'ib-6', supplierId: 's-manual', status: 'invalid', reason: '通过性审查不通过票过半（2/3）', createdAt: new Date('2026-08-11T09:05:00Z') },
+      // 超限价丁公司有结果行（原因已落列）：它的否决记录不叠加到结果行原因上，仍只有结果行那一句
+      { id: 'ib-7', supplierId: 's-overceiling', status: 'invalid', reason: '异议裁决废标：报价不符', createdAt: new Date('2026-08-11T09:06:00Z') },
+    ]);
+    const svc = makeService();
+    const snapshot = await svc.buildSnapshot(projectId);
+
+    const manualRows = snapshot.invalidBids.filter(b => b.supplierName === '仅否决记录己公司');
+    expect(manualRows).toHaveLength(1);
+    expect(manualRows[0]).toEqual({ supplierName: '仅否决记录己公司', reason: '主持人标记：资质证书过期；通过性审查不通过票过半（2/3）' });
+    // 家序：结果行（名次序）在前，兜底记录按创建时间在后
+    expect(snapshot.invalidBids.map(b => b.supplierName)).toEqual(['否决丙公司', '超限价丁公司', '仅否决记录己公司']);
+    expect(snapshot.invalidBids.find(b => b.supplierName === '超限价丁公司')?.reason).toBe(OVER_CEILING_REASON);
+  });
+
+  it('终审修复②：存量无原因的结果行（disqualifiedReason=null）回退取该家未撤销否决记录的原因；没有未撤销记录的仍为 null', async () => {
+    arrangeRejectedAndQualified();
+    // 否决丙公司：结果行否决但原因列为空（#151 加列前生成的存量行）——原因从它的两条否决记录归并而来
+    (prisma.bidEvaluationResult.findMany as jest.Mock).mockResolvedValue([
+      { supplierId: 's-ok', supplierName: '合格甲公司', totalScore: '90', averageScore: '90', rank: 1, recommended: true, disqualified: false, disqualifiedReason: null, bidPrice: '100000' },
+      { supplierId: 's-passfail', supplierName: '否决丙公司', totalScore: '0', averageScore: '0', rank: 2, recommended: false, disqualified: true, disqualifiedReason: null, bidPrice: '120000' },
+      { supplierId: 's-legacy', supplierName: '存量无记录癸公司', totalScore: '0', averageScore: '0', rank: 3, recommended: false, disqualified: true, disqualifiedReason: null, bidPrice: '130000' },
+    ]);
+    // 存量无记录癸公司只有一条已撤销的记录——撤销的不算
+    (prisma.bidInvalidBid.findMany as jest.Mock).mockResolvedValue([
+      { id: 'ib-1', supplierId: 's-passfail', status: 'invalid', reason: '通过性审查不通过票过半（2/3）', createdAt: new Date('2026-08-11T09:00:00Z') },
+      { id: 'ib-2', supplierId: 's-passfail', status: 'invalid', reason: '通过性审查不通过票过半（2/3）', createdAt: new Date('2026-08-11T09:01:00Z') },
+      { id: 'ib-7', supplierId: 's-legacy', status: 'revoked', reason: '已撤销的旧原因', createdAt: new Date('2026-08-11T09:02:00Z') },
+    ]);
+    const svc = makeService();
+    const snapshot = await svc.buildSnapshot(projectId);
+
+    expect(snapshot.invalidBids).toEqual([
+      { supplierName: '否决丙公司', reason: '通过性审查不通过票过半（2/3）' },
+      { supplierName: '存量无记录癸公司', reason: null },
+    ]);
+    // 该家仍不出现在第四节（结果行否决标记仍在）
+    expect(snapshot.bids.map(b => b.supplierName)).not.toContain('否决丙公司');
+  });
+
+  it('复核撤销否决后（否决记录已撤销、结果行已清除、有效标记已恢复）第五节不再列该家、第四节重新列入', async () => {
+    arrangeRejectedAndQualified();
+    // 撤销后的库内状态：否决记录 status=revoked；revokeInvalidBid 已清除旧结果行（此时只剩合格家）；
+    // bidValidity 恢复 valid
+    (prisma.bidInvalidBid.findMany as jest.Mock).mockResolvedValue([
+      { id: 'ib-1', supplierId: 's-passfail', status: 'revoked', reason: '通过性审查不通过票过半（2/3）', revokedAt: new Date('2026-08-12T01:00:00Z'), createdAt: new Date('2026-08-11T09:00:00Z') },
+    ]);
+    (prisma.bidEvaluationResult.findMany as jest.Mock).mockResolvedValue([
+      { supplierId: 's-ok', supplierName: '合格甲公司', totalScore: '90', averageScore: '90', rank: 1, recommended: true, disqualified: false, disqualifiedReason: null, bidPrice: '100000' },
+    ]);
+    (prisma.bidSupplier.findMany as jest.Mock).mockResolvedValue([
+      { id: 's-ok', supplierName: '合格甲公司', createdAt: new Date('2026-08-11T08:00:00Z'), submitStatus: '已提交', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', bidValidity: 'valid' },
+      { id: 's-passfail', supplierName: '否决丙公司', createdAt: new Date('2026-08-11T08:10:00Z'), submitStatus: '已提交', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', bidValidity: 'valid' },
+    ]);
+    const svc = makeService();
+    const snapshot = await svc.buildSnapshot(projectId);
+
+    expect(snapshot.invalidBids).toEqual([]);
+    expect(snapshot.bids.map(b => b.supplierName)).toEqual(['合格甲公司', '否决丙公司']);
+  });
 });

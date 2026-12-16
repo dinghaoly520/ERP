@@ -825,12 +825,28 @@ export class BidSignPacketService {
     // 不落 BidInvalidBid；此前这里只映射 BidInvalidBid，超限价家第四节被排除、第五节不列、第七节
     // 无否决标注。现以结果行为准（原因=disqualifiedReason，与监督日志「废标决议」同源同文，
     // 多项不通过已按类别合并成一句），没有结果行的否决记录（已撤销的除外）按创建时间补在后面。
+    // 终审修复（2026-12-16）：①兜底路径按供应商归并——一家没有结果行、只有多条否决记录（逐评分项
+    // 的通过性否决 + 手动/异议否决各一条）时此前逐条出行，同一家在第五节重复；现同一家的多条原因
+    // 去重后以「；」拼接成一行（与结果行落列文案的分隔符一致），家序仍按记录创建时间。
+    // ②存量无原因的结果行（disqualified=true 而 disqualifiedReason=null，#151 加列前生成的）此前
+    // 显示「—」并丢掉该家否决记录里的原因；现回退取该家未撤销否决记录的原因（同样归并），仍没有
+    // 才为 null。
+    const activeReasonsBySupplier = new Map<string, string[]>();
+    for (const b of activeInvalidBids) {
+      const list = activeReasonsBySupplier.get(b.supplierId) ?? [];
+      if (b.reason && !list.includes(b.reason)) list.push(b.reason);
+      activeReasonsBySupplier.set(b.supplierId, list);
+    }
+    const joinReasons = (reasons: string[]): string | null => (reasons.length ? reasons.join('；') : null);
     const disqualifiedSupplierIds = new Set(disqualifiedResults.map(r => r.supplierId));
     const invalidBidRows = [
-      ...disqualifiedResults.map(r => ({ supplierName: r.supplierName, reason: r.disqualifiedReason ?? null })),
-      ...activeInvalidBids
-        .filter(b => !disqualifiedSupplierIds.has(b.supplierId))
-        .map(b => ({ supplierName: suppliers.find(s => s.id === b.supplierId)?.supplierName ?? '（未知投标人）', reason: b.reason })),
+      ...disqualifiedResults.map(r => ({
+        supplierName: r.supplierName,
+        reason: r.disqualifiedReason ?? joinReasons(activeReasonsBySupplier.get(r.supplierId) ?? []),
+      })),
+      ...Array.from(activeReasonsBySupplier)
+        .filter(([supplierId]) => !disqualifiedSupplierIds.has(supplierId))
+        .map(([supplierId, reasons]) => ({ supplierName: supplierNameById.get(supplierId) ?? '（未知投标人）', reason: joinReasons(reasons) })),
     ];
 
     return {

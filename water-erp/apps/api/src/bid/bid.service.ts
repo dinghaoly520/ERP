@@ -7026,21 +7026,45 @@ export class BidService {
     if (!rec || rec.status === 'revoked') {
       throw new BadRequestException({ error: '无有效废标记录', code: 'NOT_FOUND' });
     }
+    // 失效联动的监督日志以投标人名称为对象（与另三条调用点同参数）；查不到名称时回退编号
+    const supplier = await this.prisma.bidSupplier.findFirst({ where: { id: supplierId, projectId }, select: { supplierName: true } });
+    const supplierName = supplier?.supplierName ?? supplierId;
 
-    await this.prisma.bidInvalidBid.update({
-      where: { id: rec.id },
-      data: { status: 'revoked', revokedAt: new Date(), revokedBy: actorId },
-    });
-    // 仅当该供应商已无任何有效废标记录时才恢复为 valid（多 item 场景：另一 item 仍 invalid）
-    const stillInvalid = await this.prisma.bidInvalidBid.findFirst({
-      where: { projectId, supplierId, status: 'invalid' },
-    });
-    if (!stillInvalid) {
-      await this.prisma.bidSupplier.update({
-        where: { id: supplierId },
-        data: { bidValidity: 'valid' },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.bidInvalidBid.update({
+        where: { id: rec.id },
+        data: { status: 'revoked', revokedAt: new Date(), revokedBy: actorId },
       });
-    }
+      // 仅当该供应商已无任何有效废标记录时才恢复为 valid（多 item 场景：另一 item 仍 invalid）
+      const stillInvalid = await tx.bidInvalidBid.findFirst({
+        where: { projectId, supplierId, status: 'invalid' },
+      });
+      if (!stillInvalid) {
+        await tx.bidSupplier.update({
+          where: { id: supplierId },
+          data: { bidValidity: 'valid' },
+        });
+      }
+      // 终审修复（2026-12-16）：撤销否决后同步清除已有评标结果——与异议裁决废标、手动废标、复议推翻
+      // 三条失效联动路径同口径（invalidateEvaluationResultsAndPacket）。不清理时残留的 disqualified
+      // 结果行会让该家带着旧原因留在评标签字包第五节、被第四节排除。已有结果才会触碰；未闭环签字包
+      // 随结果失效，闭环包 409 回滚（撤销不生效）。「重开确认→撤销」窗口不受影响：reopenExpertScoring
+      // 只解锁报告确认、不重建结果，此时库内是改分前的旧结果，清掉后照旧由专家重新确认再生成。
+      await this.invalidateEvaluationResultsAndPacket(tx, projectId, supplierName);
+
+      // 监督日志：复核撤销废标（与撤销同事务：失效联动被闭环包 409 拦下时不留「已撤销」的记录）
+      await tx.bidSupervisionLog.create({
+        data: {
+          projectId,
+          time: new Date(),
+          role: '管理员',
+          target: supplierId,
+          action: '复核撤销废标',
+          result: '恢复有效',
+          riskFlag: '中',
+        },
+      });
+    });
 
     // WS 广播：供应商废标状态恢复（专家端取消置灰）
     this.gateway?.notifyBidValidity?.(projectId, {
@@ -7051,19 +7075,6 @@ export class BidService {
     });
     // 终审补（P1-6）：恢复有效后口径扩回——专家分母回收该家，progress 重算
     await this.recomputeExpertsAfterValidityChange(projectId);
-
-    // 监督日志：复核撤销废标
-    await this.prisma.bidSupervisionLog.create({
-      data: {
-        projectId,
-        time: new Date(),
-        role: '管理员',
-        target: supplierId,
-        action: '复核撤销废标',
-        result: '恢复有效',
-        riskFlag: '中',
-      },
-    });
 
     return { revoked: true };
   }
