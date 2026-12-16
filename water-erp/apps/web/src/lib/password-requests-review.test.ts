@@ -175,3 +175,26 @@ test("the approval panel is for admins only, like its three list endpoints and t
   const parent = stripComments(readFileSync(new URL("../components/admin/account-management-panel.tsx", import.meta.url), "utf8"));
   assert.match(parent, /if \(currentUser !== "admin"\) \{/);
 });
+
+// ── 2026-12-16 评审遗留小项：通知页处理窗 ──
+
+const page = stripComments(readFileSync(new URL("../app/(main)/notifications/page.tsx", import.meta.url), "utf8"));
+
+test("the notification window treats an already-reviewed request like the panel does: the row leaves the window's list and it is not shown as a failure", () => {
+  const start = page.indexOf("const act = async (");
+  const act = page.slice(start, page.indexOf("\n  };", start));
+  assert.match(act, /const act = async \(fn: \(\) => Promise<unknown>, okMsg: string, requestId\?: string\) => \{/);
+  const reviewedAt = act.indexOf("if (requestId && isAlreadyReviewed(e)) {");
+  assert.ok(reviewedAt > -1, "处理窗的动作没有按「已处理」分流");
+  assert.match(act, /setRows\(\(prev\) => \(prev \? prev\.filter\(\(r\) => r\.id !== requestId\) : prev\)\);/);
+  assert.match(act, /toast\.info\(ALREADY_REVIEWED_TEXT\);/);
+  assert.ok(reviewedAt < act.indexOf("toast.error("), "先判「已处理」，其余才按失败提示");
+  // 「已处理」不关窗——窗里别的待审项接着办
+  assert.doesNotMatch(act.slice(act.indexOf("} catch (e: any) {")), /onDone\(\)/);
+  // 业务码只在 act 里判一次；资料变更的三个动作把自己的申请编号传进去
+  assert.equal(page.split("isAlreadyReviewed(").length - 1, 1);
+  assert.doesNotMatch(page, /"ALREADY_REVIEWED"/);
+  assert.ok(page.includes("act(() => approveProfileChange(cur.id), '已通过', cur.id)"));
+  assert.ok(page.includes("act(() => rejectProfileChange(cur.id, reason.trim()), '已拒绝', cur.id)"));
+  assert.ok(page.includes("act(() => rejectProfileChange(cur.id, WITHDRAW_NOTE), WITHDRAW_DONE, cur.id)"));
+});

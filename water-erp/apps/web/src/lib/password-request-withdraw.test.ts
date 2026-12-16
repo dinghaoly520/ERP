@@ -106,7 +106,7 @@ test("notification window: profile rows carry the applicant, and the admin's own
   // 撤回先过确认框，点了取消就不撤；确认后才走拒绝接口、带固定备注
   assert.ok(modal.includes("rejectProfileChange(cur.id, WITHDRAW_NOTE)"), "撤回走资料变更的拒绝接口、带固定备注");
   assert.ok(modal.includes("title: WITHDRAW_TITLE,"), "确认框标题用 WITHDRAW_TITLE");
-  assert.ok(modal.includes("rejectProfileChange(cur.id, WITHDRAW_NOTE), WITHDRAW_DONE)"), "撤回成功的提示用共用的那一句");
+  assert.ok(modal.includes("rejectProfileChange(cur.id, WITHDRAW_NOTE), WITHDRAW_DONE, cur.id)"), "撤回成功的提示用共用的那一句");
   const withdrawAt = modal.indexOf("const doWithdraw = async () => {");
   assert.ok(withdrawAt > -1, "处理窗里没有 doWithdraw");
   const doWithdraw = modal.slice(withdrawAt, modal.indexOf("\n  };", withdrawAt));

@@ -10,6 +10,7 @@ import {
   type RoleState,
 } from '@/lib/notification-review-access';
 import { WITHDRAW_DONE, WITHDRAW_NOTE, WITHDRAW_TITLE, isOwnApplicant } from '@/lib/password-request-withdraw';
+import { ALREADY_REVIEWED_TEXT, isAlreadyReviewed } from '@/lib/password-requests-review';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { getNotificationMeta, getNotificationLabel } from '@water-erp/shared';
@@ -945,10 +946,19 @@ function HandleModal({ item, roleState, onClose, onDone, onReloadRole }: { item:
     } else setter([]);
   }, [item.type, supplierId, linkRequestId, isApproval]);
 
-  const act = async (fn: () => Promise<unknown>, okMsg: string) => {
+  // 接口回「已处理」＝这条申请已被别的审批人办掉：从窗内列表移出、蓝字说明，不当这次操作失败（与安全审批面板同口径）；
+  // 资料变更的三个动作才会回这个码
+  const act = async (fn: () => Promise<unknown>, okMsg: string, requestId?: string) => {
     setBusy(true);
     try { await fn(); if (okMsg) toast.success(okMsg); onDone(); } // 空消息=fn 内已按结果区分 toast
-    catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); }
+    catch (e: any) {
+      if (requestId && isAlreadyReviewed(e)) {
+        setRows((prev) => (prev ? prev.filter((r) => r.id !== requestId) : prev)); // 已处理不关窗——窗里别的待审项接着办
+        toast.info(ALREADY_REVIEWED_TEXT);
+      } else {
+        toast.error(userFacingMessage(e, '操作失败'));
+      }
+    }
     setBusy(false);
   };
 
@@ -966,12 +976,12 @@ function HandleModal({ item, roleState, onClose, onDone, onReloadRole }: { item:
       danger: true,
     });
     if (!ok) return;
-    await act(() => rejectProfileChange(cur.id, WITHDRAW_NOTE), WITHDRAW_DONE);
+    await act(() => rejectProfileChange(cur.id, WITHDRAW_NOTE), WITHDRAW_DONE, cur.id);
   };
 
   const doApprove = () => {
     if (!cur) return;
-    if (item.type === 'PROFILE_CHANGE_PENDING') return void act(() => approveProfileChange(cur.id), '已通过');
+    if (item.type === 'PROFILE_CHANGE_PENDING') return void act(() => approveProfileChange(cur.id), '已通过', cur.id);
     if (item.type === 'USER_REGISTRATION_PENDING') return void act(() => approveRegistration(cur.id), '已通过');
     // R6-2：三级审批——staff/leader 级通过须填同意缘由（后端 REVIEW_REASON_REQUIRED），
     // admin 终审可选；文案按后端返回 stage 区分"入库"与"流转下一级"
@@ -992,7 +1002,7 @@ function HandleModal({ item, roleState, onClose, onDone, onReloadRole }: { item:
   const doReject = () => {
     if (!cur) return;
     if (!reason.trim()) { toast.error('请填写原因'); return; }
-    if (item.type === 'PROFILE_CHANGE_PENDING') return void act(() => rejectProfileChange(cur.id, reason.trim()), '已拒绝');
+    if (item.type === 'PROFILE_CHANGE_PENDING') return void act(() => rejectProfileChange(cur.id, reason.trim()), '已拒绝', cur.id);
     if (item.type === 'USER_REGISTRATION_PENDING') return void act(() => rejectRegistration(cur.id, reason.trim()), '已拒绝');
     return void act(() => rejectSupplier(cur.id, reason.trim()), '已拒绝');
   };
