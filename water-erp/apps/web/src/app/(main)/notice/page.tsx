@@ -19,12 +19,13 @@ import {
   FileText, Megaphone as MegaphoneIcon, PlusCircle, Search,
   ChevronUp, ChevronDown, ChevronsUpDown,
   Paperclip, Lock, Trash2, Send, X, RefreshCw, History as HistoryIcon,
-  EyeOff,
+  EyeOff, Download,
 } from 'lucide-react';
 import { AnnouncementHistoryModal, AllAnnouncementHistoriesModal } from '@/components/notice/announcement-history-modal';
 import { AnnouncementRecycleModal } from '@/components/notice/announcement-recycle-modal';
 import { ANN_TYPE_LABEL, ANN_TYPE_TONE, ANN_STATUS_LABEL, ANN_STATUS_TONE } from '@/lib/announcement-meta';
 import { collectSharedIps } from '@/lib/participant-shared-ip';
+import { exportParticipantsToExcel } from '@/lib/participants-export';
 import { userFacingMessage } from '@water-erp/client';
 
 /* ── 类型/状态映射 ── */
@@ -621,6 +622,7 @@ function SortTh({ label, sortKey, current, dir, onToggle, align = 'center' }: {
 function ParticipantsModal({ announcement, onClose }: { announcement: AnnouncementListItem; onClose: () => void }) {
   const [result, setResult] = useState<ParticipantsResult | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const loadReqIdRef = useRef(0); // R7 终审：接上守卫（此前声明未用）
   const loadedOnceRef = useRef(false);
   useEffect(() => {
@@ -711,6 +713,28 @@ function ParticipantsModal({ announcement, onClose }: { announcement: Announceme
                 </div>
               )}
             </div>
+          </div>
+
+          {/* 导出数据（2026-12-16 用户裁定：仅此列表弹窗加，详情页区块不加）：exceljs 全量导出弹窗所见内容 */}
+          <div className="flex justify-end">
+            <button
+              type="button"
+              className="neu-btn-xs"
+              disabled={!result || exporting}
+              onClick={async () => {
+                setExporting(true);
+                try {
+                  const name = await exportParticipantsToExcel(result, { id: announcement.id, title: announcement.title });
+                  toast.success(`已导出：${name}`);
+                } catch (err) {
+                  toast.error(userFacingMessage(err, '导出失败，请重试'));
+                } finally {
+                  setExporting(false);
+                }
+              }}
+            >
+              <Download size={13} /> 导出数据
+            </button>
           </div>
 
           {/* 供应商表格 */}
