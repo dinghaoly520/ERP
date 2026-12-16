@@ -44,11 +44,6 @@ describe('AssistantService', () => {
       assistantMessage: {
         create: jest.fn(),
       },
-      assistantActionLog: {
-        findUnique: jest.fn(),
-        update: jest.fn(),
-        create: jest.fn(),
-      },
       announcement: { findMany: jest.fn().mockResolvedValue([]) },
       procurementProject: { count: jest.fn() },
       projectManagementItem: { count: jest.fn() },

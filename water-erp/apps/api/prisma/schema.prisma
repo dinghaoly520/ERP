@@ -2508,23 +2508,6 @@ model AssistantFeedback {
   @@map("assistant_feedback")
 }
 
-model AssistantActionLog {
-  id             String    @id @default(cuid())
-  conversationId String?
-  actionType     String
-  status         String // pending | confirmed | cancelled | success | failed
-  targetType     String?
-  targetId       String?
-  payloadJson    Json
-  resultJson     Json?
-  riskLevel      String // low | medium | high
-  createdAt      DateTime  @default(now())
-  confirmedAt    DateTime?
-  executedAt     DateTime?
-
-  @@index([status])
-}
-
 model BidRequirementReview {
   id             String   @id @default(cuid())
   projectId      String
