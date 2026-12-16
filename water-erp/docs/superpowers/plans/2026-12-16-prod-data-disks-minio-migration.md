@@ -20,6 +20,7 @@
 - 自测不得连真的 docker：跑用例之前先核对 PATH 上排第一的 `docker` 是假的。
 - 仓库侧：只 `git add` 本任务列出的文件；`CLAUDE.md` 用 Bash 改（Edit/Write 会被守卫拦）；提交后不主动 push。
 - 停机窗口要选在没有开评标进行、没有 AI 分析在跑的时候。
+- **用户执行的命令（Task 2–5、7），每一行的显示宽度不超过 80 列**（汉字算 2）。用户是从对话窗口里复制命令的，窗口 100 列宽，超出的行会被折断、带着换行贴进终端（12-16 实录：一行在正好第 100 列处断开，`ls -l /usr/local/bin/docker` 变成了 `ls -l` 和下一条命令）。长命令用 `\` 续行、变量或多行文本（heredoc）拆开。
 
 ## Review Focus
 
@@ -153,15 +154,23 @@ git commit -m "feat(backend): 生产备份盘每日备份脚本与自测"
 
 ```bash
 cd /home/develop-back
-echo "--- 两块盘 ---"; lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT /dev/vdb /dev/vdc; blkid /dev/vdb /dev/vdc
-echo "--- 挂载点与 fstab ---"; ls -ld /data /data-bak; grep -n '/data' /etc/fstab
-echo "--- Docker ---"; systemctl list-unit-files 'docker*' --no-legend; systemctl is-active docker; docker-compose --version; echo "$SHELL"
-echo "--- 备份脚本要用的三个命令 ---"; command -v flock mountpoint docker
-echo "--- 旧数据卷 ---"; docker volume inspect water-erp-be-minio-data --format '{{.Mountpoint}}'
+echo "--- 两块盘 ---"
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT /dev/vdb /dev/vdc
+blkid /dev/vdb /dev/vdc
+echo "--- 挂载点与 fstab ---"
+ls -ld /data /data-bak; grep -n '/data' /etc/fstab
+echo "--- Docker ---"
+systemctl list-unit-files 'docker*' --no-legend
+systemctl is-active docker; docker-compose --version; echo "$SHELL"
+echo "--- 备份脚本要用的三个命令 ---"
+command -v flock mountpoint docker
+echo "--- 旧数据卷 ---"
+docker volume inspect water-erp-be-minio-data --format '{{.Mountpoint}}'
 echo "--- 编排里要改的两行各出现几次（都应是 1）---"
-grep -c -E '^\s*- water-erp-be-minio-data:/data$' docker-compose.backend-run.yml
-grep -c -E '^\s*- \./data/api-data:/app/apps/api/\.data$' docker-compose.backend-run.yml
-grep -c 'water-erp/api-uploads' docker-compose.backend-run.yml
+F=docker-compose.backend-run.yml
+grep -c -E '^\s*- water-erp-be-minio-data:/data$' "$F"
+grep -c -E '^\s*- \./data/api-data:/app/apps/api/\.data$' "$F"
+grep -c 'water-erp/api-uploads' "$F"
 docker ps --format '{{.Names}}\t{{.Status}}' | wc -l
 ```
 
@@ -175,12 +184,15 @@ Expected:
 
 任何一个不符就停在这里，把输出贴回来。第三个数字是 1 的话，说明之前那一轮 `uploads/` 挂卷已经做过，也要先说。
 
-**12-16 首跑之后补的四条（都只读）：**
+**12-16 首跑之后补的四条（都只读；已执行，结果见执行记录）：**
 
 ```bash
 cd /home/develop-back
-echo "--- compose 认不认得现有的容器 ---"; docker-compose -f docker-compose.backend-run.yml ps
-echo "--- docker 是哪一个、登录 shell 的 PATH（对照用）、现有的定时任务 ---"; type -a docker; ls -l /usr/local/bin/docker; echo "$PATH"; crontab -l
+echo "--- compose 认不认得现有的容器 ---"
+docker-compose -f docker-compose.backend-run.yml ps
+echo "--- docker 是哪一个、登录 shell 的 PATH、现有的定时任务 ---"
+type -a docker; ls -l /usr/local/bin/docker; echo "$PATH"
+crontab -l
 ```
 
 Expected: `ps` 列表里有 `water-erp-be-minio`、`water-erp-be-api`、`water-erp-be-ai-worker`、`water-erp-be-redis`、`water-erp-be-postgres`（列表是空的就停：说明在这个目录下解析出的项目名与现有那套容器对不上，Task 4 的 `up` 会另起一套容器，不会替换现有的）；`type -a docker` 第一行是 `/usr/local/bin/docker`；`crontab -l` 原样贴回来（加定时那一行之前要先知道已有什么）。
@@ -191,10 +203,11 @@ Expected: `ps` 列表里有 `water-erp-be-minio`、`water-erp-be-api`、`water-e
 
 **Files:** 生产机 `/etc/fstab`、`/etc/systemd/system/docker.service.d/10-require-data-mount.conf`、目录 `/data/water-erp/{minio,api-uploads}`、`/data-bak/water-erp`。
 
-- [ ] **Step 1: 最后确认是空盘**
+- [ ] **Step 1: 最后确认是空盘、命令齐全**
 
 ```bash
-blkid /dev/vdc /dev/vdb; lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINT /dev/vdb /dev/vdc
+blkid /dev/vdc /dev/vdb
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT /dev/vdb /dev/vdc
 command -v parted partprobe mkfs.xfs blkid findmnt mountpoint
 ```
 
@@ -215,33 +228,48 @@ Expected: vdb 下多出 `vdb1`（1000G，part），vdc 下多出 `vdc1`（7T，p
 
 ```bash
 mkfs.xfs /dev/vdc1 && mkfs.xfs /dev/vdb1
-U_C=$(blkid -s UUID -o value /dev/vdc1); U_B=$(blkid -s UUID -o value /dev/vdb1); echo "vdc1=$U_C"; echo "vdb1=$U_B"
+U_C=$(blkid -s UUID -o value /dev/vdc1); echo "vdc1=$U_C"
+U_B=$(blkid -s UUID -o value /dev/vdb1); echo "vdb1=$U_B"
 ```
 
 Expected: 两次 `mkfs.xfs` 都正常结束；两串 UUID 非空且不同。有空的就停，**不要做下一步**。
 
 - [ ] **Step 4: 写 fstab 并挂载**
 
-整段包在 `( … )` 里并带 `set -e`：任何一条不对就停在那里，后面的不再执行——UUID 取不到、或者 fstab 里已经有这两块盘的挂载行（重跑了）就不去写 fstab，fstab 有错就不去挂载。UUID 在这一段里重新取，不依赖上一步的变量。fstab 的备份只在没有的时候才建，留着改动前的那份。
+整段一起粘贴，包在 `( … )` 里并带 `set -e`：任何一条不对就停在那里，后面的不再执行——UUID 取不到、或者 fstab 里已经有这两块盘的挂载行（重跑了）就不去写 fstab，fstab 有错就不去挂载。UUID 在这一段里重新取，不依赖上一步的变量。fstab 的备份只在没有的时候才建，留着改动前的那份。
 
 挂载点的目录要先建：`mount` 不会自己建目录，目录不存在时报 `mount point does not exist`。已经挂上了就不再挂：对着同一个目录再 `mount` 一次会叠一层。
 
 ```bash
 (
 set -e
-U_C=$(blkid -s UUID -o value /dev/vdc1); U_B=$(blkid -s UUID -o value /dev/vdb1)
+U_C=$(blkid -s UUID -o value /dev/vdc1)
+U_B=$(blkid -s UUID -o value /dev/vdb1)
 [[ -n "$U_C" && -n "$U_B" && "$U_C" != "$U_B" ]]
-if grep -qE '^[^#].+ /data(-bak)?[[:space:]]' /etc/fstab; then echo "fstab 里已经有 /data 或 /data-bak 的挂载行——停在这里，把输出贴回来"; exit 1; fi   # 重跑时不重复追加
+if grep -qE '^[^#].+ /data(-bak)?[[:space:]]' /etc/fstab; then
+    echo "fstab 里已经有数据盘的挂载行——停在这里，把输出贴回来"
+    exit 1
+fi
 mkdir -p /data /data-bak
-[ -e /etc/fstab.bak-20261216 ] || cp -p /etc/fstab /etc/fstab.bak-20261216   # 已有备份就不覆盖，留着改动前的那份
-printf '\n# 2026-12-16 业务数据盘 vdc 与备份盘 vdb\nUUID=%s /data    xfs defaults,nofail,x-systemd.device-timeout=30s 0 0\nUUID=%s /data-bak xfs defaults,nofail,x-systemd.device-timeout=30s 0 0\n' "$U_C" "$U_B" >> /etc/fstab
+B=/etc/fstab.bak-20261216
+[ -e "$B" ] || cp -p /etc/fstab "$B"
+cat >>/etc/fstab <<EOF
+
+# 2026-12-16 业务数据盘 vdc 与备份盘 vdb
+UUID=$U_C /data    xfs defaults,nofail,x-systemd.device-timeout=30s 0 0
+UUID=$U_B /data-bak xfs defaults,nofail,x-systemd.device-timeout=30s 0 0
+EOF
 tail -3 /etc/fstab
 systemctl daemon-reload
-if findmnt --verify 2>&1 | grep -E '\[(E|F)\]'; then echo "fstab 有错——停在这里，不要往下做"; exit 1; fi
+if findmnt --verify 2>&1 | grep -E '\[(E|F)\]'; then
+    echo "fstab 有错——停在这里，不要往下做"
+    exit 1
+fi
 echo "fstab 无错误"
 mountpoint -q /data || mount /data
 mountpoint -q /data-bak || mount /data-bak
-findmnt -no TARGET,SOURCE,FSTYPE /data; findmnt -no TARGET,SOURCE,FSTYPE /data-bak
+findmnt -no TARGET,SOURCE,FSTYPE /data
+findmnt -no TARGET,SOURCE,FSTYPE /data-bak
 df -hT /data /data-bak
 )
 ```
@@ -262,7 +290,13 @@ Expected: `minio`、`api-uploads` 两个空目录；`/data-bak` 是 `drwx------`
 
 ```bash
 mkdir -p /etc/systemd/system/docker.service.d
-printf '[Unit]\n# 2026-12-16 业务数据盘：/data 没挂上就不启动 Docker，免得 MinIO 对着系统盘上的空目录运行\nRequiresMountsFor=/data\n' > /etc/systemd/system/docker.service.d/10-require-data-mount.conf
+D=/etc/systemd/system/docker.service.d/10-require-data-mount.conf
+cat >"$D" <<'EOF'
+[Unit]
+# 2026-12-16 业务数据盘：/data 没挂上就不启动 Docker，
+# 免得 MinIO 对着系统盘上的空目录运行
+RequiresMountsFor=/data
+EOF
 systemctl daemon-reload
 systemctl show docker -p RequiresMountsFor
 systemctl is-active docker; docker ps -q | wc -l
@@ -591,4 +625,5 @@ Expected: 两行挂载；`active`；容器数 8；`200`。Docker 没起来的话
 - `docker` 在 **`/usr/local/bin`**，定时任务默认的 PATH 里没有它。不写在定时那一行里（那样只有手册守着它），改进脚本：PATH 里没有这个目录就补到最前；找不到 docker 时说「备份失败｜找不到 docker 命令」，不再说成「MinIO 镜像出错」。自测添了用例 17（定时任务的环境）、18（找不到 docker）：18 个用例 93 项，变异 38 条全部抓到。开发机照定时任务的环境对真的 MinIO 跑过两轮（按定时那一行的写法：日志一轮 6 行，第二轮增量 1 秒）。
 - 定时那一行改成输出追加进日志文件（原先不重定向）：开头两行和重定向之前的失败也落在同一个日志里，不依赖本机邮件。Task 5 步骤 4 加一条照定时任务环境的试跑。
 - Task 2 补四条只读检查（compose `ps`、docker 的位置、PATH、现有的 crontab），Task 5 步骤 1 的源文件路径改成分支上的（合回 main 之前主检出里没有这个文件）。
+- **Task 2 补查通过（12-16）**：`docker-compose -f docker-compose.backend-run.yml ps` 在 `/home/develop-back` 下列出 5 个容器（api、ai-worker、minio、postgres、redis），说明 Task 4 的 `up` 会作用在现有这套容器上；`type -a docker` 只有 `/usr/local/bin/docker` 一个；登录 shell 的 PATH 里有 `/usr/local/bin`；`no crontab for root`。**顺带发现复制会折行**：用户是从 100 列宽的窗口里复制命令的，一行在正好第 100 列处断成了两条命令（`ls -l /usr/local/bin/docker` 变成 `ls -l` 和裸的 `docker`，都无害）。手册里原本有 52 行命令超过 80 列（写 fstab 的那行 224 列），照原样复制会把 fstab 写坏。规则见开头 Global Constraints；Task 2、3 已按它改写，Task 4、5、7 在用户做到之前改。
 - Task 3 步骤 4 在用户执行之前改了三处（都是重读手册时发现的）：①补「先建挂载点目录」——原写法没有建目录，而 `/data`、`/data-bak` 在生产上还不存在，`mount` 会报 `mount point does not exist`（在一次性的命名空间里试出来的）；②挂载改成「已经挂上就不再挂」（对着同一个目录再 `mount` 一次会叠一层）；③整段包进带 `set -e` 的子 shell、UUID 在段内重新取——任何一条不对就停在那里，UUID 取不到、fstab 里已有这两块盘的挂载行都不去写 fstab，fstab 有错不去挂载；fstab 的备份与 Task 4 步骤 7 编排的备份都只在还没有的时候才建（重跑不覆盖改动前的那份）。步骤 1 补一行六个命令的位置检查。这一段抽出来用假命令试过八种情形。
