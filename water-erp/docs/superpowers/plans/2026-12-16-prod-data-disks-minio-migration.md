@@ -310,7 +310,7 @@ Expected: 输出 `RequiresMountsFor=/data`；Docker 仍是 `active`，容器数�
 
 **Files:** 生产编排 `/home/develop-back/docker-compose.backend-run.yml`（两处）、`/data/water-erp/minio`、`/data/water-erp/api-uploads`。
 
-Task 4 全程在同一个终端里做（步骤 2 定下的 `C`、`T` 后面要用）。任何一步不是预期结果就停下，把输出发回来。
+Task 4 全程在同一个终端里做：步骤 2、5、7 定下的变量 `F`、`V`、`C`、`T`、`U`、`B` 后面要用。任何一步不是预期结果就停下，把输出发回来。
 
 生产的 docker-compose 是 v2。步骤 8–10 的 `up` 一律带 `--no-deps`：只动点名的那个服务，不去启动、不去等、也不去重建它依赖的 postgres、redis——这个窗口里它们一直在正常运行。不带的话，v2 也只会在依赖的配置变了时才重建它们（开发机 Compose 2.40 用两个一次性容器实测过；生产是 2.24.7，没实测），带上就不靠这条规矩。代价是接口启动时不再等 postgres、redis 就绪，所以步骤 9 先看一眼它们在运行。`--force-recreate` 后面一定要跟服务名：不带的话整栈重建。
 
@@ -322,10 +322,13 @@ Task 4 全程在同一个终端里做（步骤 2 定下的 `C`、`T` 后面要�
 
 ```bash
 cd /home/develop-back
+F=docker-compose.backend-run.yml
+V=/var/lib/docker/volumes/water-erp-be-minio-data/_data
 C=water-erp-be-api
 T=$(docker inspect -f '{{.Created}}' $C); echo "接口容器创建于 $T"
-docker-compose -f docker-compose.backend-run.yml stop api ai-worker
-docker ps -a --format '{{.Names}}\t{{.Status}}' | grep -E 'water-erp-be-(api|ai-worker)\b'
+docker-compose -f "$F" stop api ai-worker
+docker ps -a --format '{{.Names}}\t{{.Status}}' \
+  | grep -E 'water-erp-be-(api|ai-worker)\b'
 ```
 
 Expected: 两个容器都是 `Exited (0)`。
@@ -333,16 +336,21 @@ Expected: 两个容器都是 `Exited (0)`。
 - [ ] **Step 3: 取基线（写入方已停，数字不会再变）**
 
 ```bash
-docker exec water-erp-be-minio sh -c 'mc alias set chk http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc ls chk && mc du chk/water-erp; mc alias rm chk >/dev/null'
-echo "MinIO 数据目录文件数: $(find /var/lib/docker/volumes/water-erp-be-minio-data/_data -type f | wc -l)"
+docker exec -i water-erp-be-minio sh <<'EOF'
+mc alias set chk http://127.0.0.1:9000 \
+  "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
+mc ls chk && mc du chk/water-erp
+mc alias rm chk >/dev/null
+EOF
+echo "MinIO 数据目录文件数: $(find "$V" -type f | wc -l)"
 ```
 
-Expected: 桶清单（应只有 `water-erp/`）、`mc du` 的对象数与大小、文件数。把这三个数记下来，步骤 5 和步骤 8 要对。
+Expected: 桶清单（应只有 `water-erp/`）、`mc du` 的对象数与大小、文件数。把这三个数记下来，步骤 6 和步骤 8 要对。
 
 - [ ] **Step 4: 停 MinIO**
 
 ```bash
-docker-compose -f docker-compose.backend-run.yml stop minio
+docker-compose -f "$F" stop minio
 docker ps -a --format '{{.Names}}\t{{.Status}}' | grep 'water-erp-be-minio'
 ```
 
@@ -352,19 +360,22 @@ Expected: `Exited (0)`。
 
 ```bash
 IMGID=$(docker inspect -f '{{.Image}}' $C)
-IMG_N=$(docker run --rm --network none --entrypoint sh "$IMGID" -c 'find /app/apps/api/uploads -type f 2>/dev/null | wc -l')
+IMG_N=$(docker run --rm --network none --entrypoint sh "$IMGID" \
+  -c 'find /app/apps/api/uploads -type f 2>/dev/null | wc -l')
 docker cp $C:/app/apps/api/uploads/. /data/water-erp/api-uploads/
-ALL=$(find /data/water-erp/api-uploads -type f | wc -l)
-NEW=$(find /data/water-erp/api-uploads -type f -newermt "${T:0:16}:00Z" | wc -l)
+U=/data/water-erp/api-uploads
+ALL=$(find "$U" -type f | wc -l)
+NEW=$(find "$U" -type f -newermt "${T:0:16}:00Z" | wc -l)
 echo "镜像自带 $IMG_N ＋ 生产自写 $NEW ＝ $((IMG_N + NEW))；实际拷出 $ALL"
 ```
 
 Expected: 加法两边相等。`NEW` 是上次部署以来生产自己写的附件和归档文件数，是 0 也正常。**不相等就停，先别删任何东西**，把输出发回来。`docker cp` 报「找不到」说明这个镜像里根本没有 `uploads/` 目录（`.dockerignore` 改过之后的新镜像就是这样），跳过本步剩下的命令。
 
 ```bash
-find /data/water-erp/api-uploads -type f ! -newermt "${T:0:16}:00Z" -delete
-find /data/water-erp/api-uploads -mindepth 1 -type d -empty -delete
-echo "剔除镜像自带的开发文件后剩下: $(find /data/water-erp/api-uploads -type f | wc -l)"
+find "$U" -type f ! -newermt "${T:0:16}:00Z" -delete
+find "$U" -mindepth 1 -type d -empty -delete
+LEFT=$(find "$U" -type f | wc -l)
+echo "剔除镜像自带的开发文件后剩下: $LEFT"
 ```
 
 Expected: 等于上一段的 `NEW`。
@@ -372,32 +383,63 @@ Expected: 等于上一段的 `NEW`。
 - [ ] **Step 6: 复制 MinIO 数据并比对**
 
 ```bash
-cp -a /var/lib/docker/volumes/water-erp-be-minio-data/_data/. /data/water-erp/minio/
-diff -r /var/lib/docker/volumes/water-erp-be-minio-data/_data /data/water-erp/minio && echo "旧数据卷与新目录逐字节一致"
-echo "新目录文件数: $(find /data/water-erp/minio -type f | wc -l)"; du -sh /data/water-erp/minio
+cp -a "$V/." /data/water-erp/minio/
+diff -r "$V" /data/water-erp/minio && echo "旧数据卷与新目录逐字节一致"
+N=$(find /data/water-erp/minio -type f | wc -l)
+echo "新目录文件数: $N"; du -sh /data/water-erp/minio
 ```
 
 Expected: `逐字节一致`；文件数等于步骤 3 的文件数。不一致就停（此时什么都没改，直接 `docker-compose … start minio api ai-worker` 恢复原状）。
 
-- [ ] **Step 7: 改编排（两条命令各只执行一次）**
+- [ ] **Step 7: 改编排（整段一起粘贴）**
+
+整段包在 `( … )` 里：已经改过（重跑了）就停，不去改第二遍；备份没做成就不改；改完让 docker-compose 加载一遍，加载不了就停在这里。`diff` 之后出现「编排语法没问题」才算过。
 
 ```bash
-[ -e docker-compose.backend-run.yml.bak-20261216 ] || cp -p docker-compose.backend-run.yml docker-compose.backend-run.yml.bak-20261216   # 已有备份就不覆盖，留着改动前的那份
-sed -i 's|^\(\s*\)- water-erp-be-minio-data:/data$|\1# 2026-12-16 迁到数据盘。旧数据卷 water-erp-be-minio-data 保留作回退：删掉下面这行的注释、给 /data/water-erp/minio 那行加注释即可\n\1# - water-erp-be-minio-data:/data\n\1- /data/water-erp/minio:/data|' docker-compose.backend-run.yml
-sed -i 's|^\(\s*\)- \./data/api-data:/app/apps/api/\.data$|&\n\1# 项目管理附件的本地主轨 + 「完成项目」归档目录（2026-12-16）：不挂卷则每次重建容器即丢\n\1- /data/water-erp/api-uploads:/app/apps/api/uploads|' docker-compose.backend-run.yml
-diff docker-compose.backend-run.yml.bak-20261216 docker-compose.backend-run.yml
+(
+set -e
+B=$F.bak-20261216
+if grep -qE 'water-erp/(minio|api-uploads):' "$F"; then
+    echo "编排已经改过了——停在这里，把输出贴回来"
+    exit 1
+fi
+[ -e "$B" ] || cp -p "$F" "$B" \
+  || { echo "备份没做成——停在这里，把输出贴回来"; exit 1; }
+L1='- water-erp-be-minio-data:/data'
+L2='- /data/water-erp/minio:/data'
+N1='# 2026-12-16 迁到数据盘。旧数据卷 water-erp-be-minio-data 保留作回退：'
+N2='# 回退时删掉下一行开头的 #，给再下一行开头加上 #'
+sed -i "s|^\(\s*\)${L1}\$|\1${N1}\n\1${N2}\n\1# ${L1}\n\1${L2}|" \
+  "$F" || { echo "改 MinIO 那一行出错——停在这里"; exit 1; }
+L1='- \./data/api-data:/app/apps/api/\.data'
+L2='- /data/water-erp/api-uploads:/app/apps/api/uploads'
+N1='# 项目管理附件的本地主轨与「完成项目」归档目录（2026-12-16）：'
+N2='# 不挂卷则每次重建容器即丢'
+sed -i "s|^\(\s*\)${L1}\$|&\n\1${N1}\n\1${N2}\n\1${L2}|" "$F" \
+  || { echo "改接口容器那一段出错——停在这里"; exit 1; }
+diff "$B" "$F" || true
+docker-compose -f "$F" config --quiet \
+  || { echo "编排加载不了——停在这里，把输出贴回来"; exit 1; }
+echo "编排语法没问题"
+)
 ```
 
-Expected: `diff` 只有两段——原来 `- water-erp-be-minio-data:/data` 那一行换成三行（说明、注释掉的旧行、`/data/water-erp/minio:/data`），`api-data` 那行下面多两行（说明、`/data/water-erp/api-uploads:/app/apps/api/uploads`）。
+Expected: `diff` 只有两段——原来 `- water-erp-be-minio-data:/data` 那一行换成四行（两行说明、注释掉的旧行、`/data/water-erp/minio:/data`），`api-data` 那行下面多三行（两行说明、`/data/water-erp/api-uploads:/app/apps/api/uploads`）；最后一行是「编排语法没问题」。出现「…停在这里」的任何一句，或者没有最后一行，把输出贴回来，不要原样再跑一遍。
 
 - [ ] **Step 8: 起 MinIO 并核对**
 
 ```bash
-docker-compose -f docker-compose.backend-run.yml up -d --no-deps --force-recreate minio
+docker-compose -f "$F" up -d --no-deps --force-recreate minio
 sleep 5
 docker inspect -f '{{.State.Status}}' water-erp-be-minio
-docker inspect water-erp-be-minio --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
-docker exec water-erp-be-minio sh -c 'mc alias set chk http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc du chk/water-erp; mc alias rm chk >/dev/null'
+docker inspect water-erp-be-minio --format \
+  '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
+docker exec -i water-erp-be-minio sh <<'EOF'
+mc alias set chk http://127.0.0.1:9000 \
+  "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
+mc du chk/water-erp
+mc alias rm chk >/dev/null
+EOF
 ```
 
 Expected: `running`；`/data/water-erp/minio -> /data`；对象数与大小等于步骤 3。不一致就走步骤 10 回退。
@@ -405,25 +447,28 @@ Expected: `running`；`/data/water-erp/minio -> /data`；对象数与大小等�
 - [ ] **Step 9: 起接口与分析进程并核对**
 
 ```bash
-docker ps --format '{{.Names}}\t{{.Status}}' | grep -E 'water-erp-be-(postgres|redis)\b'
-docker-compose -f docker-compose.backend-run.yml up -d --no-deps --force-recreate api
-docker-compose -f docker-compose.backend-run.yml up -d --no-deps ai-worker
+docker ps --format '{{.Names}}\t{{.Status}}' \
+  | grep -E 'water-erp-be-(postgres|redis)\b'
+docker-compose -f "$F" up -d --no-deps --force-recreate api
+docker-compose -f "$F" up -d --no-deps ai-worker
 sleep 40
 docker inspect -f '{{.State.Health.Status}}' water-erp-be-api
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4001/api/health
-docker inspect water-erp-be-api --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
+docker inspect water-erp-be-api --format \
+  '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
 docker ps --format '{{.Names}}\t{{.Status}}' | wc -l
+find "$U" -type f | wc -l
 ```
 
-Expected: 头两行 postgres、redis 都是 `Up`（带健康检查的后面跟着 `(healthy)`；不是就停）。然后 `healthy`（启动宽限 90 秒内可能先显示 `starting`，再等一会儿）；`200`；两行挂载（`/home/develop-back/data/api-data`、`/data/water-erp/api-uploads`）；容器数 8。
+Expected: 头两行 postgres、redis 都是 `Up`（带健康检查的后面跟着 `(healthy)`；不是就停）。然后 `healthy`（启动宽限 90 秒内可能先显示 `starting`，再等一会儿）；`200`；两行挂载（`/home/develop-back/data/api-data`、`/data/water-erp/api-uploads`）；容器数 8；最后一个数是附件文件数，等于步骤 5 剔除后的数。
 
-再在门户上手工过一遍：打开任意项目的一个附件；下载任意一个文件；在项目管理里新传一个附件，然后 `find /data/water-erp/api-uploads -type f | wc -l` 比步骤 5 的数多 1。
+再在门户上手工过一遍：打开任意项目的一个附件；下载任意一个文件；在项目管理里新传一个附件，然后再执行一次 `find "$U" -type f | wc -l`，比刚才多 1。
 
 - [ ] **Step 10: 回退（只在核对不过时用）**
 
 ```bash
-cp -p docker-compose.backend-run.yml.bak-20261216 docker-compose.backend-run.yml
-docker-compose -f docker-compose.backend-run.yml up -d --no-deps --force-recreate minio api ai-worker
+cp -p "$F.bak-20261216" "$F"
+docker-compose -f "$F" up -d --no-deps --force-recreate minio api ai-worker
 ```
 
 回到旧数据卷，步骤 8 之后新写入的对象只在新目录里（`/data/water-erp/minio`），不会丢。把输出发回来再查原因。
@@ -436,10 +481,11 @@ docker-compose -f docker-compose.backend-run.yml up -d --no-deps --force-recreat
 
 - [ ] **Step 1: 把脚本拷到生产（在开发机上做）**
 
-脚本在分支上，合回 main 之前主检出里没有这个文件：
+脚本在分支上，合回 main 之前主检出里没有这个文件。合回 main 之后 `SRC` 换成 `/home/asus/桌面/ERP/water-erp/backend/backup-databak.sh`。
 
 ```bash
-SRC=/home/asus/桌面/ERP/.claude/worktrees/prod-data-disks-minio-migration/water-erp/backend/backup-databak.sh   # 合回 main 之后换成 /home/asus/桌面/ERP/water-erp/backend/backup-databak.sh
+SRC=/home/asus/桌面/ERP/.claude/worktrees/prod-data-disks-minio-migration
+SRC=$SRC/water-erp/backend/backup-databak.sh
 ls -l "$SRC" && sha256sum "$SRC"
 scp "$SRC" root@10.60.14.14:/home/develop-back/
 ```
@@ -452,7 +498,8 @@ Expected: 开发机上是 `-rwxr-xr-x`；两边 sha256 相同，都是 `18138753
 干跑不会起容器，先单独确认备份要用的镜像里有 `mc`：
 
 ```bash
-docker run --rm --network none --entrypoint sh minio/minio:latest -c 'command -v mc'
+docker run --rm --network none --entrypoint sh minio/minio:latest \
+  -c 'command -v mc'
 ```
 
 Expected: `/usr/bin/mc`。没有输出或报错就停，把输出发回来。
@@ -472,19 +519,26 @@ find /data-bak/water-erp/minio -type f | wc -l
 
 Expected: 末行 `备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒`，文件数等于步骤 3（Task 4）里的对象数（另有别的桶时把各桶加起来）。末行带着「没备份：附件目录」就停下贴输出：`/data/water-erp/api-uploads` 应该在（Task 3 建过、Task 4 迁入）。
 
-- [ ] **Step 4: 加定时**
+- [ ] **Step 4: 加定时（在同一个终端里做）**
 
 ```bash
-(crontab -l 2>/dev/null; echo '10 4 * * * /home/develop-back/backup-databak.sh >> /var/log/water-erp-backup.log 2>&1') | crontab -
+systemctl is-enabled crond; systemctl is-active crond
+CMD='/home/develop-back/backup-databak.sh'
+CMD="$CMD >> /var/log/water-erp-backup.log 2>&1"
+( crontab -l 2>/dev/null; echo "10 4 * * * $CMD" ) | crontab -
 crontab -l | grep backup-databak
 ```
 
-只执行一次，重复执行会多出一行相同的。Expected: 那一行在。这一行不用写 PATH：定时任务默认的 PATH（`/usr/bin:/bin`）里没有 docker（生产在 `/usr/local/bin`），脚本自己把它补进去。输出追加进同一个日志文件：开头两行也落在里面，一轮完整的备份是 6 行。
+Expected: `enabled`、`active`（crond 没开的话先 `systemctl enable --now crond`）；然后那一行在，内容是 `10 4 * * * /home/develop-back/backup-databak.sh >> /var/log/water-erp-backup.log 2>&1`。第四行只执行一次，重复执行会多出一行相同的。
 
-加完立刻照定时任务的环境再跑一次（环境变量清空，只留 cron 给的那几个；命令与定时那一行相同），不用等到第二天才知道它自己跑不跑得通：
+这一行不用写 PATH：定时任务默认的 PATH（`/usr/bin:/bin`）里没有 docker（生产在 `/usr/local/bin`），脚本自己把它补进去。输出追加进同一个日志文件：开头两行也落在里面，一轮完整的备份是 6 行。
+
+加完立刻照定时任务的环境再跑一次（环境变量清空，只留 cron 给的那几个；命令就是定时那一行里的 `$CMD`），不用等到第二天才知道它自己跑不跑得通：
 
 ```bash
-env -i HOME=/root LOGNAME=root SHELL=/bin/bash PATH=/usr/bin:/bin /bin/bash -c '/home/develop-back/backup-databak.sh >> /var/log/water-erp-backup.log 2>&1'; echo "rc=$?"
+env -i HOME=/root LOGNAME=root SHELL=/bin/bash PATH=/usr/bin:/bin \
+  /bin/bash -c "$CMD"
+echo "rc=$?"
 tail -6 /var/log/water-erp-backup.log
 ```
 
@@ -496,13 +550,23 @@ Expected: 屏幕上只有 `rc=0`；日志最后 6 行是一轮完整的备份—
 
 - [ ] **Step 5（可选）: 还原演练**
 
+第二行把 env 文件里 MinIO 账号、口令两行导出成变量，要求这两行的值不带引号、不带空格（生产 env 的桌面拷贝核对过是这样；不是的话先手工 `export` 这两个变量，跳过这一行）。
+
 ```bash
-export MINIO_ACCESS_KEY="$(sed -n 's/^MINIO_ACCESS_KEY=//p' /home/develop-back/.env.backend | tail -n1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//')" MINIO_SECRET_KEY="$(sed -n 's/^MINIO_SECRET_KEY=//p' /home/develop-back/.env.backend | tail -n1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//')"
-docker run --rm --network host -e MINIO_ACCESS_KEY -e MINIO_SECRET_KEY -v /data-bak/water-erp/minio:/backup:ro --entrypoint sh minio/minio:latest -c '
-mc alias set src http://127.0.0.1:9000 "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY" >/dev/null &&
-mc mb src/restore-drill >/dev/null && mc mirror /backup/water-erp src/restore-drill >/dev/null &&
+E=/home/develop-back/.env.backend
+export $(grep -E '^MINIO_(ACCESS|SECRET)_KEY=' "$E" | tr -d '\r')
+docker run --rm -i --network host \
+  -e MINIO_ACCESS_KEY -e MINIO_SECRET_KEY \
+  -v /data-bak/water-erp/minio:/backup:ro \
+  --entrypoint sh minio/minio:latest <<'EOF'
+mc alias set src http://127.0.0.1:9000 \
+  "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY" >/dev/null &&
+mc mb src/restore-drill >/dev/null &&
+mc mirror /backup/water-erp src/restore-drill >/dev/null &&
 echo "差异行数: $(mc diff src/water-erp src/restore-drill | wc -l)" &&
-mc rb --force src/restore-drill >/dev/null && echo "临时桶已删"'
+mc rb --force src/restore-drill >/dev/null && echo "临时桶已删"
+EOF
+unset MINIO_ACCESS_KEY MINIO_SECRET_KEY
 ```
 
 Expected: `差异行数: 0`、`临时桶已删`。会在生产 MinIO 里建一个临时桶再删掉，不想做可以跳过（开发机上用 1371 个对象演练过，零差异）。
@@ -519,20 +583,11 @@ Expected: `差异行数: 0`、`临时桶已删`。会在生产 MinIO 里建一�
 
 - [ ] **Step 1: 同步仓库编排 `backend/docker-compose.backend-run.yml`**
 
-- `minio` 服务的 `volumes:`：把 `- water-erp-be-minio-data:/data` 换成三行——注释 `# 2026-12-16 迁到数据盘（生产 vdc）。旧数据卷保留作回退，确认无误后删除`、注释掉的旧行 `# - water-erp-be-minio-data:/data`、`- /data/water-erp/minio:/data`。
-- `api` 服务在 `extra_hosts:` 之前加：
-
-```yaml
-    volumes:
-      # 项目管理附件的本地主轨 + 「完成项目」归档目录（2026-12-16）：生产挂数据盘；不挂卷则每次重建容器即丢
-      - /data/water-erp/api-uploads:/app/apps/api/uploads
-```
-
-- 顶层 `volumes:` 里的 `water-erp-be-minio-data` 声明留着。
+把 Task 4 步骤 7 那一段原样跑一遍（在 `backend/` 下，`F` 指这份文件），结果与生产上一致：`minio` 的 `volumes:` 里旧的 `- water-erp-be-minio-data:/data` 换成两行说明、注释掉的旧行、`- /data/water-erp/minio:/data`；`api` 的 `volumes:` 列表（已经有了，在 `extra_hosts:` 之前）里 `./data/api-data` 那行下面多两行说明和 `- /data/water-erp/api-uploads:/app/apps/api/uploads`。不另起 `volumes:` 段——`api` 已经有，重复的键会让编排加载失败。顶层 `volumes:` 里的 `water-erp-be-minio-data` 声明留着。
 
 - [ ] **Step 2: 桌面拷贝同步**
 
-对 `~/桌面/生产服务器脚本/10.60.14.14/docker-compose.backend-run.yml` 执行 Task 4 步骤 7 的两条 `sed`（各一次）。
+对 `~/桌面/生产服务器脚本/10.60.14.14/docker-compose.backend-run.yml` 在它所在的目录下再跑一遍同一段（`F` 指这份文件）。
 
 - [ ] **Step 3: 验证两份编排**
 
@@ -586,7 +641,8 @@ CLAUDE.md 若被钩子或守卫改动，单独核对后再并入同一提交。
 - [ ] **Step 1: 稳定运行 7 天后删旧数据卷（用户执行）**
 
 ```bash
-docker ps -a --filter volume=water-erp-be-minio-data --format '{{.Names}}' | wc -l
+docker ps -a --filter volume=water-erp-be-minio-data --format '{{.Names}}' \
+  | wc -l
 docker volume rm water-erp-be-minio-data
 ```
 
@@ -595,7 +651,10 @@ Expected: 第一条是 0（没有容器再用它），第二条输出卷名。�
 - [ ] **Step 2: 下一次重启后核对（用户执行）**
 
 ```bash
-findmnt /data /data-bak; systemctl is-active docker; docker ps -q | wc -l; curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4001/api/health
+findmnt /data /data-bak
+systemctl is-active docker
+docker ps -q | wc -l
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4001/api/health
 ```
 
 Expected: 两行挂载；`active`；容器数 8；`200`。Docker 没起来的话先看 `systemctl status data.mount`。
@@ -625,5 +684,9 @@ Expected: 两行挂载；`active`；容器数 8；`200`。Docker 没起来的话
 - `docker` 在 **`/usr/local/bin`**，定时任务默认的 PATH 里没有它。不写在定时那一行里（那样只有手册守着它），改进脚本：PATH 里没有这个目录就补到最前；找不到 docker 时说「备份失败｜找不到 docker 命令」，不再说成「MinIO 镜像出错」。自测添了用例 17（定时任务的环境）、18（找不到 docker）：18 个用例 93 项，变异 38 条全部抓到。开发机照定时任务的环境对真的 MinIO 跑过两轮（按定时那一行的写法：日志一轮 6 行，第二轮增量 1 秒）。
 - 定时那一行改成输出追加进日志文件（原先不重定向）：开头两行和重定向之前的失败也落在同一个日志里，不依赖本机邮件。Task 5 步骤 4 加一条照定时任务环境的试跑。
 - Task 2 补四条只读检查（compose `ps`、docker 的位置、PATH、现有的 crontab），Task 5 步骤 1 的源文件路径改成分支上的（合回 main 之前主检出里没有这个文件）。
-- **Task 2 补查通过（12-16）**：`docker-compose -f docker-compose.backend-run.yml ps` 在 `/home/develop-back` 下列出 5 个容器（api、ai-worker、minio、postgres、redis），说明 Task 4 的 `up` 会作用在现有这套容器上；`type -a docker` 只有 `/usr/local/bin/docker` 一个；登录 shell 的 PATH 里有 `/usr/local/bin`；`no crontab for root`。**顺带发现复制会折行**：用户是从 100 列宽的窗口里复制命令的，一行在正好第 100 列处断成了两条命令（`ls -l /usr/local/bin/docker` 变成 `ls -l` 和裸的 `docker`，都无害）。手册里原本有 52 行命令超过 80 列（写 fstab 的那行 224 列），照原样复制会把 fstab 写坏。规则见开头 Global Constraints；Task 2、3 已按它改写，Task 4、5、7 在用户做到之前改。
+- **Task 2 补查通过（12-16）**：`docker-compose -f docker-compose.backend-run.yml ps` 在 `/home/develop-back` 下列出 5 个容器（api、ai-worker、minio、postgres、redis），说明 Task 4 的 `up` 会作用在现有这套容器上；`type -a docker` 只有 `/usr/local/bin/docker` 一个；登录 shell 的 PATH 里有 `/usr/local/bin`；`no crontab for root`。**顺带发现复制会折行**：用户是从 100 列宽的窗口里复制命令的，一行在正好第 100 列处断成了两条命令（`ls -l /usr/local/bin/docker` 变成 `ls -l` 和裸的 `docker`，都无害）。手册里原本有 52 行命令超过 80 列（写 fstab 的那行 224 列），照原样复制会把 fstab 写坏。规则见开头 Global Constraints；Task 2–5、7 都已按它改写（Task 4、5、7 在用户做到之前改完并逐段试过）。
+- **Task 3 步骤 4 用户执行通过（12-16）**：fstab 两行 UUID 挂载、「fstab 无错误」、`findmnt` 两行（`/data /dev/vdc1 xfs`、`/data-bak /dev/vdb1 xfs`）、`df` 7.0T 与 1000G 都是 xfs。新格式化的 xfs 显示「已用」约 0.7%（元数据预留），正常。
+- **Task 4、5、7 的命令按 80 列改完并逐段试过**（用户做到之前）：Task 4 步骤 2 先定下 `F`、`V`、`C`、`T`，步骤里用变量代替长路径；`mc` 命令改成多行文本经 `docker exec -i … sh` 送进去（开发机上对真的 MinIO 跑过，`mc ls`、`mc du` 都对）；步骤 5 的 `find` 在临时目录里用新旧两批文件核过（加法相等、剔除后只剩生产自写的）；步骤 7 的两条 `sed` 改成用变量拼；定时那一行与试跑共用变量 `CMD`（假 `crontab` 接住，写进去的那一行与试跑的命令是同一个字符串）；还原演练改成多行文本（开发机对小桶演练，零差异）。
+- **改写时又发现两处手册的毛病，一并改了**：①Task 4 步骤 7 原写法重跑会给接口容器再加一遍挂载——第一条 `sed` 改完就不再匹配，第二条的匹配行（`./data/api-data` 那行）却还在。现在整段会自己停：已经改过就停、备份没做成就不改、改完 docker-compose 加载不了就停（四种情形 × 两种上下文都试过）。②Task 4 步骤 3 的 Expected 原写「步骤 5 和步骤 8 要对」，文件数是在步骤 6 比对的，已改。
+- 改写时踩的一个坑（写这类「自己会停」的整段时通用）：`( set -e; … )` 放在 `a && b && . 整段` 这种上下文里，`set -e` 不生效——一条命令失败了整段照常往下走、最后还报成功。用户直接粘贴在提示符下是顶层上下文，不受影响；但要点是「失败必须停」的那几步，都另写了 `|| { echo …; exit 1; }`，不单靠 `set -e`。
 - Task 3 步骤 4 在用户执行之前改了三处（都是重读手册时发现的）：①补「先建挂载点目录」——原写法没有建目录，而 `/data`、`/data-bak` 在生产上还不存在，`mount` 会报 `mount point does not exist`（在一次性的命名空间里试出来的）；②挂载改成「已经挂上就不再挂」（对着同一个目录再 `mount` 一次会叠一层）；③整段包进带 `set -e` 的子 shell、UUID 在段内重新取——任何一条不对就停在那里，UUID 取不到、fstab 里已有这两块盘的挂载行都不去写 fstab，fstab 有错不去挂载；fstab 的备份与 Task 4 步骤 7 编排的备份都只在还没有的时候才建（重跑不覆盖改动前的那份）。步骤 1 补一行六个命令的位置检查。这一段抽出来用假命令试过八种情形。
