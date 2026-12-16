@@ -231,6 +231,8 @@ E2E suites (`apps/api/test/`): `auth`, `bid`, `supplier`, `upload` — each logs
 
 > **端到端用例与数据库连接（2026-12-10）**：`PrismaService` 带销毁钩子——`app.close()` 会断开应用自己的连接池；用例里**自己另建的** `PrismaClient`（探针、准备数据用的）要自己 `$disconnect()`。CI 的数据库上限 100 个连接，每个连接池的上限随核数走（默认物理核数×2+1）：远端 e2e 在末尾几个套件报 `too many clients already`，先查是不是哪份用例漏了连接，别去改那几个套件（2026-12-09 实录）。本机核数多、每份用例的池更大，余量比 CI 还紧——本机全量跑不出 CI 的结论；量一份用例漏不漏，让最小的探针文件排在同一个 jest 进程的最后数 `pg_stat_activity`。jest 的默认缓存目录是 `<临时目录>/jest_<用户号的 36 进制>`（本机 `/tmp/jest_rs`），全机共用——`--clearCache` 会把别的会话的缓存一起清掉，要清先给自己的工作区单独的 `--cacheDirectory`。
 
+> **单测别依赖 `apps/api/.env`（2026-12-16 推送后 CI 红）**：单测进程里只要有文件引用了 `@prisma/client`（经 `PrismaService` 间接引用也算），`apps/api/.env` 就被读进 `process.env`——本机全绿，CI 的 `.env` 只有数据库地址等五项，读环境变量的被测代码在 CI 上走到另一条分支（实录：`ca-eligibility.service.spec.ts` 两条走 `assertBindEligible` 的用例，本地靠 `.env` 里的 `CA_BINDING_ENABLED=true` 过了功能闸，CI 红在「CA 绑定功能未开放」）。**测读 `process.env` 的代码，用例里先把相关变量钉住**（文件顶上 `beforeAll` 删掉、`afterAll` 还原；要看某个取值下的行为就在用例里显式设），别靠本机 `.env` 恰好开着。要按 CI 的环境整套复跑：临时工作区里放 CI 同款 `.env`（`ci.yml`「Write CI .env」那五项）再跑 `pnpm verify`。
+
 ## Seed Data
 
 `pnpm db:seed` is **idempotent and destructive** — it `TRUNCATE ... RESTART IDENTITY CASCADE` on all business tables, then reloads from JSON snapshots at `apps/api/prisma/seed-data/*.json`. Edit the JSON snapshots to change seed data; `seed.ts` just orchestrates the load.
