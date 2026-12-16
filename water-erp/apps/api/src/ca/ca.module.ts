@@ -9,6 +9,8 @@ import { CaEvidenceService } from './ca-evidence.service';
 import { CaOperationService } from './ca-operation.service';
 import { CaAuthController } from './ca-auth.controller';
 import { CaBindingController } from './ca-binding.controller';
+import { CaUnbindController } from './ca-unbind.controller';
+import { CaUnbindService } from './ca-unbind.service';
 import { CaBidOperationController } from './ca-bid-operation.controller';
 import { EncryptedAssetController } from './encrypted-asset.controller';
 import { CaEligibilityService } from './ca-eligibility.service';
@@ -59,7 +61,7 @@ export function loadCaConfig(): CaEnvConfig {
 
 @Module({
   imports: [AuthModule, JwtModule.register({ secret: getJwtSecret(), signOptions: { expiresIn: '7d' } })],
-  controllers: [CaAuthController, CaBindingController, CaBidOperationController, EncryptedAssetController],
+  controllers: [CaAuthController, CaBindingController, CaUnbindController, CaBidOperationController, EncryptedAssetController],
   providers: [
     {
       provide: SccaGatewayClient,
@@ -97,6 +99,7 @@ export function loadCaConfig(): CaEnvConfig {
     CaEvidenceService,
     CaOperationService,
     CaEligibilityService,
+    CaUnbindService,
   ],
   exports: [CaVerificationService, CaChallengeService, CaEvidenceService, CaOperationService,
     CaEligibilityService, SccaGatewayClient],

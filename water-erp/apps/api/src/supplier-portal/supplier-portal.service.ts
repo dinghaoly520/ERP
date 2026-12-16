@@ -968,13 +968,27 @@ export class SupplierPortalService {
     if (existing && (existing.bindingStatus === 'ACTIVE' || existing.supplierId !== supplierId)) {
       throw new ConflictException({ error: '该证书序列号已被绑定', code: 'CERT_SN_EXISTS' });
     }
+    // 同号复用只认旧方式绑定行（2026-12-16）：CA 绑定行的序列号供应商自己读得到，照同号提交的话
+    // 下面会把已撤销的 CA 绑定行「原行复用、置回生效」——不验密码、不过在途门禁就复活了
+    if (existing && existing.credentialScheme !== 'legacy-raw-sm2') {
+      throw new ConflictException({ error: '该序列号属于 CA 证书绑定记录，不能用此方式绑定', code: 'CA_BINDING_ROW_PROTECTED' });
+    }
 
     const now = new Date();
     try {
       const cert = await this.prisma.$transaction(async (tx) => {
-        // 一证一 ACTIVE：旧 ACTIVE 证书先 REVOKED（同一供应商）
+        // 生效中有 CA 证书绑定时，旧方式不能再绑（2026-12-16）：下面「旧 ACTIVE → REVOKED」会把 CA 绑定
+        // 一并撤掉，绕开取消绑定的密码验证与在途门禁
+        const caActive = await tx.supplierCert.findFirst({
+          where: { supplierId, bindingStatus: 'ACTIVE', credentialScheme: 'scca-pkcs7' },
+          select: { id: true },
+        });
+        if (caActive) {
+          throw new ConflictException({ error: '当前账号已绑定 CA 证书，不能用此方式绑定', code: 'CA_BINDING_ACTIVE' });
+        }
+        // 一证一 ACTIVE：旧 ACTIVE 证书先 REVOKED（同一供应商）——只撤旧方式绑定行
         await tx.supplierCert.updateMany({
-          where: { supplierId, bindingStatus: 'ACTIVE' },
+          where: { supplierId, bindingStatus: 'ACTIVE', credentialScheme: 'legacy-raw-sm2' },
           data: { bindingStatus: 'REVOKED', revokedAt: now },
         });
         // certSn 列全局唯一：本供应商已撤销的同号证书复用原行置回 ACTIVE，否则新建
@@ -1097,6 +1111,11 @@ export class SupplierPortalService {
     if (!cert) throw new BadRequestException({ error: '证书不存在', code: 'NOT_FOUND' });
     if (cert.supplierId !== supplierId) {
       throw new ForbiddenException({ error: '无权操作此证书', code: 'FORBIDDEN' });
+    }
+    // 这个接口只留给旧方式绑定行（2026-12-16）。CA 证书绑定的取消要验登录密码、看在途业务，
+    // 走 POST …/profile/cert/:id/revoke——在这里放行等于绕开两道闸。绑定方式认不出的同样拒绝。
+    if (cert.credentialScheme !== 'legacy-raw-sm2') {
+      throw new BadRequestException({ error: 'CA 证书绑定须在「证书与U盾」页面取消绑定', code: 'CA_BINDING_USE_UNBIND' });
     }
     // 幂等：已 REVOKED 直接返回统计，不重复写 revokedAt
     const updated = cert.bindingStatus === 'REVOKED'
