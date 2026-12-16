@@ -404,24 +404,25 @@ export function ProjectStageTimeline({
                         </div>
                       </div>
 
-                      {/* 排布 v3（2026-12-16 用户裁定「优化卡片和按钮的排布」）：标题独占整行——窄卡下不再
-                          与按钮列同行挤折行（取代 2026-12-15 的换行折衷与 2026-09-26 的按钮纵列等宽），
-                          操作按钮改标题下方横排、放不下自动换行；状态填充句撤（与右上角进度徽标复述，
-                          且窄卡两行折行是卡片被拖长的主因），状态由徽标+状态行承载 */}
-                      <div className="mt-2.5 min-w-0">
-                        <div className={['pm-stage-card__title text-[13px] font-medium leading-5', entry.accentClassName].join(' ')}>
-                          {entry.title}
-                        </div>
-                        {entry.stageCode && (
-                          <div className="mt-0.5 font-mono text-[9px] tabular-nums text-[color:var(--muted-foreground)] opacity-80" title="阶段唯一编号">
-                            {entry.stageCode}
+                      {/* 排布 v4（2026-12-16 用户二次裁定「按钮放在右侧、上下排列」，撤 v3 横排）：
+                          标题列 flex-1 占余宽、放不下自然换行；按钮列恒在右侧纵列（恢复 2026-09-26
+                          纵列等宽、不再像 2026-12-15 那样窄卡换行落到标题下方——那是卡片被拖长的主因）。
+                          卡高由紧凑按钮（1.75rem）+ 撤状态填充句（与右上角进度徽标复述）兜住 */}
+                      <div className="mt-2.5 flex flex-1 items-start gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className={['pm-stage-card__title text-[13px] font-medium leading-5', entry.accentClassName].join(' ')}>
+                            {entry.title}
                           </div>
-                        )}
-                        <div className="mt-1.5 text-[10px] font-semibold tracking-[0.14em] text-[color:var(--muted-foreground)] opacity-70">
-                          {entry.statusLabel}
+                          {entry.stageCode && (
+                            <div className="mt-0.5 font-mono text-[9px] tabular-nums text-[color:var(--muted-foreground)] opacity-80" title="阶段唯一编号">
+                              {entry.stageCode}
+                            </div>
+                          )}
+                          <div className="mt-1.5 text-[10px] font-semibold tracking-[0.14em] text-[color:var(--muted-foreground)] opacity-70">
+                            {entry.statusLabel}
+                          </div>
                         </div>
-                      </div>
-                      <div className="mt-2 flex flex-wrap gap-1">
+                        <div className="flex shrink-0 flex-col items-stretch gap-1">
                           {/* 步骤操作按钮仅对"进行中"步骤开放（2026-09-09 拍板）——
                               仅选中/聚焦（activeStageKey）不再显示按钮；选中卡只切换右侧详情面板 */}
                           {actionLabel && onStageAction && !isDirectTender && entry.isInProgress && entry.stageKey !== 'PROCUREMENT_DEMAND' && entry.stageKey !== 'INITIATION' && (
@@ -481,6 +482,7 @@ export function ProjectStageTimeline({
                               查看开标确认
                             </span>
                           )}
+                        </div>
                       </div>
                     </button>
                   </div>
