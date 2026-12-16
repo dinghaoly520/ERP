@@ -668,27 +668,29 @@ export class BidDecryptService {
         code: 'NOT_UNKNOWN',
       });
     }
-    // 监督日志里的归因判定（开标大厅监督视图与开标文件包都原样带出）与发给供应商的通知、开评标管理端的裁决弹窗用同一套文件称谓
+    // 监督日志里的归因判定（开标大厅监督视图与开标文件包都原样带出）与发给供应商的通知、开评标管理端的裁决弹窗用同一套文件称谓；
+    // 归因写作中文名（与开评标管理端徽标同词），落库的 decryptError 与监督日志都不带枚举码
     const { bidLabel } = decryptFaultDocumentLabels(project.procurementMethod);
+    const ATTRIBUTION_LABEL = { BIDDER: '投标人责任', PLATFORM: '平台责任' } as const;
     const RESULT_TEXT = {
-      BIDDER: `归因判定：BIDDER——因投标人原因未完成解密，视为撤销${bidLabel}`,
-      PLATFORM: `归因判定：PLATFORM——因平台原因未完成解密，视为撤回${bidLabel}`,
+      BIDDER: `归因判定：投标人责任——因投标人原因未完成解密，视为撤销${bidLabel}`,
+      PLATFORM: `归因判定：平台责任——因平台原因未完成解密，视为撤回${bidLabel}`,
     } as const;
     await this.prisma.$transaction(async (tx) => {
       // 已 DANGER（双闸失败家/改判家）仅落归因；PENDING 家同时落终局态。
       // Task 15 顺带 Minor：改判（BIDDER→PLATFORM）时同步改写 decryptError，消除与归因字段矛盾的「投标人过错」残留文案
       const data: Prisma.BidSupplierUpdateInput = bidSupplier.decryptStatus === 'DANGER'
         ? (isRejudge
-            ? { dangerAttribution: attribution, decryptError: `归因改判（PLATFORM）：${reason}` }
+            ? { dangerAttribution: attribution, decryptError: `归因改判（平台责任）：${reason}` }
             : { dangerAttribution: attribution })
-        : { decryptStatus: 'DANGER', confirmStatus: 'EXCEPTION', decryptError: `归因裁决（${attribution}）：${reason}`, dangerAttribution: attribution };
+        : { decryptStatus: 'DANGER', confirmStatus: 'EXCEPTION', decryptError: `归因裁决（${ATTRIBUTION_LABEL[attribution]}）：${reason}`, dangerAttribution: attribution };
       await tx.bidSupplier.update({ where: { id: supplierId }, data });
       await tx.bidSupervisionLog.create({
         data: {
           projectId, time: new Date(), role: '开标主持人', target: supplierName,
           action: '解密失败归因裁决',
           result: isRejudge
-            ? `归因改判：BIDDER→PLATFORM——因平台原因未完成解密，视为撤回${bidLabel}（原因：${reason}）`
+            ? `归因改判：投标人责任→平台责任——因平台原因未完成解密，视为撤回${bidLabel}（原因：${reason}）`
             : `${RESULT_TEXT[attribution]}（原因：${reason}）`,
           riskFlag: '高风险',
         },

@@ -3336,6 +3336,7 @@ describe('BidService — revokeInvalidBid (废标复核撤销)', () => {
       bidEvaluationResult: { count: jest.fn().mockResolvedValue(0), deleteMany: jest.fn() },
       bidSignPacket: { findUnique: jest.fn().mockResolvedValue(null), delete: jest.fn() },
       bidSupervisionLog: { create: jest.fn().mockResolvedValue({}) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
       $queryRaw: jest.fn().mockResolvedValue([]),
       $transaction: jest.fn(async (cb: any) => cb(prisma)),
     };
@@ -3380,9 +3381,13 @@ describe('BidService — revokeInvalidBid (废标复核撤销)', () => {
       data: { bidValidity: 'valid' },
     }));
     expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ action: '复核撤销废标' }),
+      data: expect.objectContaining({ action: '复核撤销废标', target: '丙公司' }),
     }));
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    // 撤销留审计（法定留存表），对象是供应商名称
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ userId: 'admin1', action: 'BID_INVALID_BID_REVOKE', resourceType: '丙公司:sup1' }),
+    }));
   });
 
   it('reportConfirmed 后 → 不可撤销（LOCKED）', async () => {
@@ -3436,6 +3441,107 @@ describe('BidService — revokeInvalidBid (废标复核撤销)', () => {
       .rejects.toMatchObject({ response: { code: 'SIGN_PACKET_CLOSED' } });
     expect(prisma.bidEvaluationResult.deleteMany).not.toHaveBeenCalled();
     expect(prisma.bidSupervisionLog.create).not.toHaveBeenCalled();
+  });
+});
+
+/* ── 撤销手动废标（revokeManualInvalidBid）——2026-12-16 修：先置 revoked 再查剩余、补失效联动与审计 ── */
+
+describe('BidService — revokeManualInvalidBid (撤销手动废标)', () => {
+  let service: BidService;
+  let prisma: any;
+
+  beforeEach(async () => {
+    prisma = {
+      bidExpert: { findFirst: jest.fn().mockResolvedValue(null), updateMany: jest.fn() },
+      bidInvalidBid: { findFirst: jest.fn(), update: jest.fn().mockResolvedValue({}) },
+      bidSupplier: { findFirst: jest.fn().mockResolvedValue({ id: 'sup1', supplierName: '丁公司', projectId: 'p1', bidValidity: 'invalid' }), update: jest.fn() },
+      bidEvaluationResult: { count: jest.fn().mockResolvedValue(0), deleteMany: jest.fn() },
+      bidSignPacket: { findUnique: jest.fn().mockResolvedValue(null), delete: jest.fn() },
+      bidSupervisionLog: { create: jest.fn().mockResolvedValue({}) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      $transaction: jest.fn(async (cb: any) => cb(prisma)),
+    };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        { provide: ScoreStandardValidator, useValue: { assertPassFailMaxScore: jest.fn(), assertPointsSumWithinMax: jest.fn().mockResolvedValue(undefined), assertScoreStandardComplete: jest.fn().mockResolvedValue(undefined) } },
+        { provide: PriceFormulaService, useValue: { calculate: jest.fn().mockReturnValue(new Map()), getOverCeilingSuppliers: jest.fn().mockReturnValue([]) } },
+        BidService,
+        BidOpeningRecordService,
+        ADMIN_KEY_SVC, DUAL_ENVELOPE_SVC, SIGNATURE_SVC, GB_CODE_SVC, MODULE_REF_SVC,
+        BidScoreStandardService,
+        { provide: StorageService, useValue: { upload: jest.fn() } },
+        { provide: PrismaService, useValue: prisma },
+        { provide: NotificationService, useValue: { sendToRole: jest.fn(), sendToUser: jest.fn(), create: jest.fn() } },
+        { provide: BidGateway, useValue: { notifyBidValidity: jest.fn() } },
+      ],
+    }).compile();
+    service = module.get(BidService);
+    jest.spyOn(service as any, 'recomputeExpertsAfterValidityChange').mockResolvedValue(undefined);
+  });
+
+  it('只有手动标记：先置 revoked、再查无剩余 → 恢复有效 + 走失效联动 + 监督日志与审计', async () => {
+    // 两次 findFirst：① 找手动记录 ② 置 revoked 后查剩余
+    prisma.bidInvalidBid.findFirst
+      .mockResolvedValueOnce({ id: 'ib-m1', projectId: 'p1', supplierId: 'sup1', source: 'manual', status: 'invalid' })
+      .mockResolvedValueOnce(null);
+    await service.revokeManualInvalidBid('p1', 'sup1', 'admin1');
+    expect(prisma.bidInvalidBid.findFirst.mock.calls[0][0]).toEqual({ where: { projectId: 'p1', supplierId: 'sup1', source: 'manual', status: 'invalid' } });
+    expect(prisma.bidInvalidBid.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'ib-m1' },
+      data: { status: 'revoked', revokedAt: expect.any(Date), revokedBy: 'admin1' },
+    }));
+    expect(prisma.bidSupplier.update).toHaveBeenCalledWith(expect.objectContaining({ data: { bidValidity: 'valid' } }));
+    // 失效联动与复核撤销同口径：查了结果表（本例无结果，不删）
+    expect(prisma.bidEvaluationResult.count).toHaveBeenCalledWith({ where: { projectId: 'p1' } });
+    const logged = prisma.bidSupervisionLog.create.mock.calls.map((c: any[]) => c[0].data);
+    expect(logged).toEqual([expect.objectContaining({ action: '撤销手动废标', target: '丁公司', result: '恢复有效' })]);
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ userId: 'admin1', action: 'BID_MANUAL_INVALID_BID_REVOKE', resourceType: '丁公司:sup1', details: expect.objectContaining({ restored: true, manualRecordId: 'ib-m1' }) }),
+    }));
+  });
+
+  it('另有通过性废标记录：手动记录照样置 revoked，但不恢复有效、不触碰结果，日志写明仅撤销手动标记', async () => {
+    prisma.bidInvalidBid.findFirst
+      .mockResolvedValueOnce({ id: 'ib-m1', projectId: 'p1', supplierId: 'sup1', source: 'manual', status: 'invalid' })
+      .mockResolvedValueOnce({ id: 'ib-p1', source: 'passfail', status: 'invalid' });
+    await service.revokeManualInvalidBid('p1', 'sup1', 'admin1');
+    expect(prisma.bidInvalidBid.update).toHaveBeenCalledTimes(1);
+    expect(prisma.bidSupplier.update).not.toHaveBeenCalled();
+    expect(prisma.bidEvaluationResult.count).not.toHaveBeenCalled();
+    expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ action: '撤销手动废标', result: '仍有通过性废标记录，仅撤销手动标记' }),
+    }));
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ details: expect.objectContaining({ restored: false }) }),
+    }));
+  });
+
+  it('已有专家确认评标报告 → LOCKED，不动任何记录', async () => {
+    prisma.bidExpert.findFirst.mockResolvedValue({ id: 'exp1', reportConfirmed: true });
+    await expect(service.revokeManualInvalidBid('p1', 'sup1', 'admin1')).rejects.toMatchObject({ response: { code: 'LOCKED' } });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+/* ── 开标未就绪判定里的惰性归因：采购方式由已加载项目的调用方带进去（2026-12-16 修：通知按方式取词） ── */
+
+describe('BidService — getOpeningNotReady 把采购方式交给惰性归因', () => {
+  it('带方式时原样传给 attributePendingDualSuppliers；没带时不传（归因按招标口径）', async () => {
+    const service: any = Object.create(BidService.prototype);
+    const attr = jest.fn().mockResolvedValue(undefined);
+    const autoClose = jest.fn().mockResolvedValue(undefined);
+    service.attributePendingDualSuppliers = attr;
+    service.autoCloseExpiredConfirmations = autoClose;
+    service.prisma = {
+      bidSupplier: { findMany: jest.fn().mockResolvedValue([]) },
+      supplierBidSubmission: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+    };
+    await service.getOpeningNotReady('p1', '谈判采购');
+    expect(attr).toHaveBeenCalledWith('p1', '谈判采购');
+    await service.getOpeningNotReady('p1');
+    expect(attr).toHaveBeenLastCalledWith('p1', undefined);
   });
 });
 

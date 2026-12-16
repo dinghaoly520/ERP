@@ -1324,7 +1324,7 @@ export class BidService {
         downloadUrl: existing.handoverAssetId ? `/api/upload/files/${existing.handoverAssetId}` : null,
       };
     }
-    await this.assertOpeningDone(id);
+    await this.assertOpeningDone(id, project.procurementMethod);
 
     // 异议超时检查（告警 + 可选自动裁决；不阻塞移交）
     await this.checkDisputeTimeout(id);
@@ -1427,7 +1427,7 @@ export class BidService {
   /** 终局即固化（A）：全部供应商到终局态后自动生成开标文件包并移交 :3005。
    *  幂等、内部吞错仅告警——绝不阻塞触发它的业务路径；startEvaluation 另有兜底（B），
    *  3007 手动按钮保留为幂等补触。触发点：供应商确认唱标 / 供应商解密终局 / 主持端解密归因·裁决·接受 / 启动评标兜底。 */
-  async autoHandoverIfDone(projectId: string, trigger: string, knownProject?: { stage: string }): Promise<void> {
+  async autoHandoverIfDone(projectId: string, trigger: string, knownProject?: { stage: string; procurementMethod?: string | null }): Promise<void> {
     try {
       // knownProject：调用方已查得的项目行（如 startEvaluation 自身的前置读）——复用可少一次查询，
       // 也避免吞掉测试/上游精心排队的 findUnique mock 序列
@@ -1435,10 +1435,10 @@ export class BidService {
         this.prisma.bidOpeningSession.findUnique({ where: { projectId }, select: { status: true } }),
         knownProject
           ? Promise.resolve(knownProject)
-          : this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { stage: true } }),
+          : this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { stage: true, procurementMethod: true } }),
       ]);
       if (!session || session.status === '开标完成' || project?.stage !== 'OPENING') return;
-      if ((await this.getOpeningNotReady(projectId)).length > 0) return;
+      if ((await this.getOpeningNotReady(projectId, project?.procurementMethod)).length > 0) return;
       await this.completeOpening(projectId, undefined, { auto: true, trigger });
       this.logger.log(`开标文件包已自动固化移交（trigger=${trigger}）`);
     } catch (e: any) {
@@ -2298,8 +2298,9 @@ export class BidService {
     }
   }
 
-  private async getOpeningNotReady(id: string): Promise<string[]> {
-    await this.attributePendingDualSuppliers(id);
+  /** procurementMethod 由已加载项目的调用方带入（惰性归因的通知按方式取词）；拿不到就不传，归因按招标口径 */
+  private async getOpeningNotReady(id: string, procurementMethod?: string | null): Promise<string[]> {
+    await this.attributePendingDualSuppliers(id, procurementMethod);
     // #61回归A：唱标确认超时惰性闭环（先于闸判定）——三路触发全覆盖
     // （autoHandoverIfDone / assertOpeningDone→完成开标 / 启动评标兜底）；全静默场景由 Scheduler 扫描兜底
     await this.autoCloseExpiredConfirmations(id);
@@ -2343,8 +2344,8 @@ export class BidService {
     return new Map(rows.filter((r: any) => r.supplierId).map((r: any) => [r.supplierId as string, r.status as string]));
   }
 
-  private async assertOpeningDone(id: string): Promise<void> {
-    const notReady = await this.getOpeningNotReady(id);
+  private async assertOpeningDone(id: string, procurementMethod?: string | null): Promise<void> {
+    const notReady = await this.getOpeningNotReady(id, procurementMethod);
     if (notReady.length > 0) {
       throw new ConflictException({
         error: `开标尚未完成，以下供应商未到终局态（解密/确认/异议未结）：${notReady.join('、')}`,
@@ -2424,7 +2425,7 @@ export class BidService {
       await this.prisma.bidSupervisionLog.create({
         data: {
           projectId, time: new Date(), role: '系统', target: s.supplierName,
-          action: '解密失败归因', result: `归因判定：BIDDER——${reason}，视为撤销${bidLabel}，保证金依${tenderLabel}规定处理`, riskFlag: '高风险',
+          action: '解密失败归因', result: `归因判定：投标人责任——${reason}，视为撤销${bidLabel}，保证金依${tenderLabel}规定处理`, riskFlag: '高风险',
         },
       }).catch(() => {});
       this.gateway?.notifyDecryptStatus(projectId, s.id, s.supplierName, 'DANGER');
@@ -2583,7 +2584,7 @@ export class BidService {
     }
 
     // H4: 开标完成度守卫（抽共享方法，与 completeOpening 同口径）
-    await this.assertOpeningDone(id);
+    await this.assertOpeningDone(id, project.procurementMethod);
 
     // 异议超时检查（告警 + 可选自动裁决；不阻塞评标启动）
     await this.checkDisputeTimeout(id);
@@ -5766,6 +5767,16 @@ export class BidService {
         data: { projectId, time: new Date(), role: '采购管理员', target: supplier.supplierName,
           action: '手动废标', result: `原因: ${reason}`, riskFlag: '高风险' },
       });
+      // 与撤销路径成对留审计（AuditLog 法定留存）：操作人缺省时（系统链路）不记
+      if (actorId) {
+        await tx.auditLog.create({
+          data: {
+            userId: actorId, action: 'BID_MANUAL_INVALID_BID_MARK',
+            resourceType: `${supplier.supplierName}:${supplierId}`,
+            details: { projectId, supplierId, reason },
+          },
+        });
+      }
       // 与异议裁决废标同口径——已有官方评标结果时联动清除并
       // 失效未闭环签字包；闭环包 409 拦截（事务回滚，废标不生效）。旧实现仅置
       // bidValidity=invalid，已生成的官方结果/签字包仍把该供应商当有效候选人，
@@ -5804,18 +5815,36 @@ export class BidService {
       throw new BadRequestException({ error: '该供应商未被判废标', code: 'NOT_INVALID' });
     }
 
-    // 检查是否有其他通过性投票导致的废标（BidInvalidBid），如有则不能恢复
-    const stillInvalid = await this.prisma.bidInvalidBid.findFirst({
-      where: { projectId, supplierId, status: 'invalid' },
-    });
-
     await this.prisma.$transaction(async (tx) => {
+      // 先把本家的手动废标记录置 revoked，再查「是否还有别的有效废标记录」——
+      // 旧实现在事务外查、且会命中自己那条 manual 记录，于是永远判成「仍有废标」、从不恢复有效
+      const manualRec = await tx.bidInvalidBid.findFirst({
+        where: { projectId, supplierId, source: 'manual', status: 'invalid' },
+      });
+      if (manualRec) {
+        await tx.bidInvalidBid.update({
+          where: { id: manualRec.id },
+          data: { status: 'revoked', revokedAt: new Date(), revokedBy: actorId },
+        });
+      }
+      const stillInvalid = await tx.bidInvalidBid.findFirst({
+        where: { projectId, supplierId, status: 'invalid' },
+      });
       if (!stillInvalid) {
         await tx.bidSupplier.update({ where: { id: supplierId }, data: { bidValidity: 'valid' } });
+        // 与复核撤销废标同口径：已有官方评标结果时同步失效（闭环签字包 409 回滚，撤销不生效）
+        await this.invalidateEvaluationResultsAndPacket(tx, projectId, supplier.supplierName);
       }
       await tx.bidSupervisionLog.create({
         data: { projectId, time: new Date(), role: '管理员', target: supplier.supplierName,
           action: '撤销手动废标', result: stillInvalid ? '仍有通过性废标记录，仅撤销手动标记' : '恢复有效', riskFlag: '中' },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: actorId, action: 'BID_MANUAL_INVALID_BID_REVOKE',
+          resourceType: `${supplier.supplierName}:${supplierId}`,
+          details: { projectId, supplierId, restored: !stillInvalid, manualRecordId: manualRec?.id ?? null },
+        },
       });
     });
 
@@ -7181,16 +7210,23 @@ export class BidService {
       // 只解锁报告确认、不重建结果，此时库内是改分前的旧结果，清掉后照旧由专家重新确认再生成。
       await this.invalidateEvaluationResultsAndPacket(tx, projectId, supplierName);
 
-      // 监督日志：复核撤销废标（与撤销同事务：失效联动被闭环包 409 拦下时不留「已撤销」的记录）
+      // 监督日志：复核撤销废标（与撤销同事务：失效联动被闭环包 409 拦下时不留「已撤销」的记录）；对象写供应商名称
       await tx.bidSupervisionLog.create({
         data: {
           projectId,
           time: new Date(),
           role: '管理员',
-          target: supplierId,
+          target: supplierName,
           action: '复核撤销废标',
           result: '恢复有效',
           riskFlag: '中',
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: actorId, action: 'BID_INVALID_BID_REVOKE',
+          resourceType: `${supplierName}:${supplierId}`,
+          details: { projectId, supplierId, scoreItemId, invalidBidId: rec.id, source: rec.source },
         },
       });
     });

@@ -209,7 +209,7 @@ describe('BidDecryptService — 解密失败归因裁决（Task 15, §5.5）', (
       await service.adjudicateDecryptFault('p1', 'bs1', 'BIDDER', '主持人现场确认供应商弃标', 'op1');
       expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({
-          result: '归因判定：BIDDER——因投标人原因未完成解密，视为撤销响应文件（原因：主持人现场确认供应商弃标）',
+          result: '归因判定：投标人责任——因投标人原因未完成解密，视为撤销响应文件（原因：主持人现场确认供应商弃标）',
         }),
       }));
       expect(sendToUser).toHaveBeenCalledWith('user-s1', ['in_app'], expect.objectContaining({
@@ -284,14 +284,14 @@ describe('BidDecryptService — 解密失败归因裁决（Task 15, §5.5）', (
         data: {
           dangerAttribution: 'PLATFORM',
           // Task 15 顺带 Minor：改判时同步改写 decryptError，消除与归因字段矛盾的「投标人过错」残留文案
-          decryptError: '归因改判（PLATFORM）：平台密钥分发故障复查',
+          decryptError: '归因改判（平台责任）：平台密钥分发故障复查',
         },
       }));
       expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({
           action: '解密失败归因裁决',
           // 改判句的文件称谓同样经共享函数取词（夹具项目没有采购方式 → 回落「投标文件」）
-          result: '归因改判：BIDDER→PLATFORM——因平台原因未完成解密，视为撤回投标文件（原因：平台密钥分发故障复查）',
+          result: '归因改判：投标人责任→平台责任——因平台原因未完成解密，视为撤回投标文件（原因：平台密钥分发故障复查）',
         }),
       }));
       expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
