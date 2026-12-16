@@ -87,7 +87,7 @@ export class ObjectionService {
         : null;
       if (notice?.publicityEnd && new Date() > new Date(notice.publicityEnd)) {
         throw new BadRequestException({
-          error: `结果异议应在预成交公示期内提出（公示截止 ${new Date(notice.publicityEnd).toLocaleDateString('zh-CN')}，GB/T 43711 4.2.2.1）；如对结果仍有异议，请通过异议工单备注说明并联系采购人转投诉处理`,
+          error: `结果异议应在公示期内提出（公示期至 ${new Date(notice.publicityEnd).toLocaleDateString('zh-CN')}，GB/T 43711 4.2.2.1）；如对结果仍有异议，请通过异议工单备注说明并联系采购人转投诉处理`,
           code: 'OBJECTION_WINDOW_CLOSED',
         });
       }

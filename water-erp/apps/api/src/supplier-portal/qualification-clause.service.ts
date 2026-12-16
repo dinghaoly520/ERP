@@ -140,7 +140,7 @@ export function validateClauseAcks(
   clauseAcks: ClauseAckInput[] | undefined,
 ): ClauseAckSnapshot[] {
   if (!clauseAcks || clauseAcks.length === 0) {
-    throw new BadRequestException({ error: '请先逐条确认资格条件条款，再确认参与意向', code: 'CLAUSE_ACK_REQUIRED' });
+    throw new BadRequestException({ error: '请先逐条确认资格条件条款，再确认参与', code: 'CLAUSE_ACK_REQUIRED' });
   }
   const byId = new Map(clauseAcks.map((a) => [a.clauseId, a]));
   if (byId.size !== clauseAcks.length) {

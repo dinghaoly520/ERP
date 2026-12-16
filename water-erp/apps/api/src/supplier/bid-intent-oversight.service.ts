@@ -154,7 +154,7 @@ export class BidIntentOversightService {
       take: 3,
     });
     const projectList = incidents.map((i) => `${i.project.name}（${i.project.projectCode}）`).join('、');
-    const reason = `累计 ${activeCount} 次确认参与采购项目但未投递投标/响应文件（${projectList}），依据平台供应商履约规则自动列入黑名单`;
+    const reason = `累计 ${activeCount} 次确认参与采购项目但未投递（${projectList}），依据平台供应商履约规则自动列入黑名单`;
 
     // 与人工 blacklistSupplier（supplier.service.ts:3401）同一不变式：状态占用更新防并发 + 账号联动停用
     //（2026-10-15 平台裁定：黑名单必须立刻丧失登录能力）+ SUPPLIER_BLACKLISTED 通知（解黑后可见）
