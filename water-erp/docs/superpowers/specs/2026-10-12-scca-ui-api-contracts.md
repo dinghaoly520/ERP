@@ -275,7 +275,7 @@ HTTP 错误沿用 `{statusCode,code,error,timestamp,path}`，新增受控 `detai
 36. Base64采用严格字符/填充/解码后字节上限检查，不只使用Buffer.from宽松解码；不全局抬高10MB请求体来支持P7。
 37. 错误形状沿HttpExceptionFilter {statusCode,error,code,...}，扩展白名单details，包含operationId/retryAfterSeconds/affectedItems等明确结构。
 38. CERT_DEPENDENCIES_PENDING返回409与details.affectedItems[{projectId,submissionId?,action,reason}]；不得暴露他人主体业务。
-39. CA_VERIFY_UNAVAILABLE返回503，CA_CHALLENGE_EXPIRED/USED返回409，CA_CERT_MISMATCH返回400，CA_BINDING_CHANGED返回409，来源错误403，限流429。2026-12-16补：提交的双证与当前生效绑定完全相同（没有东西可换）时，绑定挑战即拒——CA_SAME_CERTIFICATE返回409，不让用户输PIN盾签后才失败；签名证书的占用登记已在本主体名下不算冲突（同一张签名证书再次绑定，如只换了加密证书），登记在别的主体名下才返回CA_CERT_ALREADY_CLAIMED。
+39. CA_VERIFY_UNAVAILABLE返回503，CA_CHALLENGE_EXPIRED/USED返回409，CA_CERT_MISMATCH返回400，CA_BINDING_CHANGED返回409，来源错误403，限流429。2026-12-16补：提交的双证与当前生效绑定完全相同（没有东西可换）时，绑定挑战即拒——CA_SAME_CERTIFICATE返回409，不让用户输PIN盾签后才失败；签名证书的占用登记已在本主体名下不算冲突（同一张签名证书再次绑定，如只换了加密证书），登记在别的主体名下才返回CA_CERT_ALREADY_CLAIMED。2026-12-16再补：身份核对（CA_IDENTITY_MISMATCH返回400）在绑定挑战那一步就做——签名证书主体里的机构识别号须等于账号统一社会信用代码，盾插错了选完证书就提示，不用输PIN盾签；提交绑定那一步照样核对。绑定挑战读不出签名证书（不是国密SM2证书、内容损坏）返回400 CA_ALG_UNSUPPORTED。这两道判断都排在验密码凭据之后（被拦下时凭据已作废）。
 40. 错误详情须经filter白名单，不能在service抛字段却被过滤器吞掉；前端依据code/details渲染。
 
 #### C. 浏览器、Redis和来源边界

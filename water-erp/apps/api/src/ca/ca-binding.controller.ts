@@ -1,7 +1,7 @@
 /* =================================================================
    ca-binding.controller — CA 双证绑定/能力投影/操作查询（阶段1 Task8）
    ================================================================= */
-import { Controller, Post, Get, Body, Param, Req, HttpCode, HttpStatus, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Controller, Post, Get, Body, Param, Req, HttpCode, HttpStatus, ConflictException, ForbiddenException, BadRequestException, Logger } from '@nestjs/common';
 import { Roles } from '../common/decorators/roles.decorator';
 import { AnyRole } from '../common/decorators/any-role.decorator';
 import { Throttle } from '@nestjs/throttler';
@@ -11,7 +11,7 @@ import { createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CaChallengeService } from './ca-challenge.service';
 import { CaVerificationService, normalizeToDer } from './ca-verification.service';
-import { verificationFailedMessage } from './verification-failure-copy';
+import { verificationFailedMessage, verificationFailureText } from './verification-failure-copy';
 import { CaEvidenceService } from './ca-evidence.service';
 import { CaOperationService } from './ca-operation.service';
 import { CaEligibilityService } from './ca-eligibility.service';
@@ -49,6 +49,8 @@ const PLATFORM_ENVELOPE_VERSIONS = ['dual-v3'];
 @ApiTags('CA 绑定')
 @Controller('ca')
 export class CaBindingController {
+  private readonly logger = new Logger(CaBindingController.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly challengeService: CaChallengeService,
@@ -119,6 +121,11 @@ export class CaBindingController {
     const signSha = createHash('sha256').update(signDer).digest('hex');
     const encSha = createHash('sha256').update(encDer).digest('hex');
 
+    // 身份核对（I10）——2026-12-16 从提交绑定那一步挪到这里：页面选完证书先来发挑战，盾插错了
+    // （插的是别的公司的盾）在这一步就说清，不用输完 PIN、签完名才被拒。提交绑定那一步照样核对
+    // （挑战发出以后换成别的证书也绑不上），两步共用同一份判定与说法。
+    assertSignCertBelongsToSupplier(this.readSignCertForChallenge(signDer), supplier);
+
     // 当前 CA 绑定——只认 CA 方式的行。旧方式留下的生效中行不算「当前 CA 绑定」：对它来说这是首次绑定，
     // 页面也按未绑定处理（2026-12-16 终审）
     const active = await this.prisma.supplierCert.findFirst({
@@ -178,17 +185,8 @@ export class CaBindingController {
       throw new BadRequestException({ error: '加密证书 KeyUsage 缺 KeyEncipherment', code: 'CA_ALG_UNSUPPORTED' });
     }
 
-    // I10 修复：身份核对 fail-closed——企业账号绑定证书必须携带 18 位识别号且与 creditCode 一致；
-    // DN 无识别号不再放行（个人证书/无号证书不得绑定企业供应商账号）
-    const dnIdNumber = extractDnIdNumber(signCert.subjectDn);
-    if (!dnIdNumber || (supplier.creditCode && dnIdNumber !== supplier.creditCode)) {
-      throw new BadRequestException({
-        error: dnIdNumber
-          ? `证书主体识别号（${dnIdNumber}）与账号统一社会信用代码（${supplier.creditCode}）不一致`
-          : '证书主体缺少机构识别号（SN/OU=NO.1），无法绑定企业账号',
-        code: 'CA_IDENTITY_MISMATCH',
-      });
-    }
+    // 身份核对（I10）：与选证书那一步同一份判定——那一步拦不住的直调请求（挑战发出后换了证书）在这里拒
+    assertSignCertBelongsToSupplier(signCert, supplier);
 
     // 消费挑战——purpose 用创建时的实际值（首绑 bind/换绑 replace 同族，硬编码会 MISMATCH）
     const actualPurpose = (await this.challengeService.getPurpose(dto.challengeId)) ?? 'bind';
@@ -413,9 +411,39 @@ export class CaBindingController {
     }
     return { status: op.status, result: op.result, evidenceId: null };
   }
+
+  /**
+   * 绑定挑战里读签名证书。平台只读得了国密 SM2 证书，读不出来的（公钥不是 SM2、内容损坏）在这里就按
+   * 「证书的类型平台不支持」拒绝：解析器抛的是普通 Error，原样上抛成了服务器错误，页面只能显示兜底的那句话。
+   * 解析器具体报了什么只进日志。
+   */
+  private readSignCertForChallenge(der: Buffer): { subjectDn: string } {
+    try {
+      return parseCertificate(der);
+    } catch (e) {
+      this.logger.warn(`签名证书解析失败：${(e as Error).message}`);
+      throw new BadRequestException({ error: verificationFailureText('CA_ALG_UNSUPPORTED'), code: 'CA_ALG_UNSUPPORTED' });
+    }
+  }
 }
 
 // ─── 内部工具 ───
+/**
+ * 签名证书必须是本企业的（I10，fail-closed）：主体里带 18 位机构识别号，且与账号的统一社会信用代码一致。
+ * 个人证书、别的企业的证书不得绑定企业账号。选证书（绑定挑战）与提交绑定两步共用这一份判定与说法。
+ */
+function assertSignCertBelongsToSupplier(signCert: { subjectDn: string }, supplier: { creditCode: string | null }): void {
+  const dnIdNumber = extractDnIdNumber(signCert.subjectDn);
+  if (!dnIdNumber || (supplier.creditCode && dnIdNumber !== supplier.creditCode)) {
+    throw new BadRequestException({
+      error: dnIdNumber
+        ? `证书主体识别号（${dnIdNumber}）与账号统一社会信用代码（${supplier.creditCode}）不一致`
+        : '证书主体缺少机构识别号（SN/OU=NO.1），无法绑定企业账号',
+      code: 'CA_IDENTITY_MISMATCH',
+    });
+  }
+}
+
 function extractDnIdNumber(subjectDn: string): string | null {
   // SN=500999202610091118 或 OU=NO.1:500999202610091118
   const snMatch = /SN=([0-9A-Z]{18})/i.exec(subjectDn);

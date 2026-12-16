@@ -6,24 +6,28 @@
  * 也被说成别的主体占用。绑定挑战又不比对当前绑定：同一组证书要走到输 PIN、盾签之后才失败。
  *
  * 证书用真证书走真解析：test/fixtures/scca 的两张（签名证带数字签名用途与机构识别号、加密证带密钥加密用途），
- * 另一张加密证用 test/fixtures/ca-chain 的叶子证书。库与挑战存储是按真库、真缓存的行为写的内存实现
+ * 另一张同企业的签名证与另一张加密证（ca-chain 的叶子证书——主体里没有机构识别号）。库与挑战存储是按真库、真缓存的行为写的内存实现
  * （占用登记按证书编号唯一、事务里读得到自己的写入且失败回滚、挑战与密码验证凭据都只能用一次）。
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { Logger } from '@nestjs/common';
 import { CaBindingController } from './ca-binding.controller';
 
 const fixture = (name: string) => readFileSync(join(__dirname, '..', '..', 'test', 'fixtures', 'scca', name), 'utf-8').trim();
 const SIGN_PEM = fixture('S2-sign-cert.b64');
 const ENC_PEM = fixture('S2-enc-cert.b64');
-/** 另一张真证书（ca-chain 里的叶子证书，用途含数字签名与密钥加密）——「换发了一张证书」时顶替签名证或加密证 */
+/** 另一张真证书（ca-chain 里的叶子证书，用途含数字签名与密钥加密，主体里没有机构识别号）——顶替加密证；当签名证用就是「没有识别号的证书」 */
 const OTHER_CERT_B64 = readFileSync(join(__dirname, '..', '..', 'test', 'fixtures', 'ca-chain', 'leaf.der')).toString('base64');
+/** 同一家企业的另一张签名证（主体识别号与上一张相同，密钥与序列号不同）——「换发了一张签名证」 */
+const SIGN2_PEM = fixture('S2-sign-cert-2.b64');
 
 // 手算的夹具常量，不借被测代码：
 // 指纹＝openssl x509 -in <文件> -outform DER | sha256sum；叶子证书＝sha256sum leaf.der
 const SIGN_SHA = '8dcdbaca9c0fcfe8c56a312cdc0dbbeb9e5a05d49f5340cabf3557c13e60426e';
 const ENC_SHA = 'b9e1048f9bf5be2df1bb54fd8f92eeddc77f0bfba7af64863bb47a3365a3e70a';
 const OTHER_CERT_SHA = '6f497468c37825ada844356e50c1beb8c78fa25cbb8d6663f136474e49dc10c3';
+const SIGN2_SHA = '3f43f52785d7f64431ffec7aec846a89a0ae9f6ed1bf4ad517c9617edd45925c';
 /** 两张证书的序列号（openssl x509 -noout -serial，转小写——留痕里记小写，与证书登记的写法一致） */
 const SIGN_SERIAL_HEX = '4eb04e332bcf5e7e16cedf998cbd88eda62015e2';
 const ENC_SERIAL_HEX = '32c7e5941645e082d6ee28cf013313834e0cffb3';
@@ -36,7 +40,7 @@ const REQ = { user: { sub: 'user-1', sid: 'sid-1' }, headers: { 'x-forwarded-for
 
 /** 证书编号写死，断言里可以直接写 */
 const CERT_ID = new Map([
-  [SIGN_SHA, 'cert-sign'], [ENC_SHA, 'cert-enc'], [OTHER_CERT_SHA, 'cert-other'],
+  [SIGN_SHA, 'cert-sign'], [ENC_SHA, 'cert-enc'], [OTHER_CERT_SHA, 'cert-other'], [SIGN2_SHA, 'cert-sign-2'],
 ]);
 /** 反查：证书编号 → 指纹 */
 const CERT_SHA = new Map(Array.from(CERT_ID, ([sha, id]) => [id, sha] as const));
@@ -72,7 +76,7 @@ const matches = (row: Row, where: Row) => Object.entries(where).every(([key, val
 });
 
 /** 内存库：只实现两个接口用到的读写。占用登记按证书编号唯一；事务里读得到自己的写入（与真库一致） */
-function makeDb(seed: { bindings?: Binding[]; claims?: Claim[] } = {}) {
+function makeDb(seed: { bindings?: Binding[]; claims?: Claim[]; creditCode?: string | null } = {}) {
   const bindings = (seed.bindings ?? []).map((b) => ({ ...b }));
   const claims = (seed.claims ?? []).map((c) => ({ ...c }));
   const audits: Row[] = [];
@@ -143,7 +147,10 @@ function makeDb(seed: { bindings?: Binding[]; claims?: Claim[] } = {}) {
   };
   const prisma = {
     supplier: {
-      findUnique: async () => ({ id: SUPPLIER_ID, creditCode: CREDIT_CODE, caCredentialRevision: 1 }),
+      // 没指定信用代码用夹具那张证书的；显式传 null ＝ 账号没有统一社会信用代码
+      findUnique: async () => ({
+        id: SUPPLIER_ID, creditCode: 'creditCode' in seed ? seed.creditCode : CREDIT_CODE, caCredentialRevision: 1,
+      }),
     },
     supplierCert: {
       // 绑定挑战带关联取两张证书的指纹；编号不在夹具里的（别的证书）没有指纹
@@ -274,12 +281,12 @@ describe('绑定挑战：提交的证书与当前绑定的关系', () => {
   });
 
   test('加密证没变、只换了签名证：照常发出换绑挑战', async () => {
-    // 会挂的改动：比对只看加密证——换了签名证的盾被当成「没变」拦下（发挑战这一步不解析证书，这里只比指纹）
+    // 会挂的改动：比对只看加密证——换了签名证的盾被当成「没变」拦下
     const db = makeDb({ bindings: [activeBinding('cert-sign', 'cert-enc')] });
     const store = makeChallengeStore();
 
     const res = (await makeController(db, store).createBindChallenge(
-      { credentialProofId: 'proof-1', ...certsOf(OTHER_CERT_B64, ENC_PEM) } as never,
+      { credentialProofId: 'proof-1', ...certsOf(SIGN2_PEM, ENC_PEM) } as never,
       REQ as never,
     )) as Row;
 
@@ -311,6 +318,97 @@ describe('绑定挑战：提交的证书与当前绑定的关系', () => {
     )) as Row;
 
     expect(res).toMatchObject({ challengeId: 'ca-ch-1', purpose: 'bind', expectedActiveBindingId: null });
+  });
+});
+
+describe('绑定挑战：选完证书就核对身份（盾插错了不用输 PIN）', () => {
+  /** 另一家公司的账号的统一社会信用代码 */
+  const ANOTHER_COMPANY = '91510100MA6CMYAY32';
+  const MISMATCH_TEXT = `证书主体识别号（${CREDIT_CODE}）与账号统一社会信用代码（${ANOTHER_COMPANY}）不一致`;
+  const NO_ID_TEXT = '证书主体缺少机构识别号（SN/OU=NO.1），无法绑定企业账号';
+  const challengeWith = (db: ReturnType<typeof makeDb>, store: ReturnType<typeof makeChallengeStore>, signCertPem: string) =>
+    makeController(db, store).createBindChallenge(
+      { credentialProofId: 'proof-1', ...certsOf(signCertPem, ENC_PEM) } as never, REQ as never,
+    );
+  /** 账号没绑定、已绑定两种情形——首次绑定和换证都在选证书这一步拦 */
+  const BINDING_STATE: Array<[string, Binding[]]> = [
+    ['没绑定（首次绑定）', []],
+    ['已绑定（换一张证书）', [activeBinding('cert-sign', 'cert-enc')]],
+  ];
+
+  test.each(BINDING_STATE)('签名证书是别家公司的，账号%s：不发挑战，说清是哪两个号对不上', async (_label, bindings) => {
+    // 会挂的改动：身份核对只在提交绑定那一步做——盾插错了要输完 PIN、签完名才被告知（2026-12-16 用户真盾实测）
+    const db = makeDb({ bindings, creditCode: ANOTHER_COMPANY });
+    const store = makeChallengeStore();
+
+    await expect(challengeWith(db, store, SIGN_PEM)).rejects.toMatchObject({
+      response: { code: 'CA_IDENTITY_MISMATCH', error: MISMATCH_TEXT },
+    });
+    expect([...store.challenges.keys()]).toEqual([]);
+  });
+
+  test('签名证书主体里没有机构识别号：不发挑战，说明缺什么', async () => {
+    // 会挂的改动：没有识别号的证书（个人证书）在选证书这一步放行——留给提交绑定那一步去拒
+    const db = makeDb();
+    const store = makeChallengeStore();
+
+    await expect(challengeWith(db, store, OTHER_CERT_B64)).rejects.toMatchObject({
+      response: { code: 'CA_IDENTITY_MISMATCH', error: NO_ID_TEXT },
+    });
+    expect([...store.challenges.keys()]).toEqual([]);
+  });
+
+  test('账号没有统一社会信用代码：有识别号的证书照常发挑战，没有识别号的照样拒', async () => {
+    // 会挂的改动：判定写成「账号没有信用代码就整个放行」——没有识别号的证书（个人证书）绑得上没有信用代码的账号
+    await expect(challengeWith(makeDb({ creditCode: null }), makeChallengeStore(), SIGN_PEM))
+      .resolves.toMatchObject({ challengeId: 'ca-ch-1' });
+    await expect(challengeWith(makeDb({ creditCode: null }), makeChallengeStore(), OTHER_CERT_B64))
+      .rejects.toMatchObject({ response: { code: 'CA_IDENTITY_MISMATCH', error: NO_ID_TEXT } });
+  });
+
+  test('同一家企业的另一张签名证：核对只拦对不上的，照常发挑战', async () => {
+    // 会挂的改动：核对写成「识别号等于上一张证书的」之类——换发的证书被当成别家公司的
+    const db = makeDb();
+    const store = makeChallengeStore();
+
+    const res = (await challengeWith(db, store, SIGN2_PEM)) as Row;
+
+    expect(res).toMatchObject({ challengeId: 'ca-ch-1', purpose: 'bind', expectedActiveBindingId: null });
+  });
+
+  test('签名证书平台读不出来（不是国密 SM2 证书，或内容损坏）：按证书类型不支持拒绝，说清找谁，不报服务器错误', async () => {
+    // 会挂的改动：选证书这一步读不出证书就让解析的报错原样往外抛——成了服务器错误，页面只能显示兜底的那句话
+    const db = makeDb();
+    const store = makeChallengeStore();
+    // 解析器具体报了什么只进日志——响应里不带内部说法
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    try {
+      await expect(challengeWith(db, store, Buffer.from('not-a-certificate-0123456789-0123456789').toString('base64')))
+        .rejects.toMatchObject({
+          response: { code: 'CA_ALG_UNSUPPORTED', error: '证书的类型平台不支持——请联系证书发放机构确认后更换证书' },
+        });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('签名证书解析失败'));
+    } finally {
+      warn.mockRestore();
+    }
+    expect([...store.challenges.keys()]).toEqual([]);
+  });
+
+  test('提交绑定那一步照样核对，与选证书那一步同一句话（挑战发了以后换成别家公司的证书也绑不上）', async () => {
+    // 会挂的改动：核对挪到选证书那一步以后，把提交绑定那一份删了
+    const db = makeDb({ creditCode: ANOTHER_COMPANY });
+    const store = makeChallengeStore();
+    const controller = makeController(db, store);
+    const submit = (signCertPem: string) => controller.bind(
+      { credentialScheme: 'scca-pkcs7', challengeId: 'ca-ch-1', signP7: '盾内签名', credentialProofId: 'proof-1',
+        ...certsOf(signCertPem, ENC_PEM), expectedActiveBindingId: null } as never,
+      REQ as never,
+    );
+
+    await expect(submit(SIGN_PEM)).rejects.toMatchObject({ response: { code: 'CA_IDENTITY_MISMATCH', error: MISMATCH_TEXT } });
+    await expect(submit(OTHER_CERT_B64)).rejects.toMatchObject({ response: { code: 'CA_IDENTITY_MISMATCH', error: NO_ID_TEXT } });
+    expect(db.bindings).toEqual([]);
   });
 });
 
