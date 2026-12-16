@@ -194,14 +194,14 @@ Expected: FAIL——注册/补正 49 字仍通过、转正 49 字不抛、咽喉
   if (profile.length > 1000) throw incomplete('企业简介不能超过 1000 字');
 ```
 
-④ `supplier.service.ts` createChangeRequest —— performances 块的闭括号后、`captureChangeOldValue` 之前插：
+④ 变更咽喉——**两份独立实现各插一行**（评审修正：门户路由走 `SupplierPortalService.createChangeRequest`（~:1283-1337），与 `SupplierService.createChangeRequest`（~:2988）互不共用；spec §4 落点4 要求两条路由同尺）。两处均在各自 performances 闸块后、`captureChangeOldValue` 之前插：
 
 ```ts
     // 企业简介（2026-12-14 全链同尺）：新值提交即卡 trim 后 ≥50/≤1000——变更不能把简介改短到下限以下或清空
     if (dto.fieldName === 'companyProfile') assertCompanyProfileAcceptable(dto.newValue);
 ```
 
-（import 区加 `import { assertCompanyProfileAcceptable } from './company-profile-rule.util';`，按文件既有 import 排序习惯放置。）
+（两个文件 import 区各加 `import { assertCompanyProfileAcceptable } from '../supplier/company-profile-rule.util';`〔门户侧路径按实际相对位置〕；读源码绊线对两份源码各断言一次。）
 
 - [ ] **Step 4: 既有夹具加长（同串替换，防既有用例被新尺打破）**
 
