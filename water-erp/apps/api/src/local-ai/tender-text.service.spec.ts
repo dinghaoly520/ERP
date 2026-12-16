@@ -178,7 +178,12 @@ describe('TenderTextService getTenderTextByPmiItem（PMI 主键入口，2026-12-
     expect(r).toEqual({ text: '现算正文', fileName: 'tender.docx', attachmentId: 'a1' });
     // 落盘路径只出自 resolveLocalAttachmentPath：uploads/<对象键>
     expect(readFileMock).toHaveBeenCalledWith(resolve(process.cwd(), 'uploads', 'project-management', 'tender.docx'));
-    expect(processFileMock).toHaveBeenCalledWith(expect.anything(), expect.any(Buffer), 'tender.docx');
+    // processFile 现签名五参（2026-12 远端流式改造后加了页数上限与日志标签）：前三项照旧钉死，后两项钉形状
+    expect(processFileMock).toHaveBeenCalledWith(
+      expect.anything(), expect.any(Buffer), 'tender.docx',
+      expect.any(Number),
+      expect.objectContaining({ docName: 'tender.docx', source: '评分标准编制' }),
+    );
     expect(prisma.attachment.update).toHaveBeenCalledWith({
       where: { id: 'a1' },
       data: { extractedText: '现算正文', extractedTextAt: expect.any(Date) },
