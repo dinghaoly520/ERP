@@ -317,7 +317,7 @@ export const COMPANY_PROFILE_MIN = 50
 
 ③ `profile/page.tsx`：
 - import（:55）加 `COMPANY_PROFILE_MIN`；
-- `crSubmit` 开头 `if (!crHasChanges)` 之后插：
+- `crSubmit` 的 `if (crMode === "basic") {` 分支内插（**评审修正：勿放在模式分叉之前**——`crFieldChanged` 跨页签存活，基本页签残留的短简介编辑会拦下银行/业绩提交；与 socialInsuranceHeadcount/creditCode 前置校验同处）：
 
 ```ts
     if (crFieldChanged.includes("companyProfile") && crForm.companyProfile.trim().length < COMPANY_PROFILE_MIN) {
