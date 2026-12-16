@@ -14,6 +14,8 @@ const read = (p: string) =>
   stripComments(readFileSync(new URL(p, import.meta.url), "utf8"));
 
 const preview = read("../components/tender-write/announcement-preview-document.tsx");
+/** 注释里的过期说明另读原文核（上面 read 已去注释） */
+const previewRaw = readFileSync(new URL("../components/tender-write/announcement-preview-document.tsx", import.meta.url), "utf8");
 const letterDialog = read("../components/tender-write/notification-letter-dialog.tsx");
 const ledgerDialog = read("../components/tender-write/ledger-preview-dialog.tsx");
 const filingDialog = read("../components/projects/direct-filing-dialog.tsx");
@@ -54,12 +56,18 @@ test("中标公告预览：标题中标公告、五六节去重、第七节公�
   );
 });
 
-test("中标公告预览按方式切换：招标「最高投标限价」，非招标「开启时间／开启地点／供应商名称／响应报价」", () => {
+test("中标公告预览按方式切换：招标「最高投标限价」，非招标「开启时间／开启地点／供应商名称／响应报价」，直接采购「商谈时间／商谈地点」", () => {
   assert.ok(winningPreview.includes('const limitLabel = isLegalTender ? "最高投标限价" : "最高限价";'), "限价按招标口径取词");
   assert.ok(winningPreview.includes("三、{limitLabel}："), "第三节「最高限价／最高投标限价」");
   assert.ok(!winningPreview.includes("采购限价"), "旧「采购限价」不得残留");
-  assert.ok(winningPreview.includes('isNonTender ? "开启时间" : "开标时间"'), "开标时间行按方式取词");
-  assert.ok(winningPreview.includes('isNonTender ? "开启地点" : "开标地点"'), "开标地点行按方式取词");
+  // 时间／地点行三分支（2026-12-16 直接采购与谈判采购区隔，基线第 8 节）：商谈 → 开启 → 开标
+  assert.ok(winningPreview.includes('const isSingleSource = tenderType === "SINGLE_SOURCE";'), "直接采购判定");
+  assert.ok(winningPreview.includes('const openTimeLabel = isSingleSource ? "商谈时间" : isNonTender ? "开启时间" : "开标时间";'), "时间行按方式取词");
+  assert.ok(winningPreview.includes('const openPlaceLabel = isSingleSource ? "商谈地点" : isNonTender ? "开启地点" : "开标地点";'), "地点行按方式取词");
+  assert.ok(winningPreview.includes("四、{openTimeLabel}："), "第四节经 openTimeLabel 出词");
+  assert.ok(winningPreview.includes("{openPlaceLabel}："), "地点行经 openPlaceLabel 出词");
+  assert.ok(!winningPreview.includes('{isNonTender ? "开启时间" : "开标时间"}'), "旧二分支持法不得残留");
+  // 第五节的表头与引导句：直接采购仍随非招标分支（「供应商名称」「响应报价（元）」），不另出词
   assert.ok(winningPreview.includes('isNonTender ? "响应报价（元）" : "投标报价（元）"'), "报价列表头按方式取词");
   assert.ok(!winningPreview.includes("投标人报价（元）"), "旧表头「投标人报价（元）」不得残留");
   assert.ok(winningPreview.includes('"已按法定招标程序完成开标、评标、定标"'), "招标：法定招标程序");
@@ -69,15 +77,19 @@ test("中标公告预览按方式切换：招标「最高投标限价」，非�
   assert.equal(previewEntry.split("tenderType={tenderType}").length - 1, 3, "流标/中标/采购公告三处预览均收到 tenderType");
 });
 
-test("流标公告预览：标题流标公告、第四节「项目终止（重新采购）原因」、第五节公示期，非招标开启时间地点", () => {
+test("流标公告预览：标题流标公告、第四节「项目终止（重新采购）原因」、第五节公示期，非招标开启、直接采购商谈", () => {
   assert.ok(failedPreview.includes("}流标公告"), "标题「流标公告」");
   assert.ok(!failedPreview.includes("流标公示"), "旧标题「流标公示」不得残留");
   assert.ok(failedPreview.includes("四、项目终止（重新采购）原因"), "第四节用法定表述");
   assert.ok(!failedPreview.includes("四、流标原因"), "旧「流标原因」节名不得残留");
   assert.ok(failedPreview.includes("五、公示期："), "第五节「公示期」");
   assert.ok(!failedPreview.includes("公示期限"), "旧「公示期限」不得残留");
-  assert.ok(failedPreview.includes('isNonTender ? "开启时间" : "开标时间"'), "时间行按方式取词");
-  assert.ok(failedPreview.includes('isNonTender ? "开启地点" : "开标地点"'), "地点行按方式取词");
+  assert.ok(failedPreview.includes('const isSingleSource = tenderType === "SINGLE_SOURCE";'), "直接采购判定");
+  assert.ok(failedPreview.includes('const openTimeLabel = isSingleSource ? "商谈时间" : isNonTender ? "开启时间" : "开标时间";'), "时间行按方式取词");
+  assert.ok(failedPreview.includes('const openPlaceLabel = isSingleSource ? "商谈地点" : isNonTender ? "开启地点" : "开标地点";'), "地点行按方式取词");
+  assert.ok(failedPreview.includes("三、{openTimeLabel}："), "第三节经 openTimeLabel 出词");
+  assert.ok(failedPreview.includes("{openPlaceLabel}："), "地点行经 openPlaceLabel 出词");
+  assert.ok(!failedPreview.includes('{isNonTender ? "开启时间" : "开标时间"}'), "旧二分支持法不得残留");
 });
 
 test("变更/补遗公告预览：标题保留栏目名，正文节名用「澄清或修改」与「公示期」", () => {
@@ -139,4 +151,14 @@ test("公告表单：栏目名「供应商资格条件及采购文件获取」�
   assert.ok(templates.includes("参与方式：访问https://ssyc.scsfjt.com"), "提示词骨架首行「参与方式」");
   assert.ok(dialog.includes("参与方式：访问https://ssyc.scsfjt.com"), "保底骨架首行「参与方式」");
   assert.ok(dialog.includes('<option value="price">投标报价（元）</option>'), "公示列选项与模板表头同口径");
+});
+
+test("公告预览的模板说明注释按现状写：不再提「采用竞争性谈判方式」「内部竞标（竞价）公告」", () => {
+  // 2026-11-12 那段注释写的是改词前的模板标题与引导句，2026-12-16 随十份公告模板改词重写
+  assert.ok(!previewRaw.includes("采用竞争性谈判方式"), "注释里的旧引导句不得残留");
+  assert.ok(!previewRaw.includes("内部竞标（竞价）公告"), "注释里的旧模板标题不得残留");
+  assert.ok(previewRaw.includes("文案对齐导出模板"), "说明注释仍在");
+  for (const word of ["谈判采购公告", "询比采购公告", "竞价采购公告", "现公告如下", "采用谈判采购方式"]) {
+    assert.ok(previewRaw.includes(word), `注释按现状点名「${word}」`);
+  }
 });

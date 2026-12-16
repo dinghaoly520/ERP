@@ -80,6 +80,51 @@ describe('流标/中标公告 — 开标地点占位符与公示期限区间', (
     expect(text).not.toContain('开标地点：');
   });
 
+  // 直接采购与谈判采购区隔（2026-12-16，术语基线第 8 节「商谈小组」「递交截止及商谈时间」）：
+  // 单模板共用的中标、流标公告对 SINGLE_SOURCE 出「商谈时间／商谈地点」，不出「开启」
+  it.each([
+    ['中标公告', WINNING_BID_ANNOUNCEMENT_TEMPLATE_FILE, buildWinningBidAnnouncementPlan],
+    ['流标公告', FAILED_BID_ANNOUNCEMENT_TEMPLATE_FILE, buildFailedBidAnnouncementPlan],
+  ] as const)('%s（直接采购）：输出商谈时间与商谈地点，不出「开启」', async (_label, file, build) => {
+    const xml = await loadTemplateXml(file);
+    const rendered = renderTemplateXml(xml, build(base, { tenderType: 'SINGLE_SOURCE' }));
+    const text = xmlText(rendered);
+    expect(text).toContain('商谈时间：2026年12月1日09:30');
+    expect(text).toContain('商谈地点：成都市高新区天府大道北段1号2楼');
+    expect(text).not.toContain('开启时间');
+    expect(text).not.toContain('开启地点');
+    expect(text).not.toContain('开标时间：');
+    expect(text).not.toContain('开标地点：');
+  });
+
+  it.each([
+    ['中标公告', WINNING_BID_ANNOUNCEMENT_TEMPLATE_FILE, buildWinningBidAnnouncementPlan],
+    ['流标公告', FAILED_BID_ANNOUNCEMENT_TEMPLATE_FILE, buildFailedBidAnnouncementPlan],
+  ] as const)('%s（直接采购）：时间地点未填 → 提示随「商谈时间／商谈地点」', async (_label, file, build) => {
+    const xml = await loadTemplateXml(file);
+    const rendered = renderTemplateXml(xml, build({ projectName: '钻机采购' } as any, { tenderType: 'SINGLE_SOURCE' }));
+    const text = xmlText(rendered);
+    expect(text).toContain('商谈时间：请填写商谈时间');
+    expect(text).toContain('商谈地点：请填写商谈地点');
+    expect(text).not.toContain('请填写开标时间');
+    expect(text).not.toContain('请填写开标地点');
+    expect(text).not.toContain('请填写开启时间');
+    expect(text).not.toContain('请填写开启地点');
+  });
+
+  it.each([
+    ['中标公告', WINNING_BID_ANNOUNCEMENT_TEMPLATE_FILE, buildWinningBidAnnouncementPlan],
+    ['流标公告', FAILED_BID_ANNOUNCEMENT_TEMPLATE_FILE, buildFailedBidAnnouncementPlan],
+  ] as const)('%s（非招标方式）：时间地点未填 → 提示随「开启时间／开启地点」', async (_label, file, build) => {
+    const xml = await loadTemplateXml(file);
+    const rendered = renderTemplateXml(xml, build({ projectName: '钻机采购' } as any, { tenderType: 'COMPETITIVE_NEGOTIATION' }));
+    const text = xmlText(rendered);
+    expect(text).toContain('开启时间：请填写开启时间');
+    expect(text).toContain('开启地点：请填写开启地点');
+    expect(text).not.toContain('请填写开标时间');
+    expect(text).not.toContain('请填写开标地点');
+  });
+
   it('流标公告模板口径：标题流标公告、正文四「项目终止（重新采购）原因」、五「公示期」', async () => {
     const xml = await loadTemplateXml(FAILED_BID_ANNOUNCEMENT_TEMPLATE_FILE);
     const rendered = renderTemplateXml(xml, buildFailedBidAnnouncementPlan({ projectName: '钻机采购' } as any));

@@ -262,9 +262,10 @@ function InvitedOrInternalBiddingAnnouncementPreview({
   const company = companyName?.trim() || OWNER_COMPANY_FALLBACK;
   const cd = useCompanyDefaults();
 
-  // 文案对齐导出模板（2026-11-12）：谈判落本组件时曾兜到「竞价」说法——模板实际为
-  // 「谈判采购公告」+「采用竞争性谈判方式」；竞价模板标题为「内部竞标（竞价）公告」另议不动
-  // 公开招标（2026-11-20 用户裁定）：法定口吻——招标公告/招标人/进行招标，现公告如下
+  // 文案对齐导出模板（2026-11-12 起；2026-12-16 随十份公告模板改词同步）：谈判、询比、竞价三份
+  // 采购公告模板的标题分别是「谈判采购公告」「询比采购公告」「竞价采购公告」，引导句一律
+  // 「现公告如下」，谈判写「采用谈判采购方式」（2026-12-14 文书裁定，见 文书落地-公告与通知书.md）；
+  // 公开招标（2026-11-20 用户裁定）：法定口吻——招标公告/招标人/进行招标
   const isPublic = tenderType === "PUBLIC_BIDDING";
   const isLegalTender = isPublic || tenderType === "INVITED_BIDDING";
   const docLabel =
@@ -605,6 +606,10 @@ function FailedBidAnnouncementPreview({
   const company = companyName?.trim() || OWNER_COMPANY_FALLBACK;
   const cd = useCompanyDefaults();
   const isNonTender = !!tenderType && tenderType !== "PUBLIC_BIDDING" && tenderType !== "INVITED_BIDDING";
+  // 直接采购与谈判采购区隔（2026-12-16，术语基线第 8 节）：出「商谈时间／商谈地点」，不出「开启」
+  const isSingleSource = tenderType === "SINGLE_SOURCE";
+  const openTimeLabel = isSingleSource ? "商谈时间" : isNonTender ? "开启时间" : "开标时间";
+  const openPlaceLabel = isSingleSource ? "商谈地点" : isNonTender ? "开启地点" : "开标地点";
 
   return (
     <div className="mx-auto max-w-[72ch] space-y-5">
@@ -630,10 +635,10 @@ function FailedBidAnnouncementPreview({
         {/* 三 */}
         <div>
           <p>
-            三、{isNonTender ? "开启时间" : "开标时间"}：{PV(formatDateToChinese(draft.bidOpeningTime), isNonTender ? "{{开启时间}}" : "{{开标时间}}", "bidOpeningTime")}
+            三、{openTimeLabel}：{PV(formatDateToChinese(draft.bidOpeningTime), openTimeLabel === "开标时间" ? "{{开标时间}}" : `{{${openTimeLabel}}}`, "bidOpeningTime")}
           </p>
           <p>
-            {"    "}{isNonTender ? "开启地点" : "开标地点"}：{PV(draft.openingLocation, isNonTender ? "{{开启地点}}" : "{{开标地点}}", "openingLocation")}
+            {"    "}{openPlaceLabel}：{PV(draft.openingLocation, openPlaceLabel === "开标地点" ? "{{开标地点}}" : `{{${openPlaceLabel}}}`, "openingLocation")}
           </p>
         </div>
 
@@ -693,6 +698,10 @@ function WinningBidAnnouncementPreview({
   const isNonTender = !!tenderType && !isLegalTender;
   const limitLabel = isLegalTender ? "最高投标限价" : "最高限价";
   const partyLabel = isNonTender ? "供应商" : "投标人";
+  // 直接采购（2026-12-16，术语基线第 8 节）：第四节出「商谈时间／商谈地点」；第五节表头与引导句仍随非招标分支
+  const isSingleSource = tenderType === "SINGLE_SOURCE";
+  const openTimeLabel = isSingleSource ? "商谈时间" : isNonTender ? "开启时间" : "开标时间";
+  const openPlaceLabel = isSingleSource ? "商谈地点" : isNonTender ? "开启地点" : "开标地点";
 
   // Build dynamic bidder rows from draft
   const rankLabels = ["第一名", "第二名", "第三名", "第四名", "第五名", "第六名", "第七名", "第八名", "第九名", "第十名"];
@@ -764,9 +773,9 @@ function WinningBidAnnouncementPreview({
         {/* 四 */}
         <div>
           <p>
-            四、{isNonTender ? "开启时间" : "开标时间"}：{PV(formatDateToChinese(draft.bidOpeningTime), isNonTender ? "{{开启时间}}" : "{{开标时间}}", "bidOpeningTime")}
+            四、{openTimeLabel}：{PV(formatDateToChinese(draft.bidOpeningTime), openTimeLabel === "开标时间" ? "{{开标时间}}" : `{{${openTimeLabel}}}`, "bidOpeningTime")}
           </p>
-          <p>{isNonTender ? "开启地点" : "开标地点"}：{PV(draft.openingLocation, isNonTender ? "{{开启地点}}" : "{{开标地点}}", "openingLocation")}</p>
+          <p>{openPlaceLabel}：{PV(draft.openingLocation, openPlaceLabel === "开标地点" ? "{{开标地点}}" : `{{${openPlaceLabel}}}`, "openingLocation")}</p>
         </div>
 
         {/* 五、评审排序 */}

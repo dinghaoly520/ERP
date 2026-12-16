@@ -1,5 +1,6 @@
 import {
   buildCompetitiveNegotiationReplacementPlan,
+  buildInquiryPurchaseReplacementPlan,
   buildInternalBiddingReplacementPlan,
   highlightUnresolvedPlaceholders,
   normalizeCompetitiveNegotiationTemplateXml,
@@ -7,6 +8,7 @@ import {
   renderTemplateXml,
 } from './tender-write.template';
 import type { InternalBiddingAnswers } from './tender-write.types';
+import { stripComments } from '../../test/helpers/strip-comments';
 import { buildStandardFileName, beijingMinuteStamp } from '@water-erp/shared';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -1104,5 +1106,100 @@ describe('封面项目编号（2026-11-12 用户裁定：项目名称下方裸�
     expect(buildCoverProjectCodeReplacements('  ')).toEqual([
       { targetText: '项目编号', replacementText: '', highlight: false },
     ]);
+  });
+});
+
+/** 采购文件时间／地点两行的未填提示按方式出词（2026-12-16，协调订正）：
+ *  谈判、询比、竞价模板的时间行已改「开启时间：{{开标时间}}」，直接采购改「商谈时间：」，
+ *  招标两份仍是「开标时间／开标地点」——占位符名一律不动，只有「请填写××」随节名。
+ *  注意：各计划开头的 applyTimeFallbacks 会把空时间兜底成具体日期（今天+8 工作日 14:00），
+ *  所以正常导出永远走不到「请填写开标/开启/商谈时间」——这段提示是防御分支（兜底值被下游
+ *  清掉、或直调计划时才出现）。因此 label 本身用读源码守，填值路径用真实模板渲染守。 */
+describe('采购文件时间／地点行未填提示按方式出词', () => {
+  const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
+  const TEMPLATE_SRC = path.resolve(__dirname, 'tender-write.template.ts'); // 与本 spec 同目录
+  const xmlText = (xml: string) => xml.replace(/<[^>]+>/g, '');
+  async function loadTemplateXml(file: string): Promise<string> {
+    const buf = fs.readFileSync(path.resolve(PROJECT_ROOT, file));
+    const zip = await JSZip.loadAsync(buf);
+    return zip.file('word/document.xml')!.async('string');
+  }
+  const hit = (plan: Array<{ targetText: string }>, target: string) =>
+    plan.find((r) => r.targetText === target) as { targetText: string; replacementText: string; highlight: boolean } | undefined;
+
+  it('读源码：四处 buildReplacement 的 label 随各自模板节名（开标时间→开启时间／商谈时间；开标地点→开启地点／商谈地点）', () => {
+    const src = stripComments(fs.readFileSync(TEMPLATE_SRC, 'utf8'));
+    const fn = (name: string) => {
+      const s = src.indexOf(`export function ${name}(`);
+      expect(s).toBeGreaterThanOrEqual(0);
+      // 止于下一个顶层声明（export function / function / const）
+      const rest = src.slice(s + 1);
+      const m = rest.search(/\n(?:export function |function |const )[A-Za-z_]/);
+      return m >= 0 ? src.slice(s, s + 1 + m) : src.slice(s);
+    };
+    // 谈判／询比：各自计划里写死「开启时间」「开启地点」
+    for (const name of ['buildCompetitiveNegotiationReplacementPlan', 'buildInquiryPurchaseReplacementPlan']) {
+      const body = fn(name);
+      expect(body).toContain("...buildReplacement('开启时间',");
+      expect(body).toContain("...buildReplacement('开启地点',");
+      expect(body).not.toContain("...buildReplacement('开标时间',");
+      expect(body).not.toContain("...buildReplacement('开标地点',");
+    }
+    // 直接采购：写死「商谈时间」「商谈地点」
+    const direct = fn('buildSingleSourceReplacementPlan');
+    expect(direct).toContain("'商谈时间',");
+    expect(direct).toContain("...buildReplacement('商谈地点',");
+    expect(direct).not.toContain("...buildReplacement('开标时间',");
+    expect(direct).not.toContain("...buildReplacement('开标地点',");
+    // 竞价／招标共用：经 opts.tenderType 取词，仅 INTERNAL_BIDDING 走「开启」
+    const shared = fn('buildInternalBiddingReplacementPlan');
+    expect(shared).toContain("const isOpening = opts.tenderType === 'INTERNAL_BIDDING';");
+    expect(shared).toContain("const openTimeLabel = isOpening ? '开启时间' : '开标时间';");
+    expect(shared).toContain("const openPlaceLabel = isOpening ? '开启地点' : '开标地点';");
+    expect(shared).toContain('...buildReplacement(openTimeLabel,');
+    expect(shared).toContain('...buildReplacement(openPlaceLabel,');
+    expect(shared).not.toContain("...buildReplacement('开标时间',");
+  });
+
+  it('直调计划：时间空值被兜底成具体日期（highlight 关），不再是「请填写」——兜底先于提示', () => {
+    const neg = buildCompetitiveNegotiationReplacementPlan({ projectName: 'x', responseDeadline: '', bidOpeningPlace: '' } as any);
+    expect(hit(neg, '开标时间')).toMatchObject({ highlight: false });
+    expect(hit(neg, '开标时间')!.replacementText).toMatch(/^\d{4}年\d{2}月\d{2}日\d{2}:\d{2}$/);
+    // 地点 allowEmpty：空串出空串
+    expect(hit(neg, '开标地点')).toMatchObject({ replacementText: '', highlight: false });
+  });
+
+  it('真实模板渲染：询比、竞价填值后落「开启时间：」，招标两份落「开标时间：」；地点行模板仍是「地　　点：」', async () => {
+    const filled = { projectName: 'x', responseSubmissionTime: '2026年12月20日9时30分', bidOpeningPlace: '1号开标室' } as any;
+    const inquiryXml = await loadTemplateXml(INQUIRY_PURCHASE_TEMPLATE_FILE);
+    const inquiryText = xmlText(renderTemplateXml(inquiryXml, buildInquiryPurchaseReplacementPlan(filled)));
+    expect(inquiryText).toContain('开启时间：2026年12月20日9时30分。');
+    expect(inquiryText).toContain('地        点：1号开标室。');
+    expect(inquiryText).not.toContain('开标时间：');
+
+    const internalXml = await loadTemplateXml(INTERNAL_BIDDING_TEMPLATE_FILE);
+    const internalText = xmlText(renderTemplateXml(internalXml, buildInternalBiddingReplacementPlan(filled, { tenderType: 'INTERNAL_BIDDING' })));
+    expect(internalText).toContain('开启时间：2026年12月20日9时30分。');
+    expect(internalText).not.toContain('开标时间：');
+
+    const invitedXml = await loadTemplateXml(INVITED_BIDDING_TEMPLATE_FILE);
+    const invitedText = xmlText(renderTemplateXml(invitedXml, buildInternalBiddingReplacementPlan(filled, { tenderType: 'INVITED_BIDDING' })));
+    expect(invitedText).toContain('开标时间：2026年12月20日9时30分。');
+    expect(invitedText).not.toContain('开启时间：');
+  });
+
+  it('真实模板渲染：直接采购填值后落「商谈时间：」「递交和商谈地点：」，前附表两格同词', async () => {
+    const directXml = await loadTemplateXml(SINGLE_SOURCE_TEMPLATE_FILE);
+    const directText = xmlText(
+      renderTemplateXml(
+        directXml,
+        buildSingleSourceReplacementPlan({ projectName: 'x', submissionAndNegotiationTime: '2026年12月20日9时30分', bidOpeningPlace: '3号商谈室' } as any),
+      ),
+    );
+    expect(directText).toContain('1．商谈时间：2026年12月20日9时30分。');
+    expect(directText).toContain('2．递交和商谈地点： 3号商谈室。');
+    expect(directText).toContain('商谈时间2026年12月20日9时30分');
+    expect(directText).not.toContain('开标时间');
+    expect(directText).not.toContain('递交截止及商谈时间');
   });
 });

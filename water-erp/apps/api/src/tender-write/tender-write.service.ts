@@ -428,6 +428,8 @@ export class TenderWriteService {
         [
           ...buildInternalBiddingReplacementPlan(
             dto.answers as InternalBiddingAnswers,
+            // 时间／地点行未填提示按方式出词（2026-12-16）：竞价「开启」，招标「开标」
+            { tenderType: dto.documentType },
           ),
           ...tenantPlan,
           ...coverCodePlan,

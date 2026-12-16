@@ -737,12 +737,13 @@ export function buildCompetitiveNegotiationReplacementPlan(
       isHierarchicalText: true,
     },
     {
-      // 2026-09-09 拍板：原「响应文件提交截止时间」统一改「开标时间」（docx 模板已同步改名）
+      // 模板时间行已改「开启时间：{{开标时间}}」（2026-12-16，与中标、流标公告同口径）——
+      // 占位符名不动，未填提示随节名出「请填写开启时间」
       targetText: '开标时间',
-      ...buildReplacement('开标时间', answers.responseDeadline),
+      ...buildReplacement('开启时间', answers.responseDeadline),
     },
-    // 开标地点/联系人地址（2026-10-09 占位符化）：留空即空（2026-10-10 用户裁定：未维护不编造）
-    { targetText: '开标地点', ...buildReplacement('开标地点', answers.bidOpeningPlace ?? '', true) },
+    // 开启地点/联系人地址（2026-10-09 占位符化）：留空即空（2026-10-10 用户裁定：未维护不编造）
+    { targetText: '开标地点', ...buildReplacement('开启地点', answers.bidOpeningPlace ?? '', true) },
     { targetText: '联系人地址', ...buildReplacement('联系人地址', answers.contactAddress ?? '', true) },
     {
       targetText: '联系人',
@@ -852,10 +853,11 @@ export function buildSingleSourceReplacementPlan(
       ...buildReplacement('采购文件售价', answers.documentPrice || '0'),
     },
     {
-      // 2026-09-09 拍板：原「递交和谈判时间」统一改「开标时间」（docx 模板已同步改名）
+      // 模板时间行已改「1．递交截止及商谈时间：{{开标时间}}」（2026-12-14 ZJ-12，基线第 8 节
+      // 直接采购与谈判采购区隔）——占位符名不动，未填提示出「请填写商谈时间」
       targetText: '开标时间',
       ...buildReplacement(
-        '开标时间',
+        '商谈时间',
         answers.submissionAndNegotiationTime,
       ),
     },
@@ -871,8 +873,8 @@ export function buildSingleSourceReplacementPlan(
       targetText: '联系电话',
       ...buildReplacement('联系电话', answers.contactPhone),
     },
-    // 开标地点/联系人地址（占位符化）：留空即空
-    { targetText: '开标地点', ...buildReplacement('开标地点', answers.bidOpeningPlace ?? '', true) },
+    // 商谈地点/联系人地址（占位符化）：留空即空（模板「递交和商谈地点」「商谈地点」）
+    { targetText: '开标地点', ...buildReplacement('商谈地点', answers.bidOpeningPlace ?? '', true) },
     { targetText: '联系人地址', ...buildReplacement('联系人地址', answers.contactAddress ?? '', true) },
     // 服务内容: 选择"不包含"时导出为空字符串并删除该行
     {
@@ -1099,11 +1101,12 @@ export function buildInquiryPurchaseReplacementPlan(
       ...buildReplacement('采购文件售价', answers.documentPrice || '0'),
     },
     {
-      // 开标时间（与竞价同口径：datetime 选择，存中文格式）
+      // 开启时间（与竞价同口径：datetime 选择，存中文格式；模板时间行已改「开启时间：」）——
+      // 占位符名不动，未填提示出「请填写开启时间」
       targetText: '开标时间',
-      ...buildReplacement('开标时间', answers.responseSubmissionTime),
+      ...buildReplacement('开启时间', answers.responseSubmissionTime),
     },
-    { targetText: '开标地点', ...buildReplacement('开标地点', answers.bidOpeningPlace ?? '', true) },
+    { targetText: '开标地点', ...buildReplacement('开启地点', answers.bidOpeningPlace ?? '', true) },
     { targetText: '联系人地址', ...buildReplacement('联系人地址', answers.contactAddress ?? '', true) },
     {
       targetText: '联系人',
@@ -1200,7 +1203,14 @@ export function buildInquiryPurchaseReplacementPlan(
 
 export function buildInternalBiddingReplacementPlan(
   answers: InternalBiddingAnswers,
+  // 竞价／邀请招标／公开招标共用本计划（2026-12-16）：时间／地点行的未填提示按方式出词——
+  // 竞价模板已改「开启时间／开启地点」，招标两份仍是「开标时间／开标地点」。缺省沿用招标口径
+  // （直调测试与存量调用不带方式，行为不变）
+  opts: { tenderType?: string } = {},
 ): TemplateReplacement[] {
+  const isOpening = opts.tenderType === 'INTERNAL_BIDDING';
+  const openTimeLabel = isOpening ? '开启时间' : '开标时间';
+  const openPlaceLabel = isOpening ? '开启地点' : '开标地点';
   answers = applyTimeFallbacks(answers);
   // 综合评分法评分行——2026-12-01 一体化：草稿/PMI 权威快照统一经 shared 归一后渲染
   // （旧四列懒迁移、v2 直用、畸形拒识跳过而非 500——与询比同口径）；竞价无快照即空、不注入
@@ -1413,12 +1423,12 @@ export function buildInternalBiddingReplacementPlan(
       ...buildReplacement('采购文件售价', answers.documentPrice || '0'),
     },
     {
-      // 2026-09-09 拍板：原「响应文件提交时间」统一改「开标时间」（docx 模板已同步改名）
+      // 占位符名不动（{{开标时间}}）；未填提示按方式出词——竞价「开启时间」、招标「开标时间」
       targetText: '开标时间',
-      ...buildReplacement('开标时间', answers.responseSubmissionTime),
+      ...buildReplacement(openTimeLabel, answers.responseSubmissionTime),
     },
-    // 开标地点/联系人地址（占位符化）：留空即空（竞价/邀请招标共用本计划）
-    { targetText: '开标地点', ...buildReplacement('开标地点', answers.bidOpeningPlace ?? '', true) },
+    // 地点/联系人地址（占位符化）：留空即空（竞价／邀请招标／公开招标共用本计划）
+    { targetText: '开标地点', ...buildReplacement(openPlaceLabel, answers.bidOpeningPlace ?? '', true) },
     { targetText: '联系人地址', ...buildReplacement('联系人地址', answers.contactAddress ?? '', true) },
     {
       targetText: '联系人',
@@ -2781,6 +2791,29 @@ function formatBidOpeningTime(
  *  值已带同款前缀（自动填充形态）幂等不重复；选「无」/空值走原删行与「请填写」路径不掺标签。
  *  编号按模板节序：默认 3、（谈判/询比/竞价/邀请——1 采购内容、2 最高限价在前），
  *  公开招标 4、（3 资格审查方式在前）。 */
+
+/** 公告里「开标时间／开标地点」两行的按方式取词（2026-12-16，术语基线第 8 节）：
+ *  招标两份仍是「开标时间／开标地点」；谈判、询比、竞价写「开启时间／开启地点」；
+ *  直接采购（SINGLE_SOURCE）与谈判采购区隔，写「商谈时间／商谈地点」。单模板共用的中标公告、
+ *  流标公告据此切固定前缀与未填提示；采购公告族（邀请/公开招标、询比、竞价、谈判）只用得到
+ *  前两档。返回 null ＝ 该方式不走这套切换（未带方式，或直接采购走了冻结的采购公告模板）。 */
+function resolveAnnouncementOpeningLabels(
+  tenderType?: string,
+): { isLegalTender: boolean; isNonTender: boolean; isSingleSource: boolean; openTime: string; openPlace: string } {
+  const isLegalTender = tenderType === 'PUBLIC_BIDDING' || tenderType === 'INVITED_BIDDING';
+  const isSingleSource = tenderType === 'SINGLE_SOURCE';
+  const isNonTender = !!tenderType && !isLegalTender;
+  if (isSingleSource) {
+    return { isLegalTender, isNonTender, isSingleSource, openTime: '商谈时间', openPlace: '商谈地点' };
+  }
+  return {
+    isLegalTender,
+    isNonTender,
+    isSingleSource,
+    openTime: isNonTender ? '开启时间' : '开标时间',
+    openPlace: isNonTender ? '开启地点' : '开标地点',
+  };
+}
 function withScheduleLabel(answers: AnnouncementDraft, labelNo: string): string | undefined {
   if (answers.scheduleRequirementsType === 'none') return '';
   const v = (answers.scheduleRequirements ?? '').trim();
@@ -2925,22 +2958,21 @@ export function buildFailedBidAnnouncementPlan(
   answers: AnnouncementDraft,
   opts: { tenderType?: string } = {},
 ): TemplateReplacement[] {
-  const isLegalTender =
-    opts.tenderType === 'PUBLIC_BIDDING' || opts.tenderType === 'INVITED_BIDDING';
-  const isNonTender = !!opts.tenderType && !isLegalTender;
+  const { isNonTender, openTime, openPlace } = resolveAnnouncementOpeningLabels(opts.tenderType);
   return [
     ...(isNonTender
       ? ([
-          { targetText: '三、开标时间：', replacementText: '三、开启时间：', highlight: false, matchLiteralSubstring: true },
-          { targetText: '开标地点：', replacementText: '开启地点：', highlight: false, matchLiteralSubstring: true },
+          // 固定前缀：谈判/询比/竞价「开启」、直接采购「商谈」（2026-12-16，基线第 8 节）
+          { targetText: '三、开标时间：', replacementText: `三、${openTime}：`, highlight: false, matchLiteralSubstring: true },
+          { targetText: '开标地点：', replacementText: `${openPlace}：`, highlight: false, matchLiteralSubstring: true },
         ] as TemplateReplacement[])
       : []),
     { targetText: '项目名称', ...buildReplacement('项目名称', answers.projectName) },
     { targetText: '项目简要说明', ...buildReplacement('项目简要说明', answers.projectBriefDescription), isHierarchicalText: true },
-    { targetText: '开标时间', ...buildReplacement(isNonTender ? '开启时间' : '开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
+    { targetText: '开标时间', ...buildReplacement(openTime, formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
     // 开标地点（2026-12-04 用户裁定）：模板固定串已占位符化（{{开标地点}}），取表单值——
-    // 与采购公告同口径；未填导出「请填写开标地点/开启地点」高亮
-    { targetText: '开标地点', ...buildReplacement(isNonTender ? '开启地点' : '开标地点', answers.openingLocation) },
+    // 与采购公告同口径；未填导出「请填写开标地点／开启地点／商谈地点」高亮
+    { targetText: '开标地点', ...buildReplacement(openPlace, answers.openingLocation) },
     { targetText: '流标原因', ...buildReplacement('项目终止（重新采购）原因', answers.resultInfo), isHierarchicalText: true },
     // 公示期（2026-11-06 用户裁定）：模板原硬编码「1日」已占位符化；正文取起止选择器
     // 所选区间（与公开端显示窗口同源），未填兜底法定 3 日
@@ -2953,9 +2985,9 @@ export function buildWinningBidAnnouncementPlan(
   answers: AnnouncementDraft,
   opts: { tenderType?: string } = {},
 ): TemplateReplacement[] {
-  const isLegalTender =
-    opts.tenderType === 'PUBLIC_BIDDING' || opts.tenderType === 'INVITED_BIDDING';
-  const isNonTender = !!opts.tenderType && !isLegalTender;
+  // 直接采购（SINGLE_SOURCE）：第四节前缀与未填提示出「商谈时间／商谈地点」（基线第 8 节）；
+  // 第五节表头「供应商名称」「响应报价（元）」与引导句仍随非招标分支，不另出词
+  const { isLegalTender, isNonTender, openTime, openPlace } = resolveAnnouncementOpeningLabels(opts.tenderType);
   const limitLabel = isLegalTender ? '最高投标限价' : '最高限价';
   const partyLabel = isNonTender ? '供应商' : '投标人';
 
@@ -2989,8 +3021,9 @@ export function buildWinningBidAnnouncementPlan(
         ] as TemplateReplacement[])
       : isNonTender
         ? ([
-            { targetText: '四、开标时间：', replacementText: '四、开启时间：', highlight: false, matchLiteralSubstring: true },
-            { targetText: '开标地点：', replacementText: '开启地点：', highlight: false, matchLiteralSubstring: true },
+            // 固定前缀按方式取词（2026-12-16）：谈判/询比/竞价「开启」、直接采购「商谈」
+            { targetText: '四、开标时间：', replacementText: `四、${openTime}：`, highlight: false, matchLiteralSubstring: true },
+            { targetText: '开标地点：', replacementText: `${openPlace}：`, highlight: false, matchLiteralSubstring: true },
             { targetText: '已按规定程序完成评标及定标', replacementText: '已按采购文件规定完成评审及定标', highlight: false, matchLiteralSubstring: true },
             { targetText: '投标人（供应商）名称', replacementText: '供应商名称', highlight: false, matchLiteralParagraph: true },
           ] as TemplateReplacement[])
@@ -3011,10 +3044,10 @@ export function buildWinningBidAnnouncementPlan(
           { targetText: '最高限价1', ...buildReplacement(`${limitLabel}（大写）`, stripTrailingZheng(answers.maxPriceChinese)) },
           { targetText: '最高限价2', ...buildReplacement(`${limitLabel}（小写）`, answers.maxPrice) },
         ]),
-    { targetText: '开标时间', ...buildReplacement(isNonTender ? '开启时间' : '开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
+    { targetText: '开标时间', ...buildReplacement(openTime, formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
     // 开标地点（2026-12-04 用户裁定）：模板固定串已占位符化（{{开标地点}}），取表单值——
-    // 与采购公告同口径；未填导出「请填写开标地点/开启地点」高亮
-    { targetText: '开标地点', ...buildReplacement(isNonTender ? '开启地点' : '开标地点', answers.openingLocation) },
+    // 与采购公告同口径；未填导出「请填写开标地点／开启地点／商谈地点」高亮
+    { targetText: '开标地点', ...buildReplacement(openPlace, answers.openingLocation) },
     // 第五点公示列表头（2026-12-08 用户裁定，三选一；2026-12-14 模板表头由「投标人报价（元）」改「投标报价（元）」，
     // 非招标默认切「响应报价（元）」）：折扣比例/综合评分模式下替换为所选列名。表头单元格文字被
     // <w:br/> 拆成两个 run，走 matchLiteralParagraph（按段落拼接文本定位整段重建）

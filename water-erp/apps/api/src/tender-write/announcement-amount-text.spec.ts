@@ -259,6 +259,43 @@ describe('公告金额文字模式 — 真实模板渲染', () => {
     expect(nonTenderText).not.toContain('投标报价（元）');
   });
 
+  // 直接采购（2026-12-16，术语基线第 8 节）：第四节与两行值出「商谈时间／商谈地点」、不出「开启」；
+  // 第五节表头维持「供应商名称」「响应报价（元）」与引导句（随非招标分支，不另出词）
+  it('中标公告（直接采购）：商谈时间／商谈地点，表头仍「供应商名称／响应报价（元）」', async () => {
+    const xml = await loadTemplateXml(WINNING_BID_ANNOUNCEMENT_TEMPLATE_FILE);
+    const text = xmlText(
+      renderTemplateXml(
+        xml,
+        buildWinningBidAnnouncementPlan(
+          {
+            projectName: '钻机采购',
+            maxPrice: '100000',
+            maxPriceChinese: '拾万元',
+            bidOpeningTime: '2026-12-01T09:30',
+            openingLocation: '3号商谈室',
+            bidder1Name: '丙公司',
+            bidder1Price: '96000',
+          } as any,
+          { tenderType: 'SINGLE_SOURCE' },
+        ),
+      ),
+    );
+    expect(text).toContain('四、商谈时间：');
+    expect(text).toContain('商谈时间：2026年12月1日09:30');
+    expect(text).toContain('商谈地点：3号商谈室');
+    expect(text).not.toContain('开启时间');
+    expect(text).not.toContain('开启地点');
+    expect(text).not.toContain('开标时间：');
+    expect(text).not.toContain('开标地点：');
+    expect(text).toContain('已按采购文件规定完成评审及定标');
+    expect(text).toContain('供应商名称');
+    expect(text).toContain('响应报价（元）');
+    expect(text).not.toContain('投标报价（元）');
+    expect(text).not.toContain('投标人名称');
+    expect(text).toContain('三、最高限价：');
+    expect(text).not.toContain('最高投标限价');
+  });
+
   it('数字模式回归：谈判公告渲染出完整大写句式', async () => {
     const xml = await loadTemplateXml(COMPETITIVE_NEGOTIATION_ANNOUNCEMENT_TEMPLATE_FILE);
     const rendered = renderTemplateXml(

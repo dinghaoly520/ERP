@@ -4128,5 +4128,66 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
       const text = '一、商谈安排\n商谈时间：2026 年 12 月 20 日 14:30\n商谈地点：成都市';
       expect(extract(service, text, '直接采购')).toBe('2026年12月20日14:30');
     });
+
+    // 2026-12-16 起非招标文书（公告与采购文件同）的时间行标签为「开启时间」，正则新旧都认
+    it('谈判采购正文含「开启时间：2026 年 12 月 20 日 9:30」时能解析出该时间', () => {
+      const { service } = makeService();
+      const text = '四、提交及开启响应文件\n开启时间：2026 年 12 月 20 日 9:30\n地        点：成都市';
+      expect(extract(service, text, '谈判采购')).toBe('2026年12月20日9:30');
+    });
+
+    it('竞价采购正文只有「开启时间」没有「开标时间」时也能解析', () => {
+      const { service } = makeService();
+      const text = '四、提交及开启响应文件\n开启时间：2026 年 12 月 20 日 9:30\n地        点：成都市';
+      expect(extract(service, text, '竞价采购')).toBe('2026年12月20日9:30');
+    });
+
+    it('「开启时间」排在旧标签之前：同一正文同时出现两行时取「开启时间」那行', () => {
+      const { service } = makeService();
+      const text = '开启时间：2026 年 12 月 20 日 9:30\n开标时间：2026 年 12 月 21 日 10:00';
+      expect(extract(service, text, '谈判采购')).toBe('2026年12月20日9:30');
+    });
+
+    it('直接采购正文含「开启时间：…」时同样能解析（单模板公告对直接采购也出此标签）', () => {
+      const { service } = makeService();
+      const text = '三、开启时间：2026 年 12 月 20 日 9:30\n商谈地点：成都市';
+      expect(extract(service, text, '直接采购')).toBe('2026年12月20日9:30');
+    });
+
+    it('旧标签不退化：招标正文「开标时间：…」照常解析', () => {
+      const { service } = makeService();
+      const text = '四、投标文件提交、开标\n开标时间：2026 年 12 月 20 日 9:30\n地        点：成都市';
+      expect(extract(service, text, '公开招标')).toBe('2026年12月20日9:30');
+    });
+  });
+
+  describe('公告字段 AI 提取提示词认新旧两个栏目名（术语基线第 8 节，2026-12-16）', () => {
+    it('registrationMethod：提示词以「供应商资格条件及采购文件获取」为正名，并保留「报名方式及条件」认存量文档', async () => {
+      const { service, aiService } = makeService();
+      (aiService as any).chat = jest.fn().mockResolvedValue('参与方式：访问平台供应商门户注册并获取采购文件；资格条件：具有独立法人资格。');
+
+      const out = await (service as any).aiExtractAnnouncementField('任意采购文件正文', 'registrationMethod');
+
+      expect(out).toContain('参与方式');
+      const [systemPrompt] = (aiService as any).chat.mock.calls[0];
+      expect(systemPrompt).toContain('供应商资格条件及采购文件获取');
+      // 旧栏目名保留——改词前发布的存量公告与采购文件仍按旧名提得出
+      expect(systemPrompt).toContain('报名方式及条件');
+      expect(systemPrompt).not.toContain('提取"报名方式及报名条件"（或供应商/投标人报名');
+      // 平台没有「报名」这个动作：新正名下不再让人去「报名」，改述为「获取采购文件、参与采购的方式」
+      expect(systemPrompt).toContain('获取采购文件、参与采购的方式');
+      expect(systemPrompt).toContain('输出"无"');
+    });
+
+    it('scheduleRequirements：提示词不受本次改词影响', async () => {
+      const { service, aiService } = makeService();
+      (aiService as any).chat = jest.fn().mockResolvedValue('自合同签订之日起60日内完成供货。');
+
+      await (service as any).aiExtractAnnouncementField('任意采购文件正文', 'scheduleRequirements');
+
+      const [systemPrompt] = (aiService as any).chat.mock.calls[0];
+      expect(systemPrompt).toContain('工期/供货期限/服务期限/交货期要求');
+      expect(systemPrompt).not.toContain('报名');
+    });
   });
 });

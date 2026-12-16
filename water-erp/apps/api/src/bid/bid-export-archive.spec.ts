@@ -97,3 +97,38 @@ describe('exportArchivePackage — P2-2 评标期匿名化（防导出旁路）'
     expect(pkg.sections.expertScores[0].expertName).toBe('张评审');
   });
 });
+
+/* 投递状态出字（术语基线 3.5，2026-12-16）：CSV「投标人名单」段表头改「投递状态」，库里原值
+   「待提交／已提交／已撤回」经共享包 BID_SUBMIT_STATUS_LABEL 出「未投递／已投递／已撤回」；
+   没登记的值回落原值。只改显示——判断口径（已投递家数、解密资格）仍比原值，不在本用例。 */
+describe('exportArchivePackage — CSV 投递状态经共享包出字', () => {
+  const mkProjectWithSuppliers = (suppliers: Array<Record<string, string>>) => ({
+    id: 'p1', projectCode: 'GK-1', name: 'P', stage: 'ARCHIVED', procurementMethod: '公开招标', budget: 1,
+    scope: null, qualification: null, contact: null,
+    suppliers,
+    openingSession: null, openingRecords: [],
+    experts: [], scoreItems: [], clarifications: [], supervisionLogs: [], archiveItems: [], evaluationResults: [],
+  });
+
+  it('表头「投递状态」；三家原值分别出「未投递／已投递／已撤回」，未登记的值回落原值', async () => {
+    const prisma = makePrismaMock();
+    const svc = await buildService(prisma);
+    prisma.bidProject.findUnique.mockResolvedValue(mkProjectWithSuppliers([
+      { supplierName: '甲', downloadStatus: 'x', submitStatus: '待提交', encryptStatus: 'x', decryptStatus: 'PENDING', confirmStatus: 'PENDING' },
+      { supplierName: '乙', downloadStatus: 'x', submitStatus: '已提交', encryptStatus: 'x', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED' },
+      { supplierName: '丙', downloadStatus: 'x', submitStatus: '已撤回', encryptStatus: 'x', decryptStatus: 'PENDING', confirmStatus: 'PENDING' },
+      { supplierName: '丁', downloadStatus: 'x', submitStatus: '历史值', encryptStatus: 'x', decryptStatus: 'PENDING', confirmStatus: 'PENDING' },
+    ]));
+    const csv = await svc.exportArchivePackage('p1', 'csv', 'full') as string;
+
+    const roster = csv.slice(csv.indexOf('=== 投标人名单 ==='), csv.indexOf('=== 开标记录表 ==='));
+    expect(roster).toContain('"供应商名称","下载状态","投递状态","加密状态","解密状态","确认状态"');
+    expect(roster).not.toContain('提交状态');
+    expect(roster).toContain('"甲","x","未投递"');
+    expect(roster).toContain('"乙","x","已投递"');
+    expect(roster).toContain('"丙","x","已撤回"');
+    expect(roster).toContain('"丁","x","历史值"');
+    expect(roster).not.toContain('"已提交"');
+    expect(roster).not.toContain('"待提交"');
+  });
+});

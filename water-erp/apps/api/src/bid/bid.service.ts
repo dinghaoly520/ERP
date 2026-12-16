@@ -1,7 +1,7 @@
 import { Injectable, BadRequestException, ConflictException, ForbiddenException, InternalServerErrorException, NotFoundException, Optional, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import * as crypto from 'crypto';
-import { GB_ARCHIVE_CATEGORIES, BID_CONFIRM_TIMEOUT_AFTER_WINDOW_MS, parseAmountToYuan, renderNotificationPayload, tenderDocumentLabel } from '@water-erp/shared';
+import { GB_ARCHIVE_CATEGORIES, BID_CONFIRM_TIMEOUT_AFTER_WINDOW_MS, BID_SUBMIT_STATUS_LABEL, parseAmountToYuan, renderNotificationPayload, tenderDocumentLabel } from '@water-erp/shared';
 import { resolveOpeningAmountUnitMap, formatAmountWithUnit, DUAL_V2_AMOUNT_UNIT } from './opening-amount-unit.util';
 import { isNoneEvaluation } from './none-evaluation.util';
 import { buildArchiveTemplate } from './archive-template';
@@ -6170,8 +6170,10 @@ export class BidService {
       lines.push([project.projectCode, project.name, project.procurementMethod, project.budget, project.scope, project.qualification, project.contact, project.stage].map(esc).join(','));
       lines.push('');
       lines.push('=== 投标人名单 ===');
-      lines.push(['供应商名称', '下载状态', '提交状态', '加密状态', '解密状态', '确认状态'].map(esc).join(','));
-      project.suppliers.forEach(s => lines.push([s.supplierName, s.downloadStatus, s.submitStatus, s.encryptStatus, s.decryptStatus, s.confirmStatus].map(esc).join(',')));
+      // 投递状态经共享包 BID_SUBMIT_STATUS_LABEL 出字（术语基线 3.5：库里原值「待提交／已提交／已撤回」
+      // 只用于显示，判断仍比原值）；没登记的值回落原值
+      lines.push(['供应商名称', '下载状态', '投递状态', '加密状态', '解密状态', '确认状态'].map(esc).join(','));
+      project.suppliers.forEach(s => lines.push([s.supplierName, s.downloadStatus, BID_SUBMIT_STATUS_LABEL[s.submitStatus] ?? s.submitStatus, s.encryptStatus, s.decryptStatus, s.confirmStatus].map(esc).join(',')));
       lines.push('');
       lines.push('=== 开标记录表 ===');
       // 唱标金额单位：dual-v2 万元值——CSV 证据金额自含单位（双分支同口径）
