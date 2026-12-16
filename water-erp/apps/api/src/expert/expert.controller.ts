@@ -13,10 +13,12 @@ import {
   UploadedFile,
   BadRequestException,
   ConflictException,
+  Logger,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { renderErrorPage, wantsHtmlPage } from '@water-erp/config';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ExpertService } from './expert.service';
@@ -51,6 +53,8 @@ import { rsvpTtlLabel } from './expert-extraction-ai.service';
 @Controller('expert')
 @Roles('bid_expert')
 export class ExpertController {
+  private readonly logger = new Logger(ExpertController.name);
+
   constructor(
     private expertService: ExpertService,
     private expertAdminService: ExpertAdminService,
@@ -182,15 +186,9 @@ export class ExpertController {
     if (!t) throw new BadRequestException({ error: '缺少邀请凭证', code: 'MISSING_TOKEN' });
     const be = await this.prisma.bidExpert.findUnique({
       where: { rsvpToken: t },
-      include: { project: { select: { name: true, projectCode: true, procurementMethod: true, openTime: true, projectManagementItemId: true, scope: true, qualification: true, riskNote: true, stage: true, companyId: true, company: { select: { name: true } } } } },
+      include: { project: { select: { procurementMethod: true, openTime: true, stage: true, companyId: true, company: { select: { name: true } } } } },
     });
     if (!be) throw new BadRequestException({ error: '邀请链接无效', code: 'RSVP_NOT_FOUND' });
-    // 用项目管理编号覆盖 BidProject 的自动生成编号
-    let projectCode = be.project.projectCode;
-    if (be.project.projectManagementItemId) {
-      const pm = await this.prisma.projectManagementItem.findUnique({ where: { id: be.project.projectManagementItemId }, select: { projectCode: true } });
-      if (pm?.projectCode) projectCode = pm.projectCode;
-    }
     const expired = be.rsvpExpiresAt ? new Date(be.rsvpExpiresAt).getTime() < Date.now() : false;
     // 超时且未回复 → 自动弃权；正选席位空缺时自动递补候补（与 respond 路径同款正选守卫；失败静默不影响 verify 返回）
     if (expired && be.invitationStatus === 'pending') {
@@ -217,20 +215,34 @@ export class ExpertController {
       be.invitationStatus = 'declined';
       // F6（2026-12-03 用户裁定）：超时弃权不再自动递补——空缺留给补选/手动替换
     }
+    // I7-1 后半（2026-12-11 评审补齐，报告建议原句「过期只回状态」）：链接已过期时不再吐
+    // 专家姓名与项目四项——过期链接的持有人无需（也不应）再看到评标专家与项目的对应关系；
+    // 只回状态位、过期时刻、回执号与作答方口径（过期提示页与已答快照够用）。
+    if (expired) {
+      return {
+        status: be.invitationStatus,
+        expired,
+        expiresAt: be.rsvpExpiresAt,
+        rsvpNo: be.id.slice(-8).toUpperCase(),
+        respondedAt: be.rsvpRespondedAt,
+        invitationActorType: (be.invitationActorType as string | null) ?? (be.rsvpRespondedAt ? 'EXPERT' : null),
+        expertRespondedAt: be.expertRespondedAt ?? null,
+        expertStatus: be.expertStatus ?? null,
+      };
+    }
     return {
       expertName: be.expertName,
-      major: be.major,
       expertRole: be.expertRole,
-      projectName: be.project.name,
-      projectCode,
       procurementMethod: be.project.procurementMethod,
       openTime: be.project.openTime,
       status: be.invitationStatus,
       expired,
       expiresAt: be.rsvpExpiresAt,
-      isLead: be.isLead,
       // 2026-10-27 用户裁定：回执页信息卡四项=所属公司/开标时间/开标地点/采购方式
-      // （删项目名称/编号/专家角色/专业/概况）；开标地点=该公司信息管理维护的开标地点（默认条目优先）
+      // （删项目名称/编号/专家角色/专业/概况）；开标地点=该公司信息管理维护的开标地点（默认条目优先）。
+      // I7-1（2026-12-11 用户裁定「按建议执行」）：四项裁定当时只改了页面，接口照吐——
+      // 现按回执页消费面收窄，删 projectName/projectCode/major/isLead/projectScope
+      // （连带不再查 PMI 编号、不再拼采购范围摘要）。
       companyName: be.project.company?.name ?? null,
       openLocation: be.project.companyId
         ? ((await this.prisma.companyPlace.findFirst({
@@ -239,12 +251,6 @@ export class ExpertController {
             select: { address: true },
           }))?.address ?? null)
         : null,
-      projectScope: (() => {
-        const raw = [be.project.scope, be.project.qualification, be.project.riskNote].filter(Boolean).join('；');
-        // 剔除"见附件"等引用语句
-        const cleaned = raw.replace(/[（(]?详见?附件[^。）\n]*[）)]?|[。；]?\s*详细技术规格[^。]*。/g, '').replace(/，。|。。|；；/g, '；').replace(/^\s*[；，、]+\s*|[；，、]+\s*$/g, '').trim();
-        return cleaned.slice(0, 500) || null;
-      })(),
       rsvpNo: be.id.slice(-8).toUpperCase(),
       respondedAt: be.rsvpRespondedAt,
       // 作答方口径（深检补齐 2026-10-21）：与供应商回执对齐——代回应/代变更的行不展示
@@ -457,12 +463,58 @@ export class ExpertController {
       res.status(304).end();
       return;
     }
-    const { buffer, fileName, mimeType } = await this.expertService.downloadBidDocument(userId, projectId, supplierId, fileId);
+    const { stream, size, fileName, mimeType } = await this.expertService.openBidDocumentStream(
+      userId,
+      projectId,
+      supplierId,
+      fileId,
+    );
+    if (res.destroyed || req.destroyed) {
+      if (typeof stream.destroy === 'function') stream.destroy();
+      return;
+    }
     res.setHeader('Content-Type', mimeType);
     res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(fileName)}"`);
     res.setHeader('ETag', etag);
     res.setHeader('Cache-Control', 'private, max-age=600');
-    res.send(buffer);
+    if (size !== undefined && size > 0) {
+      res.setHeader('Content-Length', size);
+    }
+    stream.on('error', (err) => {
+      this.logger.warn(
+        `专家流式下载标书失败 (projectId=${projectId}, fileId=${fileId}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+      if (!res.headersSent && !res.destroyed) {
+        // 清除预先设置的 Content-Length/缓存头，避免返回带旧大长度的畸形 502 挂住浏览器/反代
+        res.removeHeader('Content-Length');
+        res.removeHeader('Content-Type');
+        res.removeHeader('Content-Disposition');
+        res.removeHeader('ETag');
+        res.removeHeader('Cache-Control');
+        const message = '文件读取失败，请稍后重试';
+        if (wantsHtmlPage(req.method, req.headers.accept)) {
+          const host = req.headers.host;
+          const homeHref = host && /^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(host) ? `//${host}/` : '/';
+          res.status(502).type('html').send(renderErrorPage({ status: 502, message, homeHref }));
+        } else {
+          res.status(502).json({
+            statusCode: 502,
+            code: 'STORAGE_READ_FAILED',
+            error: message,
+            timestamp: new Date().toISOString(),
+            path: req.path,
+          });
+        }
+      } else if (!res.destroyed) {
+        res.destroy();
+      }
+    });
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        stream.destroy();
+      }
+    });
+    stream.pipe(res);
   }
 
   /* 辅助评标 */

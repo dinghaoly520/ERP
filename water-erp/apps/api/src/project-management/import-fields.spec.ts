@@ -136,6 +136,20 @@ describe('历史数据导入（台账向导）后端', () => {
       await awaitTask(service, taskId);
 
       expect(service.getImportExtract(taskId)).toEqual({ status: 'done', fields: {}, sources: [] });
+      expect(documentParser.parse).toHaveBeenCalledWith(
+        expect.any(Buffer),
+        expect.any(String),
+        '扫描件.pdf',
+        undefined,
+        { source: '历史项目导入' },
+      );
+      expect(documentParser.parseWithOcr).toHaveBeenCalledWith(
+        expect.any(Buffer),
+        expect.any(String),
+        '扫描件.pdf',
+        undefined,
+        { source: '历史项目导入' },
+      );
       expect(llm.chatJson).not.toHaveBeenCalled();
     });
 

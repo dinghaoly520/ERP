@@ -6,7 +6,8 @@ import { Logger } from '@nestjs/common';
 import { Job, Queue } from 'bullmq';
 import { AiAnalysisTaskStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { OcrService } from '../../local-ai/ocr.service';
+import { OCR_UNLIMITED_PAGES, OcrService } from '../../local-ai/ocr.service';
+import { OCR_SOURCES } from '../../local-ai/ocr-sources';
 import { TenderExtractorService } from '../services/tender-extractor.service';
 import { ScoreCriteriaInfererService } from '../services/score-criteria-inferer.service';
 import { PlaintextFetcherService } from '../services/plaintext-fetcher.service';
@@ -46,7 +47,11 @@ const TENDER_USAGE_STAGE = 'tenderExtraction';
 const tenderUsageWrite = (existing: unknown, snapshot: UsageSnapshot): Prisma.InputJsonValue =>
   mergeStageUsage(existing, TENDER_USAGE_STAGE, snapshot) as Prisma.InputJsonValue;
 
-@Processor(QUEUE_NAMES.TENDER_PROCESSING)
+// lockDuration 10min（与 BidderProcessor 同口径）——避免大采购文件 OCR / 分块条款提取期间
+// 触发 BullMQ 默认 30s 锁超时重投。
+@Processor(QUEUE_NAMES.TENDER_PROCESSING, {
+  lockDuration: 600000,
+})
 export class TenderProcessor extends WorkerHost {
   private readonly logger = new Logger(TenderProcessor.name);
 
@@ -100,7 +105,8 @@ export class TenderProcessor extends WorkerHost {
         try {
           const fetched = await this.plaintextFetcher.fetchTenderPlaintext(row.projectId);
           if (fetched) {
-            const ocrResult = await processFile(this.ocrService, fetched.buffer, fetched.fileName || 'tender.pdf');
+            const tenderDocName = fetched.fileName || 'tender.pdf';
+            const ocrResult = await processFile(this.ocrService, fetched.buffer, tenderDocName, OCR_UNLIMITED_PAGES, { source: OCR_SOURCES.aiBidTender, docName: tenderDocName });
             // 认不出字（空正文）不覆盖已存的正文
             if (hasStored && !ocrResult.text.trim()) {
               this.logger.warn(`Task ${taskId}: 重新识别采购文件没有认出文字，沿用已存的正文`);

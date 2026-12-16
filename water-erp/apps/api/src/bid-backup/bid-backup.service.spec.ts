@@ -5,7 +5,7 @@ import { minioClient } from '../upload/minio.client';
 import * as crypto from 'crypto';
 
 jest.mock('../upload/minio.client', () => ({
-  minioClient: { putObject: jest.fn(), getObject: jest.fn(), removeObject: jest.fn() },
+  minioClient: { putObject: jest.fn(), getObject: jest.fn(), removeObject: jest.fn(), copyObject: jest.fn() },
   MINIO_BUCKET: 'test-bucket',
 }));
 
@@ -82,6 +82,52 @@ describe('BidBackupService', () => {
       expect(disabled.isEnabled()).toBe(false);
       await expect(disabled.stageBackup(input)).resolves.toBeNull();
       expect(minioClient.putObject).not.toHaveBeenCalled();
+    });
+
+    it('P0-2b sourceCopy：走服务端 copyObject（不预做 encodeURI、不调 putObject）并返回正确元数据', async () => {
+      (minioClient.copyObject as jest.Mock).mockResolvedValue({});
+      const sourceKey = 'v3-staging/p1/s1/1700000000000-ab12cd34 中文.outer';
+      const staged = await service.stageBackup({
+        projectId: 'p1',
+        supplierId: 's1',
+        fileRole: 'technical',
+        fileAssetId: 'a1',
+        sealedPath: sourceKey,
+        sourceCopy: { sourceKey, sha256: 'c'.repeat(64), size: 2048 },
+        wrappedDek: 'wrapped==',
+        plaintextSha256: 'plainsha',
+      } as any);
+      expect(minioClient.putObject).not.toHaveBeenCalled();
+      expect(minioClient.copyObject).toHaveBeenCalledWith(
+        'test-bucket',
+        'sealed-backup/p1/s1/technical/1700000000000-ab12cd34 中文.outer',
+        `/test-bucket/${sourceKey}`,
+      );
+      expect(staged).toEqual({
+        fileAssetId: 'a1',
+        fileRole: 'technical',
+        backupKey: 'sealed-backup/p1/s1/technical/1700000000000-ab12cd34 中文.outer',
+        sealedPath: sourceKey,
+        wrappedDek: 'wrapped==',
+        ciphertextSha256: 'c'.repeat(64),
+        plaintextSha256: 'plainsha',
+        size: 2048,
+      });
+    });
+
+    it('P0-2b sourceCopy：copyObject 失败返回 null 且不抛', async () => {
+      (minioClient.copyObject as jest.Mock).mockRejectedValue(new Error('copy fail'));
+      const staged = await service.stageBackup({
+        projectId: 'p1',
+        supplierId: 's1',
+        fileRole: 'technical',
+        fileAssetId: 'a1',
+        sealedPath: 'v3-staging/p1/s1/x.outer',
+        sourceCopy: { sourceKey: 'v3-staging/p1/s1/x.outer', sha256: 'c'.repeat(64), size: 10 },
+        wrappedDek: 'wrapped==',
+        plaintextSha256: 'plainsha',
+      } as any);
+      expect(staged).toBeNull();
     });
   });
 
@@ -202,6 +248,29 @@ describe('BidBackupService', () => {
       const r = await service.verify('p1', 's1');
       expect(r.overall).toBe('missing');
       expect(r.perFile[0].status).toBe('missing');
+    });
+
+    it('P0-2b：verify 流式计算多块哈希（不依赖 streamToBuffer 整文件缓冲）', async () => {
+      const part1 = Buffer.from('chunk-1-');
+      const part2 = Buffer.from('chunk-2');
+      const combinedSha = sha(Buffer.concat([part1, part2]));
+      const multiChunkStream = () => ({
+        async *[Symbol.asyncIterator]() {
+          yield part1;
+          yield part2;
+        },
+      });
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({ technicalFileAssetId: 'a1', businessFileAssetId: null, coverLetterAssetId: null });
+      prisma.bidSupplier.findFirst.mockResolvedValue({ receiptNo: 'TB-1' });
+      prisma.bidFileBackup.findFirst.mockResolvedValue({ ciphertextSha256: combinedSha, backupKey: 'bk', sealedPath: 'sp', backupSource: 'submission', submittedAt: new Date() });
+      (minioClient.getObject as jest.Mock)
+        .mockResolvedValueOnce(multiChunkStream())
+        .mockResolvedValueOnce(multiChunkStream());
+
+      const r = await service.verify('p1', 's1');
+      expect(r.overall).toBe('consistent');
+      expect(r.perFile[0].backupSha256).toBe(combinedSha);
+      expect(r.perFile[0].sealedSha256).toBe(combinedSha);
     });
   });
 });

@@ -732,7 +732,7 @@ def _strip_image_stream_metadata(sub) -> int:
         else:
             jp2 += 1
     if jpeg or jp2:
-        logger.info("[online-ocr] upload images stripped jpeg=%d jp2=%d verified=%d", jpeg, jp2, verified)
+        logger.debug("[online-ocr] upload images stripped jpeg=%d jp2=%d verified=%d", jpeg, jp2, verified)
     return jpeg + jp2
 
 
@@ -1627,7 +1627,7 @@ class RescueBudget:
     def skip(self, page_no, step: str) -> None:
         """一步补救因为预算用完没有发。page_no 是文档页号；补发一轮是整批，记 batch。"""
         self.skipped += 1
-        logger.info("remediate page=%s: %s not sent (rescue budget exhausted)", page_no, step)
+        logger.debug("remediate page=%s: %s not sent (rescue budget exhausted)", page_no, step)
 
 
 async def _remediate_resend(client: OnlineOcrClient, filename: str, data: bytes, content_type: str,
@@ -1647,26 +1647,26 @@ async def _remediate_resend(client: OnlineOcrClient, filename: str, data: bytes,
                 return None
             response = await client._post_ocr(purpose, filename, data, content_type)
     except (asyncio.TimeoutError, httpx.HTTPError) as exc:
-        logger.info("remediate page=%s: %s resend failed (%s: %s)", page_no, step, type(exc).__name__,
+        logger.debug("remediate page=%s: %s resend failed (%s: %s)", page_no, step, type(exc).__name__,
                     str(exc).rstrip() or "-")
         return None
     status = response.status_code
     if not 200 <= status < 300:
         # 只记状态码（429 另记 Retry-After 的秒数），不记响应体：鉴权失败时是服务商的错误体，可能带回显的密钥片段
-        logger.info("remediate page=%s: %s resend failed (HTTP %d%s)", page_no, step, status,
+        logger.debug("remediate page=%s: %s resend failed (HTTP %d%s)", page_no, step, status,
                     _retry_after_label(status, response.headers.get("Retry-After")))
         return None
     parsed, shape = _parse_single_page(response)
     if parsed is None:
         # 畸形 2xx 只记载荷形状：识别响应体可能就是页文本
-        logger.info("remediate page=%s: %s malformed response (%s)", page_no, step, shape)
+        logger.debug("remediate page=%s: %s malformed response (%s)", page_no, step, shape)
         return None
     text, finish_reason = parsed
     if purpose == LAYOUT_PURPOSE:
         text = strip_layout_markup(text)
     # 实测版面端点会回 finish_reason=stop 却零字符：只看 finish_reason 不够
     if finish_reason != "stop" or not text.strip():
-        logger.info("remediate page=%s: %s unusable (finish_reason=%s, %d chars)", page_no, step, finish_reason, len(text))
+        logger.debug("remediate page=%s: %s unusable (finish_reason=%s, %d chars)", page_no, step, finish_reason, len(text))
         return None
     return text
 
@@ -1702,7 +1702,7 @@ async def remediate_length_page(client: OnlineOcrClient, page_pdf_bytes: bytes, 
     recovered = await _remediate_resend(client, f"{stem}.pdf", page_pdf_bytes, "application/pdf",
                                         LAYOUT_PURPOSE, page_no, "rich_layout", budget)
     if recovered is not None:
-        logger.info("remediate page=%s: rich_layout resend ok (%d chars)", page_no, len(recovered))
+        logger.debug("remediate page=%s: rich_layout resend ok (%d chars)", page_no, len(recovered))
         return _remediated(page_no, recovered, "rich_layout")
     try:
         png = _render_page_png(page_pdf_bytes)
@@ -1712,7 +1712,7 @@ async def remediate_length_page(client: OnlineOcrClient, page_pdf_bytes: bytes, 
     else:
         recovered = await _remediate_resend(client, f"{stem}.png", png, "image/png", OCR_PURPOSE, page_no, "png", budget)
         if recovered is not None:
-            logger.info("remediate page=%s: png resend ok (%d chars)", page_no, len(recovered))
+            logger.debug("remediate page=%s: png resend ok (%d chars)", page_no, len(recovered))
             return _remediated(page_no, recovered, "png")
         regions = await rescue_by_regions(
             lambda filename, data, step: _remediate_resend(client, filename, data, "image/png", OCR_PURPOSE,
@@ -1722,16 +1722,16 @@ async def remediate_length_page(client: OnlineOcrClient, page_pdf_bytes: bytes, 
             notes["rotation"] = regions["rotation"]
             notes["partial"] = regions["partial"]
         if regions["remediation"]:
-            logger.info("remediate page=%s: %s ok (%d chars, turned %d deg)", page_no, regions["remediation"],
+            logger.debug("remediate page=%s: %s ok (%d chars, turned %d deg)", page_no, regions["remediation"],
                         len(regions["text"]), regions["rotation"])
             return _remediated(page_no, regions["text"], regions["remediation"])
     if text is not None:
         trimmed = trim_repeat_loop(text)
         if trimmed.strip():
-            logger.info("remediate page=%s: resends failed, trimmed fallback (%d -> %d chars, incomplete)",
+            logger.debug("remediate page=%s: resends failed, trimmed fallback (%d -> %d chars, incomplete)",
                         page_no, len(text), len(trimmed))
             return _remediated(page_no, trimmed, "trim", incomplete=True)
-    logger.warning("remediate page=%s: all steps failed, falling back to local", page_no)
+    logger.debug("remediate page=%s: all steps failed, falling back to local", page_no)
     return None
 
 

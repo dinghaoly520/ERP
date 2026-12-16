@@ -1,8 +1,10 @@
 import { Injectable, Logger, BadRequestException, NotFoundException, ForbiddenException, ConflictException, OnModuleInit } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { fileCategoryDefaults, BID_FILE_ROLES, bidDocumentLabel } from '@water-erp/shared';
 import { minioClient, MINIO_BUCKET, ensureBucket } from './minio.client';
+import { cleanupStaleUploadTmpFiles } from '../common/upload-tmp.util';
 import { convertOfficeToPdf } from '../common/office-to-pdf.util';
 import { normalizeMultipartFilename } from '../common/filename-encoding.util';
 import { unwrapKey, wrapKey, isWrappedKey } from '../common/crypto/envelope-crypto';
@@ -82,6 +84,22 @@ export class UploadService implements OnModuleInit {
     } catch (err) {
       this.logger.error(`MinIO bucket 初始化失败：${(err as Error).message}`);
     }
+    // 异步清扫上次进程异常退出遗留在专属临时目录的孤儿上传文件
+    void cleanupStaleUploadTmpFiles().catch(() => {});
+  }
+
+  /**
+   * 定时清扫专属上传临时目录中的超期残留文件（Important #6）：
+   * 进程 OOM/SIGKILL 后秒级重启时，遗留文件尚不足 6 小时不会在 onModuleInit 立即清掉，
+   * 每小时定时补扫确保其超期后自动回收、不再长期占盘。
+   */
+  @Cron(CronExpression.EVERY_HOUR)
+  async cleanupUploadTmpCron(): Promise<number> {
+    const removed = await cleanupStaleUploadTmpFiles().catch(() => 0);
+    if (removed > 0) {
+      this.logger.log(`定时清扫上传临时目录超期孤儿文件 ${removed} 个`);
+    }
+    return removed;
   }
 
   /**
@@ -615,14 +633,17 @@ export class UploadService implements OnModuleInit {
           }
         }
       }
-      // 采购邀请书（general/invitation/{业务编号}/{ts}.docx）：该编号项目的受邀供应商可预览
+      // 采购邀请书（general/invitation/{业务编号}/{ts}.docx）：该编号项目的受邀供应商可预览。
+      // 136t：键里的编号按「BP 编号 ∪ PMI 编号」双路解析——导出键取投标项目编号（invitation-letter
+      // 导出侧 bp?.projectCode ?? pmi?.projectCode），多轮再采第 2 轮起带 -Rn 后缀、亦有 BP 无 PMI
+      // 挂载的形态；页面侧 resolveAnnouncementCodes 本就双编号 OR 查询，这里对齐（仍要求本人名册行）
       if (asset.key?.startsWith('general/invitation/')) {
         const bizCode = asset.key.split('/')[2];
         if (bizCode) {
           const invited = await this.prisma.bidSupplier.findFirst({
             where: {
               supplierId: supplier.id,
-              project: { projectManagementItem: { projectCode: bizCode } },
+              project: { OR: [{ projectCode: bizCode }, { projectManagementItem: { projectCode: bizCode } }] },
             },
             select: { id: true },
           });

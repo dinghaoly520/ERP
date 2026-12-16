@@ -218,7 +218,7 @@ export function CaLoginCard({ redirect, autoStart, onClose }: { redirect?: strin
       )}
 
       {step === 'success' && (
-        <div className="flex items-center gap-2 py-2 text-sm font-medium text-[var(--success)]">
+        <div className="flex items-center gap-2 py-2 text-sm font-medium text-[var(--success-text)]">
           <ShieldCheck size={15} strokeWidth={1.9} />
           登录成功，正在跳转…
         </div>

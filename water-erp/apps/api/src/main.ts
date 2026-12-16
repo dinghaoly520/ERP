@@ -11,6 +11,10 @@ import { ensurePortFree } from './common/port-preflight';
 import { assertKmsSecretForProduction } from './common/crypto/envelope-crypto';
 import { parseFlexibleDate } from './common/parse-date.util';
 import { markRequestArrival } from './common/request-arrival.middleware';
+import {
+  configureHttpServerTimeouts,
+  parseTrustProxy,
+} from './common/trust-proxy.util';
 import { PORTS } from '@water-erp/config';
 
 // 统一行格式的日志器：全库 `new Logger(…)` 都经 overrideLogger 落到它上面，裸 console.* 也转交过来
@@ -59,9 +63,10 @@ async function bootstrap() {
 
   // 信任代理头（X-Forwarded-For 等），使 req.ip 返回真实客户端 IP。
   // 反代后须设 TRUST_PROXY=1（信任一跳），否则 req.ip 显示为代理 IP，限流/审计失真。
-  const trustProxy = process.env.TRUST_PROXY || 'loopback';
+  // 注意：process.env 均为字符串，须转为数字/布尔，否则 Express 5 compileTrust 不识别 `'1'`。
+  const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
   app.getHttpAdapter().getInstance().set('trust proxy', trustProxy);
-  logger.log(`Trust proxy: ${trustProxy}`);
+  logger.log(`Trust proxy: ${String(trustProxy)} (${typeof trustProxy})`);
 
   app.setGlobalPrefix('api');
   app.use(cookieParser());
@@ -133,7 +138,11 @@ async function bootstrap() {
     process.exit(1);
   }
   await app.listen(port);
-  logger.log(`API running on http://localhost:${port}`);
+  const httpTimeouts = configureHttpServerTimeouts(app.getHttpServer());
+  logger.log(
+    `API running on http://localhost:${port} ` +
+      `(requestTimeout=${httpTimeouts.requestTimeout}ms, keepAliveTimeout=${httpTimeouts.keepAliveTimeout}ms)`,
+  );
   // 时区口径自检（2026-11-09 生产 +8h 实录）：业务墙上时间按北京时间(+8)解析、与宿主时区解耦。
   // 启动即跑真实解析器——生产日志一眼判定所跑构建是否含修复（462cb58b 期望 06:30:00.000Z；
   // 出现 14:30:00.000Z = 旧构建在跑，dist 未重建）。

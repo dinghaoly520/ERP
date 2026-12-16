@@ -75,6 +75,28 @@ describe('OperationLogService', () => {
     }));
   });
 
+  it('匿名公开读默认滤掉（2026-12-13 storeOnly 衍生收紧）：无 role 条件时 where 带 not anonymous', async () => {
+    prisma.operationLog.findMany.mockResolvedValue([]);
+    prisma.operationLog.count.mockResolvedValue(0);
+    await service.findAll({}, 'admin');
+    expect(prisma.operationLog.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ role: { not: 'anonymous' } }),
+    }));
+  });
+
+  it('includeAnonymous=true 才带匿名行；显式 role=anonymous 不受开关影响', async () => {
+    prisma.operationLog.findMany.mockResolvedValue([]);
+    prisma.operationLog.count.mockResolvedValue(0);
+    await service.findAll({ includeAnonymous: true }, 'admin');
+    expect(prisma.operationLog.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.not.objectContaining({ role: expect.anything() }),
+    }));
+    await service.findAll({ role: 'anonymous' }, 'admin');
+    expect(prisma.operationLog.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ role: 'anonymous' }),
+    }));
+  });
+
   it('只看失败优先于状态分类', async () => {
     prisma.operationLog.findMany.mockResolvedValue([]);
     prisma.operationLog.count.mockResolvedValue(0);

@@ -30,7 +30,7 @@ const mkEnv = (): DualV3Envelope => ({
   context: { projectId: 'proj-1', supplierId: 'sup-1', submissionId: 'sub-1', revision: 1, signingBindingId: 'b-1', signingCertFingerprint: 'cf' },
   files: {
     technical: mkEntry(OUTER_TECH, 'ac-1'),
-    business: mkEntry(Buffer.from('outer-cipher-biz'), 'ac-2'),
+    business: mkEntry(Buffer.from('outer-cipher-business'), 'ac-2'),
   },
   sealedFields: { cipherFormat: 'sm4-cbc-pkcs7-hex', cipher: 'aa', cipherSha256: 'c'.repeat(64), cipherBytes: 1, kself: { format: 'scca-pkcs7-base64', recipientCertFingerprint: 'r'.repeat(64), value: 'MIIC.' } },
   fieldsCommit: 'f'.repeat(64),
@@ -98,7 +98,7 @@ describe('bid-decrypt v3（Task10）', () => {
     };
     const { minioClient } = require('../upload/minio.client');
     minioClient.getObject.mockImplementation(async (_bucket: any, key: string) => {
-      if (key.includes('ac-2')) return Readable.from([Buffer.from('outer-cipher-biz')]);
+      if (key.includes('ac-2')) return Readable.from([Buffer.from('outer-cipher-business')]);
       return Readable.from([OUTER_TECH]);
     });
     minioClient.putObject.mockResolvedValue({});
@@ -165,5 +165,81 @@ describe('bid-decrypt v3（Task10）', () => {
     prisma.supplierBidSubmission.findUnique.mockResolvedValue({ ...SUB(), envelopeVersion: null });
     const svc = mkSvc(prisma, dualV3Decrypt);
     await expect(svc.decryptOuter('proj-1', 'bs-1', 'user-1')).rejects.toThrow(BadRequestException);
+  });
+
+  test('Critical #1：putObject 走 minio uploadStream pipe 语义（不监听源流 error）时，pass2 解密失败不挂死并原样抛 OUTER_HASH_MISMATCH', async () => {
+    const { minioClient } = require('../upload/minio.client');
+    const { Writable } = require('node:stream');
+    // 复现 minio@8.0.7 uploadStream：异步准备后 body.pipe(chunkier)，只监听 chunkier.on('error')
+    minioClient.putObject.mockImplementationOnce(async (_b: string, _k: string, body: Readable) => {
+      await new Promise((r) => setTimeout(r, 30));
+      const chunkier = new Writable({ write(_c: any, _e: any, cb: any) { cb(); } });
+      await new Promise<void>((resolve, reject) => {
+        body.pipe(chunkier).on('error', reject);
+        chunkier.on('finish', resolve).on('error', reject);
+      });
+    });
+    const dualErr = jest.fn().mockRejectedValue(
+      new BadRequestException({ error: 'pass2 调包', code: 'OUTER_HASH_MISMATCH' }),
+    );
+    const svc = mkSvc(prisma, dualErr);
+    let deadlockTimer: NodeJS.Timeout | undefined;
+    try {
+      await expect(
+        Promise.race([
+          svc.decryptOuter('proj-1', 'bs-1', 'user-1'),
+          new Promise((_, rej) => {
+            deadlockTimer = setTimeout(() => rej(new Error('DECRYPT_DEADLOCK')), 1500);
+          }),
+        ]),
+      ).rejects.toMatchObject({ response: { code: 'OUTER_HASH_MISMATCH' } });
+    } finally {
+      if (deadlockTimer) clearTimeout(deadlockTimer);
+    }
+    expect(prisma.supplierBidSubmission.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: { outerDecryptedAt: null },
+    }));
+  });
+
+  test('Minor #2：畸形信封声明 outerBytes < 16 → 归因 OUTER_DECRYPT_FAILED 且不调 putObject', async () => {
+    const { minioClient } = require('../upload/minio.client');
+    const shortOuter = Buffer.alloc(8, 0xaa);
+    const badEnv = { ...mkEnv(), files: { technical: mkEntry(shortOuter, 'ac-1') } };
+    prisma.submissionVersion.findUnique.mockResolvedValue({
+      envelope: badEnv,
+      envelopeHash: 'd'.repeat(64),
+    });
+    minioClient.getObject.mockImplementation(async () => Readable.from([shortOuter]));
+    // 真实 minio.putObject 对负数 size 抛 InvalidArgumentError
+    minioClient.putObject.mockImplementationOnce(async (_b: string, _k: string, _s: any, size: number) => {
+      if (size < 0) throw new Error('InvalidArgumentError: size must be >= 0');
+    });
+    const svc = mkSvc(prisma, dualV3Decrypt);
+
+    await expect(svc.decryptOuter('proj-1', 'bs-1', 'user-1')).rejects.toMatchObject({
+      response: { code: 'OUTER_DECRYPT_FAILED' },
+    });
+    expect(minioClient.putObject).not.toHaveBeenCalled();
+  });
+
+  test('Minor #2：outerBytes === 16（期望 0 字节内层）但 pass2 解出非零明文 → 归因 OUTER_DECRYPT_FAILED 且不落空对象', async () => {
+    const { minioClient } = require('../upload/minio.client');
+    const sixteen = Buffer.alloc(16, 0xbb);
+    const env16 = { ...mkEnv(), files: { technical: mkEntry(sixteen, 'ac-1') } };
+    prisma.submissionVersion.findUnique.mockResolvedValue({
+      envelope: env16,
+      envelopeHash: 'd'.repeat(64),
+    });
+    minioClient.getObject.mockImplementation(async () => Readable.from([sixteen]));
+    const nonZeroDecrypt = jest.fn().mockResolvedValue({
+      plainBytes: 5,
+      plainSha256: createHash('sha256').update(Buffer.from('12345')).digest('hex'),
+    });
+    const svc = mkSvc(prisma, nonZeroDecrypt);
+
+    await expect(svc.decryptOuter('proj-1', 'bs-1', 'user-1')).rejects.toMatchObject({
+      response: { code: 'OUTER_DECRYPT_FAILED' },
+    });
+    expect(minioClient.putObject).not.toHaveBeenCalled();
   });
 });

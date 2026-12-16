@@ -1592,6 +1592,72 @@ describe('ProjectManagementService', () => {
     );
   });
 
+  it('rejects allowIncomplete on a non-imported project (400 ALLOW_INCOMPLETE_IMPORT_ONLY)', async () => {
+    // 2026-12-11 用户裁定（审计 N7）：allowIncomplete 只绑历史导入项目（importedAt）——
+    // 在办项目未走完合同阶段不允许带过归档。
+    const { service, prisma } = makeService();
+
+    prisma.projectManagementItem.findUnique.mockResolvedValue({
+      id: 'pm-01',
+      title: '谈判采购测试',
+      requesterName: '张三',
+      requesterDepartment: '采购中心',
+      procurementMethod: '谈判采购',
+      procurementCategory: '服务',
+      budgetAmount: 100000,
+      currentStage: 'AWARD_DECISION',
+      status: 'ACTIVE',
+      importedAt: null,
+    });
+    prisma.bidProject.findMany.mockResolvedValue([]);
+
+    await expect(
+      service.completeProject('pm-01', { confirmedCompleted: true, allowIncomplete: true }),
+    ).rejects.toMatchObject({ response: { code: 'ALLOW_INCOMPLETE_IMPORT_ONLY' } });
+
+    expect(prisma.procurementRound.create).not.toHaveBeenCalled();
+    expect(prisma.projectManagementItem.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'ARCHIVED' }),
+      }),
+    );
+  });
+
+  it('allows allowIncomplete archiving for a history-imported project (importedAt marked)', async () => {
+    const { service, prisma } = makeService();
+
+    prisma.projectManagementItem.findUnique.mockResolvedValue({
+      id: 'pm-01',
+      title: '2024年历史项目',
+      requesterName: '张三',
+      requesterDepartment: '采购中心',
+      procurementMethod: '谈判采购',
+      procurementCategory: '服务',
+      budgetAmount: 100000,
+      currentStage: 'AWARD_DECISION',
+      status: 'ACTIVE',
+      importedAt: new Date('2026-11-30T08:00:00Z'),
+    });
+    // 末阶段未完成——allowInactive 本就为跳过该闸而设（导入项目无阶段过程数据）
+    prisma.projectManagementStage.findMany.mockResolvedValue([
+      { stageKey: 'CONTRACT', status: 'NOT_STARTED', attachments: [] },
+    ]);
+    prisma.bidProject.findMany.mockResolvedValue([]);
+    prisma.department.upsert.mockResolvedValue({ id: 'dept-01', name: '采购中心' });
+    prisma.project.create.mockResolvedValue({ id: 'project-01' });
+    prisma.procurementRound.create.mockResolvedValue({ id: 'round-01' });
+    prisma.projectManagementItem.update.mockResolvedValue({
+      id: 'pm-01',
+      status: 'ARCHIVED',
+      archivedProcurementRoundId: 'round-01',
+    });
+
+    await expect(
+      service.completeProject('pm-01', { confirmedCompleted: true, allowIncomplete: true }),
+    ).resolves.toMatchObject({ status: 'ARCHIVED' });
+    expect(prisma.procurementRound.create).toHaveBeenCalled();
+  });
+
   it('allows completing when linked bid projects are all terminal (ABORTED/ARCHIVED)', async () => {
     const { service, prisma } = makeService();
 
@@ -2299,7 +2365,8 @@ describe('ProjectManagementService', () => {
       prisma.announcement = { findFirst: jest.fn() };
       prisma.bidProject = { findFirst: jest.fn(), create: jest.fn().mockImplementation(({ data }: any) => ({ ...data })), count: jest.fn().mockResolvedValue(0), findUnique: jest.fn().mockResolvedValue(null) };
       prisma.invitationRsvp = { findMany: jest.fn().mockResolvedValue([{ supplierId: 's1', supplierName: '甲公司' }]) };
-      prisma.bidSupplier = { upsert: jest.fn().mockResolvedValue({}) };
+      prisma.bidSupplier = { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) };
+      prisma.supplier = { findUnique: jest.fn().mockResolvedValue({ name: '甲公司' }) };
       mockItem(prisma, { bidOpeningTime: null, initiationDate: null });
 
       await service.ensureBidProject('pm-01');
@@ -2307,6 +2374,32 @@ describe('ProjectManagementService', () => {
       expect(prisma.bidSupplier.upsert).toHaveBeenCalledWith(expect.objectContaining({
         where: { projectId_supplierName: expect.objectContaining({ supplierName: '甲公司' }) },
         create: expect.objectContaining({ supplierId: 's1', supplierName: '甲公司' }),
+      }));
+    });
+
+    it('136x：同一供应商新旧名两条 ACCEPTED 回执 → 只建一行（先按 supplierId 查重，不按快照名重复 upsert）', async () => {
+      const { service, prisma } = makeService();
+      prisma.announcement = { findFirst: jest.fn() };
+      prisma.bidProject = { findFirst: jest.fn(), create: jest.fn().mockImplementation(({ data }: any) => ({ ...data })), count: jest.fn().mockResolvedValue(0), findUnique: jest.fn().mockResolvedValue(null) };
+      // 改名后重邀：两条回执快照名不同、supplierId 相同
+      prisma.invitationRsvp = { findMany: jest.fn().mockResolvedValue([
+        { supplierId: 's1', supplierName: '甲公司旧名' },
+        { supplierId: 's1', supplierName: '甲公司新名' },
+      ]) };
+      // 第一条查无行→建行；第二条查到本循环刚建的行→跳过
+      prisma.bidSupplier = {
+        findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'bs-1' }),
+        upsert: jest.fn().mockResolvedValue({}),
+      };
+      prisma.supplier = { findUnique: jest.fn().mockResolvedValue({ name: '甲公司新名' }) };
+      mockItem(prisma, { bidOpeningTime: null, initiationDate: null });
+
+      await service.ensureBidProject('pm-01');
+
+      expect(prisma.bidSupplier.upsert).toHaveBeenCalledTimes(1);
+      // 用供应商现名建行，不信任回执快照旧名
+      expect(prisma.bidSupplier.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        create: expect.objectContaining({ supplierId: 's1', supplierName: '甲公司新名' }),
       }));
     });
 
@@ -2858,6 +2951,37 @@ describe('跳过建项待补充（2026-11-09 用户裁定）', () => {
     expect(byKey['PROCUREMENT_DEMAND']).toBe('NOT_STARTED'); // 待补充形态：未完成被越过
     expect(byKey['INITIATION']).toBe('NOT_STARTED');
     expect(byKey['TENDER_DOCUMENT']).toBe('IN_PROGRESS'); // 指针阶段照常进行中
+  });
+
+  it('importedAt 只经专用导入口派生（2026-12-13 评审跟进）：普通 create 不认请求体自报、opts 才打标记', async () => {
+    const { service, prisma } = makeService();
+    prisma.department.upsert.mockResolvedValue({ id: 'dept-01', name: '采购中心' });
+    prisma.projectManagementItem.create.mockResolvedValue({ id: 'pm-x', title: 't', currentStage: 'INITIATION', status: 'ACTIVE' });
+    prisma.projectManagementStage.createMany.mockResolvedValue({ count: 8 });
+    const base = {
+      requesterName: '张三',
+      requesterDepartment: '采购中心',
+      procurementTitle: '标记派生',
+      procurementMethod: '询比采购',
+      procurementCategory: '货物',
+      procurementOrganizationForm: '自行招标',
+      budgetAmount: 10,
+      isAnnualBudget: false,
+      hasProcurementDemand: false,
+      projectReason: '测试',
+      supplierRequirements: '无',
+    };
+
+    // 旧客户端把 isHistoricalImport 塞进请求体：DTO 已删该字段，运行时多余键被忽略——不打标记
+    await service.createFromInitiation({ ...base, isHistoricalImport: true } as never, {}, 'u-1');
+    expect(prisma.projectManagementItem.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ importedAt: null }) }),
+    );
+
+    // 专用导入口（POST /project-management/import）走 opts —— 服务端派生标记
+    await service.createFromInitiation(base, {}, 'u-1', { historicalImport: true });
+    const importedAt = (prisma.projectManagementItem.create.mock.calls.at(-1)![0] as { data: { importedAt: unknown } }).data.importedAt;
+    expect(importedAt).toBeInstanceOf(Date);
   });
 
   it('补录完成采购需求：仅更新完成状态，不推进项目', async () => {
@@ -3419,7 +3543,7 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
       }).extractFileTextWithOcr(input, 'application/pdf', 'a.pdf');
 
       expect(out.length).toBe(8000);
-      expect(ocrMock).toHaveBeenCalledWith(input, 'application/pdf', 'a.pdf');
+      expect(ocrMock).toHaveBeenCalledWith(input, 'application/pdf', 'a.pdf', undefined, { source: '项目附件解析' });
     });
 
     it('attachmentExtractedText：双失 → 空串不抛；MinIO 命中 → 提取文本', async () => {

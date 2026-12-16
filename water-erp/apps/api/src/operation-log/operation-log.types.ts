@@ -62,4 +62,7 @@ export interface OperationLogQuery {
   failed?: boolean;
   /** 只看写操作（POST/PUT/PATCH/DELETE） */
   writesOnly?: boolean;
+  /** 含匿名公开读（2026-12-13）：storeOnly 四条落库后匿名行会占满默认视图——默认滤掉，
+   *  勾选才带出；显式按 role=anonymous 筛选时不受此开关影响 */
+  includeAnonymous?: boolean;
 }

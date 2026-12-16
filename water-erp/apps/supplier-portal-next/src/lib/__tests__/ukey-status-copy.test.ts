@@ -175,7 +175,8 @@ test('绑定向导：已绑定面板的标题、颜色、有效期文字由文�
   assert.equal(count(wizard, '{boundView.title}'), 1, '标题取判定结果');
   assert.equal(count(wizard, '{boundView.validity ? <> · {boundView.validity}</> : null}'), 1, '有效期文字取判定结果');
   assert.ok(wizard.includes('${boundView.expired ? "bg-[var(--warning-soft)]" : "bg-[var(--success-soft)]"}'), '底色：过期用警示色');
-  assert.ok(wizard.includes('${boundView.expired ? "text-[var(--warning)]" : "text-[var(--success)]"}'), '标题色：过期用警示色');
+  // 136v：文字换深色 -text 令牌对（原 --success/--warning 作文字白底 3.15/2.55:1）；底色仍是 soft 令牌
+  assert.ok(wizard.includes('${boundView.expired ? "text-[var(--warning-text)]" : "text-[var(--success-text)]"}'), '标题色：过期用警示色');
   assert.ok(wizard.includes('{boundView.expired ? <TriangleAlert'), '图标：过期用警示图标');
   assert.doesNotMatch(wizard, /已绑定 CA 证书|有效期至|toLocaleDateString/, '面板上的文字与日期拼法不留在向导里');
 });
@@ -185,7 +186,8 @@ test('证书页：绑定向导用的是页面那一份服务器时间', () => {
 });
 
 test('证书页：「绑定状态」的颜色跟着判定结果走——证书过期时不再标绿', () => {
-  assert.ok(ukeyPage.includes('style={bindingCard.tone ? { "--kpi-tone": `var(--${bindingCard.tone})` } as React.CSSProperties : undefined}'));
+  // 136v三批：KPI 值是 24px/800 文字，-text 后缀取深色令牌（tone∈success|warning 均有 -text 对）
+  assert.ok(ukeyPage.includes('style={bindingCard.tone ? { "--kpi-tone": `var(--${bindingCard.tone}-text)` } as React.CSSProperties : undefined}'));
 });
 
 test('证书页：绑没绑仍以共用判据为准——页面直接判一处（数值与「未绑定提示」共用），文案模块也从这个判据取', () => {

@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { OcrService } from './ocr.service';
+import { OCR_UNLIMITED_PAGES, OcrService } from './ocr.service';
+import { OCR_SOURCES } from './ocr-sources';
 import { getUploadDir } from '../project-management/docx/file-utils';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -191,7 +192,7 @@ export class TenderTextService {
 
     let processed: Awaited<ReturnType<typeof processFile>>;
     try {
-      processed = await processFile(this.ocr, buffer, att.fileName);
+      processed = await processFile(this.ocr, buffer, att.fileName, OCR_UNLIMITED_PAGES, { source: OCR_SOURCES.scoreStandard, docName: att.fileName });
     } catch (err) {
       // 识别服务故障 ≠ 采购文件没文字——说明白是服务的问题，别让 500 引导经办人去换文件
       if (err instanceof ServiceUnavailableException) {

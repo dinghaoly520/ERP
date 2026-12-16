@@ -174,6 +174,70 @@ describe('ExpertController', () => {
     });
   });
 
+  describe('I7-1 — rsvpVerify 回包按回执页消费面收窄（2026-12-11 用户裁定）', () => {
+    it('只回页面在用字段；不再吐 projectName/projectCode/major/isLead/projectScope', async () => {
+      prisma.companyPlace = { findFirst: jest.fn().mockResolvedValue({ address: '成都市高新区天府大道1号' }) };
+      // 绊线载体：收窄后 verify 不再查 PMI 编号（mock 必须存在，断言「没被调」才有效）
+      prisma.projectManagementItem = { findUnique: jest.fn() };
+      prisma.bidExpert.findUnique.mockResolvedValue({
+        id: 'be-1', projectId: 'p1', rsvpToken: 't',
+        rsvpExpiresAt: new Date(Date.now() + 60_000), invitationStatus: 'pending',
+        expertRole: '正选', expertName: '甲', major: '水利', isLead: true, rsvpRespondedAt: null,
+        invitationActorType: null, expertRespondedAt: null, expertStatus: null,
+        project: {
+          name: '测试项目', projectCode: 'PC-1', procurementMethod: '公开招标',
+          openTime: new Date('2026-12-20T09:00:00Z'), projectManagementItemId: 'pmi-1',
+          scope: '详见附件', qualification: '水利一级', riskNote: '无', stage: 'SUBMIT',
+          companyId: 'co-1', company: { name: '四川水发建设有限公司' },
+        },
+      });
+
+      const res = await controller.rsvpVerify('t');
+
+      // 页面在用：致谢名/候补判据/信息卡四项/状态/过期时刻/回执号/作答方口径
+      expect(res).toMatchObject({
+        expertName: '甲', expertRole: '正选',
+        companyName: '四川水发建设有限公司', openLocation: '成都市高新区天府大道1号',
+        procurementMethod: '公开招标', status: 'pending', expired: false,
+        rsvpNo: expect.any(String), invitationActorType: null,
+      });
+      // 收窄掉的过取字段（2026-10-27 四项裁定当时只改了页面，接口照吐）
+      for (const key of ['projectName', 'projectCode', 'major', 'isLead', 'projectScope']) {
+        expect(res).not.toHaveProperty(key);
+      }
+      // 连带：不再为编号/概况查 PMI
+      expect(prisma.projectManagementItem.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('过期链接只回状态位（I7-1 后半，2026-12-11 评审补齐）——不吐专家姓名与项目四项', async () => {
+      prisma.companyPlace = { findFirst: jest.fn().mockResolvedValue({ address: '成都市高新区天府大道1号' }) };
+      prisma.bidExpert.findUnique.mockResolvedValue({
+        id: 'be-9', projectId: 'p1', rsvpToken: 't',
+        rsvpExpiresAt: new Date(Date.now() - 60_000), invitationStatus: 'confirmed', // 过期前已确认
+        expertRole: '正选', expertName: '甲', isLead: false,
+        rsvpRespondedAt: new Date(Date.now() - 120_000), invitationActorType: 'EXPERT',
+        expertRespondedAt: new Date(Date.now() - 120_000), expertStatus: 'confirmed',
+        project: {
+          name: '测试项目', projectCode: 'PC-1', procurementMethod: '公开招标',
+          openTime: new Date('2026-12-20T09:00:00Z'), projectManagementItemId: null,
+          scope: '', qualification: '', riskNote: '', stage: 'SUBMIT',
+          companyId: 'co-1', company: { name: '四川水发建设有限公司' },
+        },
+      });
+
+      const res = await controller.rsvpVerify('t');
+
+      // 只回状态位：status/expired/expiresAt/rsvpNo/作答方口径
+      expect(res).toMatchObject({ status: 'confirmed', expired: true, rsvpNo: expect.any(String), invitationActorType: 'EXPERT' });
+      // 身份与项目信息不再吐（过期链接持有人无需也不应再看到专家↔项目对应关系）
+      for (const key of ['expertName', 'expertRole', 'companyName', 'openLocation', 'procurementMethod', 'openTime']) {
+        expect(res).not.toHaveProperty(key);
+      }
+      // 连带：不过期才查的开标地点这次不查
+      expect(prisma.companyPlace.findFirst).not.toHaveBeenCalled();
+    });
+  });
+
   describe('I2 — RSVP 过期/婉拒路径阶段感知递补', () => {
     const future = new Date(Date.now() + 60_000);
     const past = new Date(Date.now() - 60_000);

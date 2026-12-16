@@ -124,4 +124,42 @@ describe('WorkTemplateService（W8）', () => {
     await new WorkTemplateService(ok as any).update('wt-1', { content: { columns: [{ key: 'amount', label: '报价' }] } as any });
     expect(ok.workTemplate.update).toHaveBeenCalled();
   });
+
+  it('TEMPLATE_DUPLICATE 与 TEMPLATE_NO_FIELDS 错误文案不含英文技术标识', async () => {
+    const techWord = /\b(kind|name|fields|content)\b/i;
+    const dupCreate = mk({ count: 1 });
+    dupCreate.workTemplate.create.mockRejectedValueOnce(Object.assign(new Error('dup'), { code: 'P2002' }));
+    let msgCreate = '';
+    try {
+      await new WorkTemplateService(dupCreate as any).create('opening_record', '重名', { fields: [...DEFAULT_OPENING_FIELDS] });
+    } catch (e: any) {
+      expect(e?.getResponse?.()?.code).toBe('TEMPLATE_DUPLICATE');
+      msgCreate = e?.getResponse?.()?.error ?? '';
+    }
+    expect(msgCreate).not.toBe('');
+    expect(msgCreate).not.toMatch(techWord);
+
+    const dupUpdate = mk({ one: { id: 'wt-1', kind: 'opening_record' } });
+    dupUpdate.workTemplate.update.mockRejectedValueOnce(Object.assign(new Error('dup'), { code: 'P2002' }));
+    let msgUpdate = '';
+    try {
+      await new WorkTemplateService(dupUpdate as any).update('wt-1', { name: '重名' });
+    } catch (e: any) {
+      expect(e?.getResponse?.()?.code).toBe('TEMPLATE_DUPLICATE');
+      msgUpdate = e?.getResponse?.()?.error ?? '';
+    }
+    expect(msgUpdate).not.toBe('');
+    expect(msgUpdate).not.toMatch(techWord);
+
+    const noFields = mk({ one: { id: 'wt-1', kind: 'opening_record', name: '仅导出列', content: { columns: [{ key: 'amount', label: '报价' }] } } });
+    let msgNoFields = '';
+    try {
+      await new WorkTemplateService(noFields as any).getOpeningFieldsFromTemplate('wt-1');
+    } catch (e: any) {
+      expect(e?.getResponse?.()?.code).toBe('TEMPLATE_NO_FIELDS');
+      msgNoFields = e?.getResponse?.()?.error ?? '';
+    }
+    expect(msgNoFields).not.toBe('');
+    expect(msgNoFields).not.toMatch(techWord);
+  });
 });

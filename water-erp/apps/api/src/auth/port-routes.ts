@@ -92,8 +92,10 @@ export const BID_EXCLUSIVE_PATTERNS: RegExp[] = [
  * 端点自身的 @Roles（admin/bid_host/leader/staff）仍生效，此处只豁免端口层。
  */
 export const BID_ALLOWED_WITHIN_WEB_EXCLUSIVE: RegExp[] = [
-  // 专家批注/墨迹查看（评标管理 tab；expert-admin.controller.ts:237,248）
-  /^\/api\/expert-admin\/projects\/[^/]+\/memos/,
+  // 专家批注/墨迹查看（评标管理 tab；expert-admin.controller.ts 的两条 memos 路由）。
+  // 锚定 (/|$)（2026-12-11 评审采纳）：不留前缀敞口——将来加 memos-export 之类的同级路由
+  // 不经意间穿过端口层（先例 tablet-pairing.scope.ts 的锚定写法）
+  /^\/api\/expert-admin\/projects\/[^/]+\/memos(\/|$)/,
 ];
 
 /**

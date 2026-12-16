@@ -19,7 +19,8 @@ import { refreshAllExpertAiEvaluations } from './expert-ai-evaluation';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { EmbeddingService } from '../local-ai/embedding.service';
 import { LlmService } from '../local-ai/llm.service';
-import { OcrService } from '../local-ai/ocr.service';
+import { OCR_UNLIMITED_PAGES, OcrService } from '../local-ai/ocr.service';
+import { OCR_SOURCES } from '../local-ai/ocr-sources';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
 import { processFile } from '../ai-bid-analysis/utils/file-processor';
 import { ExpertExtractionAiService, rsvpTtlHours, rsvpTtlLabel } from './expert-extraction-ai.service';
@@ -3076,7 +3077,7 @@ export class ExpertAdminService {
     const buffer = Buffer.from(imageBase64.replace(/^data:[^;]+;base64,/, ''), 'base64');
     let text = '';
     try {
-      const r = await this.ocr.ocrImage(buffer, mimeType, filename);
+      const r = await this.ocr.ocrImage(buffer, mimeType, filename, { source: OCR_SOURCES.expertIntake });
       text = r.text ?? '';
     } catch (err) {
       new Logger(ExpertAdminService.name).warn(`OCR 识别失败: ${(err as Error)?.message ?? err}`);
@@ -3111,7 +3112,7 @@ export class ExpertAdminService {
     const chunks: Buffer[] = [];
     for await (const chunk of stream) chunks.push(chunk as Buffer);
     const buffer = Buffer.concat(chunks);
-    const processed = await processFile(this.ocr, buffer, asset.originalName);
+    const processed = await processFile(this.ocr, buffer, asset.originalName, OCR_UNLIMITED_PAGES, { source: OCR_SOURCES.expertFile, docName: asset.originalName });
     return processed.text ?? '';
   }
 

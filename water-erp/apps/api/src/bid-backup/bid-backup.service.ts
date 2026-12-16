@@ -65,23 +65,74 @@ export class BidBackupService {
     return crypto.createHash('sha256').update(buf).digest('hex');
   }
 
+  /** 流式计算对象哈希，避免争议核验时将 500MB 密文整块读入内存 */
+  async computeStreamSha256(
+    stream: AsyncIterable<Buffer | Uint8Array | string>,
+  ): Promise<string> {
+    const hash = crypto.createHash('sha256');
+    for await (const chunk of stream) {
+      hash.update(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    }
+    return hash.digest('hex');
+  }
+
   /**
-   * 封标时调用：把内存中的密文 best-effort 备份到独立前缀。
-   * 失败不抛（不阻断投标），返回 null 表示本次未备份（交由 reconcileMissing 补备）。
+   * 封标时调用：将密文 best-effort 备份到独立前缀（sealed-backup/）。
+   * - `sourceCopy`（P0-2b 推荐路径）：由 MinIO 服务端 `copyObject` 直接复制，零字节流经 API 内存；
+   * - `ciphertext`（旧调用兼容路径）：直接写入内存 Buffer。
+   * 失败不抛（不阻断投标），返回 null 表示本次未备份（交由 reconcileMissing 补备或调用方强闸处理）。
    * 只写密文，永不解密。
    */
-  async stageBackup(input: {
-    projectId: string;
-    supplierId: string;
-    fileRole: BackupFileRole;
-    fileAssetId: string;
-    sealedPath: string;
-    ciphertext: Buffer;
-    wrappedDek: string;
-    plaintextSha256: string | null;
-  }): Promise<StagedBackup | null> {
+  async stageBackup(
+    input:
+      | {
+          projectId: string;
+          supplierId: string;
+          fileRole: BackupFileRole;
+          fileAssetId: string;
+          sealedPath: string;
+          ciphertext: Buffer;
+          wrappedDek: string;
+          plaintextSha256: string | null;
+        }
+      | {
+          projectId: string;
+          supplierId: string;
+          fileRole: BackupFileRole;
+          fileAssetId: string;
+          sealedPath: string;
+          sourceCopy: { sourceKey: string; sha256: string; size: number };
+          wrappedDek: string;
+          plaintextSha256: string | null;
+        },
+  ): Promise<StagedBackup | null> {
     if (!this.enabled) return null;
     const backupKey = this.buildBackupKey(input.projectId, input.supplierId, input.fileRole, input.sealedPath);
+
+    if ('sourceCopy' in input) {
+      const { sourceKey, sha256, size } = input.sourceCopy;
+      try {
+        // 注意：minio@8.0.7 copyObjectV1 内部会对 source 做 uriResourceEscape，
+        // 此处绝不可再套 encodeURI，否则含空格/中文/特殊字符的对象键会被双重转义。
+        await minioClient.copyObject(MINIO_BUCKET, backupKey, `/${MINIO_BUCKET}/${sourceKey}`);
+      } catch (err) {
+        this.logger.warn(
+          `投标文件服务端备份复制失败，待后台补备: projectId=${input.projectId} supplierId=${input.supplierId} role=${input.fileRole} backupKey=${backupKey} err=${(err as Error).message}`,
+        );
+        return null;
+      }
+      return {
+        fileAssetId: input.fileAssetId,
+        fileRole: input.fileRole,
+        backupKey,
+        sealedPath: input.sealedPath,
+        wrappedDek: input.wrappedDek,
+        ciphertextSha256: sha256,
+        plaintextSha256: input.plaintextSha256,
+        size,
+      };
+    }
+
     const ciphertextSha256 = this.computeSha256(input.ciphertext);
     try {
       await minioClient.putObject(MINIO_BUCKET, backupKey, input.ciphertext, input.ciphertext.length, {
@@ -201,8 +252,8 @@ export class BidBackupService {
       }
       let backupSha256: string | null = null;
       let sealedSha256: string | null = null;
-      try { backupSha256 = this.computeSha256(await streamToBuffer(await minioClient.getObject(MINIO_BUCKET, backup.backupKey))); } catch { backupSha256 = null; }
-      try { sealedSha256 = this.computeSha256(await streamToBuffer(await minioClient.getObject(MINIO_BUCKET, backup.sealedPath))); } catch { sealedSha256 = null; }
+      try { backupSha256 = await this.computeStreamSha256(await minioClient.getObject(MINIO_BUCKET, backup.backupKey)); } catch { backupSha256 = null; }
+      try { sealedSha256 = await this.computeStreamSha256(await minioClient.getObject(MINIO_BUCKET, backup.sealedPath)); } catch { sealedSha256 = null; }
       const backupIntact = backupSha256 !== null && backupSha256 === backup.ciphertextSha256;
       const sealedMatchesBackup = backupSha256 !== null && sealedSha256 !== null && sealedSha256 === backupSha256;
       // T5：v3 锚点交叉——备份明文哈希须等于信封快照声明值（平台无钥可解 DEK 是设计，

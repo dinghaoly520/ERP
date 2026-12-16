@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { ROLES_KEY } from '../common/decorators/roles.decorator';
 import { AssignedHostGuard } from './assigned-host.guard';
 import { BidController } from './bid.controller';
 
@@ -74,5 +75,11 @@ describe('BidController — AssignedHostGuard 覆盖锁（裁定2 分档口径�
 
   it('A 档清单规模锚定（17 端点——缩容须同步修订裁定注记）', () => {
     expect(TIER_A).toHaveLength(17);
+  });
+
+  it('extendEvaluation 允许全部四内部角色（含被指派为现场主持人的 staff），执行权由 AssignedHostGuard 把关', () => {
+    const roles: string[] = Reflect.getMetadata(ROLES_KEY, method('extendEvaluation')) ?? [];
+    expect(roles).toEqual(expect.arrayContaining(['admin', 'bid_host', 'leader', 'staff']));
+    expect(hasAssignedHostGuard(method('extendEvaluation'))).toBe(true);
   });
 });

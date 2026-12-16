@@ -1,5 +1,5 @@
 import { api } from '../api';
-import { BOND_STATUS_OPTIONS, STAGE_LABEL } from '@water-erp/shared';
+import { STAGE_LABEL } from '@water-erp/shared';
 import type { ScorePointSuggestion, ScorePointSuggestionGroup } from '@water-erp/shared';
 
 export type { ScorePointSuggestion, ScorePointSuggestionGroup };
@@ -700,6 +700,8 @@ export interface BidProjectDetail {
   scoreTrimEnabled?: boolean;
   /** A-113：唱标字段动态配置（null = 内置默认四字段；OPENING 起锁定不可改） */
   openingFieldConfig?: { fields?: OpeningFieldDef[] } | null;
+  /** 2026-12-14：已提交有效投标家数（status='submitted'；>0 即锁定唱标字段配置） */
+  submittedBidCount?: number;
   suppliers: BidProjectSupplierInfo[];
   openingSession: BidOpeningSessionInfo | null;
   openingRecords: Array<{
@@ -870,8 +872,6 @@ export async function getNonTenderDeal(bidProjectId: string) {
 export type OpeningFieldType = 'text' | 'number' | 'select';
 export type StatutoryOpeningKey = 'amount' | 'period' | 'qualityTarget' | 'bondStatus';
 
-export const STATUTORY_OPENING_KEYS: readonly StatutoryOpeningKey[] = ['amount', 'period', 'qualityTarget', 'bondStatus'];
-
 export interface OpeningFieldDef {
   /** 唯一键；法定四键不可删、type 固定 */
   key: string;
@@ -886,24 +886,6 @@ export interface OpeningFieldDef {
   prefillFrom?: StatutoryOpeningKey;
 }
 
-/** 内置默认四字段镜像（后端 DEFAULT_OPENING_FIELDS 权威；保证金下拉选项取 @water-erp/shared 枚举） */
-export const DEFAULT_OPENING_FIELDS: readonly OpeningFieldDef[] = [
-  { key: 'amount', label: '报价', type: 'text', required: true, prefillFrom: 'amount' },
-  { key: 'period', label: '工期', type: 'text', required: true, prefillFrom: 'period' },
-  { key: 'qualityTarget', label: '质量承诺', type: 'text', required: true, prefillFrom: 'qualityTarget' },
-  { key: 'bondStatus', label: '保证金', type: 'select', options: [...BOND_STATUS_OPTIONS], required: true, prefillFrom: 'bondStatus' },
-];
-
-/** resolveOpeningFieldConfig 镜像（后端权威）：openingFieldConfig.fields 非空数组 → 用之，否则默认四字段 */
-export function resolveOpeningFields(
-  project: { openingFieldConfig?: { fields?: OpeningFieldDef[] } | null } | null | undefined,
-): OpeningFieldDef[] {
-  const fields = project?.openingFieldConfig?.fields;
-  return Array.isArray(fields) && fields.length > 0
-    ? fields.map((f) => ({ ...f }))
-    : DEFAULT_OPENING_FIELDS.map((f) => ({ ...f, ...(f.options ? { options: [...f.options] } : {}) }));
-}
-
 /** A-113：配置项目唱标字段。{fields} 手工录入或 {fromTemplateId} 从模板应用（PUT 统一写径）；
  *  开标开始后 409 OPENING_FIELDS_LOCKED，形状非法 400 OPENING_FIELD_CONFIG_INVALID */
 export function setOpeningFieldConfig(
@@ -913,12 +895,18 @@ export function setOpeningFieldConfig(
   return api.put<{ fields: OpeningFieldDef[] }>(`/bid/projects/${projectId}/opening-field-config`, body);
 }
 
+/** 开标记录模板导出列定义（与后端 bid.service.ts 监管 CSV 导出对齐） */
+export interface OpeningExportColumn {
+  key: string;
+  label: string;
+}
+
 /** 通用工作模板（A-115）：kind=opening_record 开标记录（content.fields 唱标字段 + 既有 content.columns 导出列）｜evaluation 评标 */
 export interface WorkTemplateRef {
   id: string;
   kind: string;
   name: string;
-  content: { columns?: string[]; fields?: OpeningFieldDef[] };
+  content: { columns?: OpeningExportColumn[]; fields?: OpeningFieldDef[] };
   isActive: boolean;
   createdBy: string | null;
   createdAt: string;
@@ -931,12 +919,12 @@ export function listWorkTemplates(kind: string) {
 }
 
 /** 新建模板；同 kind 同名 → 400 TEMPLATE_DUPLICATE；opening_record 含 fields 时走形状校验 */
-export function createWorkTemplate(body: { kind: string; name: string; content: { columns?: string[]; fields?: OpeningFieldDef[] } }) {
+export function createWorkTemplate(body: { kind: string; name: string; content: { columns?: OpeningExportColumn[]; fields?: OpeningFieldDef[] } }) {
   return api.post<WorkTemplateRef>('/work-templates', body);
 }
 
 /** 修改模板（name/content；kind 不可改）。content 整体替换——保留既有 columns 须随 body 带回 */
-export function updateWorkTemplate(id: string, body: { name?: string; content: { columns?: string[]; fields?: OpeningFieldDef[] } }) {
+export function updateWorkTemplate(id: string, body: { name?: string; content: { columns?: OpeningExportColumn[]; fields?: OpeningFieldDef[] } }) {
   return api.patch<WorkTemplateRef>(`/work-templates/${id}`, body);
 }
 

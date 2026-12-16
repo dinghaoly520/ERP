@@ -3,6 +3,7 @@ import { ModuleRef } from '@nestjs/core';
 import * as crypto from 'crypto';
 import { GB_ARCHIVE_CATEGORIES, BID_CONFIRM_TIMEOUT_AFTER_WINDOW_MS, BID_SUBMIT_STATUS_LABEL, parseAmountToYuan, renderNotificationPayload, tenderDocumentLabel, bidDocumentLabel } from '@water-erp/shared';
 import { resolveOpeningAmountUnitMap, formatAmountWithUnit, DUAL_V2_AMOUNT_UNIT } from './opening-amount-unit.util';
+import { STATUTORY_OPENING_KEYS, resolveOpeningFieldConfig } from './opening-field-config.util';
 import { isNoneEvaluation } from './none-evaluation.util';
 import { buildArchiveTemplate } from './archive-template';
 import { aggregateSupplierScores } from './aggregate-supplier-scores';
@@ -84,6 +85,42 @@ import JSZip = require('jszip');
 
 /** AI 分析「卡住」判定阈值：bidder 处于中间态且 updatedAt 停摆超过该时长（单家 OCR+LLM 约 5-15 分钟，30 分钟留足余量） */
 const AI_STUCK_THRESHOLD_MS = 30 * 60 * 1000;
+const AI_BIDDER_TERMINAL_STATUSES = new Set(['COMPLETED', 'FAILED']);
+
+/** 取项目 AI 任务与各投标分析行中最近一次推进时刻 */
+function resolveLatestAiActivityMs(
+  taskUpdatedAt: Date | null | undefined,
+  bidders: ReadonlyArray<{ updatedAt: Date | null | undefined }>,
+): number {
+  let latest = taskUpdatedAt ? new Date(taskUpdatedAt).getTime() : 0;
+  for (const b of bidders) {
+    if (!b.updatedAt) continue;
+    const t = new Date(b.updatedAt).getTime();
+    if (t > latest) latest = t;
+  }
+  return latest;
+}
+
+/**
+ * 判断单家投标分析行是否“卡住”（getAiAnalysisProgress 与 retryAiBidders 共用）：
+ * - 终态（COMPLETED/FAILED）不算卡住；
+ * - 中间处理态（OCR_PROCESSING/EXTRACTING/SCORING 等）看自身 updatedAt 超阈值即算卡住；
+ * - PENDING 排队态仅在自身超时且全项目（任务行与所有家）均超阈值无推进时算卡住，
+ *   避免 20 家并发分析正常排队时误报队尾卡住，同时保留 M1 混合死机态恢复入口。
+ */
+function isBidderStuck(
+  bidder: { status: string; updatedAt: Date | null | undefined },
+  latestActivityMs: number,
+  nowMs: number,
+): boolean {
+  if (AI_BIDDER_TERMINAL_STATUSES.has(bidder.status)) return false;
+  if (!bidder.updatedAt) return false;
+  if (nowMs - new Date(bidder.updatedAt).getTime() <= AI_STUCK_THRESHOLD_MS) return false;
+  if (bidder.status === 'PENDING') {
+    return nowMs - latestActivityMs > AI_STUCK_THRESHOLD_MS;
+  }
+  return true;
+}
 
 /** F14：workerIdle 队列探测宽限窗——task 行先建、job 后 add 的入队竞态余量，超窗才探测 */
 const AI_WORKER_IDLE_GRACE_MS = 30 * 1000;
@@ -678,7 +715,9 @@ export class BidService {
     }
 
     // N4a：法定最少投标家数随详情下发（直接采购=1，其余=3）——前端流标建议按采购方式取数，不再硬编码 3
-    const enriched = { ...project, minBidders: this.getMinBidders(project.procurementMethod) };
+    // 2026-12-14：submittedBidCount 供前端唱标字段配置展示首投锁定态（与后端首投闸同口径：status='submitted'）
+    const submittedBidCount = dualSubs.filter((s) => s.status === 'submitted').length;
+    const enriched = { ...project, minBidders: this.getMinBidders(project.procurementMethod), submittedBidCount };
     // L6 字段去敏：bid portal 视角移除管理内部字段（minBidders 不在去敏清单）
     if (portal === 'bid') {
       return sanitizeForBidHost(enriched);
@@ -1412,10 +1451,10 @@ export class BidService {
     project: { id: string; projectCode: string; name: string; procurementMethod: string; openTime: Date; deadline: Date; stage: string },
     session: { host: string; supervisor: string | null; decryptWindowStart: Date; decryptWindowEnd: Date; status: string },
   ) {
-    // H9: 查询项目 roundMode，多轮项目包含报价历史
+    // H9: 查询项目 roundMode，多轮项目包含报价历史；同时取 openingFieldConfig 随移交包存证
     const projectDetail = await this.prisma.bidProject.findUnique({
       where: { id: project.id },
-      select: { roundMode: true },
+      select: { roundMode: true, openingFieldConfig: true },
     });
 
     const [suppliers, submissions, records, logs, bidRounds, hallMessagesRaw] = await Promise.all([
@@ -1432,9 +1471,9 @@ export class BidService {
       }),
       this.prisma.bidOpeningRecord.findMany({
         where: { projectId: project.id },
-        // A-114（SHOULD-FIX-1）：开标文件包为带 SHA-256 指纹的证据件——确认电子签名两列完整入包（spec §一.4），
+        // A-114（SHOULD-FIX-1）：开标文件包为带 SHA-256 指纹的证据件——确认电子签名两列与附加唱标项完整入包（spec §一.4），
         // 不做 getProject/listOpeningRecords 式剥壳（主持端视图才剥摘要）。
-        select: { bidSupplierId: true, supplierName: true, amount: true, amountUnit: true, period: true, qualityTarget: true, bondStatus: true, confirmStatus: true, confirmSignature: true, confirmSignedAt: true, objectionReason: true, handleResult: true },
+        select: { bidSupplierId: true, supplierName: true, amount: true, amountUnit: true, period: true, qualityTarget: true, bondStatus: true, confirmStatus: true, confirmSignature: true, confirmSignedAt: true, customFields: true, objectionReason: true, handleResult: true },
       }),
       this.prisma.bidSupervisionLog.findMany({
         where: { projectId: project.id },
@@ -1542,6 +1581,7 @@ export class BidService {
         decryptWindowEnd: session.decryptWindowEnd.toISOString(),
       },
       suppliers: orderedSuppliers,
+      openingFieldConfig: resolveOpeningFieldConfig(projectDetail),
       openingRecords: recordsWithUnit,
       supervisionLogs: logs,
       bidRounds: bidRounds.length > 0 ? bidRounds.map(r => ({
@@ -2568,27 +2608,13 @@ export class BidService {
       }
     }
 
-    // R-2：启动评标前扫描投标供应商中的临时过期标记（不阻塞，写入监管日志供主持人确认）
-    const expiredTemps = await this.prisma.bidSupplier.findMany({
-      where: { projectId: id, submitStatus: { not: '已撤回' }, supplier: { isTemporary: true, temporaryExpiresAt: { lt: new Date() } } },
-      select: { supplierName: true },
-    });
-    if (expiredTemps.length > 0) {
-      console.warn(`[R-2] 启动评标 ${project.name} 时 ${expiredTemps.length} 个临时供应商已过期：${expiredTemps.map(s => s.supplierName).join('、')}`);
-      await this.prisma.bidSupervisionLog.create({
-        data: { projectId: id, time: new Date(), role: '系统', target: `临时过期供应商投标（${expiredTemps.map(s => s.supplierName).join('、')}）`, action: '启动评标时发现投标人临时权限已过期，请主持人确认是否排除', result: '待确认', riskFlag: '有' },
-      }).catch(() => {});
-    }
-
-    // 异常低价前置检测（评标启动时，让委员会在评分前知晓）
-    const evaluableSupplierIds = await this.prisma.bidSupplier.findMany({
-      where: { projectId: id, decryptStatus: 'SUCCESS', submitStatus: { not: '已撤回' } },
-      select: { id: true },
-    });
-    await this.checkAbnormalLowPrices(id, evaluableSupplierIds.map(s => s.id));
-
     const updated = await this.prisma.$transaction(async (tx) => {
-      await lockAndReassertStage(tx, id, 'EVALUATING'); // C1: 行锁后复查阶段（含 与评分标准编辑互斥的 FOR UPDATE）
+      const fresh = await lockAndReassertStage(tx, id, 'EVALUATING'); // C1: 行锁后复查阶段（含 与评分标准编辑互斥的 FOR UPDATE）
+      // P1-3：并发双击均通过外层 OPENING 检查进入事务时，先到者已提交 EVALUATING；
+      // 棘轮允许 EVALUATING→EVALUATING，须在行锁内二次早退，防止重换口令、重复写日志/通知/入队 AI
+      if (fresh.stage === 'EVALUATING') {
+        return { alreadyStarted: true as const };
+      }
       // 存量自愈：修复前已签到/回避确认的 none 项目专家 stored progress=0（spec §4.2；回避确认重算为第二道自然修复）。
       // 两因子（F-1 终审同口径，2026-10-20）：仅「none 且 0 评分项」才回填 100——none+已编评分项
       // （存量/误配，如 ZJ-2026101903 Σ=100）的专家须真打分，progress 保持真实比例；强设 100 会
@@ -2636,6 +2662,38 @@ export class BidService {
       }
       return result;
     });
+
+    if ('alreadyStarted' in updated && updated.alreadyStarted) {
+      return { id, stage: 'EVALUATING', alreadyStarted: true } as any;
+    }
+
+    // R-2 + Important #8 + R2-I1：非阻塞提醒类扫描置于行锁早退之后，并各自隔离异常，
+    // 防止瞬时 DB/解析错误中断评标启动后的 WS 广播、AI 入队与专家通知（重试时会命中 alreadyStarted 永久跳过）
+    try {
+      const expiredTemps = await this.prisma.bidSupplier.findMany({
+        where: { projectId: id, submitStatus: { not: '已撤回' }, supplier: { isTemporary: true, temporaryExpiresAt: { lt: new Date() } } },
+        select: { supplierName: true },
+      });
+      if (expiredTemps.length > 0) {
+        console.warn(`[R-2] 启动评标 ${project.name} 时 ${expiredTemps.length} 个临时供应商已过期：${expiredTemps.map(s => s.supplierName).join('、')}`);
+        await this.prisma.bidSupervisionLog.create({
+          data: { projectId: id, time: new Date(), role: '系统', target: `临时过期供应商投标（${expiredTemps.map(s => s.supplierName).join('、')}）`, action: '评标启动时发现投标供应商临时权限已过期，请主持人确认是否排除', result: '待确认', riskFlag: '有' },
+        }).catch(() => {});
+      }
+    } catch (err) {
+      this.logger.warn(`启动评标后临时供应商过期检查失败（不阻塞后续通知与AI入队）: ${err instanceof Error ? err.message : String(err)}`);
+    }
+
+    // 异常低价前置检测（评标启动时，让委员会在评分前知晓）
+    try {
+      const evaluableSupplierIds = await this.prisma.bidSupplier.findMany({
+        where: { projectId: id, decryptStatus: 'SUCCESS', submitStatus: { not: '已撤回' } },
+        select: { id: true },
+      });
+      await this.checkAbnormalLowPrices(id, evaluableSupplierIds.map(s => s.id));
+    } catch (err) {
+      this.logger.warn(`启动评标后异常低价检查失败（不阻塞后续通知与AI入队）: ${err instanceof Error ? err.message : String(err)}`);
+    }
 
     // 履约扫描（fire-and-forget，失败不影响流转；漏挂由每日 04:20 Cron 兜底）
     this.fireIntentSweep(id);
@@ -2902,19 +2960,31 @@ export class BidService {
     }
     const task = await this.prisma.aiBidAnalysisTask.findUnique({
       where: { projectId },
-      include: { bidderResults: { include: { bidSupplier: { select: { supplierName: true } } } } },
+      select: {
+        id: true,
+        status: true,
+        updatedAt: true,
+        completedAt: true,
+        bidderResults: {
+          select: {
+            id: true,
+            status: true,
+            updatedAt: true,
+            failureReason: true,
+            bidSupplier: { select: { supplierName: true } },
+          },
+        },
+      },
     });
     if (!task) throw new BadRequestException({ error: '未找到 AI 分析任务', message: '未找到 AI 分析任务', code: 'TASK_NOT_FOUND' });
     if (task.status !== 'ANALYZING' && task.status !== 'COMPLETED_WITH_ERRORS') {
       throw new ConflictException({ error: `当前任务状态（${task.status}）不支持单家重试`, message: `当前任务状态（${task.status}）不支持单家重试`, code: 'TASK_STATE_NOT_RETRYABLE' });
     }
     const nowMs = Date.now();
-    // M1（2026-10-28 终审遗留修复）：非 COMPLETED（含 PENDING）超卡住阈值均纳入可重试——
-    // 部分完成+剩余 PENDING 的 worker 死亡停摆（job 丢失/重试耗尽未落行）此前无任何恢复入口；
-    // 正常排队误纳无害：重置 PENDING + remove-first 确定性 jobId 重入队，幂等收敛单 job。
-    const retryable = task.bidderResults.filter((b) =>
-      b.status === 'FAILED'
-      || (b.status !== 'COMPLETED' && nowMs - new Date(b.updatedAt).getTime() > AI_STUCK_THRESHOLD_MS),
+    const latestActivityMs = resolveLatestAiActivityMs(task.updatedAt, task.bidderResults);
+    // M1 + P1-2：FAILED 与真正卡住的家（含全项目零推进的 PENDING，排除健康队列中仍在排队的 PENDING）可单家重试
+    const retryable = task.bidderResults.filter(
+      (b) => b.status === 'FAILED' || isBidderStuck(b, latestActivityMs, nowMs),
     );
     const targets = bidderResultIds && bidderResultIds.length > 0
       ? retryable.filter((b) => bidderResultIds.includes(b.id))
@@ -3092,17 +3162,34 @@ export class BidService {
     };
     const task = await this.prisma.aiBidAnalysisTask.findUnique({
       where: { projectId },
-      include: { bidderResults: { include: { bidSupplier: { select: { supplierName: true } } } } },
+      select: {
+        id: true,
+        status: true,
+        updatedAt: true,
+        failureReason: true,
+        tenderPages: true,
+        aiProvenance: true,
+        bidderResults: {
+          select: {
+            id: true,
+            bidSupplierId: true,
+            status: true,
+            updatedAt: true,
+            failureReason: true,
+            bidSupplier: { select: { supplierName: true } },
+          },
+        },
+      },
     });
     if (!task) {
       return { exists: false, taskStatus: null, updatedAt: null, total: 0, completed: 0, failed: 0, bidders: [], anomaly: emptyAnomaly, ocrAttention: null };
     }
-    const isStuck = (d: Date | null) => !!d && now.getTime() - new Date(d).getTime() > AI_STUCK_THRESHOLD_MS;
-    const TERMINAL = new Set(['COMPLETED', 'FAILED']);
+    const nowMs = now.getTime();
+    const isStuck = (d: Date | null) => !!d && nowMs - new Date(d).getTime() > AI_STUCK_THRESHOLD_MS;
+    const latestActivityMs = resolveLatestAiActivityMs(task.updatedAt, task.bidderResults);
     const failed = task.bidderResults.filter((b) => b.status === 'FAILED');
-    // M1 同步：stuck 判定放开 PENDING（超阈值）——混合态（COMPLETED+PENDING 停摆）须能报
-    // stuckNames 驱动卡片异常文案与 chips 入口；全 PENDING 场景 allPending 文案优先级在前不受扰
-    const stuck = task.bidderResults.filter((b) => !TERMINAL.has(b.status) && isStuck(b.updatedAt));
+    // M1 + P1-2：健康队列排队中的 PENDING 不误报卡住；中间态超时与全项目零推进的 M1 混合态仍报 stuckNames
+    const stuck = task.bidderResults.filter((b) => isBidderStuck(b, latestActivityMs, nowMs));
     const taskFailed = task.status === 'FAILED';
     const completedRows = task.bidderResults.filter((b) => b.status === 'COMPLETED');
     const allPending = !taskFailed
@@ -6186,13 +6273,51 @@ export class BidService {
         ...r,
         amount: formatAmountWithUnit(r.amount, r.amountUnit ?? ((r.bidSupplierId ? csvAmountUnitMap.get(r.bidSupplierId) : null) ?? null)),
       }));
-      // W8（A-115）：有 active 开标记录模板则按模板列导出，否则回退内置列
+      // W8（A-115）：有 active 开标记录模板则按模板列导出（columns 优先；无 columns 但有 fields 时自动派生列），否则回退内置列
       const openingTpl = await this.prisma.workTemplate.findFirst({ where: { kind: 'opening_record', isActive: true }, orderBy: { updatedAt: 'desc' } }).catch(() => null);
-      const openingCols = (openingTpl?.content as { columns?: Array<{ key: string; label: string }> } | null)?.columns;
+      const openingTplContent = openingTpl?.content as {
+        columns?: Array<{ key: string; label: string }>;
+        fields?: Array<{ key: string; label: string }>;
+      } | null;
+      const explicitCols = openingTplContent?.columns;
+      const openingFields = openingTplContent?.fields;
+      const statutoryKeySet = new Set<string>(STATUTORY_OPENING_KEYS);
+      const openingCols: Array<{ key: string; label: string; source?: 'record' | 'custom' }> | undefined =
+        explicitCols && explicitCols.length > 0
+          ? explicitCols
+          : openingFields && openingFields.length > 0
+            ? [
+                { key: 'supplierName', label: '供应商', source: 'record' },
+                ...openingFields.map((f) => ({
+                  key: f.key,
+                  label: f.label,
+                  source: (statutoryKeySet.has(f.key) ? 'record' : 'custom') as 'record' | 'custom',
+                })),
+                { key: 'decryptResult', label: '解密结果', source: 'record' },
+                { key: 'confirmStatus', label: '确认状态', source: 'record' },
+              ]
+            : undefined;
       if (openingCols && openingCols.length > 0) {
         lines.push(openingCols.map(c => c.label).map(esc).join(','));
-        // A-113：模板列不在法定专属列时回退 customFields 动态字段仓（仍无则空串）
-        csvOpeningRecords.forEach(r => lines.push(openingCols.map(c => String((r as unknown as Record<string, unknown>)[c.key] ?? (r.customFields as Record<string, string> | undefined)?.[c.key] ?? '')).map(esc).join(',')));
+        // A-113：派生自定义列直取 customFields（避免与记录主列同名时被遮蔽）；显式 columns 保持主列优先、回退 customFields
+        csvOpeningRecords.forEach(r =>
+          lines.push(
+            openingCols
+              .map(c => {
+                const rec = r as unknown as Record<string, unknown>;
+                const custom = r.customFields as Record<string, string> | undefined;
+                const val =
+                  c.source === 'custom'
+                    ? custom?.[c.key]
+                    : c.source === 'record'
+                      ? rec[c.key]
+                      : (rec[c.key] ?? custom?.[c.key]);
+                return String(val ?? '');
+              })
+              .map(esc)
+              .join(','),
+          ),
+        );
       } else {
         lines.push(['供应商', '报价', '工期', '质量目标', '保证金', '解密结果', '确认状态'].map(esc).join(','));
         csvOpeningRecords.forEach(r => lines.push([r.supplierName, r.amount, r.period, r.qualityTarget, r.bondStatus, r.decryptResult, r.confirmStatus].map(esc).join(',')));

@@ -26,7 +26,7 @@ import {
 import { classifyFileStage, isJunkPath, isSupportedExtension } from '@/lib/procurement-import/stage-classify';
 import {
   analyzeProjectManagementItem, applyImportFields, completeProjectManagementItem,
-  createProjectManagementItem, deleteProjectAttachment, deleteProjectPermanently,
+  createImportedProjectManagementItem, deleteProjectAttachment, deleteProjectPermanently,
   extractImportFields, terminateProject, uploadProjectStageAttachment,
 } from '@/lib/api/project-management';
 import type { ProjectDetailAnalysis, ProjectManagementAttachment } from '@/lib/types/project-management';
@@ -522,7 +522,7 @@ export function HistoryImportWizard({
       // AI 提取块「空值才写」，确认值即权威）
       if (!createdRef.current) {
         setPrepPhase('creating');
-        const created = await createProjectManagementItem({
+        const created = await createImportedProjectManagementItem({
           requesterName: fields.requesterName.trim(),
           requesterDepartment: fields.requesterDepartment.trim(),
           procurementTitle: fields.procurementTitle.trim(),
@@ -536,7 +536,6 @@ export function HistoryImportWizard({
           isAnnualBudget: false,
           hasProcurementDemand: false,
           initiationDate: trimmedOrUndefined(fields.initiationDate),
-          isHistoricalImport: true,
         });
         projectId = created.id;
         setCreatedProject({ id: created.id, projectCode: created.projectCode, title: created.title });

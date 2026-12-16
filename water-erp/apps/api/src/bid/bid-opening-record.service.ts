@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, ConflictException, ForbiddenException, Optional, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { evaluateBondCompliance, bidDocumentLabel } from '@water-erp/shared';
+import { canonicalJson } from '@water-erp/ukey';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
 import { BidGateway } from './bid.gateway';
@@ -11,7 +12,13 @@ import { ResolveOpeningDisputeDto } from './dto/resolve-opening-dispute.dto';
 import { assertPriceMatchesSealed, assertPeriodMatchesSubmitted } from './opening-record-assert.util';
 import { resolveOpeningAmountUnitMap, DUAL_V2_AMOUNT_UNIT } from './opening-amount-unit.util';
 import { assertBidProjectNotPastRound } from './bid-past-round.util';
-import { OpeningFieldDef, STATUTORY_OPENING_KEYS, resolveOpeningFieldConfig, assertValidOpeningFieldConfig } from './opening-field-config.util';
+import {
+  OpeningFieldDef,
+  STATUTORY_OPENING_KEYS,
+  resolveOpeningFieldConfig,
+  assertValidOpeningFieldConfig,
+  sanitizeDraftCustomFields,
+} from './opening-field-config.util';
 
 /** A-113：唱标字段配置锁定阶段——开标已开始后改配置会造成既有唱标记录历史列漂移 */
 const OPENING_FIELD_CONFIG_LOCKED_STAGES = ['OPENING', 'EVALUATING', 'ARCHIVED'];
@@ -55,7 +62,7 @@ export class BidOpeningRecordService {
     });
     // A-113：唱标字段配置随草稿下发（null 配置=默认四字段）；customFields 为既有记录动态字段回读
     const fieldConfig = resolveOpeningFieldConfig(project);
-    const empty = { canView: false, amount: null, period: null, qualityTarget: null, bondStatus: null, bidBondAssetId: null, bondNotApplicable: false, bondCompliance: null, customFields: null, fieldConfig };
+    const empty = { canView: false, amount: null, period: null, qualityTarget: null, bondStatus: null, bidBondAssetId: null, bondNotApplicable: false, bondCompliance: null, customFields: null, customFieldsReadOnly: false, fieldConfig };
     if (!project || project.stage !== 'OPENING') return { ...empty, qualityTarget: project?.qualityRequirement ?? null };
 
     const bidSupplier = await this.prisma.bidSupplier.findFirst({
@@ -67,7 +74,7 @@ export class BidOpeningRecordService {
     const submission = bidSupplier.supplierId
       ? await this.prisma.supplierBidSubmission.findUnique({
           where: { supplierId_projectId: { supplierId: bidSupplier.supplierId, projectId } },
-          select: { bidPrice: true, decryptedPrice: true, deliveryPeriod: true, bidBondAssetId: true, qualityCommitment: true, envelopeVersion: true, decryptedAssets: true },
+          select: { bidPrice: true, decryptedPrice: true, deliveryPeriod: true, bidBondAssetId: true, qualityCommitment: true, envelopeVersion: true, decryptedAssets: true, customFields: true },
         })
       : null;
 
@@ -79,6 +86,11 @@ export class BidOpeningRecordService {
     // §5.4a：双信封（dual-v2/v3 同轨，对齐 opening-record-assert.util isDualTrack）保证金凭证下发
     // decryptedAssets['bond'] 明文资产（C_outer 密文已被下载端拒收）
     const isDualTrack = submission?.envelopeVersion === 'dual-v2' || submission?.envelopeVersion === 'dual-v3';
+    const customFieldsReadOnly = Boolean(
+      submission?.envelopeVersion === 'dual-v3'
+      && submission.customFields !== null
+      && submission.customFields !== undefined,
+    );
     const bondAssetId = isDualTrack && submission?.decryptedAssets
       ? ((submission.decryptedAssets as Record<string, unknown>)['bond'] as string | undefined) ?? null
       : (submission?.bidBondAssetId ?? null);
@@ -109,7 +121,11 @@ export class BidOpeningRecordService {
       period: submission?.deliveryPeriod ?? null,
       qualityTarget: submission?.qualityCommitment || project.qualityRequirement,
       bondStatus: existingRecord?.bondStatus ?? null,
-      customFields: (existingRecord?.customFields as Record<string, string> | null) ?? null,
+      customFields:
+        (existingRecord?.customFields as Record<string, string> | null)
+        ?? (submission?.customFields as Record<string, string> | null)
+        ?? null,
+      customFieldsReadOnly,
       fieldConfig,
       bidBondAssetId: bondAssetId,
       bondNotApplicable: !project.bondRequired,
@@ -164,7 +180,7 @@ export class BidOpeningRecordService {
     const submission = bidSupplier.supplierId
       ? await this.prisma.supplierBidSubmission.findUnique({
           where: { supplierId_projectId: { supplierId: bidSupplier.supplierId, projectId } },
-          select: { envelopeVersion: true },
+          select: { envelopeVersion: true, customFields: true },
         })
       : null;
     const isDualV3 = submission?.envelopeVersion === 'dual-v3';
@@ -195,9 +211,27 @@ export class BidOpeningRecordService {
       periodNote = await assertPeriodMatchesSubmitted(this.prisma, projectId, bidSupplier.id, dto.period, dto.confirmSealedPeriod);
     }
 
-    // A-113：动态字段录入校验与净化——config 中非法定键逐项校验，未定义键剥除（只落配置内键）。
-    // 法定四字段路径零改动（密封比对在上方、专属列写入在 payload 下方，均不触碰）。
-    const customFields = this.sanitizeCustomFields(resolveOpeningFieldConfig(project).fields, dto.customFields);
+    // A-113 & 2026-12-14：附加唱标项处理
+    // 若为 dual-v3 且解密已揭示出加密承诺中的 customFields（非 null，含 {} 空对象），则由供应商加密承诺权威锁定：
+    // 主持人省略 customFields 或原样回传时保留原值，尝试篡改任意动态项则拒 409 SEALED_CUSTOM_FIELDS_READONLY；
+    // 存量旧信封（submission.customFields === null）或非 v3 仍放行主持人手录。
+    const resolvedFields = resolveOpeningFieldConfig(project).fields;
+    let customFields: Record<string, string> | null;
+    if (isDualV3 && submission?.customFields !== null && submission?.customFields !== undefined) {
+      const committed = sanitizeDraftCustomFields(resolvedFields, submission.customFields);
+      if (dto.customFields !== undefined) {
+        const incoming = sanitizeDraftCustomFields(resolvedFields, dto.customFields);
+        if (canonicalJson(incoming) !== canonicalJson(committed)) {
+          throw new ConflictException({
+            error: '附加唱标项来自供应商加密承诺，不可修改',
+            code: 'SEALED_CUSTOM_FIELDS_READONLY',
+          });
+        }
+      }
+      customFields = Object.keys(committed).length > 0 ? committed : null;
+    } else {
+      customFields = this.sanitizeCustomFields(resolvedFields, dto.customFields);
+    }
 
     const payload = {
       amount: dto.amount,
@@ -322,21 +356,45 @@ export class BidOpeningRecordService {
     }
     assertValidOpeningFieldConfig(fields);
 
-    await this.prisma.bidProject.update({
-      where: { id: projectId },
-      data: { openingFieldConfig: { fields } as unknown as Prisma.InputJsonValue },
-    });
-    await this.prisma.bidSupervisionLog.create({
-      data: {
-        projectId, time: new Date(), role: '采购管理员', target: project.name,
-        action: '唱标字段配置更新', result: `${fields.length} 字段（来源：${source}）`, riskFlag: '无',
-      },
-    });
-    if (actor?.id) {
-      await this.prisma.auditLog.create({
-        data: { userId: actor.id, action: 'BID_OPENING_FIELD_CONFIG_SET', resourceType: `BidProject:${projectId}`, details: { projectId, fieldCount: fields.length, source } },
+    // 2026-12-14：锁 BidProject 行序列化与供应商首投的并发窗口，并在事务内复查阶段与已提交投标数
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "BidProject" WHERE id = ${projectId} FOR UPDATE`;
+      const fresh = await tx.bidProject.findUnique({
+        where: { id: projectId },
+        select: { stage: true, name: true },
       });
-    }
+      if (!fresh) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
+      if (OPENING_FIELD_CONFIG_LOCKED_STAGES.includes(fresh.stage)) {
+        throw new ConflictException({ error: '开标已开始，唱标字段配置锁定', code: 'OPENING_FIELDS_LOCKED' });
+      }
+      const submittedCount = await tx.supplierBidSubmission.count({
+        where: { projectId, status: 'submitted' },
+      });
+      if (submittedCount > 0) {
+        throw new ConflictException({
+          error: `已有 ${submittedCount} 家供应商提交投标，唱标字段配置已锁定`,
+          code: 'OPENING_FIELDS_LOCKED',
+        });
+      }
+      await tx.bidProject.update({
+        where: { id: projectId },
+        data: { openingFieldConfig: { fields } as unknown as Prisma.InputJsonValue },
+      });
+      // 操作人两列随行落下（2026-12-15）：此前只写角色展示名，事后查不到是谁改的；角色没传到就留空，不猜
+      await tx.bidSupervisionLog.create({
+        data: {
+          projectId, time: new Date(), role: '采购管理员', target: fresh.name,
+          action: '唱标字段配置更新', result: `${fields.length} 字段（来源：${source}）`, riskFlag: '无',
+          operatorId: actor?.id ?? null, operatorRole: actor?.role ?? null,
+        },
+      });
+      if (actor?.id) {
+        // 资源按结构记：类型与编号各归各列（审计读端两种形态都认，见 AuditService.withResourceNames）
+        await tx.auditLog.create({
+          data: { userId: actor.id, action: 'BID_OPENING_FIELD_CONFIG_SET', resourceType: 'BidProject', resourceId: projectId, details: { projectId, fieldCount: fields.length, source } },
+        });
+      }
+    });
     return { fields };
   }
 

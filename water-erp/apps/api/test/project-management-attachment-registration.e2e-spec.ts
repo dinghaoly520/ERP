@@ -283,6 +283,8 @@ describe('建项目附件只认记录 id (e2e)', () => {
     const cleanTitle = `${MARK}归档探针`;
     const created = await request(app.getHttpServer()).post('/api/project-management').set(HDR(staffCookie))
       .send(base(`../../${cleanTitle}`, { initiationAttachments: [{ attachmentId: plain.id }, { attachmentId: tricky.id }] })).expect(201);
+    // allowIncomplete 只对历史导入项目放行（2026-12-11 裁定）——本用例建的普通项目打上 importedAt
+    await prisma.projectManagementItem.update({ where: { id: created.body.id }, data: { importedAt: new Date() } });
     await request(app.getHttpServer()).post(`/api/project-management/${created.body.id}/complete`).set(HDR(staffCookie))
       .send({ confirmedCompleted: true, allowIncomplete: true }).expect(201);
 
@@ -315,6 +317,8 @@ describe('建项目附件只认记录 id (e2e)', () => {
     const cleanTitle = legacyTitle.trimEnd();
     const created = await request(app.getHttpServer()).post('/api/project-management').set(HDR(staffCookie))
       .send(base(legacyTitle, { initiationAttachments: [{ attachmentId: att.id }] })).expect(201);
+    // 同⑥：allowIncomplete 只对历史导入项目放行（2026-12-11 裁定）
+    await prisma.projectManagementItem.update({ where: { id: created.body.id }, data: { importedAt: new Date() } });
     await request(app.getHttpServer()).post(`/api/project-management/${created.body.id}/complete`).set(HDR(staffCookie))
       .send({ confirmedCompleted: true, allowIncomplete: true }).expect(201);
 

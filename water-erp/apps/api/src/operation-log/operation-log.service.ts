@@ -301,6 +301,9 @@ export class OperationLogService {
       ];
     }
     if (q.role) where.role = q.role;
+    // 2026-12-13（storeOnly 衍生影响收紧）：匿名公开读落库后匿名行会占满默认视图——
+    // 未显式筛角色且未勾「含匿名公开读」时默认滤掉；显式 role=anonymous 仍可精确查看
+    else if (!q.includeAnonymous) where.role = { not: 'anonymous' };
     if (q.portal) where.portal = q.portal;
     if (q.ip) where.ipAddress = q.ip;
     if (q.method) where.method = q.method.toUpperCase();

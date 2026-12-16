@@ -68,7 +68,10 @@ export function SpPageHero(props: Omit<SpPageHeroViewProps, never>) {
   return <SpPageHeroView {...props} />;
 }
 
-/** KPI 指标瓷片 — 移植自 Vue SpKpi.vue（.kpi-card 样式已在 globals.css） */
+/** KPI 指标瓷片 — 移植自 Vue SpKpi.vue（.kpi-card 样式已在 globals.css）。
+ *  tone 直通 --kpi-tone、`.kpi-card__value` 拿它当**文字色**（136v：证书页同款写法已换
+ *  -text 深色令牌）——复用时 tone 须传 `var(--success-text)`/`var(--warning-text)` 这类
+ *  深色文字令牌（或达标色值），勿传浅令牌 var(--success/--warning)（白底 3.15/2.55:1）。 */
 export function SpKpi({
   label, value, suffix, to, tone, onClick,
 }: {

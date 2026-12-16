@@ -6,7 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { OFFICE_CONVERT_LIMITS_DEFAULT } from '../../common/office-to-pdf.util';
-import { OcrService, OCR_UNLIMITED_PAGES } from '../../local-ai/ocr.service';
+import { OcrService, OCR_UNLIMITED_PAGES, OcrRequestOptions, OcrLogLabel } from '../../local-ai/ocr.service';
 
 
 const pdfParse = require('pdf-parse');
@@ -29,6 +29,7 @@ export type ParseProgressFn = (processed: number, total: number) => void;
 export interface ParseOptions {
   strictOcr?: boolean;
   engine?: 'local';
+  source?: string;
 }
 
 /** 单发进度上报（非批循环路径）：消费端回调可能为异步，且其中检查点会抛协作式取消——
@@ -73,8 +74,8 @@ export class DocumentParserService {
     // 单件类型（docx/doc/image/txt）无页概念，回填 (1,1) 防「0/?页」显示缺口
     if (isDocx) { reportProgress(onProgress, 1, 1); return this.parseDocx(buffer); }
     if (isDoc) { reportProgress(onProgress, 1, 1); return this.parseDoc(buffer); }
-    if (isPdf) return this.parsePdf(buffer, onProgress, options);
-    if (isImage) { reportProgress(onProgress, 1, 1); return this.parseImage(buffer, mimeType, fileName || 'image'); }
+    if (isPdf) return this.parsePdf(buffer, onProgress, options, fileName);
+    if (isImage) { reportProgress(onProgress, 1, 1); return this.parseImage(buffer, mimeType, fileName || 'image', options); }
     if (isText) { reportProgress(onProgress, 1, 1); return this.parseText(buffer); }
     throw new Error(`不支持的文件类型：${fileName ?? ''}（${mimeType}）`);
   }
@@ -88,23 +89,30 @@ export class DocumentParserService {
     mimeType: string,
     fileName?: string,
     onProgress?: ParseProgressFn,
+    options?: ParseOptions,
   ): Promise<string> {
     const isPdf = mimeType === 'application/pdf' || fileName?.endsWith('.pdf');
     const isImage =
       mimeType.startsWith('image/') ||
       /\.(jpe?g|png|tiff?)$/i.test(fileName || '');
 
-    if (isPdf) return this.parsePdfWithOcr(buffer, onProgress);
-    if (isImage) return this.parseImage(buffer, mimeType, fileName || 'image');
+    if (isPdf) return this.parsePdfWithOcr(buffer, onProgress, options, fileName);
+    if (isImage) return this.parseImage(buffer, mimeType, fileName || 'image', options);
 
     // For other types, use regular parse
-    return this.parse(buffer, mimeType, fileName, onProgress);
+    return this.parse(buffer, mimeType, fileName, onProgress, options);
   }
 
-  /** engine 选项解析（裁定 6）：调用方显式传 'local' 才强制本机；否则 undefined=按开关。
-   *  只在 knowledge-parse.processor 那一处传 'local'——本服务只转发，不做一刀切默认。 */
-  private ocrEngineOption(options?: ParseOptions): { engine: 'local' } | undefined {
-    return options?.engine === 'local' ? { engine: options.engine } : undefined;
+  /** 转发给 ocrPdf 的选项：engine='local' 才带 engine；只在 options.source 有值时一并带 source 与 docName，
+   *  不带 source 时退回只看 engine，保住不带来源的调用形态。 */
+  private ocrOptions(options?: ParseOptions, fileName?: string): OcrRequestOptions | undefined {
+    const out: OcrRequestOptions = {};
+    if (options?.engine === 'local') out.engine = 'local';
+    if (options?.source) {
+      out.source = options.source;
+      if (fileName) out.docName = fileName;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
   }
 
   private async parseDocx(buffer: Buffer): Promise<string> {
@@ -120,9 +128,10 @@ export class DocumentParserService {
     buffer: Buffer,
     onProgress?: ParseProgressFn,
     options?: ParseOptions,
+    fileName?: string,
   ): Promise<string> {
-    // engine 选项原样转发给 OCR（裁定 6）：只在调用方显式传 'local' 时强制本机，其余按开关
-    const engineOption = this.ocrEngineOption(options);
+    // engine 与日志来源选项原样转发给 OCR
+    const engineOption = this.ocrOptions(options, fileName);
     // First try pdf-parse for native PDF text.
     // 崩溃兜底（2026-11-19 扫描件准入修复）：部分 PDF（损坏/非常规结构）pdf-parse
     // 直接抛错，旧实现整单失败、OCR 永不被尝试——OCR 服务有独立渲染管线，大概率
@@ -226,17 +235,21 @@ export class DocumentParserService {
    * Parse PDF with OCR (for file analysis feature)
    * Always uses OCR for better content understanding
    */
-  private async parsePdfWithOcr(buffer: Buffer, onProgress?: ParseProgressFn): Promise<string> {
+  private async parsePdfWithOcr(
+    buffer: Buffer,
+    onProgress?: ParseProgressFn,
+    options?: ParseOptions,
+    fileName?: string,
+  ): Promise<string> {
     const ocrAvailable = await this.ocrService.isAvailable();
     if (ocrAvailable) {
       try {
         this.logger.log('Using OCR for PDF analysis...');
-        // 无 options 入口：engine 选项恒 undefined（按开关，与 parsePdf 的第 4 参契约对齐）
         const ocrResult = await this.ocrService.ocrPdf(
           buffer,
           OCR_UNLIMITED_PAGES,
           onProgress,
-          undefined,
+          this.ocrOptions(options, fileName),
         );
         if (ocrResult.text.trim().length > 0) {
           this.logger.log(
@@ -309,6 +322,7 @@ export class DocumentParserService {
     buffer: Buffer,
     mimeType: string,
     fileName: string,
+    options?: ParseOptions,
   ): Promise<string> {
     const ocrAvailable = await this.ocrService.isAvailable();
     if (!ocrAvailable) {
@@ -316,7 +330,12 @@ export class DocumentParserService {
         `Cannot extract text from image ${fileName}: OCR service unavailable`,
       );
     }
-    const result = await this.ocrService.ocrImage(buffer, mimeType, fileName);
+    const label: OcrLogLabel | undefined = options?.source
+      ? { source: options.source, docName: fileName }
+      : undefined;
+    const result = label
+      ? await this.ocrService.ocrImage(buffer, mimeType, fileName, label)
+      : await this.ocrService.ocrImage(buffer, mimeType, fileName);
     if (!result.text.trim()) {
       // 图片唯一可读来源是 OCR：空结果不得以空内容冒充解析成功（同扫描件严格
       // 语义，2026-11-19 准入修复）——READY 空文件会在下游全程静默无产出

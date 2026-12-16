@@ -271,10 +271,29 @@ export const supplierApi = {
   getBidSubmission(projectId: string) {
     return api.get<any>(`/supplier-portal/bid-submissions/${projectId}`);
   },
-  saveBidDraft(projectId: string, data: any) {
+  saveBidDraft(
+    projectId: string,
+    data: {
+      bidPrice?: string;
+      deliveryPeriod?: string;
+      qualityCommitment?: string;
+      customFields?: Record<string, string>;
+      [key: string]: unknown;
+    },
+  ) {
     return api.post<any>(`/supplier-portal/bid-submissions/${projectId}/draft`, data);
   },
-  submitBid(projectId: string, data: any) {
+  submitBid(
+    projectId: string,
+    data: {
+      operationId?: string;
+      signatureFormat?: string;
+      signP7?: string;
+      baseRevision?: number;
+      openingFieldConfigHash?: string;
+      [key: string]: unknown;
+    },
+  ) {
     return api.post<any>(`/supplier-portal/bid-submissions/${projectId}/submit`, data);
   },
   /** W11-①（A-101）：投标回执 SM2 签名——取待签负载/提交签名 */

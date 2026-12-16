@@ -21,6 +21,7 @@ const panel = read("../components/projects/project-detail-panel.tsx");
 const bidConfirm = read("../components/projects/bid-confirm-panel.tsx");
 const archiveBlock = read("../components/projects/bid-confirm/archive-block.tsx");
 const fieldConfig = read("../components/projects/opening-field-config-card.tsx");
+const fieldLock = read("../lib/opening-field-lock.ts");
 
 const count = (src: string, needle: string) =>
   src.split(needle).length - 1;
@@ -118,12 +119,13 @@ test("归档区块：readOnly 收起三个归档操作入口，note 换只读口
   assert.ok(archiveBlock.includes("该轮次属已完成的历史轮次，归档操作已收起，材料仅供查阅"), "未归档态 note 换只读口径");
 });
 
-test("唱标字段配置：readOnly 并入 locked（ABORTED 不在 LOCKED_STAGES，靠此收口）；工具行整行收起——存为模板/管理模板库不受 locked 禁用，历史轮次不应从只读视图写模板库", () => {
+test("唱标字段配置：readOnly 并入编辑锁定面（ABORTED 不在 LOCKED_STAGES，靠此收口）；工具行整行收起——存为模板/管理模板库不受 locked 禁用，历史轮次不应从只读视图写模板库", () => {
   assert.ok(
-    fieldConfig.includes("const locked = LOCKED_STAGES.includes(bidProject.stage) || readOnly;"),
-    "readOnly 与阶段锁定共用同一 disabled 面",
+    /resolveOpeningFieldLock\(\{[\s\S]{0,240}?readOnly,[\s\S]{0,80}?\}\)/.test(fieldConfig),
+    "readOnly 交给 resolveOpeningFieldLock 并入同一编辑锁定面",
   );
-  assert.ok(fieldConfig.includes("历史轮次只读——唱标字段配置仅供查看"), "锁定横幅按只读口径出字");
+  assert.ok(fieldConfig.includes("editLocked"), "编辑器与写按钮的禁用面取自 resolveOpeningFieldLock");
+  assert.ok(fieldLock.includes("历史轮次只读——唱标字段配置仅供查看"), "锁定横幅按只读口径出字（文案随出字逻辑收口到 opening-field-lock.ts）");
   assert.ok(fieldConfig.includes("{!readOnly && ("), "工具行（添加/恢复默认/存为模板/管理模板库/保存）整行按 readOnly 收起");
 });
 

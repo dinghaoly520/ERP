@@ -69,9 +69,6 @@ export type InitiationFields = {
   sectionPlan?: string;
   activitySchedule?: string;
   riskMeasures?: string;
-  /** 历史数据导入（2026-11-30 台账向导）：服务端打 importedAt 标记——导入回填与
-   *  归档日期直传仅认带标记项目 */
-  isHistoricalImport?: boolean;
 };
 
 /**
@@ -417,6 +414,19 @@ export function compareFields(
 
 export async function createProjectManagementItem(fields: InitiationFields) {
   const response = await apiFetch(`${API_BASE}/project-management`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(buildProjectManagementCreatePayload(fields)),
+  });
+
+  return parseJsonResponse<ProjectManagementItem>(response);
+}
+
+/** 历史数据导入·专用建项目口（2026-12-13）：importedAt 标记由服务端在此派生——
+ *  普通新建不带（也不收）标记；向导（台账·历史导入）是唯一调用方 */
+export async function createImportedProjectManagementItem(fields: InitiationFields) {
+  const response = await apiFetch(`${API_BASE}/project-management/import`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },

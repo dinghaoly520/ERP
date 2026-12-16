@@ -54,11 +54,26 @@ describe('setEvaluationWinner', () => {
     expect((err as BadRequestException).getResponse()).toMatchObject({ code: 'WINNER_INVALID' });
   });
 
-  it('中标公告已发布 → 409 WINNER_LOCKED（定标事实已对外）', async () => {
-    const prisma = mkPrisma({ publishedWinNotice: 1 });
+  it('中标公告已发布（覆盖 WIN_BID_NOTICE 与 PMI 业务编号）→ 409 WINNER_LOCKED（定标事实已对外）', async () => {
+    const prisma = mkPrisma({ publishedWinNotice: 1 }) as any;
+    prisma.bidProject.findUnique.mockResolvedValue({
+      projectCode: 'BID-INTERNAL-1',
+      projectManagementItemId: 'pmi-1',
+      name: '测试',
+    });
+    prisma.projectManagementItem = {
+      findUnique: jest.fn().mockResolvedValue({ projectCode: 'SWHI-TP-1' }),
+    };
     const err = await mkSvc(prisma).setEvaluationWinner('p1', 's1', true).then(() => null, (e: unknown) => e);
     expect(err).toBeInstanceOf(ConflictException);
     expect((err as ConflictException).getResponse()).toMatchObject({ code: 'WINNER_LOCKED' });
+    expect(prisma.announcement.count).toHaveBeenCalledWith({
+      where: {
+        type: { in: expect.arrayContaining(['WIN_BID_NOTICE', 'WIN_NOTICE', 'PRE_WIN_NOTICE']) },
+        status: 'PUBLISHED',
+        relatedProjectCode: { in: expect.arrayContaining(['BID-INTERNAL-1', 'SWHI-TP-1']) },
+      },
+    });
   });
 
   it('通知书已发出 → 409 WINNER_LOCKED', async () => {

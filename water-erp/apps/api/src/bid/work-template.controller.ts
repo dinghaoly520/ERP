@@ -1,9 +1,10 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { WorkTemplateService } from './work-template.service';
 import { BidOpeningRecordService } from './bid-opening-record.service';
+import { BidProjectConfigOwnerGuard } from './bid-project-config-owner.guard';
 
 /** W8（CTS A-115/A-147）：开标记录/评标模板维护（staff/leader/admin） */
 @ApiTags('模板管理')
@@ -50,6 +51,7 @@ export class WorkTemplateController {
    *  与 PUT /bid/projects/:id/opening-field-config 复用同一写径/阶段闸——开标开始后 409 锁定） */
   @ApiOperation({ summary: '把开标记录模板的唱标字段配置应用到项目（开标开始后锁定）' })
   @Post(':id/apply/:projectId')
+  @UseGuards(BidProjectConfigOwnerGuard) // 与 PUT /bid/projects/:id/opening-field-config 同一道闸：项目配置仅立项创建人可写
   async apply(
     @Param('id') id: string,
     @Param('projectId') projectId: string,

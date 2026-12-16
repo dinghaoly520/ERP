@@ -16,7 +16,7 @@
 .db-hero-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .db-hero-meta { font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .db-hero-hint { font-size: 12px; color: var(--muted-foreground); }
-.db-hero-hint.warn { color: var(--warning); font-weight: 600; }
+.db-hero-hint.warn { color: var(--warning-text); font-weight: 600; }
 .db-hero-right { flex-shrink: 0; }
 
 /* 临时供应商标题栏：授权倒计时 + 转正按钮 */
@@ -69,7 +69,7 @@
 .db-task-title { color: var(--foreground); font-size: 13px; font-weight: 800; overflow-wrap: anywhere; }
 .db-task-description { color: var(--muted-foreground); font-size: 11px; line-height: 1.45; }
 .db-task-action { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--brand); font-size: 11px; font-weight: 700; }
-.db-task-empty { min-height: 70px; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--success); font-size: 13px; }
+.db-task-empty { min-height: 70px; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--success-text); font-size: 13px; }
 
 /* ═══════════════ Two-column body ═══════════════ */
 .db-body {
@@ -138,7 +138,7 @@
   color: var(--muted-foreground); min-width: 52px; text-align: right;
 }
 .db-list-dl.critical { color: oklch(0.62 0.16 350); }
-.db-list-dl.warning  { color: var(--warning); }
+.db-list-dl.warning  { color: var(--warning-text); }
 .db-list-dl.past     { color: var(--muted-foreground); opacity: 0.75; }
 
 /* ── RIGHT TOP: Profile completeness — 表盘内凹井 + 内凹进度槽 ── */
@@ -154,7 +154,7 @@
 .db-comp-score small { font-size: 11px; font-weight: 600; color: var(--muted-foreground); margin-left: 2px; }
 .db-comp-bars { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .db-comp-bar-row { display: flex; flex-direction: column; gap: 5px; }
-.db-comp-bar-row.is-full .db-comp-bar-stat { color: var(--success); }
+.db-comp-bar-row.is-full .db-comp-bar-stat { color: var(--success-text); }
 .db-comp-bar-head { display: flex; align-items: center; gap: 7px; }
 .db-comp-bar-icon {
   width: 22px; height: 22px; border-radius: 7px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
@@ -189,7 +189,7 @@
 .db-comp-done {
   display: flex; align-items: center; gap: 7px;
   margin-top: 4px; padding: 9px 14px; border-radius: 999px;
-  font-size: 12px; font-weight: 700; color: var(--success);
+  font-size: 12px; font-weight: 700; color: var(--success-text);
   background: color-mix(in oklab, var(--success) 10%, transparent);
   box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.5);
 }

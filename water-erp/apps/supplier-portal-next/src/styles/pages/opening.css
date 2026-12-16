@@ -30,7 +30,7 @@ body.hall-resizing { user-select: none; cursor: col-resize; }
 .left { display: flex; flex-direction: column; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .name { font-weight: 700; line-height: 1.4; flex: 1; min-width: 0; }
-.meta { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.hall-card__meta { display: flex; align-items: center; gap: 10px; flex-shrink: 0; } /* 136w：拆类——原 .meta 与聊天面板（bid-components.css 后加载）撞名，标题栏容器隐性吃到 11px/fg-2/margin-bottom 3px */
 /* 在场徽标：绿色浅底 hairline 药丸（徽标不用新拟态阴影，见 .impeccable.md 反模式），左对齐 */
 .presence { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: #f0f9eb; border: 1px solid #e1f3d8; color: #015d2d; font-size: 12px; font-weight: 600; }
 .presence .num { color: #015d2d; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -83,10 +83,12 @@ body.hall-resizing { user-select: none; cursor: col-resize; }
   background: #f7f9fc; color: #5a6d8a; border: 1px solid var(--sp-border-light);
 }
 .hall-desc td { padding: 8px 12px; color: var(--sp-gray-700); border: 1px solid var(--sp-border-light); word-break: break-all; }
-/* A-113：本司对比区动态唱标字段分组标题行（「其他唱标字段」小节隔断，弱于法定行标签） */
+/* A-113：本司对比区动态唱标字段分组标题行（「其他唱标字段」小节隔断，弱于法定行标签）。
+   136w（2026-12-14 裁定 A）：#8a97ab 2.75:1 → #5d6e87 4.83:1——窄带加深（≥门户 4.6、
+   仍弱于法定行标签 4.99），层级靠 11px 小字＋居中＋字距＋更浅底 #f3f7fc 多线索继续表达 */
 .hall-desc .hall-desc__group th {
   padding: 5px 12px; text-align: center; font-size: 11px; letter-spacing: 0.06em;
-  color: #8a97ab; background: #f3f7fc;
+  color: #5d6e87; background: #f3f7fc;
 }
 
 /* —— el-table（size=small）原生等价（hall-table）—— */

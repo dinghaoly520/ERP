@@ -464,6 +464,13 @@ describe('TenderProcessor', () => {
       await expect(processor.process(rerunJob)).resolves.toEqual({ success: true, taskId: 'task-1' });
       expect(fetcher.fetchTenderPlaintext).toHaveBeenCalledWith('project-1');
       expect(processFile).toHaveBeenCalledTimes(1);
+      expect(processFile).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(Buffer),
+        'tender.pdf',
+        1_000_000,
+        { source: 'AI 辅助评标·采购文件', docName: 'tender.pdf' },
+      );
       expect(saved(prisma).tenderText).toBe(FRESH_TEXT);
       expect(saved(prisma).tenderPages).toEqual(FRESH_PAGES);
     });
@@ -548,6 +555,15 @@ describe('TenderProcessor', () => {
       (processFile as jest.Mock).mockRejectedValue(new ServiceUnavailableException('OCR request failed: 500'));
       await expect(processor.process(rerunJob)).rejects.toThrow();
       expect(String(failed(prisma).failureReason)).toContain('读取招标文件');
+    });
+  });
+
+  describe('BullMQ worker 锁时长配置', () => {
+    it('TenderProcessor 配置 lockDuration >= 600000ms（避免大文件 OCR/提取期间 30s 默认锁超时重投）', () => {
+      const workerMeta = Reflect.getMetadata('bullmq:worker_metadata', TenderProcessor) as
+        | { lockDuration?: number }
+        | undefined;
+      expect(workerMeta?.lockDuration).toBeGreaterThanOrEqual(600_000);
     });
   });
 });

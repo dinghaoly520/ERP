@@ -26,6 +26,7 @@ import { type StageExtractionContext, type StageExtractionFile, type StageExtrac
 import { patchDocx, ConcurrentEditError } from './docx/html-to-docx.patcher';
 import { Document, Packer } from 'docx';
 import { DocumentParserService } from '../knowledge/services/document-parser.service';
+import { OCR_SOURCES } from '../local-ai/ocr-sources';
 import { LlmService } from '../local-ai/llm.service';
 import { ApplyImportFieldsDto } from './dto/apply-import-fields.dto';
 import { StorageService } from '../storage/storage.service';
@@ -822,9 +823,21 @@ export class ProjectManagementService {
       });
       for (const r of accepted) {
         if (!r.supplierId) continue;
+        // 136x：先按 supplierId 查既有行——改名后重邀会产生新旧两条不同快照名的 ACCEPTED 回执，
+        // 纯按名 upsert 会给同一供应商在本循环内造两行（respond() 同款守卫）
+        const existing = await this.prisma.bidSupplier.findFirst({
+          where: { projectId: created.id, supplierId: r.supplierId },
+          select: { id: true },
+        });
+        if (existing) continue;
+        const sup = await this.prisma.supplier.findUnique({
+          where: { id: r.supplierId },
+          select: { name: true },
+        });
+        const freshName = sup?.name ?? r.supplierName;
         await this.prisma.bidSupplier.upsert({
-          where: { projectId_supplierName: { projectId: created.id, supplierName: r.supplierName } },
-          create: { projectId: created.id, supplierId: r.supplierId, supplierName: r.supplierName },
+          where: { projectId_supplierName: { projectId: created.id, supplierName: freshName } },
+          create: { projectId: created.id, supplierId: r.supplierId, supplierName: freshName },
           update: { supplierId: r.supplierId },
         });
       }
@@ -1564,11 +1577,15 @@ ${shortlist}
     return `${prefix}${String(lastSeq + 1).padStart(3, '0')}`;
   }
 
-  /** 创建人：只认登录人（第三个参数），不读请求体——`createdById` 已从 DTO 删除（2026-12 审计第 2 处） */
+  /** 创建人：只认登录人（第三个参数），不读请求体——`createdById` 已从 DTO 删除（2026-12 审计第 2 处）。
+   *  opts.historicalImport（2026-12-13 评审跟进）：importedAt 标记改由专用导入端点服务端派生——
+   *  普通 create 不再收客户端自报的 isHistoricalImport（此前任何建项目角色都能伪造标记，
+   *  再经 allowIncomplete 带过归档写 AWARDED 轮次）。 */
   async createFromInitiation(
     dto: CreateProjectFromInitiationDto,
     companyStamp: { companyId?: string; companyName?: string } = {},
     operatorId?: string,
+    opts: { historicalImport?: boolean } = {},
   ) {
     // name 唯一性改公司内（2026-11-02）——upsert by name 改 findFirst+create
     const foundDept = await this.prisma.department.findFirst({ where: { name: dto.requesterDepartment }, select: { id: true } });
@@ -1665,8 +1682,9 @@ ${shortlist}
           currentStage: firstActiveStage,
           status: PROJECT_MANAGEMENT_STATUS.ACTIVE,
           // 历史数据导入（2026-11-30 台账向导）：打标记——后续 import-fields 回填端点与
-          // 归档采购日期直传仅认带标记项目，防其成为绕过「变更/补遗」留痕的旁路
-          importedAt: dto.isHistoricalImport === true ? now : null,
+          // 归档采购日期直传仅认带标记项目，防其成为绕过「变更/补遗」留痕的旁路。
+          // 2026-12-13：标记只经 POST /project-management/import 服务端派生，DTO 不再收
+          importedAt: opts.historicalImport === true ? now : null,
           createdById: operatorId ?? null,
           companyId: companyStamp.companyId ?? null,
           companyName: companyStamp.companyName ?? null,
@@ -1984,12 +2002,12 @@ ${shortlist}
    * extractFileText，仅截 6000 字/件（导入草稿提示词预算）。 */
   private async extractImportText(buffer: Buffer, mimeType: string, fileName: string): Promise<string> {
     try {
-      const text = await this.documentParser.parse(buffer, mimeType, fileName);
+      const text = await this.documentParser.parse(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.historyImport });
       const garbledRatio = (text.match(/�/g) || []).length / Math.max(1, text.length);
       if (text.trim().length > 50 && garbledRatio < 0.005) {
         return text.slice(0, 6000);
       }
-      const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName);
+      const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.historyImport });
       const ocrGarbledRatio = (ocrText.match(/�/g) || []).length / Math.max(1, ocrText.length);
       if (ocrText.trim().length > text.trim().length && ocrGarbledRatio <= garbledRatio) {
         return ocrText.slice(0, 6000);
@@ -1997,7 +2015,7 @@ ${shortlist}
       return text.slice(0, 6000);
     } catch {
       try {
-        return (await this.documentParser.parseWithOcr(buffer, mimeType, fileName)).slice(0, 6000);
+        return (await this.documentParser.parseWithOcr(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.historyImport })).slice(0, 6000);
       } catch {
         return '';
       }
@@ -4684,7 +4702,16 @@ ${JSON.stringify(algorithmResult, null, 2)}
       });
     }
 
-    // allowIncomplete：流标归档等场景，跳过"最后阶段完成"校验
+    // allowIncomplete 绑定 importedAt（2026-12-11 用户裁定，审计 N7）：跳过阶段完成校验的
+    // 口子只留给历史数据导入的项目——在办项目未走完合同阶段（或未办理终止）不允许带过归档。
+    if (dto.allowIncomplete && !project.importedAt) {
+      throw new BadRequestException({
+        error: '未完结即归档仅用于历史数据导入的项目；在办项目请先完成合同阶段或办理终止。',
+        code: 'ALLOW_INCOMPLETE_IMPORT_ONLY',
+      });
+    }
+
+    // allowIncomplete：跳过"最后阶段完成"校验（仅历史导入项目放行，闸在上面 importedAt 处）
     if (!dto.allowIncomplete && project.currentStage !== 'CONTRACT' && project.currentStage !== 'DIRECT_PURCHASE_FILING') {
       throw new BadRequestException('只有合同（直接采购含备案表）阶段完成后才允许归档。');
     }
@@ -7221,7 +7248,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
   ): Promise<string> {
     try {
       const buffer = await readFile(filePath);
-      const text = await this.documentParser.parse(buffer, mimeType, fileName);
+      const text = await this.documentParser.parse(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.pmiAttachment });
       // 乱码率（U+FFFD 替换符占比）：pdf-parse 对部分中文 PDF 产出「长但含替换符」
       // 的文本——此前仅 <50 字符才走 OCR，这类文本长度可观被直接放行（实测
       // 项目概况入库含 「调试��正常」）。≥0.5% 视为编码失败，走 OCR 兜底。
@@ -7237,7 +7264,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       } else {
         this.logger.log(`Text too sparse from ${fileName} (${text.trim().length} chars), trying OCR fallback`);
       }
-      const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName);
+      const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.pmiAttachment });
       const ocrGarbledRatio = (ocrText.match(/\uFFFD/g) || []).length / Math.max(1, ocrText.length);
       if (ocrText.trim().length > text.trim().length && ocrGarbledRatio <= garbledRatio) {
         return ocrText.slice(0, 8000);
@@ -7248,7 +7275,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       // Last resort: try OCR even on parse failure
       try {
         const buffer = await readFile(filePath);
-        const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName);
+        const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.pmiAttachment });
         return ocrText.slice(0, 8000);
       } catch {
         return '';
@@ -7262,7 +7289,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
     fileName: string,
   ): Promise<string> {
     try {
-      const text = await this.documentParser.parseWithOcr(buffer, mimeType, fileName);
+      const text = await this.documentParser.parseWithOcr(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.pmiAttachment });
       return text.slice(0, 8000);
     } catch (error) {
       this.logger.error(`Failed to extract text with OCR from ${fileName}:`, error);
@@ -7847,7 +7874,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
     const buffer = await readFile(localPath);
     // 出口剔除替换符（2026-10-15 公告乱码实录）：解析器偶发产出含 U+FFFD 的文本，
     // 直接落 text 缓存后每次提取都带着乱码进字段/公告
-    return stripMojibake(await this.documentParser.parse(buffer, mimeType ?? '', fileName ?? storedName));
+    return stripMojibake(await this.documentParser.parse(buffer, mimeType ?? '', fileName ?? storedName, undefined, { source: OCR_SOURCES.pmiAttachment }));
   }
 
   private async persistUploadedFile(

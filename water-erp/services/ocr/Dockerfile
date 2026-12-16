@@ -9,9 +9,9 @@
 # 出包与上生产走发布脚本（water-erp/scripts/release/README.md）：第 1 步在本目录构建、冒烟、导出不带压缩的
 # water-erp-ocr-<版本号>.tar，后端机第 C 步导入并换容器。手工构建（CPU 版，生产机 8 核无 GPU；GPU 变体
 # 供有 CUDA 的机器，镜像约 +6GB）与手工搬运（生产无网）只在调试镜像时用：
-#   docker build -t water-erp-ocr:1.4.0 .
-#   docker build --build-arg OCR_GPU=1 -t water-erp-ocr:1.4.0-gpu .
-#   docker save -o water-erp-ocr-1.4.0.tar water-erp-ocr:1.4.0
+#   docker build -t water-erp-ocr:1.4.2 .
+#   docker build --build-arg OCR_GPU=1 -t water-erp-ocr:1.4.2-gpu .
+#   docker save -o water-erp-ocr-1.4.2.tar water-erp-ocr:1.4.2
 #
 # v1.3.0 变更（相对生产 1.0.0）：
 #   - 依赖走 requirements-prod.txt（drop pdf2image——v1.2 起代码改用 PyMuPDF，已死）
@@ -27,6 +27,11 @@
 # v1.4.0（2026-12-09）：标签改由 main.py 的版本号决定（见文件头）。相对现网的 1.3.0（2026-11-06 构建），镜像里
 #   多出 2026-11-30 起的 online_ocr.py（在线识别）、2026-12-04 起的上面四个模块，以及这段时间识别代码的
 #   改动（上传内容外发前的图片流与注释剥离、难页补救、逐页带来源）。
+# v1.4.1（2026-12-11）：访问日志不记成功的健康探测（main.py 给 uvicorn.access 挂了一个过滤器）——生产日志被
+#   容器健康检查与接口侧探测的 `GET /health … 200 OK` 刷屏；失败的探测、识别请求与其它请求的行照旧。
+# v1.4.2（2026-12-11）：请求级日志（reqlog.py）——每个识别请求一行「识别开始」、一行「识别完成/失败」，
+#   请求内所有行带同一请求号；httpx、逐页补救、本机进度与原汇总行降到 DEBUG（OCR_LOG_LEVEL=DEBUG 恢复）；
+#   访问日志同时不记成功的 `POST /ocr`；COPY 增加 reqlog.py。
 # =============================================================================
 ARG BASE_IMAGE=python:3.10-slim
 FROM ${BASE_IMAGE}
@@ -60,7 +65,7 @@ RUN set -eux; \
         pip install --no-cache-dir --index-url ${PIP_INDEX_URL} "opendataloader-pdf[hybrid]"; \
     fi
 
-COPY main.py ocr_engine.py online_ocr.py \
+COPY main.py ocr_engine.py online_ocr.py reqlog.py \
      page_image.py page_orientation.py region_rescue.py text_fusion.py \
      config_gpu.yaml ./
 

@@ -89,9 +89,10 @@ export class SchedulerService {
   @Cron(CronExpression.EVERY_10_MINUTES)
   async scanConfirmTimeouts() {
     const threshold = new Date(Date.now() - BID_CONFIRM_TIMEOUT_AFTER_WINDOW_MS);
-    // status 过滤（评审[低/高]）：开标完成但未启动评标的项目每轮重扫纯日志噪音——只扫进行中会话
+    // status 过滤（P1-3）：open() 写入默认状态为「待开标」、completeOpening() 写入「开标完成」；
+    // 旧值「进行中」从未被写入导致定时兜底静默空转，改为排除已完结「开标完成」以覆盖待开标及存量状态
     const sessions = await this.prisma.bidOpeningSession.findMany({
-      where: { decryptWindowEnd: { lt: threshold }, status: '进行中' },
+      where: { decryptWindowEnd: { lt: threshold }, status: { not: '开标完成' } },
       select: { projectId: true },
     });
     if (sessions.length === 0) return;

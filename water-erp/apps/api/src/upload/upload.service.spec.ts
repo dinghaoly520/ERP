@@ -160,33 +160,71 @@ describe('UploadService — download permission', () => {
       .rejects.toMatchObject({ response: { code: 'FILE_FORBIDDEN' } });
   });
 
-  describe('采购邀请书下载口（136j 配对）：general/invitation/ 只放行名册内受邀供应商', () => {
+  describe('采购邀请书下载口（136j 配对＋136t 编号双路）：general/invitation/ 只放行名册内受邀供应商', () => {
     // 详情页 136j 只对名册内挂预览入口；这里钉下载口与页面侧同一批人——
-    // 邀请书由采购端导出（uploader 内部账号），授权看键前缀 + 名册行，不看 uploaderId
-    const letter = {
+    // 邀请书由采购端导出（uploader 内部账号），授权看键前缀 + 名册行，不看 uploaderId。
+    // 136t：键里的编号按「BP 编号 ∪ PMI 编号」双路解析（页面侧 resolveAnnouncementCodes 本就是双编号 OR）——
+    // 导出键三形态：首轮/纯 PMI=基础码、多轮再采=-Rn 后缀、无 PMI 挂载 BP=自身编号
+    const letter = (code: string) => ({
       ...asset, id: 'fa-letter', category: 'general', uploaderId: 'u-staff',
-      key: 'general/invitation/SWHI-PM-1/1730000000000.docx',
-    };
+      key: `general/invitation/${code}/1730000000000.docx`,
+    });
+    /** 双路匹配的期望形状：BP 编号直配 ∪ 经 PMI 编号配（仍要求本人名册行，信任面不变） */
+    const expectedWhere = (code: string) => ({
+      where: {
+        supplierId: 'supplier-1',
+        project: { OR: [{ projectCode: code }, { projectManagementItem: { projectCode: code } }] },
+      },
+      select: { id: true },
+    });
 
-    it('名册内（该编号项目的受邀供应商）：放行', async () => {
-      prisma.fileAsset.findUnique.mockResolvedValue(letter);
+    it('名册内（基础码键，PMI 挂载）：放行', async () => {
+      prisma.fileAsset.findUnique.mockResolvedValue(letter('SWHI-PM-1'));
       prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', userId: 'u-supplier', logoUrl: null });
       prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'bs-1' });
       await service.streamFile('fa-letter', { sub: 'u-supplier', role: 'supplier' }, res);
       expect(minioClient.getObject).toHaveBeenCalled();
-      // 名册查询按「本人 + 项目管理项编号=邀请书键里的编号」取
-      expect(prisma.bidSupplier.findFirst).toHaveBeenCalledWith({
-        where: { supplierId: 'supplier-1', project: { projectManagementItem: { projectCode: 'SWHI-PM-1' } } },
-        select: { id: true },
-      });
+      expect(prisma.bidSupplier.findFirst).toHaveBeenCalledWith(expectedWhere('SWHI-PM-1'));
     });
 
     it('名册外（无该编号项目的名册行）：403 FILE_FORBIDDEN', async () => {
-      prisma.fileAsset.findUnique.mockResolvedValue(letter);
+      prisma.fileAsset.findUnique.mockResolvedValue(letter('SWHI-PM-1'));
       prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', userId: 'u-supplier', logoUrl: null });
       prisma.bidSupplier.findFirst.mockResolvedValue(null);
       await expect(service.streamFile('fa-letter', { sub: 'u-supplier', role: 'supplier' }, res))
         .rejects.toMatchObject({ response: { code: 'FILE_FORBIDDEN' } });
+      expect(minioClient.getObject).not.toHaveBeenCalled();
+      expect(prisma.bidSupplier.findFirst).toHaveBeenCalledWith(expectedWhere('SWHI-PM-1'));
+    });
+
+    it('136t：-Rn 后缀键（多轮再采第 2 轮起）——BP 编号直配路命中，受邀供应商放行', async () => {
+      prisma.fileAsset.findUnique.mockResolvedValue(letter('SWHI-PM-1-R2'));
+      prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', userId: 'u-supplier', logoUrl: null });
+      prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'bs-r2' });
+      await service.streamFile('fa-letter', { sub: 'u-supplier', role: 'supplier' }, res);
+      expect(minioClient.getObject).toHaveBeenCalled();
+      expect(prisma.bidSupplier.findFirst).toHaveBeenCalledWith(expectedWhere('SWHI-PM-1-R2'));
+    });
+
+    it('136t：无 PMI 挂载项目的键——BP 编号直配路解析，名册内放行、名册外 403', async () => {
+      prisma.fileAsset.findUnique.mockResolvedValue(letter('SWHI-GK-2026test'));
+      prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', userId: 'u-supplier', logoUrl: null });
+      prisma.bidSupplier.findFirst.mockResolvedValueOnce({ id: 'bs-1' }).mockResolvedValueOnce(null);
+      await service.streamFile('fa-letter', { sub: 'u-supplier', role: 'supplier' }, res);
+      expect(minioClient.getObject).toHaveBeenCalled();
+      expect(prisma.bidSupplier.findFirst).toHaveBeenCalledWith(expectedWhere('SWHI-GK-2026test'));
+      await expect(service.streamFile('fa-letter', { sub: 'u-supplier', role: 'supplier' }, res))
+        .rejects.toMatchObject({ response: { code: 'FILE_FORBIDDEN' } });
+      // 评审建议 2：放行那一次之外不得再触对象存储（名册外 403 未泄漏字节）
+      expect(minioClient.getObject).toHaveBeenCalledTimes(1);
+    });
+
+    it('136t 评审建议 1：空编号键（键里编号为空）安全降级——不发名册查询、403', async () => {
+      prisma.fileAsset.findUnique.mockResolvedValue(letter(''));
+      prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', userId: 'u-supplier', logoUrl: null });
+      await expect(service.streamFile('fa-letter', { sub: 'u-supplier', role: 'supplier' }, res))
+        .rejects.toMatchObject({ response: { code: 'FILE_FORBIDDEN' } });
+      expect(prisma.bidSupplier.findFirst).not.toHaveBeenCalled();
       expect(minioClient.getObject).not.toHaveBeenCalled();
     });
   });
@@ -1080,6 +1118,17 @@ describe('UploadService — download permission', () => {
       await expect(service.upload(sealFile, 'qualification', 'u-1')).resolves.toBeTruthy();
       const stored: Buffer = (minioClient.putObject as jest.Mock).mock.calls[0][2];
       expect(stored.equals(plain)).toBe(true);
+    });
+  });
+
+  describe('Important #6 — 上传临时目录定时清扫 Cron', () => {
+    it('UploadService 注册每小时 @Cron 定时清扫临时目录遗留孤儿文件', async () => {
+      const cronFn = (service as unknown as { cleanupUploadTmpCron?: () => Promise<number> }).cleanupUploadTmpCron;
+      expect(typeof cronFn).toBe('function');
+      const cronMeta = Reflect.getMetadata('SCHEDULE_CRON_OPTIONS', (UploadService.prototype as any).cleanupUploadTmpCron);
+      expect(cronMeta).toBeDefined();
+      const removed = await cronFn!.call(service);
+      expect(typeof removed).toBe('number');
     });
   });
 });

@@ -39,19 +39,23 @@ export const QUAL_TYPES = [...QUAL_TYPE_OPTIONS];
  *  2026-12-10 企业信用步的信用中国截图/纳税证明/社保缴纳证明同款纳入（词表取 constants 单源） */
 export const REQUIRED_QUAL_TYPES = new Set(["营业执照", "法定代表人身份证", ...CREDIT_REQUIRED_QUAL_TYPES]);
 
-export type QualTypeMeta = { token: string; value: string; icon: LucideIcon };
+/** text＝类型名文字色（136v：value 与浅令牌同值的两类白底 2.55/3.15:1，文字另取深色）；
+ *  缺省回落 value（达标类与 danger/中性兜底不 text 化——danger 族按 136s 裁定范围外、
+ *  中性兜底 oklch(0.6 0.02 258)=3.94 属灰域另票）。dot 图标与进度条底色仍走 value。 */
+export type QualTypeMeta = { token: string; value: string; text?: string; icon: LucideIcon };
 const QUAL_TYPE_TOKENS: Record<string, QualTypeMeta> = {
   营业执照: { token: "var(--brand)", value: "oklch(0.5 0.16 258)", icon: Stamp },
   资质证书: { token: "var(--brand-deep)", value: "oklch(0.42 0.16 258)", icon: Medal },
-  安全生产许可证: { token: "var(--warning)", value: "oklch(0.72 0.15 72)", icon: Lock },
-  质量管理体系认证: { token: "var(--success)", value: "oklch(0.64 0.15 152)", icon: CircleCheck },
+  安全生产许可证: { token: "var(--warning)", value: "oklch(0.72 0.15 72)", text: "var(--warning-text)", icon: Lock },
+  质量管理体系认证: { token: "var(--success)", value: "oklch(0.64 0.15 152)", text: "var(--success-text)", icon: CircleCheck },
   环境管理体系认证: { token: "var(--water)", value: "oklch(0.5 0.12 175)", icon: Sun },
   职业健康安全管理体系认证: { token: "var(--danger)", value: "oklch(0.62 0.21 27)", icon: UserRound },
   // 2026-12-10 词表扩容后新增类型走中性兜底；高新技术企业证书为最常用新类型，单列配色
   高新技术企业证书: { token: "var(--brand)", value: "oklch(0.5 0.16 258)", icon: Medal },
 };
 export function qualTypeMeta(t: string): QualTypeMeta {
-  return QUAL_TYPE_TOKENS[t] || { token: "var(--muted-foreground)", value: "oklch(0.6 0.02 258)", icon: MoreHorizontal };
+  // 136y：兜底灰加深到 fg-2 本体（白底 6.82:1）——原 oklch(0.6 0.02 258) 3.94:1 且压过 CSS 自己的 var(--muted-foreground) 兜底；灰仍是灰（同 0.025 色度家族）
+  return QUAL_TYPE_TOKENS[t] || { token: "var(--muted-foreground)", value: "oklch(0.47 0.025 258)", icon: MoreHorizontal };
 }
 
 /* ═══ 状态 / 有效期 / 文件名辅助 ═══ */
@@ -100,9 +104,11 @@ export function qualHealthSummary(quals: any[]) {
 
 export function qualHealthTone(quals: any[]) {
   const s = qualHealthSummary(quals);
-  if (s.expired > 0) return { color: "var(--danger)", label: "有证照过期，请尽快更新" };
-  if (s.expiring > 0) return { color: "var(--warning)", label: "有证照即将过期" };
-  return { color: "var(--success)", label: "所有证照状态良好" };
+  // color 喂环弧 stroke 与 --c；text 喂 --ct（结论句文字，136v 深色令牌——浅令牌作 14px/800 文字 2.44–3.01:1）；
+  // danger 族按 136s 裁定仍范围外（红色语义待统一另票）
+  if (s.expired > 0) return { color: "var(--danger)", text: "var(--danger)", label: "有证照过期，请尽快更新" };
+  if (s.expiring > 0) return { color: "var(--warning)", text: "var(--warning-text)", label: "有证照即将过期" };
+  return { color: "var(--success)", text: "var(--success-text)", label: "所有证照状态良好" };
 }
 
 export function qualRingDash(quals: any[]): string {
@@ -140,7 +146,7 @@ export function QualsTab({ qualifications, onDelete, onAdd }: {
                 <circle cx="40" cy="40" r="34" fill="none" stroke="var(--hairline)" strokeWidth="6" />
                 <circle
                   cx="40" cy="40" r="34" fill="none"
-                  stroke={qTone.color} strokeWidth="6" strokeLinecap="round"
+                  stroke={qTone.text ?? qTone.color} strokeWidth="6" strokeLinecap="round" /* 136y：环弧取深色档过非文字 3:1（warning 态原 2.55）——text 三态 danger 4.03/warning-text 7.27/success-text 7.04（白底） */
                   strokeDasharray={qualRingDash(qualifications)}
                   transform="rotate(-90 40 40)"
                   className="qual-health-ring-arc"
@@ -150,7 +156,7 @@ export function QualsTab({ qualifications, onDelete, onAdd }: {
             </div>
             <div className="qual-health-lead-text">
               <span className="qual-health-lead-label">证照健康</span>
-              <span className="qual-health-message" style={{ "--c": qTone.color } as React.CSSProperties}>
+              <span className="qual-health-message" style={{ "--c": qTone.color, "--ct": qTone.text } as React.CSSProperties}>
                 {qTone.label}
               </span>
             </div>
@@ -183,7 +189,7 @@ export function QualsTab({ qualifications, onDelete, onAdd }: {
             return (
               <article key={q.id} className="qual-card">
                 <div className="qual-card-head">
-                  <div className="qual-card-head-left" style={{ "--c": meta.value } as React.CSSProperties}>
+                  <div className="qual-card-head-left" style={{ "--c": meta.value, "--ct": meta.text } as React.CSSProperties}>
                     <span className="qual-type-dot"><TypeIcon size={12} /></span>
                     <span className="qual-type-label">{q.type}</span>
                   </div>
@@ -495,7 +501,7 @@ export function QualCompactCard({ q, onDelete, onQualAttach }: {
   return (
     <article className="qc">
       <div className="qc-h">
-        <div className="qc-hl" style={{ "--c": meta.value } as React.CSSProperties}>
+        <div className="qc-hl" style={{ "--c": meta.value, "--ct": meta.text } as React.CSSProperties}>
           <span className="qc-d"><TypeIcon size={12} /></span>
           <span className="qc-t">{q.type}</span>
         </div>

@@ -3124,6 +3124,26 @@ export class SupplierService {
           if (userDup) throw new BadRequestException({ error: '新企业名与已有供应商登录名冲突', code: 'DUPLICATE_USERNAME' });
           await tx.user.update({ where: { id: supRow.userId }, data: { username: newName } });
         }
+        // 136x：名册快照同步——BidSupplier 唯一键仅 [projectId, supplierName]，行内名字是邀请/
+        // 回执时点快照；改名不同步会使谈判下载闸按新名查不到旧行（403 误拦）、后续「现名
+        // upsert」落空造同 supplierId 重复行。源头一次 updateMany 全量刷齐。
+        try {
+          await tx.bidSupplier.updateMany({
+            where: { supplierId: change.supplierId },
+            data: { supplierName: newName },
+          });
+        } catch (e) {
+          // 136x 评审建议3：存量重复行（同 supplierId 新旧名两行——历史 bug 形态）或同项目已有
+          // 同名他行时，全量刷名会撞 [projectId, supplierName] 唯一键 → P2002 裸 500 滚回整笔审批。
+          // 出可读错引导人工核对名册，不静默。
+          if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+            throw new ConflictException({
+              error: '名册快照同步撞名：该项目候选名册里已有同名行或该供应商存在新旧名重复行，请先在项目名册中清理后重试',
+              code: 'ROSTER_NAME_SYNC_COLLISION',
+            });
+          }
+          throw e;
+        }
       }
 
       if (change.fieldName === 'creditCode') {

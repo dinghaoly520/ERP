@@ -1,13 +1,16 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import * as crypto from 'node:crypto';
 import {
   computeFieldsCommit,
-  Sha256Incremental,
   Sm4CbcChunkedDecryptor,
   sm2DecryptHex,
   sm4Decrypt,
   unwrapDekJson,
 } from '@water-erp/ukey';
 import type { DualEnvelope, EnvelopeRole, SealedFields, DualV3FileEntry } from '@water-erp/ukey';
+
+const NATIVE_SM4_CBC_SUPPORTED = crypto.getCiphers().includes('sm4-cbc');
+const HEX_16B_RE = /^[0-9a-fA-F]{32}$/;
 
 /* =================================================================
    DualEnvelopeService — 双信封服务端原语（只服务开标读端）
@@ -98,50 +101,113 @@ export class DualEnvelopeService {
   }
 
   /**
-   * dual-v3 外层流式解密（Task 11）：AsyncIterable<Buffer> 喂 Sm4CbcChunkedDecryptor（滚动
-   * IV 续链，累计输出与 one-shot sm4Decrypt 逐字节一致），解出的明文段（=C_inner 密文）经
-   * onPlainChunk 外送，同时增量哈希+计数。全程只持分块缓冲——500MB C_outer 不整驻内存。
-   * PKCS#7 非法/密文截断 → OUTER_FAILED（与整读版同语义）；流自身的读错误不在此收口——
-   * 存储故障保持原始错误（解密失败归因链路据此判定 BIDDER/PLATFORM，勿伪装）。
+   * dual-v3 外层流式解密（Task 11 + 2026-12-13 P0-4 原生 OpenSSL 加速与背压）：
+   * 优先使用 Node 原生 OpenSSL `sm4-cbc` + 原生 `sha256`（吞吐 ~170 MB/s，较纯 JS 提速 ~10×，
+   * 与浏览器 `Sm4CbcChunkedEncryptor` 逐字节一致）；OpenSSL 不支持 `sm4-cbc` 时自动回落
+   * `Sm4CbcChunkedDecryptor`。支持异步 `onPlainChunk` 逐块 `await` 实现真实背压。
+   * PKCS#7 非法/密文截断/非法 DEK → OUTER_FAILED；源流读错误原样抛出（归因链路据此判定）。
    *
-   * expectedOuterSha256（终审二轮 TOCTOU 真修，2026-11-05）：pass2 对**本遍实际消费的源字节**
-   * （C_outer，喂解密器前）增量再散列，流末与信封声明比对——闸语义从「pass1 预检」升格为
-   * 「证明被解密的字节」，两遍读之间暂存件被调包的窗口闭合。失配 → OUTER_HASH_MISMATCH
-   * （与调用方 pass1 前置闸同码同文案；pass1 保留为快预检，不合格件不浪费解密功）。
+   * expectedOuterSha256（TOCTOU 闭合闸，前置到 `final()` 之前）：
+   * 流读完后先校验 `sourceHasher` 再调 `final()`，调包件在末块送给 `onPlainChunk` 之前即拒
+   * `OUTER_HASH_MISMATCH`，避免把完整脏对象写完到 MinIO。
    */
   async decryptOuterStreamV3(
     outerStream: AsyncIterable<Buffer>,
     dek: { keyHex: string; ivHex: string },
-    onPlainChunk: (b: Buffer) => void,
+    onPlainChunk: (b: Buffer) => unknown,
     expectedOuterSha256: string,
   ): Promise<{ plainBytes: number; plainSha256: string }> {
-    const decryptor = new Sm4CbcChunkedDecryptor(dek);
-    const hasher = new Sha256Incremental();
-    const sourceHasher = new Sha256Incremental(); // 本遍源字节（C_outer）再散列——TOCTOU 闭合闸
+    if (
+      typeof dek?.keyHex !== 'string' ||
+      typeof dek?.ivHex !== 'string' ||
+      !HEX_16B_RE.test(dek.keyHex) ||
+      !HEX_16B_RE.test(dek.ivHex)
+    ) {
+      throw new BadRequestException(OUTER_FAILED);
+    }
+
+    const plainHasher = crypto.createHash('sha256');
+    const sourceHasher = crypto.createHash('sha256'); // 本遍源字节（C_outer）再散列——TOCTOU 闭合闸
     let plainBytes = 0;
-    const emit = (run: () => Uint8Array): void => {
-      let plain: Uint8Array;
+
+    const emitPlain = async (plain: Buffer): Promise<void> => {
+      if (plain.length === 0) return;
+      plainHasher.update(plain);
+      plainBytes += plain.length;
+      await onPlainChunk(plain);
+    };
+
+    if (NATIVE_SM4_CBC_SUPPORTED) {
+      let decipher: crypto.Decipheriv;
       try {
-        plain = run();
+        decipher = crypto.createDecipheriv(
+          'sm4-cbc',
+          Buffer.from(dek.keyHex, 'hex'),
+          Buffer.from(dek.ivHex, 'hex'),
+        );
+      } catch {
+        throw new BadRequestException(OUTER_FAILED);
+      }
+
+      for await (const chunk of outerStream) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        sourceHasher.update(buf); // 喂解密器前先记源字节——散列对象是被消费的 C_outer 本身
+        let plain: Buffer;
+        try {
+          plain = decipher.update(buf);
+        } catch (e) {
+          if (e instanceof BadRequestException) throw e;
+          throw new BadRequestException(OUTER_FAILED);
+        }
+        await emitPlain(plain);
+      }
+
+      // 先于 final() 检查源哈希：调包件立刻中止，不把末块送出
+      if (sourceHasher.digest('hex') !== expectedOuterSha256) {
+        throw new BadRequestException(OUTER_HASH_MISMATCH);
+      }
+
+      let tail: Buffer;
+      try {
+        tail = decipher.final();
       } catch (e) {
         if (e instanceof BadRequestException) throw e;
         throw new BadRequestException(OUTER_FAILED);
       }
-      if (plain.length === 0) return;
-      hasher.update(plain);
-      plainBytes += plain.length;
-      // 解密器返回段恒为新分配（无缓冲复用）——视图包装零拷贝移交回调持有
-      onPlainChunk(Buffer.from(plain.buffer, plain.byteOffset, plain.byteLength));
-    };
-    for await (const chunk of outerStream) {
-      sourceHasher.update(chunk); // 喂解密器前先记源字节——散列对象是被消费的 C_outer 本身
-      emit(() => decryptor.update(chunk));
+      await emitPlain(tail);
+      return { plainBytes, plainSha256: plainHasher.digest('hex') };
     }
-    emit(() => decryptor.final());
-    if (sourceHasher.finalHex() !== expectedOuterSha256) {
+
+    // 回落路径（不支持原生 sm4-cbc 的运行时环境）
+    const decryptor = new Sm4CbcChunkedDecryptor(dek);
+    for await (const chunk of outerStream) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      sourceHasher.update(buf);
+      let plain: Uint8Array;
+      try {
+        plain = decryptor.update(buf);
+      } catch (e) {
+        if (e instanceof BadRequestException) throw e;
+        throw new BadRequestException(OUTER_FAILED);
+      }
+      if (plain.length > 0) {
+        await emitPlain(Buffer.from(plain.buffer, plain.byteOffset, plain.byteLength));
+      }
+    }
+    if (sourceHasher.digest('hex') !== expectedOuterSha256) {
       throw new BadRequestException(OUTER_HASH_MISMATCH);
     }
-    return { plainBytes, plainSha256: hasher.finalHex() };
+    let tail: Uint8Array;
+    try {
+      tail = decryptor.final();
+    } catch (e) {
+      if (e instanceof BadRequestException) throw e;
+      throw new BadRequestException(OUTER_FAILED);
+    }
+    if (tail.length > 0) {
+      await emitPlain(Buffer.from(tail.buffer, tail.byteOffset, tail.byteLength));
+    }
+    return { plainBytes, plainSha256: plainHasher.digest('hex') };
   }
 
   /** fieldsCommit 双闸：sha256(canonicalJson(fields) + ':' + nonce) 比对（防开标时篡改报价字段/重放 nonce）。 */

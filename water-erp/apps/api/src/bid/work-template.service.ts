@@ -31,7 +31,7 @@ export class WorkTemplateService {
       });
     } catch (e: any) {
       if (e?.code === 'P2002') {
-        throw new BadRequestException({ error: '同名模板已存在（kind+name 唯一）', code: 'TEMPLATE_DUPLICATE' });
+        throw new BadRequestException({ error: '同名模板已存在，请更换模板名称', code: 'TEMPLATE_DUPLICATE' });
       }
       throw e;
     }
@@ -70,7 +70,7 @@ export class WorkTemplateService {
     }
     const fields = (tpl.content as { fields?: OpeningFieldDef[] })?.fields;
     if (!Array.isArray(fields) || fields.length === 0) {
-      throw new BadRequestException({ error: '模板未定义唱标字段（content.fields 缺失或为空）', code: 'TEMPLATE_NO_FIELDS' });
+      throw new BadRequestException({ error: '该模板未配置唱标字段，无法应用', code: 'TEMPLATE_NO_FIELDS' });
     }
     assertValidOpeningFieldConfig(fields);
     return { fields, name: tpl.name };
@@ -91,7 +91,7 @@ export class WorkTemplateService {
       });
     } catch (e: any) {
       if (e?.code === 'P2002') {
-        throw new BadRequestException({ error: '同名模板已存在（kind+name 唯一）', code: 'TEMPLATE_DUPLICATE' });
+        throw new BadRequestException({ error: '同名模板已存在，请更换模板名称', code: 'TEMPLATE_DUPLICATE' });
       }
       throw e;
     }

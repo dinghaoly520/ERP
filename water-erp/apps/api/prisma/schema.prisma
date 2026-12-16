@@ -2181,6 +2181,8 @@ model SupplierBidSubmission {
   bidPrice              String?
   deliveryPeriod        String?
   qualityCommitment     String? // 供应商投递的质量承诺（2026-08-17）：唱标「质量目标」改自此取，缺失回退项目 qualityRequirement
+  // 附加唱标项（2026-12-14）：草稿态暂存值 → dual-v3 提交时清零保密 → 开标解密承诺验证后回填（非 null 对象即作主持人只读标记；存量旧信封为 null）
+  customFields          Json?
   technicalFile         String?
   businessFile          String?
   coverLetter           String?

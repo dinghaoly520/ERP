@@ -1690,6 +1690,13 @@ select.workbench-input {
   --warning: oklch(0.72 0.15 72);
   --danger:  oklch(0.62 0.21 27);
 
+  /* 136v（2026-12-14 用户裁定 A）：深色文字令牌对——--success/--warning 作文字色在白底只有
+     3.15/2.55:1（AA 4.5 以下，小字更严），浅 tint 底上更低；文字一律取 -text 对，图标/底色/
+     边框照旧用原令牌。全底实测：白/surface/soft tint 上 6.2–7.3:1。136s 已落的字面深值
+     （#015d2d/#895700/#7a4d00）不动，两套并存、令牌为后续正路。 */
+  --success-text: #006731;
+  --warning-text: #7a4d00;
+
   --surface: oklch(0.985 0.005 258);
   --glass: oklch(0.995 0.004 258 / 0.5);
 
@@ -2653,6 +2660,7 @@ textarea.neu-input { height: auto; min-height: 88px; padding: 10px 14px; resize:
 /* ────── Part 4: 通用组件层（React 版基础原语：弹窗/开关/radio 片/分页/进度条/表格）────── */
 
 /* 通用弹窗 .gdlg-*（密码弹窗 .pwd-* 的通用化，供各页面表单弹窗复用） */
+/* 弹窗遮罩：inset 简写的旧内核兜底在组件 inline style 里（LightningCSS 会把等值 longhand 合并回简写，CSS 层写了也送不到浏览器） */
 .gdlg-ov { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 32px; background: oklch(0.35 0.06 258 / 0.28); }
 /* 纯白瓷底（2026-11-11 用户裁定终版）：弹窗壳统一白瓷 */
 .gdlg-pn {

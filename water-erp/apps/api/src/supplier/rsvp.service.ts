@@ -211,11 +211,23 @@ export class RsvpService {
             select: { id: true },
           }));
         if (bp) {
-          await tx.bidSupplier.upsert({
-            where: { projectId_supplierName: { projectId: bp.id, supplierName: row.supplierName } },
-            create: { projectId: bp.id, supplierId: row.supplierId, supplierName: row.supplierName },
-            update: { supplierId: row.supplierId },
+          // 136x：先按 supplierId 查既有行——名册唯一键是 [projectId, supplierName]，供应商改名后
+          // 邀请快照旧名与名册行新名不一致，按 name 键 upsert 会造同 supplierId 第二行（参与计数翻倍）。
+          // 「仅保证行存在」语义：已有行（不论名字新旧）直接跳过。
+          const existing = await tx.bidSupplier.findFirst({
+            where: { projectId: bp.id, supplierId: row.supplierId },
+            select: { id: true },
           });
+          if (!existing) {
+            // 无行才建：名字取供应商现名（邀请快照可能是改名前旧名），仍按 name 键 upsert 兜并发
+            const sup = await tx.supplier.findUnique({ where: { id: row.supplierId }, select: { name: true } });
+            const freshName = sup?.name ?? row.supplierName;
+            await tx.bidSupplier.upsert({
+              where: { projectId_supplierName: { projectId: bp.id, supplierName: freshName } },
+              create: { projectId: bp.id, supplierId: row.supplierId, supplierName: freshName },
+              update: { supplierId: row.supplierId },
+            });
+          }
         } else {
           // 【事务边界修复】ensureBidProject 使用根 prisma（独立连接），必须在 $transaction 回调
           // 之外调用——在事务内调用会造成：交互式事务 5s 超时导致 RSVP 状态回滚但 BidProject
@@ -432,11 +444,20 @@ export class RsvpService {
         }));
       if (!bp) return; // 项目尚未懒创建——无可同步（接受路径的懒创建归 respond() 事务后段管）
       if (status === 'ACCEPTED') {
-        await this.prisma.bidSupplier.upsert({
-          where: { projectId_supplierName: { projectId: bp.id, supplierName } },
-          create: { projectId: bp.id, supplierId, supplierName },
-          update: { supplierId },
+        // 136x：同 respond() 口径——先按 supplierId 查既有行防改名重复，无行才按现名建
+        const existing = await this.prisma.bidSupplier.findFirst({
+          where: { projectId: bp.id, supplierId },
+          select: { id: true },
         });
+        if (!existing) {
+          const sup = await this.prisma.supplier.findUnique({ where: { id: supplierId }, select: { name: true } });
+          const freshName = sup?.name ?? supplierName;
+          await this.prisma.bidSupplier.upsert({
+            where: { projectId_supplierName: { projectId: bp.id, supplierName: freshName } },
+            create: { projectId: bp.id, supplierId, supplierName: freshName },
+            update: { supplierId },
+          });
+        }
         return;
       }
       const submitted = await this.prisma.supplierBidSubmission.findFirst({

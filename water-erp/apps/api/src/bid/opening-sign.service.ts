@@ -7,6 +7,7 @@ import { convertOfficeToPdf, ONSITE_CONVERT_OVERRIDES } from '../common/office-t
 import { formatBeijingDateTime } from '../common/local-date-format.util';
 import { buildStandardFileName } from '@water-erp/shared';
 import { formatAmountWithUnit, resolveOpeningAmountUnitMap } from './opening-amount-unit.util';
+import { getDynamicOpeningFields } from './opening-field-config.util';
 
 /** 20号令第三十一条第一款解密归因法定中文表述（仅用于纸质签字页展示，不改动库内/快照英文枚举键） */
 const DANGER_ATTRIBUTION_LABELS: Record<string, string> = {
@@ -33,8 +34,9 @@ interface OpeningSignSnapshot {
   host: string;
   supervisor: string | null;
   window: { start: string; end: string };
+  dynamicFields: Array<{ key: string; label: string }>;
   suppliers: Array<{ supplierName: string; decryptStatus: string; confirmStatus: string; dangerAttribution: string | null }>;
-  records: Array<{ supplierName: string; amount: string; amountUnit?: string | null; period: string; qualityTarget: string; bondStatus: string; confirmStatus: string }>;
+  records: Array<{ supplierName: string; amount: string; amountUnit?: string | null; period: string; qualityTarget: string; bondStatus: string; confirmStatus: string; customFields: Record<string, string> | null }>;
   disputes: Array<{ supplierName: string; reason: string | null; handleResult: string | null }>;
 }
 
@@ -51,7 +53,7 @@ export class OpeningSignService {
   async buildSnapshot(projectId: string): Promise<OpeningSignSnapshot> {
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
-      select: { name: true, projectCode: true, procurementMethod: true, openTime: true, deadline: true, stage: true },
+      select: { name: true, projectCode: true, procurementMethod: true, openTime: true, deadline: true, stage: true, openingFieldConfig: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
     if (project.stage === 'DOWNLOAD' || project.stage === 'SUBMIT') {
@@ -68,12 +70,13 @@ export class OpeningSignService {
       }),
       this.prisma.bidOpeningRecord.findMany({
         where: { projectId },
-        select: { bidSupplierId: true, supplierName: true, amount: true, amountUnit: true, period: true, qualityTarget: true, bondStatus: true, confirmStatus: true, objectionReason: true, handleResult: true },
+        select: { bidSupplierId: true, supplierName: true, amount: true, amountUnit: true, period: true, qualityTarget: true, bondStatus: true, confirmStatus: true, customFields: true, objectionReason: true, handleResult: true },
         orderBy: { createdAt: 'asc' },
       }),
       // 唱标金额单位（2026-09-14）：单位戳优先（amountUnit 列），无戳回退轨道推导——纸面证据必须自含单位
       resolveOpeningAmountUnitMap(this.prisma, projectId),
     ]);
+    const dynamicFields = getDynamicOpeningFields(project).map(f => ({ key: f.key, label: f.label }));
     const disputes = records
       .filter(r => r.objectionReason)
       .map(r => ({ supplierName: r.supplierName, reason: r.objectionReason, handleResult: r.handleResult }));
@@ -86,11 +89,15 @@ export class OpeningSignService {
       host: session.host,
       supervisor: session.supervisor,
       window: { start: session.decryptWindowStart.toISOString(), end: session.decryptWindowEnd.toISOString() },
+      dynamicFields,
       suppliers: suppliers.map(s => ({ supplierName: s.supplierName, decryptStatus: s.decryptStatus, confirmStatus: s.confirmStatus, dangerAttribution: s.dangerAttribution })),
       // 纸面证据金额带单位（单位戳优先，回退轨道推导）；amountUnit 字段供机器消费
       records: records.map(r => {
         const unit = r.amountUnit ?? ((r.bidSupplierId ? amountUnitMap.get(r.bidSupplierId) : null) ?? null);
-        return { supplierName: r.supplierName, amount: formatAmountWithUnit(r.amount, unit), amountUnit: unit, period: r.period, qualityTarget: r.qualityTarget, bondStatus: r.bondStatus, confirmStatus: r.confirmStatus };
+        const customFields = (r.customFields && typeof r.customFields === 'object' && !Array.isArray(r.customFields))
+          ? (r.customFields as Record<string, string>)
+          : null;
+        return { supplierName: r.supplierName, amount: formatAmountWithUnit(r.amount, unit), amountUnit: unit, period: r.period, qualityTarget: r.qualityTarget, bondStatus: r.bondStatus, confirmStatus: r.confirmStatus, customFields };
       }),
       disputes,
     };
@@ -305,9 +312,18 @@ export class OpeningSignService {
       children: [new Paragraph({ children: [new TextRun({ text, bold: opts?.bold, size: 20 })] })],
       width: opts?.width ? { size: opts?.width, type: WidthType.PERCENTAGE } : undefined,
     });
+    const dynamicFields = snap.dynamicFields ?? [];
+    const recordHeading = dynamicFields.length > 0
+      ? `一、开标记录（投标人名称、投标报价、工期、质量目标、保证金、${dynamicFields.map(f => f.label).join('、')}、确认状态）`
+      : '一、开标记录（投标人名称、投标报价、工期、质量目标、保证金、确认状态）';
     const recordRows = snap.records.map(r => new TableRow({
       children: [
-        cell(r.supplierName), cell(r.amount), cell(r.period), cell(r.qualityTarget), cell(r.bondStatus), cell(confirmStatusLabel(r.confirmStatus)),
+        cell(r.supplierName), cell(r.amount), cell(r.period), cell(r.qualityTarget), cell(r.bondStatus),
+        ...dynamicFields.map(f => {
+          const val = r.customFields?.[f.key];
+          return cell(val && val.trim() ? val : '—');
+        }),
+        cell(confirmStatusLabel(r.confirmStatus)),
       ],
     }));
     // 开标异议的事由与答复入纸面：对外文书用「异议答复」（术语基线 3.4，与评标签字包第三节同词；终审修复 2026-12-16）
@@ -324,14 +340,16 @@ export class OpeningSignService {
           new Paragraph({ text: `开标时间：${formatBeijingDateTime(snap.project.openTime) ?? snap.project.openTime}　投标截止时间：${formatBeijingDateTime(snap.project.deadline) ?? snap.project.deadline}` }),
           new Paragraph({ text: `解密窗口：${formatBeijingDateTime(snap.window.start) ?? snap.window.start} 至 ${formatBeijingDateTime(snap.window.end) ?? snap.window.end}` }),
           new Paragraph({ text: `主持人：${snap.host}${snap.supervisor ? `　监督人：${snap.supervisor}` : ''}`, spacing: { after: 200 } }),
-          new Paragraph({ text: '一、开标记录（投标人名称、投标报价、工期、质量目标、保证金、确认状态）', heading: HeadingLevel.HEADING_3 }),
+          new Paragraph({ text: recordHeading, heading: HeadingLevel.HEADING_3 }),
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: [
               new TableRow({
                 children: [
                   cell('投标人', { bold: true }), cell('投标报价', { bold: true }), cell('工期', { bold: true }),
-                  cell('质量目标', { bold: true }), cell('保证金', { bold: true }), cell('确认状态', { bold: true }),
+                  cell('质量目标', { bold: true }), cell('保证金', { bold: true }),
+                  ...dynamicFields.map(f => cell(f.label, { bold: true })),
+                  cell('确认状态', { bold: true }),
                 ],
               }),
               ...recordRows,

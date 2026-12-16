@@ -84,13 +84,21 @@ describe('PlaintextFetcherService — 解密双格式测试 (C12)', () => {
 
   // Task 4: 返回 { buffer, fileId } 形状验证
   describe('返回 { buffer, fileId }（Task 4）', () => {
-    it('fetchBidderPlaintext 返回 { buffer, fileId }', async () => {
+    it('fetchBidderPlaintext 返回 { buffer, fileId, fileName } 并透传 asset.originalName', async () => {
       setupMocks(null); // assetId 由 setupMocks 写入 submission.technicalFileAssetId='asset-1'
+      prisma.fileAsset.findUnique.mockResolvedValue({
+        id: 'asset-1',
+        key: 'uploads/file.pdf',
+        originalName: '某单位技术标.pdf',
+        sha256: 'abc123',
+        sealedPath: null,
+      });
 
       const out = await service.fetchBidderPlaintext('bs-1', 'technical');
 
       expect(out).not.toBeNull();
       expect(out!.fileId).toBe('asset-1');
+      expect(out!.fileName).toBe('某单位技术标.pdf');
       expect(Buffer.isBuffer(out!.buffer)).toBe(true);
     });
   });

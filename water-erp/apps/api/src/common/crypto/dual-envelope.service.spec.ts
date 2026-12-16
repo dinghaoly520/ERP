@@ -14,6 +14,7 @@ import {
   sm2EncryptHex,
   sm4Decrypt,
   sm4Encrypt,
+  Sm4CbcChunkedEncryptor,
   SM4_CHUNK_BYTES,
   wrapDekJson,
 } from '@water-erp/ukey';
@@ -354,6 +355,107 @@ describe('DualEnvelopeService', () => {
         OUTER_FAILED.error,
         OUTER_FAILED.code,
       );
+    });
+
+    it('Review Focus #2：Sm4CbcChunkedEncryptor 边界（0B / 16B 整倍 / 17B 非对齐 / >2MB 随机切片）与原生 OpenSSL 解密逐字节一致', async () => {
+      const cases = [
+        { name: '0B 空明文', plain: Buffer.alloc(0), checkWhole: false },
+        { name: '16B 整块', plain: rand(16), checkWhole: true },
+        { name: '17B 非对齐', plain: rand(17), checkWhole: true },
+        { name: '>2MB 跨块', plain: rand(SM4_CHUNK_BYTES + 123_457), checkWhole: true },
+      ];
+      for (const tc of cases) {
+        const enc = new Sm4CbcChunkedEncryptor(dekA);
+        const encParts: Buffer[] = [];
+        // 按奇数片长喂加密器
+        for (let i = 0; i < tc.plain.length; i += 7919) {
+          const out = enc.update(tc.plain.subarray(i, Math.min(i + 7919, tc.plain.length)));
+          if (out.length) encParts.push(Buffer.from(out));
+        }
+        const finalPart = enc.final();
+        if (finalPart.length) encParts.push(Buffer.from(finalPart));
+        const cipher = Buffer.concat(encParts);
+
+        async function* feedWeirdChunks(): AsyncGenerator<Buffer> {
+          const steps = [1, 7, 15, 16, 17, 65537, 131071];
+          let pos = 0;
+          let stepIdx = 0;
+          while (pos < cipher.length) {
+            const len = steps[stepIdx % steps.length];
+            stepIdx += 1;
+            yield cipher.subarray(pos, Math.min(pos + len, cipher.length));
+            pos += len;
+          }
+        }
+
+        const outChunks: Buffer[] = [];
+        const r = await svc.decryptOuterStreamV3(
+          feedWeirdChunks(),
+          dekA,
+          (b) => { outChunks.push(b); },
+          await sha256Hex(cipher),
+        );
+        const actual = Buffer.concat(outChunks);
+        expect(actual.equals(tc.plain)).toBe(true);
+        expect(r.plainBytes).toBe(tc.plain.length);
+        expect(r.plainSha256).toBe(await sha256Hex(tc.plain));
+
+        if (tc.checkWhole) {
+          const whole = await svc.decryptOuterFileV3(v3Entry(), cipher, adminKp.privateKey);
+          expect(actual.equals(whole)).toBe(true);
+        }
+      }
+    });
+
+    it('Review Focus #2：源流读错原样抛出（不伪装为 OUTER_DECRYPT_FAILED）', async () => {
+      const storageErr = Object.assign(new Error('MinIO connection reset'), { code: 'ECONNRESET' });
+      async function* brokenStream(): AsyncGenerator<Buffer> {
+        yield cOuter.subarray(0, 64);
+        throw storageErr;
+      }
+      await expect(
+        svc.decryptOuterStreamV3(brokenStream(), dekA, () => {}, await sha256Hex(cOuter)),
+      ).rejects.toBe(storageErr);
+    });
+
+    it('P0-4 异步背压：onPlainChunk 返回慢速 Promise 时必须逐块 await 顺序消费，零并发重入', async () => {
+      let inFlight = 0;
+      let maxInFlight = 0;
+      let calls = 0;
+      const order: number[] = [];
+      const pieces: Buffer[] = [];
+
+      const r = await svc.decryptOuterStreamV3(
+        feedCOuter(64 * 1024),
+        dekA,
+        async (b) => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          const seq = ++calls;
+          await new Promise((resolve) => setTimeout(resolve, 2));
+          order.push(seq);
+          pieces.push(b);
+          inFlight -= 1;
+        },
+        await sha256Hex(cOuter),
+      );
+
+      expect(calls).toBeGreaterThan(5);
+      expect(maxInFlight).toBe(1);
+      expect(order).toEqual(Array.from({ length: calls }, (_, i) => i + 1));
+      expect(Buffer.concat(pieces)).toEqual(cInner);
+      expect(r.plainBytes).toBe(cInner.length);
+    });
+
+    it('P0-4 源哈希校验前置：pass2 源字节被调包时在 emit 末块前即拒 OUTER_HASH_MISMATCH', async () => {
+      const pieces: Buffer[] = [];
+      await expectBizErrorAsync(
+        () => svc.decryptOuterStreamV3(feedCOuter(64 * 1024), dekA, (b) => { pieces.push(b); }, 'e'.repeat(64)),
+        OUTER_HASH_MISMATCH.error,
+        OUTER_HASH_MISMATCH.code,
+      );
+      // 末块（final）从未送给回调，确保脏对象不会在 MinIO 写满完整字节数
+      expect(Buffer.concat(pieces).length).toBeLessThan(cInner.length);
     });
   });
 

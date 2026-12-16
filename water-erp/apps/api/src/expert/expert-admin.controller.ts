@@ -4,6 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import { Roles } from '../common/decorators/roles.decorator';
 import { UseGuards } from '@nestjs/common';
 import { ProjectCompanyScopeGuard } from '../company/project-company-scope.guard';
+import { ProjectMemoScopeGuard } from '../company/project-memo-scope.guard';
 import { Public } from '../common/decorators/public.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { ExpertAdminService } from './expert-admin.service';
@@ -39,7 +40,11 @@ import {
 @ApiCookieAuth('token')
 @Controller('expert-admin')
 
-@Roles('admin', 'bid_host', 'leader', 'staff')
+// 2026-12-11 用户裁定（审计 M4-2）：专家库管理端整体收窄为工作台三角色、去 bid_host——
+// 专家库列表/详情（PII 默认掩码）/导出（明文电话+身份证，2026-11-04 裁定）等读端 :3007 现场
+// 端不再需要；:3007 仅有的两个消费点（projects/:projectId/memos 与 …/:memoId/ink，评标管理
+// tab）在方法级保留 bid_host。
+@Roles('admin', 'leader', 'staff')
 export class ExpertAdminController {
   constructor(
     private expertAdminService: ExpertAdminService,
@@ -165,7 +170,7 @@ export class ExpertAdminController {
   }
 
   @Post()
-  @Roles('admin') // 方法级收窄（类默认含 bid_host/leader/staff）：专家录入仅 admin（2026-10-15 用户裁定）
+  @Roles('admin') // 方法级收窄：专家录入仅 admin（2026-10-15 用户裁定；类默认 2026-12-11 起为 admin/leader/staff）
   @ApiOperation({ summary: '录入专家（仅 admin）' })
   createExpert(@Body() dto: CreateExpertDto, @Request() req: any) {
     return this.expertAdminService.createExpert(dto, req.user?.sub);
@@ -421,8 +426,9 @@ export class ExpertAdminController {
   }
 
   @Get('projects/:projectId/memos')
-  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
-  @ApiOperation({ summary: '采购管理工作台：查看项目专家备忘与批注' })
+  @Roles('admin', 'bid_host', 'leader', 'staff') // 方法级保留 bid_host（类默认已收窄）：:3007 评标管理 tab 消费点
+  @UseGuards(ProjectMemoScopeGuard) // 评标现场 face：被指派主持人放行（含无归属项目，2026-12-13）；其余同项目公司闸
+  @ApiOperation({ summary: '管理端：查看项目专家备忘/批注（只读，按 expert/supplier/scoreItem 过滤）' })
   listProjectMemos(
     @Param('projectId') projectId: string,
     @Query('expertId') expertId?: string,
@@ -433,8 +439,9 @@ export class ExpertAdminController {
   }
 
   @Get('projects/:projectId/memos/:memoId/ink')
-  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
-  @ApiOperation({ summary: '采购管理工作台：获取专家笔迹原图下载链接' })
+  @Roles('admin', 'bid_host', 'leader', 'staff') // 方法级保留 bid_host（类默认已收窄）：:3007 评标管理 tab 消费点
+  @UseGuards(ProjectMemoScopeGuard) // 评标现场 face：被指派主持人放行（含无归属项目，2026-12-13）；其余同项目公司闸
+  @ApiOperation({ summary: '管理端：获取专家笔迹原图预签名 URL' })
   getProjectMemoInkUrl(
     @Param('projectId') projectId: string,
     @Param('memoId') memoId: string,
@@ -451,7 +458,7 @@ export class ExpertAdminController {
   }
 
   @Post(':id/reveal')
-  @Roles('admin', 'leader', 'staff') // 方法级收窄（类默认含 bid_host）：密评最小授权，明文揭示仅工作台角色
+  @Roles('admin', 'leader', 'staff') // 密评最小授权：明文揭示仅工作台角色（2026-12-11 类默认收窄后与方法级一致，保留作显式声明）
   @ApiOperation({ summary: '专家 PII 明文揭示（默认掩码，明文走此处；SensitiveAccessLog 留痕）' })
   revealField(@Param('id') id: string, @Body() dto: RevealExpertFieldDto, @Request() req: any) {
     return this.expertAdminService.revealExpertField(id, dto.field, req.user, req.ip);
@@ -520,7 +527,7 @@ export class ExpertAdminController {
 
   @Post('projects/:projectId/experts/:expertId/unconfirm-report')
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
-  @Roles('admin', 'bid_host')
+  @Roles('admin') // 2026-12-13 评审收窄：全库零前端调用方的维护动作，对齐 M4-2 去 bid_host 方向
   @ApiOperation({ summary: '撤销专家报告确认（允许专家修改评分后重新确认）' })
   unconfirmReport(
     @Param('projectId') projectId: string,

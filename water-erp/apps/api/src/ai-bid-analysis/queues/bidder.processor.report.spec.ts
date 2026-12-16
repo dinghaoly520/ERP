@@ -181,4 +181,176 @@ describe('BidderProcessor — 收尾生成报告（checkTaskCompletion）', () =
     expect(writeReport).not.toHaveBeenCalled();
     expect(db.prisma.aiBidAnalysisTask.update).not.toHaveBeenCalled();
   });
+
+  it('Minor #5：末两家同时结束并发调 checkTaskCompletion → 进程内单胜者合并，串通检测/对比评分/写报告/更新任务均只执行 1 次', async () => {
+    const db = fakeDb();
+    let releaseFraud!: () => void;
+    const fraudGate = new Promise<void>((resolve) => { releaseFraud = resolve; });
+    const fraudDetect = jest.fn(async () => {
+      await fraudGate;
+      return FRAUD;
+    });
+    const writeReport = jest.fn(async () => ({ fileAssetId: 'fa-1' }));
+    const module = await Test.createTestingModule({
+      providers: [
+        BidderProcessor,
+        { provide: PrismaService, useValue: db.prisma },
+        { provide: OcrService, useValue: {} },
+        { provide: BidderExtractorService, useValue: {} },
+        { provide: PlaintextFetcherService, useValue: {} },
+        { provide: SystemDataAggregatorService, useValue: {} },
+        { provide: ConcordanceVerifierService, useValue: {} },
+        { provide: GenericItemScorerService, useValue: {} },
+        { provide: FraudDetectorService, useValue: { detect: fraudDetect } },
+        { provide: ComparativeScoringService, useValue: { score: jest.fn() } },
+        { provide: CompetitiveAnalysisService, useValue: {} },
+        { provide: AiReportWriterService, useValue: { writeReport } },
+        { provide: RequirementMatcherService, useValue: {} },
+        { provide: BidPriceScoreService, useValue: { recalculate: jest.fn() } },
+      ],
+    }).compile();
+    const processor = module.get(BidderProcessor);
+    for (const level of ['error', 'warn', 'log'] as const) {
+      jest.spyOn((processor as any).logger, level).mockImplementation(() => undefined);
+    }
+
+    const p1 = finalize(processor);
+    const p2 = finalize(processor);
+    // 让微任务推进到 fraudGate
+    await new Promise((r) => setTimeout(r, 15));
+    releaseFraud();
+    await Promise.all([p1, p2]);
+
+    expect(fraudDetect).toHaveBeenCalledTimes(1);
+    expect(writeReport).toHaveBeenCalledTimes(1);
+    expect(db.prisma.aiBidAnalysisTask.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('Minor #5：多 worker 进程并发时通过 Redis 分布式锁（SET NX EX）防重复收尾，并在 finally 释放锁', async () => {
+    const db = fakeDb();
+    const writeReport = jest.fn(async () => ({ fileAssetId: 'fa-1' }));
+    const redisMock = {
+      set: jest.fn()
+        .mockResolvedValueOnce(null)  // 首次：另一 worker 已持锁 → 跳过
+        .mockResolvedValueOnce('OK'), // 第二次：拿到锁 → 正常执行并释放
+      eval: jest.fn().mockResolvedValue(1),
+    };
+    const module = await Test.createTestingModule({
+      providers: [
+        BidderProcessor,
+        { provide: PrismaService, useValue: db.prisma },
+        { provide: OcrService, useValue: {} },
+        { provide: BidderExtractorService, useValue: {} },
+        { provide: PlaintextFetcherService, useValue: {} },
+        { provide: SystemDataAggregatorService, useValue: {} },
+        { provide: ConcordanceVerifierService, useValue: {} },
+        { provide: GenericItemScorerService, useValue: {} },
+        { provide: FraudDetectorService, useValue: { detect: jest.fn(async () => FRAUD) } },
+        { provide: ComparativeScoringService, useValue: { score: jest.fn() } },
+        { provide: CompetitiveAnalysisService, useValue: {} },
+        { provide: AiReportWriterService, useValue: { writeReport } },
+        { provide: RequirementMatcherService, useValue: {} },
+        { provide: BidPriceScoreService, useValue: { recalculate: jest.fn() } },
+        { provide: 'REDIS_CLIENT', useValue: redisMock },
+      ],
+    }).compile();
+    const processor = module.get(BidderProcessor);
+    for (const level of ['error', 'warn', 'log'] as const) {
+      jest.spyOn((processor as any).logger, level).mockImplementation(() => undefined);
+    }
+
+    await finalize(processor);
+    expect(writeReport).not.toHaveBeenCalled();
+    expect(db.prisma.aiBidAnalysisTask.update).not.toHaveBeenCalled();
+    expect(redisMock.eval).not.toHaveBeenCalled();
+
+    await finalize(processor);
+    expect(writeReport).toHaveBeenCalledTimes(1);
+    expect(db.prisma.aiBidAnalysisTask.update).toHaveBeenCalledTimes(1);
+    expect(redisMock.eval).toHaveBeenCalledTimes(1);
+  });
+
+  it('评审 I-1a：收尾执行中触发单家重试（PENDING 出现）→ 旧收尾放弃写过时终态，completedAt 保持 null', async () => {
+    const t0 = new Date('2026-12-14T00:00:00Z');
+    const bidders: Row[] = [
+      bidder('br-1', 'COMPLETED', { updatedAt: t0 }),
+      bidder('br-2', 'COMPLETED', { updatedAt: t0 }),
+      bidder('br-3', 'FAILED', { updatedAt: t0 }),
+    ];
+    const db = fakeDb({ bidders });
+    const writeReport = jest.fn(async () => {
+      // 模拟收尾写报告期间经办点击「重试所选」，br-3 被重置为 PENDING
+      bidders[2] = bidder('br-3', 'PENDING', { updatedAt: new Date('2026-12-14T00:01:00Z') });
+      return { fileAssetId: 'fa-stale' };
+    });
+    const { processor } = await build(db, writeReport);
+
+    await finalize(processor);
+
+    expect(db.prisma.aiBidAnalysisTask.update).not.toHaveBeenCalled();
+    expect(db.task().completedAt).toBeNull();
+    expect(db.task().status).toBe('ANALYZING');
+  });
+
+  it('评审 I-1b：收尾期间被重试的供应商已完成（快照变更）→ 不写过时 COMPLETED_WITH_ERRORS，而是用最新全部完成结果重跑收尾落 COMPLETED', async () => {
+    const t0 = new Date('2026-12-14T00:00:00Z');
+    const t1 = new Date('2026-12-14T00:01:00Z');
+    const bidders: Row[] = [
+      bidder('br-1', 'COMPLETED', { updatedAt: t0 }),
+      bidder('br-2', 'COMPLETED', { updatedAt: t0 }),
+      bidder('br-3', 'FAILED', { updatedAt: t0 }),
+    ];
+    const db = fakeDb({ bidders });
+    let reportCalls = 0;
+    const writeReport = jest.fn(async () => {
+      reportCalls += 1;
+      if (reportCalls === 1) {
+        // 首次收尾尚未结束，br-3 重试已完成
+        bidders[2] = bidder('br-3', 'COMPLETED', { updatedAt: t1 });
+      }
+      return { fileAssetId: `fa-${reportCalls}` };
+    });
+    const { processor } = await build(db, writeReport);
+
+    await finalize(processor);
+
+    expect(writeReport).toHaveBeenCalledTimes(2);
+    expect(db.prisma.aiBidAnalysisTask.update).toHaveBeenCalledTimes(1);
+    expect(db.task()).toMatchObject({ status: 'COMPLETED', failureReason: null });
+    expect(db.task().completedAt).toBeInstanceOf(Date);
+  });
+
+  it('评审 I-2：迟到 worker 在首家已写 completedAt 并释放锁后才进锁 → 复查 completedAt 跳过重复收尾', async () => {
+    const db = fakeDb();
+    const { processor, writeReport } = await build(db);
+
+    await finalize(processor);
+    expect(writeReport).toHaveBeenCalledTimes(1);
+    expect(db.task().completedAt).toBeInstanceOf(Date);
+
+    // 迟到的第二 worker 再次进入 checkTaskCompletion（无新重试，completedAt 仍非空）
+    await finalize(processor);
+    expect(writeReport).toHaveBeenCalledTimes(1);
+    expect(db.prisma.aiBidAnalysisTask.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('评审 M-2：主收尾 task.update 抛错时，等待 inflight 的其余并发完成家不连坐抛错（避免把已 COMPLETED 标书覆写为 FAILED）', async () => {
+    const db = fakeDb();
+    let releaseWrite!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseWrite = resolve; });
+    const writeReport = jest.fn(async () => {
+      await gate;
+      return { fileAssetId: 'fa-1' };
+    });
+    db.prisma.aiBidAnalysisTask.update.mockRejectedValueOnce(new Error('transient db glitch'));
+    const { processor } = await build(db, writeReport);
+
+    const p1 = finalize(processor);
+    const p2 = finalize(processor);
+    await new Promise((r) => setTimeout(r, 15));
+    releaseWrite();
+
+    await expect(p1).rejects.toThrow('transient db glitch');
+    await expect(p2).resolves.toBeUndefined();
+  });
 });

@@ -22,6 +22,9 @@ import {
 
 export type { PendingPollOptions };
 
+/** 慢接口轮询总上限（project-management.ts 显式带入 PendingPollOptions.maxWaitMs）：20 分钟 */
+export const PM_PENDING_MAX_WAIT_MS = 20 * 60 * 1000;
+
 // 与 lib/api/project-management.ts 同口径：默认走 /api 代理
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? '/api';
 

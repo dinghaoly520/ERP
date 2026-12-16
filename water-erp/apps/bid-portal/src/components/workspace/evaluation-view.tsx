@@ -242,8 +242,8 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
   /** 现场执行权跟随指派（2026-10-15）：admin 或本项目被指派主持人本人（候选=项目公司内 bid_host/leader/staff），
    *  与后端 AssignedHostGuard 同口径——核验/口令/重开评审确认等主持操作按此显隐 */
   const canHost = me?.role === 'admin' || (!!me?.id && project?.assignedHostUser?.id === me.id);
-  /** 评标延期审批 leader/admin/bid_host 可见（与后端 @Roles('leader','admin','bid_host') 对齐——按角色的审批权，不随指派） */
-  const canApproveExtend = me?.role === 'leader' || me?.role === 'admin' || me?.role === 'bid_host';
+  /** 评标延期审批：admin 或本项目被指派主持人可见（与后端四角色 + AssignedHostGuard 同口径） */
+  const canApproveExtend = canHost;
   /** 重开评审确认（受控数据更正，admin/被指派主持人——同签字包重开治理级别） */
   const canReopenScoring = canHost;
 
@@ -2207,7 +2207,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
         </div>
       )}
 
-      {/* 延长评标时限（leader/admin，E2） */}
+      {/* 评标延期审批（admin / 本项目被指派主持人，E2） */}
       {extendDialogOpen && stage === 'EVALUATING' && (
         <div className="bid-overlay">
           <div className="bid-overlay-backdrop" />

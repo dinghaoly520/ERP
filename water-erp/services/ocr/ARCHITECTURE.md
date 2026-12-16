@@ -1,8 +1,10 @@
 # OCR 服务架构文档
 
-> 最后更新：2026-12-09
-> 适用版本：`services/ocr/` v1.4.0（版本号在 `main.py:49`，也是镜像标签——出包与生产发布见 §8.4）。文中 `文件:行号` 大多还是按 2026-12-01 的代码写的，那之后 `main.py` 从 833 行长到 1061 行、`ocr_engine.py` 到 747 行，行号会漂，按函数名定位
+> 最后更新：2026-12-11
+> 适用版本：`services/ocr/` v1.4.2（版本号在 `main.py:50`，也是镜像标签——出包与生产发布见 §8.4）。文中 `文件:行号` 大多还是按 2026-12-01 的代码写的，那之后 `main.py` 从 833 行长到 1100+ 行、`ocr_engine.py` 到 747 行，行号会漂，按函数名定位
 > 当前引擎：`OCR_ENGINE=rapid`（RapidOCR PP-OCRv4，**CPU 模式**，GPU 自动检测未触发）
+> 变更摘要（2026-12-11，v1.4.2）：**请求级日志与访问日志降噪**——新增 `reqlog.py`，每个 `/ocr` 请求一行 `识别开始｜来源 …｜文件 …｜范围 …｜方式 …`、一行 `识别完成｜…`（或 `识别失败｜…`），请求内各模块行都带同一请求号 `[#0001]`；`POST /ocr` 新增可选表单字段 `source`、`doc_name`；`httpx` 出站行、逐页补救、本机进度与原 `[online-ocr] engine=…` 汇总行降到 DEBUG（设 `OCR_LOG_LEVEL=DEBUG` 恢复）；访问日志过滤器 `_SkipSuccessfulRoutineRequests` 不记成功的 `GET /health` 与成功的 `POST /ocr`，失败与其余路径照记。
+> 变更摘要（2026-12-11，v1.4.1）：**访问日志不记成功的健康探测**——`main.py` 给 `uvicorn.access` 挂了一个过滤器，`GET /health` 且 2xx 的行不再打；失败的探测、识别请求与其它请求的行照旧。见 §12。
 > 变更摘要（2026-11-30，在线识别）：`/ocr` 新增**可选**的在线识别分支（`online_ocr.py`；缺省关闭，开关与参数全在 env）——扫描件 PDF 里需要识别的页先交在线端点（满档 12 路并发，回 429 降到 8 路，连续两个请求不可用转由本机识别，冷却后自动升回），没拿到文本的页由本机引擎补识别；单页图片与带 `engine=local` 的请求（API 侧知识库后台解析）恒用本机。见 §3.4、§6.1、§8.2、§12。生产启用前置项**均未验证**，列在 §8.2。
 > 变更摘要（2026-11-16）：**PM2 轨退役**——dev 托管收编 water-erp `pnpm dev` 链（`scripts/dev-supervise.sh` 守护，崩溃 5s 重启，watchdog 自杀→拉起语义保留）；procurement 项目已停用（其 :8100 OCR 与 :8003 bge-m3 宿主职责由本链接管）；`ecosystem.config.js` 删除。
 > 变更摘要（相对 v1.2）：**ERP 全面接管**——本目录升为主副本，PM2 `erp-ocr` 独立实例 ：8110，procurement :8100 不再复用；细粒度配置面（workers/线程/dpi/页数全 env 化，线程铁律）；文字层快速路径（数字原生 PDF 提速一个量级，实测 450×）。
@@ -629,6 +631,7 @@ easy     仅在需要多语言混排且接受安装 easyocr/torch 时考虑
 | 日志 `remediate page=N raised <异常类名>` | 某一页的复读补救抛了未预期异常（代码缺陷） | 只有这一页交本机多路（§3.5）、其余页不受影响，不记降级；该行不带堆栈与异常消息，按页号查 `remediate_length_page`（§3.4） |
 | 日志 `orientation detection raised` / `page orientation: detector raised` | 判页面朝向时本机引擎出错 | 只有这一页按没转处理，补救照常往下走（分条）；看同一时刻引擎有没有别的报错（模型文件、内存） |
 | 线上开不了在线识别 | 镜像不含 `online_ocr.py` 或难页补救的四个模块（现网 1.3.0 是 2026-11-06 构建的，不含）；`/root/ocr/.env.ocr` 里开关没置 1 或密钥为空；编排里没挂 `env_file: .env.ocr`；容器出网不通 | 逐条对照 §8.2「在线识别的生产前置项」：按 §8.4 走发布脚本换新镜像（第 C 步会挂上 `.env.ocr`），在 `.env.ocr` 里填开关与密钥后用第 D 步打开，做出网验证 |
+| 日志里找不到 `GET /health … 200 OK` | 正常（v1.4.1 起） | 成功的健康探测不进访问日志（`main.py` 的 `_SkipSuccessfulHealthProbe`），失败的照记——`/health` 的访问行一出现就是有事。要确认探测到没到：`docker inspect -f '{{.State.Health.Status}}' water-erp-be-ocr`、系统健康页的识别服务卡片 |
 
 ---
 

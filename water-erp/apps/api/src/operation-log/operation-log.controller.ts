@@ -70,6 +70,7 @@ export class OperationLogController {
       statusCode: toNum(q.statusCode),
       failed: this.toBool(q.failed),
       writesOnly: this.toBool(q.writesOnly),
+      includeAnonymous: this.toBool(q.includeAnonymous),
     };
   }
 }

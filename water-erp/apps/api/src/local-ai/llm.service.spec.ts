@@ -483,6 +483,26 @@ describe('LlmSemaphore', () => {
     await expect(p1).resolves.toBe('first');
     expect(httpsMock.request).toHaveBeenCalledTimes(1); // p2 从未执行
   });
+
+  it('P1-1：未配置 LLM_MAX_CONCURRENCY 时默认并发上限为 18（支持 6 家并发 AI 评标）', async () => {
+    const service = await makeService({});
+    httpsMock = new TransportMock(https, () => HANG);
+
+    const pending = Array.from({ length: 20 }, () => service.chat('s', 'u'));
+    await new Promise((r) => setImmediate(r));
+
+    // 默认并发 18：20 个请求中恰 18 个已发出，其余 2 个排队
+    expect(httpsMock.calls.length).toBe(18);
+
+    // 放行全部请求，确认无死锁
+    for (let i = 0; i < 18; i++) httpsMock.calls[i].req.respond(okRes(`r-${i}`));
+    await new Promise((r) => setImmediate(r));
+    expect(httpsMock.calls.length).toBe(20);
+    httpsMock.calls[18].req.respond(okRes('r-18'));
+    httpsMock.calls[19].req.respond(okRes('r-19'));
+    const out = await Promise.all(pending);
+    expect(out).toHaveLength(20);
+  });
 });
 
 describe('LlmService 用量记账（onUsage）', () => {

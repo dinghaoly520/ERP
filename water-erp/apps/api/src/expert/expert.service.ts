@@ -1,5 +1,6 @@
 import { Injectable, Optional, NotFoundException, ForbiddenException, BadRequestException, ConflictException, ServiceUnavailableException, Logger, Inject } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { readAttachmentBuffer } from '../common/attachment-object-store';
 import { convertOfficeToPdf } from '../common/office-to-pdf.util';
 import type Redis from 'ioredis';
@@ -1323,14 +1324,13 @@ export class ExpertService {
 
   /* 投标文件解密下载（专家预览投标人 PDF） */
 
-  /** 门控同 getDecryptedDocuments/resolveReviewContext：项目阶段 OPENING/EVALUATING + 本人专家 + 签到/回避确认 + 回避名单。
-   *  fileId 必须归属该 supplier 的某类投标文件（防越权），再委托 plaintextFetcher 解密。 */
-  async downloadBidDocument(
+  /** 公共门控与归属解析：口令闸 → 活跃专家+启动闸 → 回避名单 → 供应商与投递归属 → fileId→which 校验 */
+  private async resolveBidDocumentAccess(
     userId: string,
     projectId: string,
     supplierId: string,
     fileId: string,
-  ): Promise<{ buffer: Buffer; fileName: string; mimeType: string }> {
+  ) {
     await this.assertRoomUnlocked(projectId, userId); // 评标室口令闸（2026-09-20 spec §4）：roomCode 启用且未验 → 403 ROOM_CODE_REQUIRED
     const { expert, project } = await this.assertExpertActiveForProject(userId, projectId); // 含启动闸（2026-10-21 收紧口径）
     const bidDocLabel = bidDocumentLabel(project.procurementMethod);
@@ -1375,22 +1375,21 @@ export class ExpertService {
     }
 
     const asset = await this.prisma.fileAsset.findUnique({ where: { id: fileId } });
-    let result: { buffer: Buffer; fileId: string };
-    if (dualPlain) {
-      // §5.4a 新轨：明文资产已在 MinIO（bid-decrypted 前缀）——原样读出，不解密、不做 KMS 处理
-      if (!asset) throw new NotFoundException({ error: `${bidDocLabel}不存在`, code: 'NOT_FOUND' });
-      result = { buffer: await streamToBuffer(await minioClient.getObject(MINIO_BUCKET, asset.key)), fileId };
-    } else {
-      const fetched = await this.plaintextFetcher.fetchBidderPlaintext(supplierId, which);
-      if (!fetched) throw new NotFoundException({ error: `${bidDocLabel}不存在`, code: 'NOT_FOUND' });
-      result = fetched;
-    }
-
     const fileName = asset?.originalName ?? `${which}.pdf`;
+    return { expert, supplier, which, dualPlain, asset, fileName };
+  }
 
-    // ⑧ 日志会话去重：条款核对页每点一条条款就重取一次 PDF（控制层已加 ETag/304，
-    // 浏览器强刷或绕过缓存的请求仍会到此）。10 分钟窗口内同 (专家, 文件) 只记首条
-    // 监督/审计日志，与控制层 Cache-Control max-age=600 对齐；首次访问照常双写。
+  /** ⑧ 10 分钟阅卷会话去重日志双写 */
+  private async recordBidDocumentView(
+    userId: string,
+    projectId: string,
+    supplierId: string,
+    fileId: string,
+    which: BidderFileType,
+    expertName: string,
+    supplierName: string,
+    fileName: string,
+  ): Promise<void> {
     const recentView = await this.prisma.auditLog.findFirst({
       where: {
         userId,
@@ -1400,31 +1399,122 @@ export class ExpertService {
       },
       select: { id: true },
     });
-    if (!recentView) {
-      await this.prisma.bidSupervisionLog.create({
-        data: {
-          projectId,
-          time: new Date(),
-          role: '评标专家',
-          target: expert.expertName,
-          action: `访问${bidDocLabel}（${supplier.supplierName}）`,
-          result: fileName,
-          riskFlag: '无',
-        },
-      });
+    if (recentView) return;
 
-      await this.prisma.auditLog.create({
-        data: {
-          userId,
-          action: 'EXPERT_VIEW_DOCUMENT',
-          resourceType: `BidSupplier:${supplierId}:${which}`,
-          resourceId: fileId,
-          details: { projectId, supplierName: supplier.supplierName, fileName },
-        },
-      }).catch(() => {});
+    await this.prisma.bidSupervisionLog.create({
+      data: {
+        projectId,
+        time: new Date(),
+        role: '评审专家',
+        target: expertName,
+        action: `访问投标文件（${supplierName}）`,
+        result: fileName,
+        riskFlag: '无',
+      },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        userId,
+        action: 'EXPERT_VIEW_DOCUMENT',
+        resourceType: `BidSupplier:${supplierId}:${which}`,
+        resourceId: fileId,
+        details: { projectId, supplierName, fileName },
+      },
+    }).catch(() => {});
+  }
+
+  /**
+   * 专家端标书流式预览（P0-2d）：
+   * - dual-v2/v3 明文资产（dualPlain=true）：直接透传 MinIO Readable 流，9 名专家并发预览 200MB 标书零整文件内存缓冲；
+   * - 旧轨（dualPlain=false）：委托 plaintextFetcher 解密后包装为 Readable 流。
+   * 对象先打开确认可读再写监督/审计日志；若写日志失败则销毁已开流防止 MinIO 连接泄漏。
+   */
+  async openBidDocumentStream(
+    userId: string,
+    projectId: string,
+    supplierId: string,
+    fileId: string,
+  ): Promise<{ stream: Readable; size?: number; fileName: string; mimeType: string }> {
+    const { expert, supplier, which, dualPlain, asset, fileName } =
+      await this.resolveBidDocumentAccess(userId, projectId, supplierId, fileId);
+
+    let stream: Readable;
+    let size: number | undefined;
+    if (dualPlain) {
+      if (!asset) throw new NotFoundException({ error: '投标文件不存在', code: 'NOT_FOUND' });
+      stream = (await minioClient.getObject(MINIO_BUCKET, asset.key)) as Readable;
+      size = typeof asset.size === 'number' && asset.size > 0 ? asset.size : undefined;
+    } else {
+      const fetched = await this.plaintextFetcher.fetchBidderPlaintext(supplierId, which);
+      if (!fetched) throw new NotFoundException({ error: '投标文件不存在', code: 'NOT_FOUND' });
+      stream = Readable.from([fetched.buffer]);
+      size = fetched.buffer.length;
     }
 
-    return { buffer: result.buffer, fileName, mimeType: 'application/pdf' };
+    // Important #5：recordBidDocumentView 涉及多次 DB 查询，期间暂挂 error 监听防止对象流早退触发 uncaughtException
+    let earlyStreamErr: Error | null = null;
+    const onEarlyError = (err: unknown) => {
+      earlyStreamErr = err instanceof Error ? err : new Error(String(err));
+    };
+    if (typeof stream.on === 'function') stream.on('error', onEarlyError);
+    try {
+      await this.recordBidDocumentView(
+        userId,
+        projectId,
+        supplierId,
+        fileId,
+        which,
+        expert.expertName,
+        supplier.supplierName,
+        fileName,
+      );
+    } catch (err) {
+      if (typeof stream.off === 'function') stream.off('error', onEarlyError);
+      if (typeof stream.destroy === 'function') stream.destroy();
+      throw err;
+    }
+    if (typeof stream.off === 'function') stream.off('error', onEarlyError);
+    if (earlyStreamErr) {
+      if (typeof stream.destroy === 'function') stream.destroy();
+      throw earlyStreamErr;
+    }
+
+    return { stream, size, fileName, mimeType: 'application/pdf' };
+  }
+
+  /** 门控同 getDecryptedDocuments/resolveReviewContext：保留整 Buffer 接口兼容内部调用与既有单测。 */
+  async downloadBidDocument(
+    userId: string,
+    projectId: string,
+    supplierId: string,
+    fileId: string,
+  ): Promise<{ buffer: Buffer; fileName: string; mimeType: string }> {
+    const { expert, supplier, which, dualPlain, asset, fileName } =
+      await this.resolveBidDocumentAccess(userId, projectId, supplierId, fileId);
+
+    let buffer: Buffer;
+    if (dualPlain) {
+      if (!asset) throw new NotFoundException({ error: '投标文件不存在', code: 'NOT_FOUND' });
+      buffer = await streamToBuffer(await minioClient.getObject(MINIO_BUCKET, asset.key));
+    } else {
+      const fetched = await this.plaintextFetcher.fetchBidderPlaintext(supplierId, which);
+      if (!fetched) throw new NotFoundException({ error: '投标文件不存在', code: 'NOT_FOUND' });
+      buffer = fetched.buffer;
+    }
+
+    await this.recordBidDocumentView(
+      userId,
+      projectId,
+      supplierId,
+      fileId,
+      which,
+      expert.expertName,
+      supplier.supplierName,
+      fileName,
+    );
+
+    return { buffer, fileName, mimeType: 'application/pdf' };
   }
 
   /* 招标条款标注（本人 CRUD） */

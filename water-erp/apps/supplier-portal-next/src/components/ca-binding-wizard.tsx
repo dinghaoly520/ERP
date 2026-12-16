@@ -177,7 +177,7 @@ export function CaBindingWizard({ onBound, nowMs }: {
 
       {boundView && bound && (
         <div className={`ca-bound-box rounded-xl p-4 ${boundView.expired ? "bg-[var(--warning-soft)]" : "bg-[var(--success-soft)]"}`}>
-          <div className={`mb-1 flex items-center gap-2 text-sm font-semibold ${boundView.expired ? "text-[var(--warning)]" : "text-[var(--success)]"}`}>
+          <div className={`mb-1 flex items-center gap-2 text-sm font-semibold ${boundView.expired ? "text-[var(--warning-text)]" : "text-[var(--success-text)]"}`}>
             {boundView.expired ? <TriangleAlert size={15} strokeWidth={1.9} /> : <ShieldCheck size={15} strokeWidth={1.9} />}
             {boundView.title}
           </div>
@@ -286,7 +286,7 @@ export function CaBindingWizard({ onBound, nowMs }: {
       )}
 
       {step === 'success' && (
-        <div className="flex items-center gap-2 py-2 text-sm font-medium text-[var(--success)]">
+        <div className="flex items-center gap-2 py-2 text-sm font-medium text-[var(--success-text)]">
           <ShieldCheck size={15} strokeWidth={1.9} />
           绑定成功！可使用 CA 证书登录了
         </div>

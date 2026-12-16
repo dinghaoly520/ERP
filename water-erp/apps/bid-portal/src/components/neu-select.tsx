@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
+import { collectOptions, optionClick } from "@/lib/neu-select-options";
 
 /**
  * 原生 select 的瓷片化直接替换（2026-11-24 全系统下拉统一裁定，web 同款移植）。
@@ -14,6 +15,11 @@ import { Check, ChevronDown } from "lucide-react";
  * ——既有受控绑定与处理器零改动，迁移只改标签名；className 只承载宽度约束
  * （w-、min-w-、flex-1 类），外观由组件统一（compact=28px 紧凑档）。
  * 单值受控（本门户原生 select 无 multiple/optgroup，2026-11-24 盘点）。
+ *
+ * 认 <option disabled>（2026-12-15）：禁用项置灰、不可选——点了面板不收起、不回调；
+ * 正是当前这一项（占位项被选中时）只收起面板。选项收集与点击响应是 lib/neu-select-options.ts
+ * 的纯函数。本文件三个门户（开评标管理端、专家门户、供应商门户）各一份、逐字相同，
+ * 由 neu-select.test.ts 守着——改一处须同步其余两份。
  */
 export function NeuSelect({
   value,
@@ -75,6 +81,8 @@ export function NeuSelect({
   };
 
   const current = options.find((o) => o.value === (value == null ? "" : String(value)));
+  // 没有当前项，或当前这一项是禁用的（占位项被选中）——触发框上的字按占位显示、置灰
+  const isPlaceholder = !current || current.disabled;
 
   return (
     <div ref={anchorRef} className={`relative ${className}`}>
@@ -91,7 +99,7 @@ export function NeuSelect({
         id={id}
         className={`neu-select-trigger flex w-full items-center justify-between gap-1 rounded-[10px] px-2.5 text-left outline-none transition-all focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-1 disabled:cursor-not-allowed disabled:opacity-50 ${compact ? "h-[28px] text-xs" : "h-[38px] text-[13px]"}`}
       >
-        <span className={`truncate ${current ? "text-[color:var(--foreground)]" : "text-[color:var(--muted-foreground)]"}`}>{current?.label || ""}</span>
+        <span className={`truncate ${isPlaceholder ? "text-[color:var(--muted-foreground)]" : "text-[color:var(--foreground)]"}`}>{current?.label || ""}</span>
         <ChevronDown size={compact ? 12 : 13} strokeWidth={2} className={`shrink-0 text-[color:var(--muted-foreground)] transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
       {open && rect && createPortal(
@@ -103,14 +111,21 @@ export function NeuSelect({
         >
           {options.map((o) => {
             const isCurrent = o.value === (value == null ? "" : String(value));
+            const onClick = () => {
+              const act = optionClick(o, isCurrent);
+              if (act.close) setOpen(false);
+              if (act.value !== undefined) onChange?.({ target: { value: act.value } });
+            };
             return isCurrent ? (
               <button
                 key={o.value}
                 type="button"
                 role="option"
                 aria-selected
-                onClick={() => { setOpen(false); onChange?.({ target: { value: o.value } }); }}
-                className="neu-select-option mb-0.5 flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-[7px] text-left text-xs font-bold text-[var(--accent)]"
+                aria-disabled={o.disabled || undefined}
+                tabIndex={o.disabled ? -1 : 0}
+                onClick={onClick}
+                className={`neu-select-option mb-0.5 flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-[7px] text-left text-xs font-bold ${o.disabled ? "cursor-not-allowed text-[color:var(--muted-foreground)]" : "text-[var(--accent)]"}`}
               >
                 <span className="truncate">{o.label}</span>
                 <Check size={12} strokeWidth={2.6} className="shrink-0" />
@@ -121,8 +136,12 @@ export function NeuSelect({
                 type="button"
                 role="option"
                 aria-selected={false}
-                onClick={() => { setOpen(false); onChange?.({ target: { value: o.value } }); }}
-                className="flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-[7px] text-left text-xs text-[color:var(--foreground)] transition-colors hover:bg-[color-mix(in_oklch,var(--accent)_6%,transparent)]"
+                aria-disabled={o.disabled || undefined}
+                tabIndex={o.disabled ? -1 : 0}
+                onClick={onClick}
+                className={o.disabled
+                  ? "flex w-full cursor-not-allowed items-center justify-between gap-2 rounded-[8px] px-2.5 py-[7px] text-left text-xs text-[color:var(--muted-foreground)]"
+                  : "flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-[7px] text-left text-xs text-[color:var(--foreground)] transition-colors hover:bg-[color-mix(in_oklch,var(--accent)_6%,transparent)]"}
               >
                 <span className="min-w-0 truncate">{o.label}</span>
               </button>
@@ -133,36 +152,4 @@ export function NeuSelect({
       )}
     </div>
   );
-}
-
-/** 从 <option> 子元素收集选项：value 缺省取文本（同原生语义） */
-function collectOptions(children: ReactNode): { value: string; label: string }[] {
-  const out: { value: string; label: string }[] = [];
-  const walk = (node: ReactNode) => {
-    if (node == null || typeof node === "boolean") return;
-    if (Array.isArray(node)) { node.forEach(walk); return; }
-    if (typeof node !== "object") return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const el = node as any;
-    if (el.type === "option") {
-      const label = textOf(el.props?.children as ReactNode);
-      const explicit = el.props?.value;
-      out.push({ value: explicit != null ? String(explicit) : label, label });
-      return;
-    }
-    if (el.props?.children != null) walk(el.props.children as ReactNode);
-  };
-  walk(children);
-  return out;
-}
-
-/** ReactNode 文本化（字符串/数字/嵌套数组拼接） */
-function textOf(node: ReactNode): string {
-  if (node == null || typeof node === "boolean") return "";
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(textOf).join("");
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const el = node as any;
-  if (el.props?.children != null) return textOf(el.props.children as ReactNode);
-  return "";
 }

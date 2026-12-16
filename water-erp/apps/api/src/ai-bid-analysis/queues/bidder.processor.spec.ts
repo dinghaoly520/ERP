@@ -473,6 +473,13 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
         overallComment: 'ok',
       }),
     };
+    const fetcher = {
+      fetchBidderPlaintext: jest
+        .fn()
+        .mockImplementation((_id: unknown, kind: string) =>
+          Promise.resolve({ buffer: Buffer.from(''), fileId: kind === 'technical' ? 'fa-tech' : 'fa-biz' }),
+        ),
+    };
     const module = await Test.createTestingModule({
       providers: [
         BidderProcessor,
@@ -481,13 +488,7 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
         { provide: BidderExtractorService, useValue: extractor },
         {
           provide: PlaintextFetcherService,
-          useValue: {
-            fetchBidderPlaintext: jest
-              .fn()
-              .mockImplementation((_id: unknown, kind: string) =>
-                Promise.resolve({ buffer: Buffer.from(''), fileId: kind === 'technical' ? 'fa-tech' : 'fa-biz' }),
-              ),
-          },
+          useValue: fetcher,
         },
         { provide: SystemDataAggregatorService, useValue: { aggregate: jest.fn().mockResolvedValue({}) } },
         {
@@ -511,7 +512,7 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
       ],
     }).compile();
     const job = { data: { bidderResultId: 'br-1', taskId: 't-1' } } as unknown as Job;
-    return { processor: module.get(BidderProcessor), job, prisma, extractor, matcher, scorer, row };
+    return { processor: module.get(BidderProcessor), job, prisma, extractor, matcher, scorer, fetcher, row };
   }
 
   type UpdateCall = { where: { id: string }; data: Record<string, unknown> };
@@ -644,19 +645,23 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
       expect(updates(prisma).some((c) => c.data.status === 'COMPLETED')).toBe(false);
     });
 
-    it('提取抛错时已花的用量也落库（只记提取阶段）', async () => {
+    it('提取抛错时已花的用量也落库（含并行触发的条款比对已花用量）', async () => {
       const { processor, job, prisma, extractor } = await build();
       extractor.extract.mockImplementation(async (_t: unknown, _n: unknown, _r: unknown, _taskId: unknown, options?: { onUsage?: (u: LlmUsage) => void }) => {
         options?.onUsage?.(usageOf(10));
         throw new LlmHttpError(500, 'x');
       });
       await expect(processor.process(job)).rejects.toBeInstanceOf(LlmHttpError);
-      expect(failedWrite(prisma).llmUsage).toEqual({ keyInfoExtraction: KEY_INFO_SNAPSHOT });
+      expect(failedWrite(prisma).llmUsage).toEqual({
+        keyInfoExtraction: KEY_INFO_SNAPSHOT,
+        requirementMatching: MATCH_SNAPSHOT,
+      });
     });
 
-    it('提取抛错且一次应答都没拿到 → 不写 llmUsage', async () => {
-      const { processor, job, prisma, extractor } = await build();
+    it('提取抛错且并行阶段一次应答都没拿到 → 不写 llmUsage', async () => {
+      const { processor, job, prisma, extractor, matcher } = await build();
       extractor.extract.mockRejectedValue(new Error('boom'));
+      matcher.match.mockImplementation(async () => []);
       await expect(processor.process(job)).rejects.toThrow('boom');
       expect(failedWrite(prisma)).not.toHaveProperty('llmUsage');
     });
@@ -724,6 +729,168 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
         keyInfoExtraction: KEY_INFO_SNAPSHOT,
         requirementMatching: MATCH_SNAPSHOT,
       });
+    });
+
+    it('交给识别的两份标书各带来源与显示名（供应商名称·技术标／商务标）', async () => {
+      const { processor, job } = await build();
+      await processor.process(job);
+      expect(processFileMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        'technical.pdf',
+        1_000_000,
+        { source: 'AI 辅助评标·投标文件', docName: '测试供应商·技术标' },
+      );
+      expect(processFileMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        'business.pdf',
+        1_000_000,
+        { source: 'AI 辅助评标·投标文件', docName: '测试供应商·商务标' },
+      );
+    });
+  });
+
+  describe('P1-1 + P1-2：单家提取与条款比对并行 + 崩溃重投自愈认领闸', () => {
+    it('bidderExtractor.extract 与 requirementMatcher.match 并发启动（互不等待），且均在评分前完成', async () => {
+      const { processor, job, extractor, matcher, scorer } = await build();
+
+      // 构造栅栏：只有 extract 与 match 同时进入（并行），栅栏才放行；若串行执行必超时死锁
+      let extractEntered = false;
+      let matchEntered = false;
+      let releaseBoth!: () => void;
+      const bothEntered = new Promise<void>((resolve) => {
+        releaseBoth = resolve;
+      });
+      const checkBoth = () => {
+        if (extractEntered && matchEntered) releaseBoth();
+      };
+
+      extractor.extract.mockImplementation(async (_t: unknown, _n: unknown, _r: unknown, _tid: unknown, opts?: { onUsage?: (u: LlmUsage) => void }) => {
+        extractEntered = true;
+        checkBoth();
+        await Promise.race([
+          bothEntered,
+          new Promise((_, rej) => setTimeout(() => rej(new Error('extract waited sequentially instead of running in parallel with match')), 500)),
+        ]);
+        opts?.onUsage?.(usageOf(10));
+        return { keyInfo: { quotePrice: 100 }, extractedInfo: { ok: true } };
+      });
+      matcher.match.mockImplementation(async (_r: unknown, _p: unknown, _ids: unknown, _tid: unknown, onUsage?: (u: LlmUsage) => void) => {
+        matchEntered = true;
+        checkBoth();
+        await Promise.race([
+          bothEntered,
+          new Promise((_, rej) => setTimeout(() => rej(new Error('match waited sequentially instead of running in parallel with extract')), 500)),
+        ]);
+        onUsage?.(usageOf(7));
+        return [];
+      });
+
+      await processor.process(job);
+      expect(extractEntered).toBe(true);
+      expect(matchEntered).toBe(true);
+      expect(extractor.extract.mock.invocationCallOrder[0]).toBeLessThan(scorer.score.mock.invocationCallOrder[0]);
+      expect(matcher.match.mock.invocationCallOrder[0]).toBeLessThan(scorer.score.mock.invocationCallOrder[0]);
+    });
+
+    it('首次投递严格只认领 PENDING；真实 BullMQ 崩溃重投（stalledCounter=1, attemptsMade=0, attemptsStarted=2）放行超过 4 分钟的中间态自愈', async () => {
+      // 场景 A：首次投递（attemptsMade=0, attemptsStarted=1, stalledCounter=0）仍严格 { id, status: 'PENDING' }
+      const a = await build();
+      await a.processor.process({
+        data: { bidderResultId: 'br-1', taskId: 't-1' },
+        attemptsMade: 0,
+        attemptsStarted: 1,
+        stalledCounter: 0,
+      } as unknown as Job);
+      expect(a.prisma.aiBidderResult.updateMany).toHaveBeenCalledWith({
+        where: { id: 'br-1', status: 'PENDING' },
+        data: { status: 'OCR_PROCESSING' },
+      });
+
+      // 场景 B：真实 BullMQ v5 崩溃重投（SIGKILL/OOM 后锁超时重入队：attemptsMade 仍为 0，stalledCounter=1, attemptsStarted=2）
+      const b = await build();
+      const before = Date.now();
+      await b.processor.process({
+        data: { bidderResultId: 'br-1', taskId: 't-1' },
+        attemptsMade: 0,
+        attemptsStarted: 2,
+        stalledCounter: 1,
+      } as unknown as Job);
+      const after = Date.now();
+      const claimCall = b.prisma.aiBidderResult.updateMany.mock.calls[0][0];
+      expect(claimCall.data).toEqual({ status: 'OCR_PROCESSING' });
+      expect(claimCall.where.id).toBe('br-1');
+      expect(claimCall.where.OR).toEqual([
+        { status: 'PENDING' },
+        {
+          status: {
+            in: expect.arrayContaining([
+              'OCR_PROCESSING',
+              'OCR_COMPLETED',
+              'EXTRACTING',
+              'EXTRACTED',
+              'CONCORDANCE_CHECKING',
+              'SCORING',
+            ]),
+          },
+          updatedAt: { lt: expect.any(Date) },
+        },
+      ]);
+      const statuses: string[] = claimCall.where.OR[1].status.in;
+      expect(statuses).not.toContain('COMPLETED');
+      expect(statuses).not.toContain('FAILED');
+      // 阈值 4 分钟（严格低于 10 分钟 lockDuration - 5 分钟 lockRenewTime），避免崩溃后 5-10 分钟重投被漏掉
+      const cutoffMs = claimCall.where.OR[1].updatedAt.lt.getTime();
+      expect(cutoffMs).toBeGreaterThanOrEqual(before - 4 * 60 * 1000 - 100);
+      expect(cutoffMs).toBeLessThanOrEqual(after - 4 * 60 * 1000 + 100);
+    });
+
+    it('Important #7：extract 提前抛错时等待并行 match 落定后再落库 llmUsage 并拒绝，不遗留后台孤儿 LLM 调用', async () => {
+      const { processor, job, prisma, extractor, matcher } = await build();
+      let matchSettled = false;
+      extractor.extract.mockRejectedValue(new LlmHttpError(429, 'fast fail'));
+      matcher.match.mockImplementation(
+        async (_r: unknown, _p: unknown, _ids: unknown, _t: unknown, onUsage?: (u: LlmUsage) => void) => {
+          await new Promise((r) => setTimeout(r, 60));
+          onUsage?.(usageOf(7));
+          matchSettled = true;
+          return [];
+        },
+      );
+
+      await expect(processor.process(job)).rejects.toBeInstanceOf(LlmHttpError);
+      expect(matchSettled).toBe(true);
+      expect(failedWrite(prisma).llmUsage).toEqual({
+        requirementMatching: MATCH_SNAPSHOT,
+      });
+    });
+
+    it('透传真实标书文件名给 processFile；技术标命中 UnsupportedBidFormatError 时确定性落 FAILED 不重抛不耗重试', async () => {
+      const { UnsupportedBidFormatError } = jest.requireActual('../utils/file-processor') as typeof import('../utils/file-processor');
+      const { processor, job, prisma, fetcher } = await build();
+      fetcher.fetchBidderPlaintext.mockImplementation((_id: string, kind: string) =>
+        Promise.resolve({
+          buffer: Buffer.from(kind),
+          fileId: `f-${kind}`,
+          fileName: kind === 'technical' ? '历史压缩标书.zip' : '商务标.pdf',
+        }),
+      );
+      processFileMock.mockImplementationOnce(async () => {
+        throw new UnsupportedBidFormatError('该文件为压缩包格式，暂不支持自动解析，请查阅原始文件');
+      });
+
+      const res = await processor.process(job);
+
+      expect(processFileMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        '历史压缩标书.zip',
+        1_000_000,
+        { source: 'AI 辅助评标·投标文件', docName: '测试供应商·技术标' },
+      );
+      expect(res).toEqual({ skipped: true, bidderResultId: 'br-1', reason: 'unsupported_format' });
+      expect(failedWrite(prisma).failureReason).toBe('该文件为压缩包格式，暂不支持自动解析，请查阅原始文件');
     });
   });
 });

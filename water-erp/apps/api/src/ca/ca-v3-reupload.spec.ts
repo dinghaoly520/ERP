@@ -13,7 +13,9 @@ jest.mock('../upload/minio.client', () => ({
 }));
 import { Readable } from 'stream';
 import { minioClient } from '../upload/minio.client';
-beforeEach(() => { (minioClient.getObject as jest.Mock).mockReturnValue(Readable.from([Buffer.from('outer-cipher')])); });
+beforeEach(() => {
+  (minioClient.getObject as jest.Mock).mockReset().mockReturnValue(Readable.from([Buffer.from('outer-cipher')]));
+});
 const mockBidBackup = {
   stageBackup: jest.fn().mockImplementation(async (i: any) => ({ backupKey: `bk-${i.fileRole}`, ...i })),
   persistBackup: jest.fn().mockResolvedValue({}),
@@ -188,7 +190,15 @@ describe('reuploadBidV3（T2）', () => {
     expect(prisma.tx.caOperation.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'op-r', status: 'PAYLOAD_READY' },
     }));
-    // T4（阶段2.5）：补传重备——revision=2 新备份行（版本维度共存）
+    // T4（阶段2.5）+ P0-2b：补传重备走服务端 sourceCopy，不再调 minioClient.getObject 回读整文件
+    expect(minioClient.getObject).not.toHaveBeenCalled();
+    expect(mockBidBackup.stageBackup).toHaveBeenCalledWith(expect.objectContaining({
+      fileRole: 'technical',
+      sourceCopy: expect.objectContaining({
+        sourceKey: 'v3-staging/fa-new-technical.outer',
+        size: 48,
+      }),
+    }));
     expect(mockBidBackup.persistBackup).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({}),

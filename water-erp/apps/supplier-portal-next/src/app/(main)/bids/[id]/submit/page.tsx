@@ -11,8 +11,16 @@ import { api } from "@/lib/api";
 import { bidApi } from "@/lib/api/bid";
 import { supplierApi } from "@/lib/api/supplier";
 import { submissionStatusLabel, showSaveDraft, withdrawnBidHint } from "@/lib/bid-submission-status";
+import { BID_DOC_ACCEPT, BOND_DOC_ACCEPT, validateBidUploadFile } from "@/lib/bid-file-validation";
 import { preflightFailTitle } from "@/lib/submit-preflight-copy";
 import { ignoreStepKeys } from "@/lib/ignore-step-keys";
+import {
+  buildSealedCustomFields,
+  getDynamicOpeningFields,
+  normalizeFormCustomFields,
+  validateDynamicField,
+} from "@/lib/submit-custom-fields";
+import { DynamicOpeningFieldsForm } from "@/components/dynamic-opening-fields";
 import {
   judgeSubmitReadiness, submitBlockFor, cannotSubmitTitle, SUBMIT_BLOCK_COPY,
   type SccaSubmitContext, type SubmitBlock,
@@ -63,7 +71,7 @@ function BAlert({ type, title, children, className }: {
 function UploadZone({ accept, disabled, onFile, label }: {
   accept: string;
   disabled?: boolean;
-  onFile: (file: File) => void;
+  onFile: (file: File) => void | Promise<void>;
   label: string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -95,7 +103,7 @@ function UploadZone({ accept, disabled, onFile, label }: {
 function AddFileButton({ accept, disabled, onFile }: {
   accept: string;
   disabled?: boolean;
-  onFile: (file: File) => void;
+  onFile: (file: File) => void | Promise<void>;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
@@ -134,8 +142,9 @@ interface BidForm {
   bidPrice: string;
   deliveryPeriod: string;
   qualityCommitment: string;
+  customFields: Record<string, string>;
 }
-const EMPTY_FORM: BidForm = { bidPrice: "", deliveryPeriod: "", qualityCommitment: "" };
+const EMPTY_FORM: BidForm = { bidPrice: "", deliveryPeriod: "", qualityCommitment: "", customFields: {} };
 
 const DRAFT_PREFIX = "supplier_draft:";
 
@@ -187,6 +196,8 @@ function BidSubmitInner() {
 
   const [form, setForm] = useState<BidForm>(EMPTY_FORM);
   const updateForm = (patch: Partial<BidForm>) => setForm((prev) => ({ ...prev, ...patch }));
+  const updateCustomField = (key: string, value: string) =>
+    setForm((prev) => ({ ...prev, customFields: { ...prev.customFields, [key]: value } }));
 
   // dual-v3：文件本地暂存（选择不上传——提交时统一双层加密，明文文件不落任何存储）
   const [fullBidFile, setFullBidFile] = useState<File | null>(null);
@@ -216,6 +227,7 @@ function BidSubmitInner() {
   const [showRecovery, setShowRecovery] = useState(false);
   const [recoveryTs, setRecoveryTs] = useState<number | null>(null);
   const [submitDialogVisible, setSubmitDialogVisible] = useState(false);
+  const [checkingConfigFresh, setCheckingConfigFresh] = useState(false);
   // 两步提交流（2026-11-05 手测回修）：第一步提交前检查（无 PIN）→ 第二步 U盾 PIN 验证弹窗
   const [pinDialogVisible, setPinDialogVisible] = useState(false);
   const [deleteDialogVisible, setDeleteDialogVisible] = useState(false);
@@ -245,7 +257,13 @@ function BidSubmitInner() {
 
   function acceptRecovery() {
     const d = draft.restoreDraft() as Partial<BidForm> | null;
-    if (d) setForm((prev) => ({ ...prev, ...d }));
+    if (d) {
+      setForm((prev) => ({
+        ...prev,
+        ...d,
+        customFields: normalizeFormCustomFields(d.customFields),
+      }));
+    }
     setShowRecovery(false);
   }
   // 「丢弃」只丢读到的那份旧草稿：表单、用户这次已经填的内容（含已自动保存的）都不动。
@@ -255,21 +273,25 @@ function BidSubmitInner() {
     setShowRecovery(false);
   }
 
-  // ── 本地暂存（选择文件即暂存，不上传） ──
-  function handleFullBidStage(file: File) {
-    if (file.size > maxUploadSize) { toast.error(`文件不能超过${maxUploadSizeMB}MB`); return; }
+  // ── 本地暂存（选择文件即暂存，不上传；按扩展名 + 文件头魔数拒收压缩包与非支持格式） ──
+  async function handleFullBidStage(file: File) {
+    const err = await validateBidUploadFile("bid", file, maxUploadSize, maxUploadSizeMB);
+    if (err) { toast.error(err); return; }
     setFullBidFile(file);
   }
-  function handleSplitStage(cat: SplitKey, file: File) {
-    if (file.size > maxUploadSize) { toast.error(`文件不能超过${maxUploadSizeMB}MB`); return; }
+  async function handleSplitStage(cat: SplitKey, file: File) {
+    const err = await validateBidUploadFile("bid", file, maxUploadSize, maxUploadSizeMB);
+    if (err) { toast.error(err); return; }
     setSplitCats((prev) => ({ ...prev, [cat]: { ...prev[cat], file } }));
   }
-  function handleCoverLetterStage(file: File) {
-    if (file.size > maxUploadSize) { toast.error(`文件不能超过${maxUploadSizeMB}MB`); return; }
+  async function handleCoverLetterStage(file: File) {
+    const err = await validateBidUploadFile("bid", file, maxUploadSize, maxUploadSizeMB);
+    if (err) { toast.error(err); return; }
     setCoverLetterFile(file);
   }
-  function handleBondStage(file: File) {
-    if (file.size > maxUploadSize) { toast.error(`文件不能超过${maxUploadSizeMB}MB`); return; }
+  async function handleBondStage(file: File) {
+    const err = await validateBidUploadFile("bond", file, maxUploadSize, maxUploadSizeMB);
+    if (err) { toast.error(err); return; }
     setBondFile(file);
   }
 
@@ -328,6 +350,7 @@ function BidSubmitInner() {
             bidPrice: sub.bidPrice || "",
             deliveryPeriod: sub.deliveryPeriod || "",
             qualityCommitment: sub.qualityCommitment || "",
+            customFields: normalizeFormCustomFields(sub.customFields),
           });
         }
       }
@@ -435,16 +458,26 @@ function BidSubmitInner() {
   const isSubmitted = existingSubmission?.status === "submitted";
   // 摘要只给双信封轨的投递；旧轨存量行的报价等就存在投递行上，照旧用表单回显
   const sealedSubmitted = isSealedSubmission(existingSubmission);
+  const dynamicOpeningFields = getDynamicOpeningFields(project?.openingFieldConfig);
 
   async function saveDraft() {
     setSaving(true);
     try {
       // dual-v3：服务端草稿仅存文字字段（文件在提交时才加密上传，无 assetId 可引用）
-      await supplierApi.saveBidDraft(projectId, {
+      const draftPayload: {
+        bidPrice: string;
+        deliveryPeriod: string;
+        qualityCommitment: string;
+        customFields?: Record<string, string>;
+      } = {
         bidPrice: form.bidPrice,
         deliveryPeriod: form.deliveryPeriod,
         qualityCommitment: form.qualityCommitment,
-      });
+      };
+      if (dynamicOpeningFields.length > 0) {
+        draftPayload.customFields = buildSealedCustomFields(dynamicOpeningFields, form.customFields) ?? {};
+      }
+      await supplierApi.saveBidDraft(projectId, draftPayload);
       toast.success("草稿已保存");
       // 首次保存后进入草稿状态，使删除草稿按钮立即可用。
       if (existingSubmission?.status !== "submitted") {
@@ -492,33 +525,97 @@ function BidSubmitInner() {
       // SUP-P1-01：明示参检口径——信封/评分管道只取每类第 1 个文件
       fileDetail = fileOk ? `已选择 ${total} 类文件（每类仅第 1 个参检）` : "未选择任何文件";
     }
-    const items = [
-      { label: "供应商资质", detail: isApproved ? "已入库，可投标" : "未通过审核，无法投标", ok: isApproved, required: true },
-      { label: "投标报价", detail: form.bidPrice ? formatBidPrice(form.bidPrice, { prefix: "", unitHint: "万元" }) : "未填写", ok: !!form.bidPrice, required: true },
-      { label: "交货工期", detail: form.deliveryPeriod || "未填写", ok: !!form.deliveryPeriod, required: true },
-      { label: "质量承诺", detail: form.qualityCommitment || "未填写", ok: !!form.qualityCommitment, required: false },
-      { label: submissionMode === "full" ? (bidDocName === "标书" ? "完整标书" : "完整响应文件") : (bidDocName === "标书" ? "拆分标书" : "拆分响应文件"), detail: fileDetail, ok: fileOk, required: true },
+    const items: Array<{ id: string; label: string; detail: string; ok: boolean; required: boolean; fixable: boolean }> = [
+      { id: "statutory:supplier", label: "供应商资质", detail: isApproved ? "已入库，可投标" : "未通过审核，无法投标", ok: isApproved, required: true, fixable: false },
+      { id: "statutory:bidPrice", label: "投标报价", detail: form.bidPrice ? formatBidPrice(form.bidPrice, { prefix: "", unitHint: "万元" }) : "未填写", ok: !!form.bidPrice, required: true, fixable: true },
+      { id: "statutory:deliveryPeriod", label: "交货工期", detail: form.deliveryPeriod || "未填写", ok: !!form.deliveryPeriod, required: true, fixable: true },
+      { id: "statutory:qualityCommitment", label: "质量承诺", detail: form.qualityCommitment || "未填写", ok: !!form.qualityCommitment, required: false, fixable: true },
     ];
-    if (project?.bondRequired) {
-      items.push({ label: "投标保证金凭证", detail: bondFile ? "已选择" : "未选择", ok: !!bondFile, required: true });
+    for (const f of dynamicOpeningFields) {
+      const v = validateDynamicField(f, form.customFields[f.key]);
+      items.push({ id: `custom:${f.key}`, label: f.label, detail: v.detail, ok: v.ok, required: v.blocking, fixable: true });
     }
-    items.push({ label: "投标截止", detail: d ? dayjs(d).format("YYYY-MM-DD HH:mm") : "未知", ok: deadlineOk, required: true });
+    items.push({ id: "statutory:bidFile", label: submissionMode === "full" ? (bidDocName === "标书" ? "完整标书文件" : "完整响应文件") : (bidDocName === "标书" ? "拆分标书文件" : "拆分响应文件"), detail: fileDetail, ok: fileOk, required: true, fixable: true });
+    if (project?.bondRequired) {
+      items.push({ id: "statutory:bondFile", label: "投标保证金凭证", detail: bondFile ? "已选择" : "未选择", ok: !!bondFile, required: true, fixable: true });
+    }
+    items.push({ id: "statutory:deadline", label: "投标截止", detail: d ? dayjs(d).format("YYYY-MM-DD HH:mm") : "未知", ok: deadlineOk, required: true, fixable: false });
     return items;
   })();
 
   const canConfirm = preflightItems.every((i) => i.ok || !i.required);
-  // bug#134（2026-11-12 裁定）：banner 点名具体缺失的必填项——报告人曾把拦截误归因到
-  // 橙色警示（不拦截）的选填「质量承诺」行，实际拦截项是「交货/工期」等必填项
-  const failedRequiredLabels = preflightItems.filter((i) => i.required && !i.ok).map((i) => i.label);
-  // 评审建议（2026-11-12）：失败项含「投标截止/供应商资质」等不可修复项时「请完善」是失真指令
-  // （截止已过/未过审，重填永不成功）——那几项点名原因、不说「请完善」（说法见 submit-preflight-copy）
-  const PREFLIGHT_FIXABLE = new Set(["投标报价", "交货工期", "完整标书", "拆分标书", "完整响应文件", "拆分响应文件", "投标保证金凭证"]);
+  // bug#134（2026-11-12 裁定）+ 2026-12-14 附加唱标项扩展：每项自带 fixable 标记，
+  // 动态附加项可由表单补填修复且不与法定不可修复项（投标截止/供应商资质）产生同名误判
+  const failedRequiredItems = preflightItems
+    .filter((i) => i.required && !i.ok)
+    .map(({ label, fixable }) => ({ label, fixable }));
 
-  /** 第一步（提交前检查）「确认提交」→ 检查通过后收起检查表、弹出第二步 U盾 PIN 验证。
-   *  PIN 不再出现在检查弹窗内——两步流与旧版一致：检查（无 PIN）→ PIN → 加密提交。 */
-  function requestPinDialog() {
-    if (!canConfirm) return; // 确认按钮已按 canConfirm 禁用，防御直达调用
+  const preflightSeqRef = useRef(0);
+
+  /** 关闭提交前检查弹窗并使在途配置校验失效，防止取消后延迟弹出 PIN 窗或残留校验中状态 */
+  function closeSubmitDialog() {
+    preflightSeqRef.current += 1;
+    setCheckingConfigFresh(false);
     setSubmitDialogVisible(false);
+  }
+
+  /** 提交前配置指纹轻校验：打开检查弹窗与进入 PIN 前各核一次，避免陈旧表单白输 PIN 及上传百兆密文 */
+  async function checkOpeningFieldConfigFresh(seq: number): Promise<boolean> {
+    if (!project?.openingFieldConfigHash) return true;
+    setCheckingConfigFresh(true);
+    try {
+      const fresh = await bidApi.getProject(projectId);
+      if (preflightSeqRef.current !== seq) return false;
+      if (fresh?.openingFieldConfigHash && fresh.openingFieldConfigHash !== project.openingFieldConfigHash) {
+        closeSubmitDialog();
+        setProject(fresh);
+        toast.warning("项目唱标字段配置已更新，请核对并补充填写后再提交");
+        return false;
+      }
+      return true;
+    } catch {
+      // 瞬时网络失败不阻断合法提交，后端 submitBidV3 仍持有同源指纹闸门兜底
+      return preflightSeqRef.current === seq;
+    } finally {
+      if (preflightSeqRef.current === seq) setCheckingConfigFresh(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!submitDialogVisible || !project?.openingFieldConfigHash) return;
+    const seq = ++preflightSeqRef.current;
+    let cancelled = false;
+    (async () => {
+      setCheckingConfigFresh(true);
+      try {
+        const fresh = await bidApi.getProject(projectId);
+        if (cancelled || preflightSeqRef.current !== seq) return;
+        if (fresh?.openingFieldConfigHash && fresh.openingFieldConfigHash !== project.openingFieldConfigHash) {
+          closeSubmitDialog();
+          setProject(fresh);
+          toast.warning("项目唱标字段配置已更新，请核对并补充填写后再提交");
+        }
+      } catch {
+        // 瞬时网络失败不阻断合法提交，后端 submitBidV3 仍持有同源指纹闸门兜底
+      } finally {
+        if (!cancelled && preflightSeqRef.current === seq) setCheckingConfigFresh(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      preflightSeqRef.current += 1;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [submitDialogVisible]);
+
+  /** 第一步（提交前检查）「确认提交」→ 复核配置未变且检查通过后收起检查表、弹出第二步 U盾 PIN 验证。
+   *  PIN 不再出现在检查弹窗内——两步流与旧版一致：检查（无 PIN）→ PIN → 加密提交。 */
+  async function requestPinDialog() {
+    if (!canConfirm || checkingConfigFresh) return; // 确认按钮已按 canConfirm 禁用，防御直达调用
+    const seq = preflightSeqRef.current;
+    const freshOk = await checkOpeningFieldConfigFresh(seq);
+    if (!freshOk || preflightSeqRef.current !== seq) return;
+    closeSubmitDialog();
     setPinDialogVisible(true);
   }
 
@@ -571,9 +668,11 @@ function BidSubmitInner() {
       //    上传相位=XHR 百分比内嵌 phase 文案（pct/100 走 byte 口径会渲染成 MB——不附 byte 字段）；
       //    取消=置旗 + terminate 引擎（reject pending 加密）+ 文件边界哨兵（上传相位无 pending 可拒），
       //    遮罩待 promise 落定才撤。④ 签名/⑤ 提交仍在遮罩外。
+      const sealedCustomFields = buildSealedCustomFields(dynamicOpeningFields, form.customFields);
       const fields: V3Fields = {
         price: form.bidPrice, amountUnit: "万元", currency: "CNY",
         deliveryPeriod: form.deliveryPeriod, qualityCommitment: form.qualityCommitment,
+        ...(sealedCustomFields !== undefined ? { customFields: sealedCustomFields } : {}),
       };
       const baseRevision = (existingSubmission as any)?.revision ?? 0;
       let fileIdx = 0; // 已完成上传的文件数——file i 的加密先于其上传，加密相位标签=fileIdx+1
@@ -632,6 +731,7 @@ function BidSubmitInner() {
         signatureFormat: "scca-pkcs7-base64",
         signP7,
         baseRevision,
+        ...(project?.openingFieldConfigHash ? { openingFieldConfigHash: project.openingFieldConfigHash } : {}),
       });
       draft.clearDraft();
       // 标书已落库，这一跳不再拦：已暂存的文件与 PIN 要到 finally 才清，不先放行会被自己弹的离开确认挡住
@@ -644,6 +744,13 @@ function BidSubmitInner() {
       if (errCode === "INTENT_REQUIRED") {
         toast.warning(`请先确认拟参与，再投递${bidDocumentLabel(project?.procurementMethod)}`);
         router.push(`/bids/${projectId}`);
+        return;
+      }
+      if (errCode === "OPENING_FIELD_CONFIG_CHANGED") {
+        toast.warning("项目唱标字段配置已更新，已为您刷新最新填写项，请补充填写后再提交");
+        void bidApi.getProject(projectId).then((fresh) => {
+          if (fresh) setProject(fresh);
+        }).catch(() => {});
         return;
       }
       // 信封组装/盾操作等本地错误（无 status）给 message；API 错误由全局 toast
@@ -775,6 +882,15 @@ function BidSubmitInner() {
                       </div>
                     </div>
 
+                    {/* 2026-12-14：项目配置的动态附加唱标项（随 V3Fields 加密提交，开标解密后自动唱标） */}
+                    <DynamicOpeningFieldsForm
+                      fields={dynamicOpeningFields}
+                      values={form.customFields}
+                      disabled={formDisabled}
+                      showWithdrawnReminder={canSubmit && existingSubmission?.status === "withdrawn"}
+                      onChange={updateCustomField}
+                    />
+
                     {/* 提交模式选择 */}
                     <div className="b-form-item">
                       <label className="b-required">提交方式</label>
@@ -793,8 +909,8 @@ function BidSubmitInner() {
                         <label className="b-required">{bidFileLabel}</label>
                         <div className="b-form-content">
                           <div className="file-area">
-                            <UploadZone accept=".pdf,.zip,.rar" disabled={formDisabled} onFile={handleFullBidStage} label={`上传完整${bidDocName}`} />
-                            <span className="file-hint">PDF/ZIP（Office 请先转 PDF），≤{maxUploadSizeMB}MB · 提交时由 U盾双层加密</span>
+                            <UploadZone accept={BID_DOC_ACCEPT} disabled={formDisabled} onFile={handleFullBidStage} label={`上传完整${bidDocName}`} />
+                            <span className="file-hint">PDF（Office 请先转 PDF），≤{maxUploadSizeMB}MB · 提交时由 U盾双层加密</span>
                             {fullBidFile && (
                               <span className="file-chip">
                                 {fullBidFile.name}（{formatSize(fullBidFile.size)}）
@@ -815,12 +931,12 @@ function BidSubmitInner() {
                           <div className="split-cat">
                             <div className="split-cat-head">
                               <AddFileButton
-                                accept=".pdf,.zip,.rar"
+                                accept={BID_DOC_ACCEPT}
                                 disabled={formDisabled || !!splitCats[cat].file}
                                 onFile={(f) => handleSplitStage(cat, f)}
                               />
                               <span className="file-hint">
-                                {splitCats[cat].description} · PDF/ZIP（Office 请先转 PDF） · ≤{maxUploadSizeMB}MB
+                                {splitCats[cat].description} · PDF（Office 请先转 PDF） · ≤{maxUploadSizeMB}MB
                                 {splitCats[cat].file ? " · 每类仅取第一个文件，多份请合并" : " · 每类仅取第一个文件"}
                               </span>
                             </div>
@@ -846,8 +962,8 @@ function BidSubmitInner() {
                         <label className="b-required">保证金凭证</label>
                         <div className="b-form-content">
                           <div className="file-area">
-                            <UploadZone accept=".pdf,.jpg,.png" disabled={formDisabled} onFile={handleBondStage} label="上传保证金缴纳凭证" />
-                            <span className="file-hint">银行回单/保函，PDF/JPG ≤{maxUploadSizeMB}MB · 提交时随信封加密</span>
+                            <UploadZone accept={BOND_DOC_ACCEPT} disabled={formDisabled} onFile={handleBondStage} label="上传保证金缴纳凭证" />
+                            <span className="file-hint">银行回单/保函，PDF/JPG/PNG ≤{maxUploadSizeMB}MB · 提交时随信封加密</span>
                             {bondFile && (
                               <span className="file-chip">
                                 {bondFile.name}（{formatSize(bondFile.size)}）
@@ -864,7 +980,7 @@ function BidSubmitInner() {
                       <label>投标函</label>
                       <div className="b-form-content">
                         <div className="file-area">
-                          <UploadZone accept=".pdf" disabled={formDisabled} onFile={handleCoverLetterStage} label="上传投标函文件" />
+                          <UploadZone accept={BID_DOC_ACCEPT} disabled={formDisabled} onFile={handleCoverLetterStage} label="上传投标函文件" />
                           <span className="file-hint">PDF（Office 请先转 PDF），≤{maxUploadSizeMB}MB · 选填</span>
                           {coverLetterFile && (
                             <span className="file-chip">
@@ -915,17 +1031,17 @@ function BidSubmitInner() {
       )}
 
       {/* 第一步：提交前检查弹窗（无 PIN——两步流，PIN 在第二步弹窗录入） */}
-      <SpDialog open={submitDialogVisible} onClose={() => setSubmitDialogVisible(false)} title="提交前检查" width={500}
+      <SpDialog open={submitDialogVisible} onClose={closeSubmitDialog} title="提交前检查" width={500}
         footer={
           <>
-            <SpButton variant="soft" onClick={() => setSubmitDialogVisible(false)}>取消</SpButton>
-            <SpButton variant="primary" disabled={!canConfirm} onClick={requestPinDialog}>确认提交</SpButton>
+            <SpButton variant="soft" onClick={closeSubmitDialog}>取消</SpButton>
+            <SpButton variant="primary" loading={checkingConfigFresh} disabled={!canConfirm || checkingConfigFresh} onClick={() => void requestPinDialog()}>确认提交</SpButton>
           </>
         }
       >
         <div className="preflight-list">
           {preflightItems.map((item) => (
-            <div key={item.label} className="preflight-item">
+            <div key={item.id} className="preflight-item">
               <span className={`preflight-icon ${item.ok ? "green" : item.required ? "red" : "orange"}`}>
                 {item.ok ? <Check size={14} strokeWidth={2} /> : item.required ? <X size={14} strokeWidth={2} /> : <TriangleAlert size={13} strokeWidth={1.75} />}
               </span>
@@ -937,7 +1053,7 @@ function BidSubmitInner() {
           ))}
         </div>
         {!canConfirm
-          ? <BAlert type="error" className="mt-4" title={preflightFailTitle({ failedLabels: failedRequiredLabels, fixableLabels: PREFLIGHT_FIXABLE, hasOptionalFailed: preflightItems.some((i) => !i.ok && !i.required) })} />
+          ? <BAlert type="error" className="mt-4" title={preflightFailTitle({ failedItems: failedRequiredItems, hasOptionalFailed: preflightItems.some((i) => !i.ok && !i.required) })} />
           : <BAlert type="success" className="mt-4" title="检查通过。确认后需输入 U盾 PIN，期间请勿关闭页面" /> /* copy-lint-allow: BAlert 的 title 是提示条正文、页面上直接看得见，不是悬浮提示 */}
       </SpDialog>
 
@@ -952,7 +1068,6 @@ function BidSubmitInner() {
         }
       >
         <div className="b-inp-group">
-          <KeyRound size={13} strokeWidth={1.75} className="ml-2 shrink-0 text-[var(--fg-3)]" />
           <input
             type="password"
             value={pin}
@@ -963,7 +1078,6 @@ function BidSubmitInner() {
             className="w-full bg-transparent px-2 py-1.5 text-sm outline-none"
           />
         </div>
-        <p className="mt-2 text-xs text-[var(--fg-2)]">PIN 仅用于本次盾签名，不缓存</p>
       </SpDialog>
 
       {/* A-88：删除草稿确认 */}

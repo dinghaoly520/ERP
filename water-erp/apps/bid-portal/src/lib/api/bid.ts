@@ -202,6 +202,8 @@ export type OpeningDraftResult = {
   bondCompliance?: { issues: { field: string; message: string }[] } | null;
   /** A-113：既有记录动态字段回读（重录草稿预填；无记录/无动态字段为 null） */
   customFields: Record<string, string> | null;
+  /** 动态附加唱标项是否由供应商加密承诺提交（true = 开标大厅只读公布；false = 存量旧信封回退主持人人工录入） */
+  customFieldsReadOnly?: boolean;
   /** A-113：本项目唱标字段配置（后端 resolve 后恒非空——null 配置=默认四字段） */
   fieldConfig: { fields: OpeningFieldDef[] };
 };

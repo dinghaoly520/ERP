@@ -657,6 +657,99 @@ describe('BidService — stage transitions', () => {
       expect(prisma.bidProject.update).not.toHaveBeenCalled();
     });
 
+    it('startEvaluation：并发双击在事务行锁复查发现已 EVALUATING 时幂等早退，零重复副作用（含前置临时过期与异常低价日志）', async () => {
+      prisma.bidProject.findUnique
+        .mockResolvedValueOnce({ stage: 'OPENING', name: 'P' })      // pre-tx 读到 OPENING
+        .mockResolvedValueOnce({ stage: 'EVALUATING', name: 'P' });  // 锁后复查：并发先到者已写 EVALUATING
+      prisma.bidExpert.count = jest.fn()
+        .mockResolvedValueOnce(3)  // 确认正选数
+        .mockResolvedValue(0);     // 采购人代表数
+      prisma.bidSupplier.count = jest.fn().mockResolvedValue(3);
+      // Important #8：即使存在临时过期供应商或触发异常低价检查，并发早退分支也绝不写重复监督日志
+      prisma.bidSupplier.findMany = jest.fn().mockImplementation(async (args: any) => {
+        if (args?.where?.supplier?.isTemporary) {
+          return [{ supplierName: '过期临时供应商甲' }];
+        }
+        return [
+          { id: 'bs-1', supplierName: '甲', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', submitStatus: '已提交' },
+          { id: 'bs-2', supplierName: '乙', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', submitStatus: '已提交' },
+          { id: 'bs-3', supplierName: '丙', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', submitStatus: '已提交' },
+        ];
+      });
+      prisma.bidProject.update.mockResolvedValue({ id: 'p1', stage: 'EVALUATING' });
+      prisma.bidSupervisionLog.create.mockResolvedValue({});
+      const gatewayMock = {
+        notifyStageChange: jest.fn(),
+        notifyEvaluationStarted: jest.fn(),
+        notifySupervisionLog: jest.fn(),
+      };
+      (service as any).gateway = gatewayMock;
+      const ensureTenderSpy = jest.spyOn(service, 'ensureTenderAnalysis').mockResolvedValue(true);
+      const lowPriceSpy = jest.spyOn(service as any, 'checkAbnormalLowPrices').mockResolvedValue(undefined);
+
+      const res = await service.startEvaluation('p1', 'u1');
+
+      expect(res).toEqual({ id: 'p1', stage: 'EVALUATING', alreadyStarted: true });
+      expect(prisma.bidProject.update).not.toHaveBeenCalled();
+      expect(prisma.bidSupervisionLog.create).not.toHaveBeenCalled();
+      expect(lowPriceSpy).not.toHaveBeenCalled();
+      expect(ensureTenderSpy).not.toHaveBeenCalled();
+      expect(gatewayMock.notifyEvaluationStarted).not.toHaveBeenCalled();
+    });
+
+    it('startEvaluation：事务提交后非阻塞扫描（checkAbnormalLowPrices）异常时捕获并继续执行 WS 通知与 AI 入队', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({
+        id: 'p1', stage: 'OPENING', name: 'P', procurementMethod: '公开招标', openTime: new Date(Date.now() - 3600_000),
+      });
+      prisma.bidOpeningSession.findUnique.mockResolvedValue({ status: '待开标', decryptWindowEnd: new Date(Date.now() - 60_000) });
+      prisma.bidScoreItem.count.mockResolvedValue(2);
+      prisma.bidExpert.count = jest.fn()
+        .mockResolvedValueOnce(3)
+        .mockResolvedValue(0);
+      prisma.bidSupplier.count = jest.fn().mockResolvedValue(3);
+      prisma.bidExpert.findMany.mockImplementation(async (args: any) => {
+        if (args?.where?.projectId?.not) return [];
+        return [
+          { id: 'e1', userId: 'eu1', expertName: '张', expertRole: '正选', invitationStatus: 'confirmed', signedIn: true, avoidanceConfirmed: true, aiConsentConfirmed: true, confidentialityAgreed: true, disciplineAgreed: true },
+          { id: 'e2', userId: 'eu2', expertName: '李', expertRole: '正选', invitationStatus: 'confirmed', signedIn: true, avoidanceConfirmed: true, aiConsentConfirmed: true, confidentialityAgreed: true, disciplineAgreed: true },
+          { id: 'e3', userId: 'eu3', expertName: '王', expertRole: '正选', invitationStatus: 'confirmed', signedIn: true, avoidanceConfirmed: true, aiConsentConfirmed: true, confidentialityAgreed: true, disciplineAgreed: true },
+        ];
+      });
+      prisma.bidSupplier.findMany.mockImplementation(async (args: any) => {
+        if (args?.where?.supplier?.isTemporary) throw new Error('simulated transient DB error in expiredTemps');
+        return [
+          { id: 'bs-1', supplierName: '甲', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', submitStatus: '已提交' },
+          { id: 'bs-2', supplierName: '乙', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', submitStatus: '已提交' },
+          { id: 'bs-3', supplierName: '丙', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', submitStatus: '已提交' },
+        ];
+      });
+      prisma.bidProject.update.mockResolvedValue({ id: 'p1', stage: 'EVALUATING' });
+      prisma.bidSupervisionLog.create.mockResolvedValue({});
+      prisma.aiBidAnalysisTask = {
+        upsert: jest.fn().mockResolvedValue({ id: 'task-1' }),
+      };
+      prisma.aiBidderResult = {
+        findMany: jest.fn().mockResolvedValue([]),
+        createMany: jest.fn().mockResolvedValue({ count: 3 }),
+      };
+      const gatewayMock = {
+        notifyStageChange: jest.fn(),
+        notifyEvaluationStarted: jest.fn(),
+        notifySupervisionLog: jest.fn(),
+      };
+      (service as any).gateway = gatewayMock;
+      const ensureTenderSpy = jest.spyOn(service, 'ensureTenderAnalysis').mockResolvedValue(true);
+      jest.spyOn(service as any, 'checkAbnormalLowPrices').mockRejectedValue(new Error('simulated low-price check failure'));
+      jest.spyOn(service as any, 'fireIntentSweep').mockImplementation(() => {});
+      jest.spyOn(service as any, 'resolveHandoverTodo').mockImplementation(() => {});
+
+      const res = await service.startEvaluation('p1', 'u1');
+
+      expect(res).toMatchObject({ id: 'p1', stage: 'EVALUATING' });
+      expect(gatewayMock.notifyEvaluationStarted).toHaveBeenCalledWith('p1');
+      expect(ensureTenderSpy).toHaveBeenCalledWith('p1');
+    });
+
     it('openSubmission：事务内复查发现已 ARCHIVED 时抛 409，绝不写 SUBMIT', async () => {
       prisma.bidProject.findUnique
         .mockResolvedValueOnce({ stage: 'DOWNLOAD', name: 'P', projectCode: 'BID-1' })
@@ -3775,6 +3868,63 @@ describe('BidService — getAiAnalysisProgress', () => {
     expect(res.anomaly.hasAnomaly).toBe(true);
   });
 
+  it('P1-2 窄 select：getAiAnalysisProgress 只查轻量列，不加载 tenderText/technicalText/businessText/scoreItems 等大字段', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ bidderResults: [mkBidder()] }));
+    await service.getAiAnalysisProgress('p1', NOW);
+    const arg = prisma.aiBidAnalysisTask.findUnique.mock.calls[0][0];
+    expect(arg.include).toBeUndefined();
+    expect(arg.select).toBeDefined();
+    expect(arg.select.tenderText).toBeUndefined();
+    const bidderSelect = arg.select.bidderResults.select;
+    expect(bidderSelect).toBeDefined();
+    expect(bidderSelect.technicalText).toBeUndefined();
+    expect(bidderSelect.businessText).toBeUndefined();
+    expect(bidderSelect.extractedInfo).toBeUndefined();
+    expect(bidderSelect.keyInfo).toBeUndefined();
+    expect(bidderSelect.scoreItems).toBeUndefined();
+  });
+
+  it('Review Focus #4：20 家健康队列中队尾 PENDING 等超 30 分钟但别家仍在推进 → 不误报 stuckNames；活跃中间态超时仍报；全项目零推进 M1 混合态仍报', async () => {
+    // 场景 A：队尾 PENDING 距今 40 分钟，但另一家 SCORING 2 分钟前刚推进 → 健康排队不误报
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValueOnce(mkTask({
+      status: 'ANALYZING',
+      updatedAt: fresh(40),
+      bidderResults: [
+        mkBidder({ id: 'br1', status: 'SCORING', updatedAt: fresh(2), bidSupplier: { supplierName: '甲公司' } }),
+        mkBidder({ id: 'br2', status: 'PENDING', updatedAt: fresh(40), bidSupplierId: 'bs2', bidSupplier: { supplierName: '乙公司' } }),
+      ],
+    }));
+    const healthy = await service.getAiAnalysisProgress('p1', NOW);
+    expect(healthy.anomaly.stuckNames).toEqual([]);
+    expect(healthy.anomaly.hasAnomaly).toBe(false);
+
+    // 场景 B：某 OCR_PROCESSING 自身 40 分钟未推进（即便别家 2 分钟前推进）→ 仍报 stuckNames
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValueOnce(mkTask({
+      status: 'ANALYZING',
+      updatedAt: fresh(40),
+      bidderResults: [
+        mkBidder({ id: 'br1', status: 'SCORING', updatedAt: fresh(2), bidSupplier: { supplierName: '甲公司' } }),
+        mkBidder({ id: 'br2', status: 'OCR_PROCESSING', updatedAt: fresh(40), bidSupplierId: 'bs2', bidSupplier: { supplierName: '乙公司' } }),
+      ],
+    }));
+    const midStuck = await service.getAiAnalysisProgress('p1', NOW);
+    expect(midStuck.anomaly.stuckNames).toEqual(['乙公司']);
+    expect(midStuck.anomaly.hasAnomaly).toBe(true);
+
+    // 场景 C：M1 混合死机态（1 家 COMPLETED 45 分钟前 + 1 家 PENDING 45 分钟前，全项目零推进）→ 仍报 stuckNames
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValueOnce(mkTask({
+      status: 'ANALYZING',
+      updatedAt: fresh(45),
+      bidderResults: [
+        mkBidder({ id: 'br1', status: 'COMPLETED', updatedAt: fresh(45), bidSupplier: { supplierName: '甲公司' } }),
+        mkBidder({ id: 'br2', status: 'PENDING', updatedAt: fresh(45), bidSupplierId: 'bs2', bidSupplier: { supplierName: '乙公司' } }),
+      ],
+    }));
+    const m1Dead = await service.getAiAnalysisProgress('p1', NOW);
+    expect(m1Dead.anomaly.stuckNames).toEqual(['乙公司']);
+    expect(m1Dead.anomaly.hasAnomaly).toBe(true);
+  });
+
   it('task PENDING 停摆 + 全部 bidder PENDING → allPending', async () => {
     prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ status: 'PENDING', updatedAt: fresh(45), bidderResults: [
       mkBidder({ id: 'br1', status: 'PENDING', bidSupplier: { supplierName: '甲公司' } }),
@@ -4244,6 +4394,25 @@ describe('BidService — retryAiBidders', () => {
     await expect(service.retryAiBidders('p1', undefined, 'u1')).rejects.toMatchObject({
       response: { code: 'NO_RETRYABLE_BIDDERS' },
     });
+  });
+
+  it('P1-2 窄 select 与健康排队防误判：retryAiBidders 用窄 select（保留 completedAt），且队尾 PENDING 超 30 分钟而别家在推进时不可重试', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue({
+      id: 't1', projectId: 'p1', status: 'ANALYZING', updatedAt: new Date(NOW - 45 * 60_000), completedAt: null,
+      bidderResults: [
+        mkBidder({ id: 'br1', status: 'SCORING', bidSupplier: { supplierName: '甲公司' }, updatedAt: new Date(NOW - 2 * 60_000) }),
+        mkBidder({ id: 'br2', status: 'PENDING', bidSupplierId: 'bs2', bidSupplier: { supplierName: '乙公司' }, updatedAt: new Date(NOW - 40 * 60_000) }),
+      ],
+    });
+    await expect(service.retryAiBidders('p1', undefined, 'u1')).rejects.toMatchObject({
+      response: { code: 'NO_RETRYABLE_BIDDERS' },
+    });
+    const arg = prisma.aiBidAnalysisTask.findUnique.mock.calls[0][0];
+    expect(arg.include).toBeUndefined();
+    expect(arg.select).toBeDefined();
+    expect(arg.select.completedAt).toBe(true);
+    expect(arg.select.tenderText).toBeUndefined();
+    expect(arg.select.bidderResults.select.technicalText).toBeUndefined();
   });
 
   /* ── P0（2026-12-01）：失败原因随重试清空、入队失败回滚时还原 ── */

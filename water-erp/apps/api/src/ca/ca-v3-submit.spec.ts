@@ -4,7 +4,9 @@
  *      I2 操作单次性 CAS commit、I6 assetId 归属、I7 context 交叉
  */
 import { BadRequestException, ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { SupplierPortalService } from '../supplier-portal/supplier-portal.service';
+import { DEFAULT_OPENING_FIELDS, computeOpeningFieldConfigHash } from '../bid/opening-field-config.util';
 
 jest.mock('../upload/minio.client', () => ({
   minioClient: { getObject: jest.fn(), putObject: jest.fn(), removeObject: jest.fn() },
@@ -12,7 +14,9 @@ jest.mock('../upload/minio.client', () => ({
 }));
 import { Readable } from 'stream';
 import { minioClient } from '../upload/minio.client';
-beforeEach(() => { (minioClient.getObject as jest.Mock).mockReturnValue(Readable.from([Buffer.from('outer-cipher')])); });
+beforeEach(() => {
+  (minioClient.getObject as jest.Mock).mockReset().mockReturnValue(Readable.from([Buffer.from('outer-cipher')]));
+});
 
 const mockVerify = jest.fn();
 const mockBidBackup = {
@@ -125,10 +129,16 @@ describe('submitBidV3（评审修复轮）', () => {
         payload: expect.objectContaining({ projectId: 'proj-1', submissionId: 'sub-1', revision: 1 }),
       }),
     }));
-    // T4（阶段2.5）：未解密备份固化——每 role 一条，双钥合账 + 版本维度
+    // T4（阶段2.5）+ P0-2b：未解密备份固化——走服务端 sourceCopy，不再经 getObject 回读整文件到内存
+    expect(minioClient.getObject).not.toHaveBeenCalled();
     expect(mockBidBackup.stageBackup).toHaveBeenCalledWith(expect.objectContaining({
       fileRole: 'technical',
-      sealedPath: expect.any(String),
+      sealedPath: 'v3-staging/x.outer',
+      sourceCopy: {
+        sourceKey: 'v3-staging/x.outer',
+        sha256: 'o'.repeat(64),
+        size: 3,
+      },
       wrappedDek: expect.stringContaining('kadmin'),
       plaintextSha256: 'p'.repeat(64),
     }));
@@ -254,5 +264,94 @@ describe('submitBidV3（评审修复轮）', () => {
     expect(t.supplierBidSubmission.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: 'submitted', submittedIp: '192.0.2.10' }),
     }));
+  });
+
+  test('新投递禁止压缩包与非 PDF 标书：technical=.zip.outer → 400 BID_ARCHIVE_NOT_ALLOWED，.docx.outer → 400 BID_FILE_TYPE_NOT_ALLOWED（早于备份固化）', async () => {
+    mockBidBackup.stageBackup.mockClear();
+    prisma.fileAsset.findMany.mockResolvedValue([
+      { id: 'fa-mine', uploaderId: 'user-1', category: 'bid_document', originalName: '完整标书.zip.outer' },
+    ]);
+    await expect(call()).rejects.toMatchObject({ response: { code: 'BID_ARCHIVE_NOT_ALLOWED' } });
+    expect(mockBidBackup.stageBackup).not.toHaveBeenCalled();
+
+    prisma.fileAsset.findMany.mockResolvedValue([
+      { id: 'fa-mine', uploaderId: 'user-1', category: 'bid_document', originalName: '完整标书.docx.outer' },
+    ]);
+    await expect(call()).rejects.toMatchObject({ response: { code: 'BID_FILE_TYPE_NOT_ALLOWED' } });
+    expect(mockBidBackup.stageBackup).not.toHaveBeenCalled();
+
+    prisma.fileAsset.findMany.mockResolvedValue([
+      { id: 'fa-mine', uploaderId: 'user-1', category: 'bid_document', originalName: '完整标书.pdf.outer' },
+    ]);
+    await expect(call()).resolves.toBeDefined();
+  });
+
+  describe('唱标字段配置防陈旧闸与盲标清理（2026-12-14）', () => {
+    const CONFIG_WITH_DYN = {
+      fields: [
+        ...DEFAULT_OPENING_FIELDS,
+        { key: 'projectManager', label: '项目经理', type: 'text' as const, required: true },
+      ],
+    };
+
+    test('带匹配的 openingFieldConfigHash 提交成功，且事务内清零草稿 customFields 为 Prisma.JsonNull', async () => {
+      const hash = computeOpeningFieldConfigHash({ openingFieldConfig: CONFIG_WITH_DYN });
+      prisma.bidProject.findUnique.mockResolvedValue({
+        id: 'proj-1', stage: 'SUBMIT', deadline: new Date(Date.now() + 86400000),
+        procurementMethod: '公开招标', projectManagementItemId: null, bondRequired: false,
+        openingFieldConfig: CONFIG_WITH_DYN,
+      });
+      t.bidProject.findUnique.mockResolvedValue({ stage: 'SUBMIT', deadline: null, openingFieldConfig: CONFIG_WITH_DYN });
+
+      const res = await call({ openingFieldConfigHash: hash });
+      expect(res).toEqual({ submissionId: 'sub-1', revision: 1 });
+      expect(t.supplierBidSubmission.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          revision: 1,
+          envelopeVersion: 'dual-v3',
+          customFields: Prisma.JsonNull,
+        }),
+      }));
+    });
+
+    test('带陈旧 openingFieldConfigHash 提交 → 409 OPENING_FIELD_CONFIG_CHANGED，不暂存备份也不写版本', async () => {
+      mockBidBackup.stageBackup.mockClear();
+      const staleHash = computeOpeningFieldConfigHash(null);
+      prisma.bidProject.findUnique.mockResolvedValue({
+        id: 'proj-1', stage: 'SUBMIT', deadline: new Date(Date.now() + 86400000),
+        procurementMethod: '公开招标', projectManagementItemId: null, bondRequired: false,
+        openingFieldConfig: CONFIG_WITH_DYN,
+      });
+      t.bidProject.findUnique.mockResolvedValue({ stage: 'SUBMIT', deadline: null, openingFieldConfig: CONFIG_WITH_DYN });
+
+      await expect(call({ openingFieldConfigHash: staleHash }))
+        .rejects.toMatchObject({ response: { code: 'OPENING_FIELD_CONFIG_CHANGED' } });
+      expect(mockBidBackup.stageBackup).not.toHaveBeenCalled();
+      expect(t.submissionVersion.create).not.toHaveBeenCalled();
+    });
+
+    test('项目已配附加项但未传 openingFieldConfigHash → 409 OPENING_FIELD_CONFIG_CHANGED；仅默认 4 项省略则向后兼容放行', async () => {
+      mockBidBackup.stageBackup.mockClear();
+      prisma.bidProject.findUnique.mockResolvedValue({
+        id: 'proj-1', stage: 'SUBMIT', deadline: new Date(Date.now() + 86400000),
+        procurementMethod: '公开招标', projectManagementItemId: null, bondRequired: false,
+        openingFieldConfig: CONFIG_WITH_DYN,
+      });
+      t.bidProject.findUnique.mockResolvedValue({ stage: 'SUBMIT', deadline: null, openingFieldConfig: CONFIG_WITH_DYN });
+
+      await expect(call())
+        .rejects.toMatchObject({ response: { code: 'OPENING_FIELD_CONFIG_CHANGED' } });
+      expect(mockBidBackup.stageBackup).not.toHaveBeenCalled();
+
+      // 仅默认 4 项（无附加项）省略 hash → 向后兼容放行
+      prisma.bidProject.findUnique.mockResolvedValue({
+        id: 'proj-1', stage: 'SUBMIT', deadline: new Date(Date.now() + 86400000),
+        procurementMethod: '公开招标', projectManagementItemId: null, bondRequired: false,
+        openingFieldConfig: null,
+      });
+      t.bidProject.findUnique.mockResolvedValue({ stage: 'SUBMIT', deadline: null, openingFieldConfig: null });
+      const res = await call();
+      expect(res).toEqual({ submissionId: 'sub-1', revision: 1 });
+    });
   });
 });

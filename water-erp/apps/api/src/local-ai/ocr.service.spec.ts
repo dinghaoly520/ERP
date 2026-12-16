@@ -983,9 +983,16 @@ describe('ocrImage 恒本机（2026-11-30 裁定：单页图片不走在线）',
     expect(ctl.records[0].form.engine).toBeNull();
   });
 
-  it('签名恒 3 参（buffer/mimeType/filename）——加第 4 参 engine 会在此编译期报错', async () => {
-    const arity: Parameters<OcrService['ocrImage']>['length'] = 3;
-    expect(arity).toBe(3);
+  it('第 4 参不含 engine（图片恒本机，编译期＋运行期双守）', async () => {
+    type ImageOptions = NonNullable<Parameters<OcrService['ocrImage']>[3]>;
+    const hasNoEngine: 'engine' extends keyof ImageOptions ? never : true = true;
+    expect(hasNoEngine).toBe(true);
+    const svc = await makeService('http://a:8100');
+    const ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 } });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrImage(Buffer.from('img'), 'image/png', 'a.png', { source: '专家手写备忘识别' });
+    expect(ctl.records).toHaveLength(1);
+    expect(ctl.records[0].form.engine).toBeNull();
   });
 
   it('只读写 ocr:v3:img:local:* 桶——即便存在 deepseek 桶键也不读', async () => {
@@ -1531,5 +1538,314 @@ describe('逐页来源标记透传（2026-12-04 难页识别第三层）', () =>
       { page: 3, text: 'c', engine: 'local', remediation: 'local_multipass', attention: true },
       { page: 4, text: 'd' },
     ]);
+  });
+});
+
+async function captureOcrForms(
+  run: () => Promise<unknown>,
+  totalPages = 100,
+): Promise<Array<Record<string, string>>> {
+  const forms: Array<Record<string, string>> = [];
+  const jsonResp = (payload: unknown) => ({
+    ok: true,
+    status: 200,
+    json: async () => payload,
+    text: async () => JSON.stringify(payload),
+  });
+  (global as any).fetch = jest.fn(async (url: string, init?: { body?: FormData }) => {
+    if (url.endsWith('/health')) {
+      return jsonResp({});
+    }
+    const fd = init?.body as FormData;
+    const rec: Record<string, string> = {};
+    for (const [k, v] of fd.entries()) {
+      rec[k] = k === 'file' ? 'FILE' : String(v);
+    }
+    forms.push(rec);
+    if (rec.max_pages === '0') {
+      return jsonResp({ text: '', page_count: totalPages, processed_pages: 0, pages: [], engine: 'local' });
+    }
+    const range = rec.page_range;
+    if (range) {
+      const [s, e] = range.split('-').map(Number);
+      const count = e - s + 1;
+      const pages = Array.from({ length: count }, (_, i) => ({ page: i + 1, text: 'p' }));
+      return jsonResp({
+        text: pages.map((p) => p.text).join('\n\n'),
+        page_count: totalPages,
+        processed_pages: count,
+        pages,
+        engine: 'local',
+      });
+    }
+    return jsonResp({
+      text: 'p',
+      page_count: 1,
+      processed_pages: 1,
+      pages: [{ page: 1, text: 'p' }],
+      engine: 'local',
+    });
+  });
+  await run();
+  return forms;
+}
+
+function wholeDocumentLines(log: jest.SpyInstance): string[] {
+  return log.mock.calls.map((c) => String(c[0])).filter((m) => m.startsWith('OCR 整份完成: '));
+}
+
+describe('来源与文档名（2026-12-11 日志可读性）', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('单批路径：带了就发，不带就不发', async () => {
+    const svc = await makeService('http://a:8100');
+    const plain = await captureOcrForms(() => svc.ocrPdf(Buffer.from('small')));
+    expect(Object.keys(plain[0]).sort()).toEqual(['file', 'max_pages']);
+
+    const labeled = await captureOcrForms(() =>
+      svc.ocrPdf(Buffer.from('small'), 50, undefined, { source: '采购文件审查', docName: 'PDF合并.pdf' }),
+    );
+    expect(labeled[0]).toEqual({
+      file: 'FILE',
+      max_pages: '50',
+      source: '采购文件审查',
+      doc_name: 'PDF合并.pdf',
+    });
+  });
+
+  it('分批路径：数页数请求与每一批都带；强制本机时 engine 照旧', async () => {
+    const svc = await makeService('http://a:8100');
+    const forms = await captureOcrForms(
+      () =>
+        svc.ocrPdf(Buffer.alloc(21 * MB), 0, undefined, {
+          engine: 'local',
+          source: '知识库解析',
+          docName: 'a.pdf',
+        }),
+      100,
+    );
+    expect(forms.map((f) => f.max_pages)).toEqual(['0', '40', '40', '20']);
+    for (const f of forms) {
+      expect(f.engine).toBe('local');
+      expect(f.source).toBe('知识库解析');
+      expect(f.doc_name).toBe('a.pdf');
+    }
+  });
+
+  it('ocrImage：带 source 就发；doc_name 取 options.docName，没给就不发', async () => {
+    const svc = await makeService('http://a:8100');
+    const onlySource = await captureOcrForms(() =>
+      svc.ocrImage(Buffer.from('img1'), 'image/png', 'a.png', { source: '专家手写备忘识别' }),
+    );
+    expect(onlySource[0]).toEqual({ file: 'FILE', source: '专家手写备忘识别' });
+
+    const both = await captureOcrForms(() =>
+      svc.ocrImage(Buffer.from('img2'), 'image/jpeg', 'upload.jpg', {
+        source: '专家证件识别录入',
+        docName: '营业执照.jpg',
+      }),
+    );
+    expect(both[0]).toEqual({ file: 'FILE', source: '专家证件识别录入', doc_name: '营业执照.jpg' });
+
+    const none = await captureOcrForms(() => svc.ocrImage(Buffer.from('img3'), 'image/png', 'c.png'));
+    expect(Object.keys(none[0])).toEqual(['file']);
+  });
+
+  it('两个字段不进缓存键：同一份内容换来源照旧命中缓存', async () => {
+    const redis = makeRedisMock();
+    const svc = await makeService('http://a:8100', redis);
+    const buf = Buffer.from('same-content-for-cache-key');
+    const first = await captureOcrForms(() =>
+      svc.ocrPdf(buf, 0, undefined, { source: '采购文件审查', docName: 'a.pdf' }),
+    );
+    const second = await captureOcrForms(() =>
+      svc.ocrPdf(buf, 0, undefined, { source: '知识库解析', docName: 'b.pdf' }),
+    );
+    expect([first.length, second.length]).toEqual([1, 0]);
+  });
+
+  it('整份汇总行：分批路径一行，既有行开头带标注', async () => {
+    const svc = await makeService('http://a:8100');
+    const log = jest.spyOn((svc as any).logger, 'log').mockImplementation(() => undefined);
+    await captureOcrForms(
+      () =>
+        svc.ocrPdf(Buffer.alloc(21 * MB), 0, undefined, {
+          source: '采购文件审查',
+          docName: 'PDF合并.pdf',
+        }),
+      100,
+    );
+    const whole = wholeDocumentLines(log);
+    expect(whole).toHaveLength(1);
+    expect(whole[0]).toMatch(/^OCR 整份完成: \[采购文件审查\] PDF合并\.pdf · 100 页 · 3 批 · \d+ 字 · \d+\.\ds$/);
+    const allLogs = log.mock.calls.map((c) => String(c[0]));
+    expect(allLogs.some((m) => m.startsWith('[采购文件审查] PDF合并.pdf Batch OCR: PDF has 100 pages'))).toBe(true);
+    expect(allLogs.some((m) => m.startsWith('[采购文件审查] PDF合并.pdf Batch 1 complete: '))).toBe(true);
+  });
+
+  it('整份汇总行：单批路径', async () => {
+    const svc = await makeService('http://a:8100');
+    const log = jest.spyOn((svc as any).logger, 'log').mockImplementation(() => undefined);
+    await captureOcrForms(() =>
+      svc.ocrPdf(Buffer.from('small-1'), 50, undefined, { source: '采购文件审查', docName: 'a.pdf' }),
+    );
+    expect(wholeDocumentLines(log)).toHaveLength(1);
+    expect(wholeDocumentLines(log)[0]).toMatch(/^OCR 整份完成: \[采购文件审查\] a\.pdf · 1 页 · 1 批 · 1 字 · \d+\.\ds$/);
+
+    log.mockClear();
+    await captureOcrForms(() => svc.ocrPdf(Buffer.from('small-2'), 50));
+    expect(wholeDocumentLines(log)).toHaveLength(1);
+    expect(wholeDocumentLines(log)[0]).toMatch(/^OCR 整份完成: 1 页 · 1 批 · 1 字 · \d+\.\ds$/);
+  });
+
+  it('缓存命中与在飞合并的跟随者不打整份行', async () => {
+    const redis = makeRedisMock();
+    const svc = await makeService('http://a:8100', redis);
+    const log = jest.spyOn((svc as any).logger, 'log').mockImplementation(() => undefined);
+    const buf1 = Buffer.alloc(21 * MB, 1);
+    await captureOcrForms(async () => {
+      await svc.ocrPdf(buf1, 0, undefined, { source: '采购文件审查', docName: 'a.pdf' });
+      await svc.ocrPdf(buf1, 0, undefined, { source: '采购文件审查', docName: 'a.pdf' });
+    }, 40);
+    expect(wholeDocumentLines(log)).toHaveLength(1);
+
+    const buf2 = Buffer.alloc(21 * MB, 2);
+    await captureOcrForms(async () => {
+      await Promise.all([
+        svc.ocrPdf(buf2, 0, undefined, { source: '采购文件审查', docName: 'b.pdf' }),
+        svc.ocrPdf(buf2, 0, undefined, { source: '采购文件审查', docName: 'b.pdf' }),
+      ]);
+    }, 40);
+    expect(wholeDocumentLines(log)).toHaveLength(2);
+  });
+});
+
+describe('OcrService 本机档并发信号量（OCR_LOCAL_MAX_CONCURRENCY）', () => {
+  const origFetch = (global as any).fetch;
+  afterEach(() => {
+    (global as any).fetch = origFetch;
+  });
+
+  it('本机档同时发 4 个不同 PDF 请求 → 在飞 /ocr 严格不超过默认上限 2，其余排队完成不丢失', async () => {
+    const svc = await makeService('http://a:8100');
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let ocrCalls = 0;
+
+    (global as any).fetch = jest.fn(async (url: string) => {
+      if (url.endsWith('/health')) {
+        return {
+          ok: true,
+          json: async () => ({ status: 'ok', online: { enabled: false, level: 'local', concurrency: 0 } }),
+        };
+      }
+      ocrCalls += 1;
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 25));
+      inFlight -= 1;
+      return { ok: true, json: async () => okJson, text: async () => JSON.stringify(okJson) };
+    });
+
+    const results = await Promise.all(
+      [1, 2, 3, 4].map((n) => svc.ocrPdf(Buffer.from(`local-doc-${n}`), 10)),
+    );
+    expect(results).toHaveLength(4);
+    expect(ocrCalls).toBe(4);
+    expect(maxInFlight).toBeLessThanOrEqual(2);
+  });
+
+  it('在线档不受 OCR_LOCAL_MAX_CONCURRENCY 约束，4 个并发请求可同时在飞', async () => {
+    const svc = await makeService('http://a:8100', undefined, { OCR_LOCAL_MAX_CONCURRENCY: '1' });
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let releaseAll!: () => void;
+    const allReached = new Promise<void>((resolve) => {
+      releaseAll = resolve;
+    });
+
+    (global as any).fetch = jest.fn(async (url: string) => {
+      if (url.endsWith('/health')) {
+        return {
+          ok: true,
+          json: async () => ({ status: 'ok', online: { enabled: true, level: 'full', concurrency: 12 } }),
+        };
+      }
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      if (inFlight === 4) releaseAll();
+      await Promise.race([
+        allReached,
+        new Promise((r) => setTimeout(r, 150)),
+      ]);
+      inFlight -= 1;
+      return {
+        ok: true,
+        json: async () => ({ ...okJson, engine: 'deepseek' }),
+        text: async () => JSON.stringify({ ...okJson, engine: 'deepseek' }),
+      };
+    });
+
+    const results = await Promise.all(
+      [1, 2, 3, 4].map((n) => svc.ocrPdf(Buffer.from(`online-doc-${n}`), 10)),
+    );
+    expect(results).toHaveLength(4);
+    expect(maxInFlight).toBe(4);
+  });
+
+  it('本机档大文件分批路径（>20MB，含 getPdfPageCount 探测与批次请求）：4 个并发大文件在飞 /ocr 严格 ≤ 2', async () => {
+    const svc = await makeService('http://a:8100');
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let ocrCalls = 0;
+
+    (global as any).fetch = jest.fn(async (url: string) => {
+      if (url.endsWith('/health')) {
+        return {
+          ok: true,
+          json: async () => ({ status: 'ok', online: { enabled: false, level: 'local', concurrency: 0 } }),
+        };
+      }
+      ocrCalls += 1;
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 25));
+      inFlight -= 1;
+      const payload = { text: 'p1', page_count: 1, processed_pages: 1, pages: [{ page: 1, text: 'p1' }], engine: 'local' };
+      return { ok: true, json: async () => payload, text: async () => JSON.stringify(payload) };
+    });
+
+    // 4 个不同的 21 MiB Buffer（触发 ocrPdfBatched 的 getPdfPageCount 探测 + Batch 1/1）
+    const bufs = [1, 2, 3, 4].map((n) => {
+      const b = Buffer.alloc(21 * 1024 * 1024, 0);
+      b[0] = n;
+      return b;
+    });
+    const results = await Promise.all(bufs.map((b) => svc.ocrPdf(b, 10)));
+    expect(results).toHaveLength(4);
+    expect(ocrCalls).toBe(8); // 4 probes + 4 batches
+    expect(maxInFlight).toBeLessThanOrEqual(2);
+  });
+
+  it('ocrImage（恒走本机）并发 4 次：在飞 /ocr 严格 ≤ OCR_LOCAL_MAX_CONCURRENCY', async () => {
+    const svc = await makeService('http://a:8100');
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    (global as any).fetch = jest.fn(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 25));
+      inFlight -= 1;
+      return { ok: true, json: async () => okJson, text: async () => JSON.stringify(okJson) };
+    });
+
+    const results = await Promise.all(
+      [1, 2, 3, 4].map((n) => svc.ocrImage(Buffer.from(`img-${n}`), 'image/png', `img-${n}.png`)),
+    );
+    expect(results).toHaveLength(4);
+    expect(maxInFlight).toBeLessThanOrEqual(2);
   });
 });
