@@ -1171,6 +1171,9 @@ export function buildInquiryPurchaseReplacementPlan(
     { targetText: '履约保证金7', replacementText: perf7, highlight: false },
     { targetText: '履约保证金8', replacementText: perf8, highlight: false },
     { targetText: '履约保证金9', replacementText: perf9, highlight: false },
+    // 履约保证金开户银行／账号（2026-12-16 占位符化）：现金形式才填，留空即空（与联系人地址同款）
+    { targetText: '履约保证金开户银行', ...buildReplacement('履约保证金开户银行', answers.performanceDepositBankName ?? '', true) },
+    { targetText: '履约保证金账号', ...buildReplacement('履约保证金账号', answers.performanceDepositAccountNo ?? '', true) },
     // 合同分包
     {
       targetText: '合同分包1',
@@ -1493,6 +1496,9 @@ export function buildInternalBiddingReplacementPlan(
     { targetText: '履约保证金7', replacementText: perf7, highlight: false },
     { targetText: '履约保证金8', replacementText: perf8, highlight: false },
     { targetText: '履约保证金9', replacementText: perf9, highlight: false },
+    // 履约保证金开户银行／账号（2026-12-16 占位符化）：现金形式才填，留空即空（与联系人地址同款）
+    { targetText: '履约保证金开户银行', ...buildReplacement('履约保证金开户银行', answers.performanceDepositBankName ?? '', true) },
+    { targetText: '履约保证金账号', ...buildReplacement('履约保证金账号', answers.performanceDepositAccountNo ?? '', true) },
     // Evaluation method placeholders
     { targetText: '评标方法1', replacementText: evalMethod1, highlight: false },
     { targetText: '评标方法2', replacementText: evalMethod2, highlight: false },
@@ -3054,6 +3060,9 @@ export function buildWinningBidAnnouncementPlan(
             { targetText: '投标人（供应商）名称', replacementText: '供应商名称', highlight: false, matchLiteralParagraph: true },
             // 第八节异议句（2026-12-16 终审）：非招标含直接采购——供应商、采购人
             { targetText: '投标人（供应商）或者其他利害关系人', replacementText: '供应商或者其他利害关系人', highlight: false, matchLiteralSubstring: true },
+            // 异议期限（2026-12-16 裁定）：非招标两套期限并存（采购文件「知道之日起 2 日内」、公告「公示期内」）——
+            // 公告句写成「知道公示内容之日起 2 日内且在公示期内」，与采购文件同口径；招标维持法定「公示期内」
+            { targetText: '应当在公示期内通过本平台或书面形式', replacementText: '应当在知道公示内容之日起 2 日内且在公示期内通过本平台或书面形式', highlight: false, matchLiteralSubstring: true },
             { targetText: '向招标人（采购人）提出', replacementText: '向采购人提出', highlight: false, matchLiteralSubstring: true },
           ] as TemplateReplacement[])
         : []),

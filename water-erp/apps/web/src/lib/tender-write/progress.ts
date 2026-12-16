@@ -47,6 +47,8 @@ export function buildTenderSectionProgress(
           'performanceDepositAmount',
           'performanceDepositForm',
           'performanceDepositOtherForm',
+          'performanceDepositBankName',
+          'performanceDepositAccountNo',
         ].includes(field.key)
       ) {
         const depositType = draft['performanceDepositType' as keyof ReadyTenderDraft] as string;
@@ -186,7 +188,12 @@ export function buildTenderSectionProgress(
       }
 
       // For performance deposit related fields - only check after type is explicitly selected
-      if (['performanceDepositAmount', 'performanceDepositForm', 'performanceDepositOtherForm'].includes(field.key)) {
+      if (['performanceDepositAmount', 'performanceDepositForm', 'performanceDepositOtherForm', 'performanceDepositBankName', 'performanceDepositAccountNo'].includes(field.key)) {
+        // 开户银行／账号只在形式含「现金」时才要填，否则视为已填
+        if (['performanceDepositBankName', 'performanceDepositAccountNo'].includes(field.key)) {
+          const formType = draft['performanceDepositForm' as keyof ReadyTenderDraft] as string;
+          if (!String(formType ?? '').split(',').includes('cash')) return true;
+        }
         const depositType = draft['performanceDepositType' as keyof ReadyTenderDraft] as string;
 
         // If deposit type is not selected yet (empty), these fields are not filled

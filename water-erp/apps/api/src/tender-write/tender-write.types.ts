@@ -119,6 +119,9 @@ export type InquiryPurchaseAnswers = {
   performanceDepositAmount: string;
   performanceDepositForm: string;
   performanceDepositOtherForm: string;
+  /** 履约保证金开户银行／账号（2026-12-16 占位符化：此前模板写死集团采购中心的账户，八公司共用）——现金形式才填，留空即空 */
+  performanceDepositBankName?: string;
+  performanceDepositAccountNo?: string;
   contractSubcontracting: string;
   contractSubcontractingType: string;
   siteSurvey: string;
@@ -163,6 +166,9 @@ export type InternalBiddingAnswers = {
   performanceDepositAmount: string;
   performanceDepositForm: string;
   performanceDepositOtherForm: string;
+  /** 履约保证金开户银行／账号（2026-12-16 占位符化：此前模板写死集团采购中心的账户，八公司共用）——现金形式才填，留空即空 */
+  performanceDepositBankName?: string;
+  performanceDepositAccountNo?: string;
   evaluationMethod: string;
   evaluationCommitteeCount?: string;
   contractSubcontracting: string;

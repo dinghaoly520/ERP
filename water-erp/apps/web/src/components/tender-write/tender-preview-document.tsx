@@ -1450,6 +1450,14 @@ function InquiryPurchasePreview({
                           <br />（1）履约保证金的金额：<PreviewValue value={draft.performanceDepositAmount} placeholder="{{履约保证金金额}}" fieldKey="performanceDepositAmount" onValueChange={onValueChange} />
                           <br />（2）履约保证金的形式：
                           <br />{depositFormsOf(draft.performanceDepositForm).includes('cash') ? '☑' : '☐'}现金（电汇、银行转账、汇票、支票）
+                          {/* 履约保证金开户银行／账号（2026-12-16 占位符化）：形式含现金才显示 */}
+                          {(!draft.performanceDepositForm || depositFormsOf(draft.performanceDepositForm).includes('cash')) && (
+                            <>
+                              <br />采用现金形式的，收取履约保证金的账号：
+                              <br />开户银行 <PreviewValue value={draft.performanceDepositBankName} placeholder="{{履约保证金开户银行}}" fieldKey="performanceDepositBankName" onValueChange={onValueChange} />
+                              <br />账号 <PreviewValue value={draft.performanceDepositAccountNo} placeholder="{{履约保证金账号}}" fieldKey="performanceDepositAccountNo" onValueChange={onValueChange} />
+                            </>
+                          )}
                           <br />{depositFormsOf(draft.performanceDepositForm).includes('bank_guarantee') ? '☑' : '☐'}银行保函
                           <br />{depositFormsOf(draft.performanceDepositForm).includes('guarantee_institution') ? '☑' : '☐'}担保机构保函
                           <br />{depositFormsOf(draft.performanceDepositForm).includes('insurance') ? '☑' : '☐'}保险公司保证保险
@@ -1677,11 +1685,12 @@ function InternalBiddingPreview({
   // 招标两份「开标时间」（地点行模板三份都仍是「地　　点：」，不切换）。
   // 2026-12-16 终审：一、2 项目概况行按方式取词——招标两份模板 #58 是「项目概况和招标内容」，
   // 竞价模板是「项目概况和采购内容」（占位符 {{项目概况和采购内容}} 名不动）。
+  // 2026-12-16 裁定：招标两份前附表 20.1.1 的「询问」（政采词）改「疑问」，竞价（采购系词）不动。
   const T = variant === 'invited'
-    ? { docTitle: '邀请招标文件', party: '投标人', file: '投标文件', chapter: '投标邀请书', buyer: '招标人', priceLabel: '最高投标限价', chapter3: '评标程序和评标标准', mediaTitle: '五、邀请方式', openTime: '开标时间', section4: '四、投标文件提交、开标', overviewLabel: '招标内容' }
+    ? { docTitle: '邀请招标文件', party: '投标人', file: '投标文件', chapter: '投标邀请书', buyer: '招标人', priceLabel: '最高投标限价', chapter3: '评标程序和评标标准', mediaTitle: '五、邀请方式', openTime: '开标时间', section4: '四、投标文件提交、开标', overviewLabel: '招标内容', inquiry: '疑问' }
     : variant === 'public'
-      ? { docTitle: '招标文件', party: '投标人', file: '投标文件', chapter: '招标公告', buyer: '招标人', priceLabel: '最高投标限价', chapter3: '评标程序和评标标准', mediaTitle: '五、发布公告的媒介', openTime: '开标时间', section4: '四、投标文件提交、开标', overviewLabel: '招标内容' }
-      : { docTitle: '竞价采购文件', party: '供应商', file: '响应文件', chapter: '采购邀请', buyer: '采购人', priceLabel: '最高限价', chapter3: '评审程序和评定成交的标准', mediaTitle: '五、发布公告的媒介', openTime: '开启时间', section4: '四、提交及开启响应文件', overviewLabel: '采购内容' };
+      ? { docTitle: '招标文件', party: '投标人', file: '投标文件', chapter: '招标公告', buyer: '招标人', priceLabel: '最高投标限价', chapter3: '评标程序和评标标准', mediaTitle: '五、发布公告的媒介', openTime: '开标时间', section4: '四、投标文件提交、开标', overviewLabel: '招标内容', inquiry: '疑问' }
+      : { docTitle: '竞价采购文件', party: '供应商', file: '响应文件', chapter: '采购邀请', buyer: '采购人', priceLabel: '最高限价', chapter3: '评审程序和评定成交的标准', mediaTitle: '五、发布公告的媒介', openTime: '开启时间', section4: '四、提交及开启响应文件', overviewLabel: '采购内容', inquiry: '询问' };
   // 评分标准预览与导出 docx 评分表同口径（一体化 spec §3.4）：草稿归一为 v2 快照后渲染四列；
   // 竞价（internal）不评分、评分表不渲染，快照恒空无碍
   const scoringSnapshot = ensureScoringSnapshotV2(draft.scoringItems).snapshot;
@@ -1941,6 +1950,14 @@ function InternalBiddingPreview({
                           <br />（1）履约保证金的金额：<PreviewValue value={draft.performanceDepositAmount} placeholder="{{履约保证金金额}}" fieldKey="performanceDepositAmount" onValueChange={onValueChange} />
                           <br />（2）履约保证金的形式：
                           <br />{depositFormsOf(draft.performanceDepositForm).includes('cash') ? '☑' : '☐'}现金（电汇、银行转账、汇票、支票）
+                          {/* 履约保证金开户银行／账号（2026-12-16 占位符化）：形式含现金才显示 */}
+                          {(!draft.performanceDepositForm || depositFormsOf(draft.performanceDepositForm).includes('cash')) && (
+                            <>
+                              <br />采用现金形式的，收取履约保证金的账号：
+                              <br />开户银行 <PreviewValue value={draft.performanceDepositBankName} placeholder="{{履约保证金开户银行}}" fieldKey="performanceDepositBankName" onValueChange={onValueChange} />
+                              <br />账号 <PreviewValue value={draft.performanceDepositAccountNo} placeholder="{{履约保证金账号}}" fieldKey="performanceDepositAccountNo" onValueChange={onValueChange} />
+                            </>
+                          )}
                           <br />{depositFormsOf(draft.performanceDepositForm).includes('bank_guarantee') ? '☑' : '☐'}银行保函
                           <br />{depositFormsOf(draft.performanceDepositForm).includes('guarantee_institution') ? '☑' : '☐'}担保机构保函
                           <br />{depositFormsOf(draft.performanceDepositForm).includes('insurance') ? '☑' : '☐'}保险公司保证保险
@@ -1971,9 +1988,9 @@ function InternalBiddingPreview({
                   </tr>
                   <tr>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">20.1.1</td>
-                    <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">询问</td>
+                    <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">{T.inquiry}</td>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-sm">
-                      询问的送达形式：邮箱方式。
+                      {T.inquiry}的送达形式：邮箱方式。
                     </td>
                   </tr>
                   <tr>
@@ -1985,7 +2002,7 @@ function InternalBiddingPreview({
                   <tr>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm" colSpan={2}>联系方式</td>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-sm">
-                      接受询问和异议的联系方式：
+                      接受{T.inquiry}和异议的联系方式：
                       <br />联系部门：<OwnerCompanyName />采购中心
                       <br />联系电话：<PreviewValue value={draft.contactPhone} placeholder="{{联系电话}}" fieldKey="contactPhone" onValueChange={onValueChange} />
                       <br />通讯地址：<PreviewValue value={draft.contactAddress} placeholder="{{联系人地址}}" fieldKey="contactAddress" onValueChange={onValueChange} />

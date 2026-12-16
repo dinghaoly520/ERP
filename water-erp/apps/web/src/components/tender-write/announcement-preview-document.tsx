@@ -706,6 +706,8 @@ function WinningBidAnnouncementPreview({
   // 非招标（含直接采购）→供应商／采购人；未带方式维持模板通用词
   const objectionParty = isLegalTender ? "投标人或者其他利害关系人" : isNonTender ? "供应商或者其他利害关系人" : "投标人（供应商）或者其他利害关系人";
   const objectionTarget = isLegalTender ? "向招标人提出" : isNonTender ? "向采购人提出" : "向招标人（采购人）提出";
+  // 异议期限（2026-12-16 裁定）：非招标写「知道公示内容之日起 2 日内且在公示期内」（与采购文件的 2 日同口径）；招标维持法定「公示期内」
+  const objectionPeriod = isNonTender ? "应当在知道公示内容之日起 2 日内且在公示期内" : "应当在公示期内";
 
   // Build dynamic bidder rows from draft
   const rankLabels = ["第一名", "第二名", "第三名", "第四名", "第五名", "第六名", "第七名", "第八名", "第九名", "第十名"];
@@ -896,7 +898,7 @@ function WinningBidAnnouncementPreview({
             2026-12-16 终审：异议句的「响应方／发起方」按方式取词——招标「投标人／招标人」、非招标含直接采购「供应商／采购人」） */}
         <div>
           <p>八、提出异议的渠道、方式及监督举报</p>
-          <p>{objectionParty}对公示内容有异议的，应当在公示期内通过本平台或书面形式{objectionTarget}。受理单位：{company}</p>
+          <p>{objectionParty}对公示内容有异议的，{objectionPeriod}通过本平台或书面形式{objectionTarget}。受理单位：{company}</p>
           <p>地址：{PV(draft.supervisionAddress || cd?.supervisionAddress || '', "{{监督地址}}", "supervisionAddress")}</p>
           <p>联系人：{PV(draft.supervisionContact || cd?.supervisionContact || '', "{{监督人}}", "supervisionContact")}</p>
           <p>监督电话：{PV(draft.supervisionPhone || cd?.supervisionPhone || '', "{{监督电话}}", "supervisionPhone")}</p>

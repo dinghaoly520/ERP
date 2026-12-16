@@ -736,7 +736,15 @@ export function TenderSectionEditor({
             // Skip performance deposit detail fields if not collecting
             if (
               draftAny.performanceDepositType !== 'collect' &&
-              ['performanceDepositAmount', 'performanceDepositForm', 'performanceDepositOtherForm'].includes(field.key)
+              ['performanceDepositAmount', 'performanceDepositForm', 'performanceDepositOtherForm', 'performanceDepositBankName', 'performanceDepositAccountNo'].includes(field.key)
+            ) {
+              return null;
+            }
+
+            // 履约保证金开户银行／账号：只在形式含「现金」时出现（多选逗号串）
+            if (
+              ['performanceDepositBankName', 'performanceDepositAccountNo'].includes(field.key) &&
+              !String(draftAny.performanceDepositForm ?? '').split(',').includes('cash')
             ) {
               return null;
             }

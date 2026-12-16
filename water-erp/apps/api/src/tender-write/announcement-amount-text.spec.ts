@@ -262,7 +262,7 @@ describe('公告金额文字模式 — 真实模板渲染', () => {
     expect(nonTenderText).toContain('响应报价（元）');
     expect(nonTenderText).not.toContain('投标报价（元）');
     // 非招标→供应商、采购人
-    expect(nonTenderText).toContain('供应商或者其他利害关系人对公示内容有异议的，应当在公示期内通过本平台或书面形式向采购人提出。受理单位：');
+    expect(nonTenderText).toContain('供应商或者其他利害关系人对公示内容有异议的，应当在知道公示内容之日起 2 日内且在公示期内通过本平台或书面形式向采购人提出。受理单位：');
     expect(nonTenderText).not.toContain('投标人（供应商）');
     expect(nonTenderText).not.toContain('招标人（采购人）');
   });
@@ -303,7 +303,7 @@ describe('公告金额文字模式 — 真实模板渲染', () => {
     expect(text).toContain('三、最高限价：');
     expect(text).not.toContain('最高投标限价');
     // 第八节异议句沿用非招标分支（2026-12-16 终审）：供应商、采购人
-    expect(text).toContain('供应商或者其他利害关系人对公示内容有异议的，应当在公示期内通过本平台或书面形式向采购人提出。受理单位：');
+    expect(text).toContain('供应商或者其他利害关系人对公示内容有异议的，应当在知道公示内容之日起 2 日内且在公示期内通过本平台或书面形式向采购人提出。受理单位：');
     expect(text).not.toContain('投标人（供应商）');
     expect(text).not.toContain('招标人（采购人）');
   });
