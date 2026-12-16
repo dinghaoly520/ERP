@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger, ServiceUnavailableException } 
 import { ConfigService } from '@nestjs/config';
 import { createId } from '@paralleldrive/cuid2';
 import { randomBytes } from 'node:crypto';
-import { bidDocumentLabel, coerceScoringSnapshot, tenderDocumentLabel, validateScoringSnapshot } from '@water-erp/shared';
+import { PMI_STAGE_LABEL, bidDocumentLabel, coerceScoringSnapshot, tenderDocumentLabel, validateScoringSnapshot } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { readInsightCache, writeInsightCache } from '../common/company-data-fingerprint';
 import { LlmService } from '../local-ai/llm.service';
@@ -370,7 +370,7 @@ export class AiService {
         !context.procurementMethod && '采购方式',
       ].filter(Boolean) as string[];
       if (missing.length > 0) {
-        throw new BadRequestException(`邀请函模板缺少必要信息：${missing.join('、')}`);
+        throw new BadRequestException(`采购邀请书模板缺少必要信息：${missing.join('、')}`);
       }
     }
     const ctxParts: string[] = [];
@@ -1791,7 +1791,7 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
       '',
       '## 专家管理中心',
       `总量 ${e.total} 名 | 进行中项目 ${e.active} 项 | 未完成事项 ${e.unfinished} 项 | 履职完成率 ${expertCompletionRate}%`,
-      e.unfinished > 0 ? `→ ${e.unfinished} 项专家事项待完成，可能影响评审进度。` : '→ 专家履职情况良好。',
+      e.unfinished > 0 ? `→ ${e.unfinished} 项专家事项待完成，可能影响评标进度。` : '→ 专家履职情况良好。',
       '',
       '# 分析要求',
       '请以采购运营总监的视角，对上述三个模块进行逐一分析和跨模块关联洞察。',
@@ -2289,11 +2289,11 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
 
 各步骤对应的典型文件关键词：
 - PROCUREMENT_DEMAND（采购需求）：采购需求申请表、需求申请表、采购申请表、需求计划表、采购需求
-- INITIATION（项目立项）：采购立项申请表、立项申请表、项目立项审批单、立项申请、立项审批
+- INITIATION（采购立项）：采购立项申请表、立项申请表、项目立项审批单、立项申请、立项审批
 - TENDER_DOCUMENT（采购文件）：招标文件、采购文件、投标邀请书、技术规格书、评标办法、招标、采购文件（不含"公告"、"公示"）
-- PUBLIC_ANNOUNCEMENT（采购公示）：招标公告、采购公告、采购公示、邀请招标公告、谈判采购公告、成交公示、中标公示、公告、公示
+- PUBLIC_ANNOUNCEMENT（采购公告公示）：招标公告、采购公告、采购公示、邀请招标公告、谈判采购公告、成交公示、中标公示、公告、公示
 - EXPERT_SELECTION（专家抽取）：专家抽取申请、专家名单、评标专家抽取结果、专家抽取、抽取结果
-- BID_EVALUATION（评标过程）：投标文件、开标记录、评标报告、评分表、投标、评标、开标
+- BID_EVALUATION（开标评标）：投标文件、开标记录、评标报告、评分表、投标、评标、开标
 - AWARD_DECISION（定标）：定标报告、中标通知书、定标审批表、定标、中标通知
 - CONTRACT（合同）：合同、合同草案、合同审批表、履约保证金
 
@@ -2337,7 +2337,7 @@ stageMatch 字段需要输出两部分判断结果：
 - 当前步骤是采购需求，文件名含"需求申请表"，内容与项目需求一致 → 输出"文件类型：匹配 | 内容：匹配"
 - 当前步骤是采购需求，文件名含"立项申请表"，但内容与项目一致 → 输出"文件类型：不匹配，属于采购立项步骤 | 内容：匹配"
 - 当前步骤是采购立项，文件名含"立项申请表"，但内容涉及其他项目 → 输出"文件类型：匹配 | 内容：不匹配"
-- 当前步骤是采购文件，文件名含"招标公告" → 输出"文件类型：不匹配，属于采购公示步骤 | 内容：匹配"
+- 当前步骤是采购文件，文件名含"招标公告" → 输出"文件类型：不匹配，属于采购公告公示步骤 | 内容：匹配"
 - 当前步骤是开标评标，文件名含"评标报告"，但内容与项目标题无关 → 输出"文件类型：匹配 | 内容：不匹配"
 - 当前步骤是合同，文件名含"合同"，内容与项目一致 → 输出"文件类型：匹配 | 内容：匹配"
 - 文件内容无法解析 → 输出"文件类型：匹配 | 内容：无法判断"
@@ -3250,16 +3250,9 @@ stageMatch 字段需要输出两部分判断结果：
     const stageCount = context.stageCount ?? (p.stages?.length || 0);
     const completedStages = context.completedStages ?? (p.stages?.filter((s: any) => s.status === 'COMPLETED').length || 0);
 
-    const stageNames: Record<string, string> = {
-      PROCUREMENT_DEMAND: '采购需求',
-      INITIATION: '项目立项',
-      TENDER_DOCUMENT: '采购文件',
-      PUBLIC_ANNOUNCEMENT: '采购公示',
-      EXPERT_SELECTION: '专家抽取',
-      BID_EVALUATION: '评标过程',
-      AWARD_DECISION: '定标',
-      CONTRACT: '合同',
-    };
+    // 阶段名取共享包的项目管理阶段表（九阶段 canon，2026-12-16 术语终审）——此前本地另写一份，
+    // 「项目立项／采购公示／评标过程」不是阶段名，还漏了供应商邀请与直接采购备案表
+    const stageNames: Record<string, string> = PMI_STAGE_LABEL;
 
     const systemPrompt = `
 你是项目采购简报生成助手，负责基于已有的文件分析结果生成项目整体简报。

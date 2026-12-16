@@ -1,7 +1,7 @@
 import { ExpertTool } from './expert.tool';
 
 /** 2026-11-04 用户裁定：「分布」类问题是多结构数据——专家分布不止专业一个维度，
- *  归属公司/职称/评审负荷同样是结构（admin/:3011 口径下公司维度是结构性重点）。
+ *  归属公司/职称/评标负荷同样是结构（admin/:3011 口径下公司维度是结构性重点）。
  *  stats 从单专业分布扩为五卡多维度；负荷=在途指派（同 expert-admin 口径）。
  *  2026-11-19 审查⑵收口：可用=库况四态派生（expert-busy-state.util 单源），
  *  死指标「占用（登记）」已删；search/list 状态列改四态派生。
@@ -53,7 +53,7 @@ function makeTool() {
 
 const ADMIN = { user: { sub: 'u', role: 'admin', companyId: null } };
 
-it('stats：五卡多维度——概览/专业/归属公司/职称/评审负荷', async () => {
+it('stats：五卡多维度——概览/专业/归属公司/职称/评标负荷', async () => {
   const { tool } = makeTool();
   const r = await tool.execute({ action: 'stats' }, ADMIN);
   const cards = r.cards as Array<Record<string, unknown>>;
@@ -62,14 +62,14 @@ it('stats：五卡多维度——概览/专业/归属公司/职称/评审负荷'
     '专业方向分布',
     '归属公司分布',
     '职称分布',
-    '评审负荷分布（在途指派）',
+    '评标负荷分布（在途指派）',
   ]);
   // 概览三指标（⑵收口）：死指标「占用（登记）」已删；可用=派生空闲（分母 3 − 在途 2 = 1）
   const metrics = cards[0].metrics as Array<{ label: string; value: string }>;
   expect(metrics).toEqual([
     { label: '专家总数', value: '5' }, // E8：总数=全量档案（与分母分叉后自锁）
     { label: '可用', value: '1' },
-    { label: '在途评审中', value: '2' },
+    { label: '在途评标任务', value: '2' },
   ]);
   // 公司分布：快照名 + 未归类
   const companyRows = cards[2].rows as Array<Record<string, unknown>>;
@@ -242,7 +242,7 @@ it('E7：availability="空闲" 过滤按 lifecycle 比较——停用档案（�
   expect(rows[0]).toMatchObject({ name: '王五', state: '空闲' });
 });
 
-it('stats：E8 口径分叉锁定——在途评审中=派生 occupied（宽松会答 4）、负荷空闲基数=库内人口、负荷查询带人口过滤', async () => {
+it('stats：E8 口径分叉锁定——在途评标任务=派生 occupied（宽松会答 4）、负荷空闲基数=库内人口、负荷查询带人口过滤', async () => {
   const { prisma, tool } = makeTool();
   // 库内可抽取人口 4（e1/e2/e3/e4）；全量档案 count 已在 base fixture 置 5（含停用/退库）
   prisma.expertProfile.groupBy.mockImplementation(({ by }: any) => {
@@ -267,7 +267,7 @@ it('stats：E8 口径分叉锁定——在途评审中=派生 occupied（宽松�
   expect(metrics).toEqual([
     { label: '专家总数', value: '5' }, // 全量档案（口径披露在 note）
     { label: '可用', value: '2' }, // 库内 4 − 在途 2
-    { label: '在途评审中', value: '2' }, // 派生在途并集——宽松口径会答 4（含 ABORTED/declined/池外），锁分叉
+    { label: '在途评标任务', value: '2' }, // 派生在途并集——宽松口径会答 4（含 ABORTED/declined/池外），锁分叉
   ]);
   // 负荷查询 where 形状：人口过滤（mock 对 where 全盲，形状断言锁回归）；
   // stage≠ARCHIVED（含流标痕迹）与 declined 保留（负荷语义）一并锁形状

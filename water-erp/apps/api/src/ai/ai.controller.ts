@@ -56,7 +56,7 @@ export class AiController {
    * 撤销，改为前端事实行——姓名/角色/实时时间，不再调 LLM） */
 
   @Get('mobile-brief')
-  @ApiOperation({ summary: '移动驾驶舱今日关注条（一行事实句，无事为空；数据不变不重算）' })
+  @ApiOperation({ summary: '移动驾驶舱今日关注条（一行事实句，无事为空；数据未变不重新生成）' })
   /* 路由级放宽（2026-11-16）：类级 20/min 是 LLM 成本闸；brief 已有指纹缓存（命中仅
    * 三表聚合+SystemConfig 读），且 :3011 每次挂载/切Tab/下拉都重取（dev StrictMode
    * 双发），20/min 会被正常浏览打满 → 429 风暴「点击不再更新」。120/min 防失控即可，
@@ -230,7 +230,7 @@ export class AiController {
   }
 
   @Get('report-material/cache')
-  @ApiOperation({ summary: '汇报材料 AI 分析缓存提取（2026-11-17 用户裁定）：按登录人 scope + 日期区间取最新一份，台账数据指纹未变即命中' })
+  @ApiOperation({ summary: '汇报材料 AI 分析缓存提取（按登录人数据范围与日期区间取最新一份，台账数据未变即命中）' })
   @Roles('admin', 'bid_host', 'leader', 'staff')
   async reportMaterialCache(
     @CurrentUser() user: AuthenticatedUser,
@@ -242,7 +242,7 @@ export class AiController {
   }
 
   @Get('dashboard-analysis/cache')
-  @ApiOperation({ summary: '仪表盘 AI 分析缓存提取（2026-11-10）：按登录人 scope（admin=选择器参数、非 admin=本公司，传参忽略）+日期区间取最新一份，数据指纹未变即命中' })
+  @ApiOperation({ summary: '仪表盘 AI 分析缓存提取（按登录人数据范围与日期区间取最新一份，数据未变即命中）' })
   @Roles('admin', 'bid_host', 'leader', 'staff')
   async dashboardAnalysisCache(
     @CurrentUser() user: AuthenticatedUser,
@@ -460,7 +460,7 @@ export class AiController {
   }
 
   @Post('invitation-letter/export')
-  @ApiOperation({ summary: '公文排版导出采购邀请书 Word（落 MinIO 建 FileAsset，可直接加入附件清单）' })
+  @ApiOperation({ summary: '公文排版导出采购邀请书 Word（上传后可直接加入附件清单）' })
   @Roles('admin', 'leader', 'staff')
   async exportInvitationLetter(@Body() body: {
     paragraphs: string[];

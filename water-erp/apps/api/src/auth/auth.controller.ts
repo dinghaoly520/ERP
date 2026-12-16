@@ -504,7 +504,7 @@ export class AuthController {
 
   @Post('departments')
   @AnyRole()
-  @ApiOperation({ summary: '按名找/建本公司部门（个人资料手输部门时用，幂等）' })
+  @ApiOperation({ summary: '按名称查找或新建本公司部门（个人资料手输部门时用）' })
   async findOrCreateDepartment(@Body() dto: { name: string }, @Req() req: any) {
     const name = dto?.name?.trim();
     if (!name) throw new BadRequestException({ error: '部门名称不能为空', code: 'NAME_REQUIRED' });

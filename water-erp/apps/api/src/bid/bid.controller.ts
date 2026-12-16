@@ -81,7 +81,7 @@ export class BidController {
   ) {}
 
   @Get('projects')
-  @ApiOperation({ summary: '项目列表（bid portal 仅看派给自己的）' })
+  @ApiOperation({ summary: '项目列表（开评标管理端只看指派给自己的项目）' })
   listProjects(
     @Query('stage') stage?: string | string[],
     @CurrentUser('sub') userId?: string,
@@ -126,7 +126,7 @@ export class BidController {
   }
 
   @Get('projects/:id/ai-adoption')
-  @ApiOperation({ summary: 'P1-E：项目级 AI 建议采纳率（专家 vs AI 评分 delta）' })
+  @ApiOperation({ summary: '项目级 AI 建议采纳率（专家评分与 AI 建议的差异统计）' })
   getAiAdoption(@Param('id') id: string) { return this.bidService.getAiAdoption(id); }
 
   @Post('projects')
@@ -137,7 +137,7 @@ export class BidController {
   }
 
   @Get('projects/:id')
-  @ApiOperation({ summary: '项目详情（bid portal 仅可访问指派给自己的项目）' })
+  @ApiOperation({ summary: '项目详情（开评标管理端只能访问指派给自己的项目）' })
   getProject(
     @Param('id') id: string,
     @CurrentUser('sub') userId?: string,
@@ -154,14 +154,14 @@ export class BidController {
 
   @Post('projects/:id/bond-return')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '登记投标保证金退还/不予退还（项目级·兼容保留——新代码请用逐家端点 bond-return-supplier；不予退还必填理由，记监督日志）' })
+  @ApiOperation({ summary: '登记投标保证金退还/不予退还（按项目登记的旧接口；不予退还需填理由，记监督日志）' })
   markBondReturned(@Param('id') id: string, @Body() dto: { returned: boolean; reason?: string }) {
     return this.bond.markBondReturned(id, dto);
   }
 
   @Get('projects/:id/bond-returns')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'A-105: 保证金逐家退还清单（花名册行 × 唱标 bondStatus × 退还态 × 中标标识）' })
+  @ApiOperation({ summary: '保证金逐家退还清单（每家的唱标缴纳状态、退还情况与是否中标）' })
   listBondReturns(@Param('id') id: string) { return this.bond.listBondReturns(id); }
 
   @Get('projects/:id/expert-verification')
@@ -172,7 +172,7 @@ export class BidController {
   @Post('projects/:id/expert-verification/:expertId/confirm-pairing-photo')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: '严版（2026-09-23；TAB-SYNC-01 随配对制改名）：主持人确认配对留档照豁免——摄像头不可用等现场判定，理由必填+监督留痕（中风险）' })
+  @ApiOperation({ summary: '主持人确认配对留档照豁免（摄像头不可用等现场判定；理由必填，记监督日志）' })
   confirmPairingPhotoExemption(
     @Param('id') id: string,
     @Param('expertId') expertId: string,
@@ -190,7 +190,7 @@ export class BidController {
   @Post('projects/:id/expert-verification/:expertId/manual-confirm')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: 'R9（2026-09-20 spec §4.6）：主持人手动确认专家签到（摄像头故障等现场降级）——逐人+监督日志留痕' })
+  @ApiOperation({ summary: '主持人手动确认专家签到（摄像头故障等现场情况；逐人登记并记监督日志）' })
   manualConfirmExpertVerification(
     @Param('id') id: string,
     @Param('expertId') expertId: string,
@@ -208,7 +208,7 @@ export class BidController {
   @Post('projects/:id/room-code/rotate')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: '评标室口令生成/轮换（2026-09-20 spec §4）：仅 EVALUATING——存量项目补开或评标中轮换（轮换即全员失效重验）' })
+  @ApiOperation({ summary: '评标室口令生成/轮换（仅评标阶段可用；轮换后全体专家须重新核验）' })
   rotateRoomCode(@Param('id') id: string, @CurrentUser('sub') userId: string, @Req() req: any) {
     return this.bidService.rotateRoomCode(id, { id: userId, username: req?.user?.username ?? '未知' });
   }
@@ -224,7 +224,7 @@ export class BidController {
   @Post('projects/:id/expert-verification/:expertId/release-login-lock')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: '闸4 阀门（2026-09-20 spec）：解除专家评标期登录锁定（换设备场景）——现场核身后清 webSessionId 放行重登' })
+  @ApiOperation({ summary: '解除专家评标期登录锁定（换设备场景；现场核身后放行重新登录）' })
   releaseLoginLock(
     @Param('id') id: string,
     @Param('expertId') expertId: string,
@@ -242,7 +242,7 @@ export class BidController {
   @Post('projects/:id/expert-verification/:expertId/verify')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: 'P3（2026-09-20 spec §4.2）：主持人核验登记（host 态签到前置；人↔证件↔名单三对照后登记）' })
+  @ApiOperation({ summary: '主持人核验登记（专家签到的前置步骤；人、证件、名单三对照后登记）' })
   verifyExpertIdentity(
     @Param('id') id: string,
     @Param('expertId') expertId: string,
@@ -260,7 +260,7 @@ export class BidController {
   @Post('projects/:id/expert-verification/:expertId/unverify')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: 'P3（2026-09-20 spec §4.2）：撤销误登记（原因必填；已签到 409 VERIFY_LOCKED 防证据回退）' })
+  @ApiOperation({ summary: '撤销误登记（原因必填；专家已签到后不可撤销）' })
   unverifyExpertIdentity(
     @Param('id') id: string,
     @Param('expertId') expertId: string,
@@ -277,7 +277,7 @@ export class BidController {
 
   @Post('projects/:id/expert-verification/:expertId/reject')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'R5（2026-09-20 spec §4.4）：核验异常登记（纯留痕高风险事件；leader/staff 可登——监督身份多为此角色，纯留痕低风险）' })
+  @ApiOperation({ summary: '核验异常登记（只留痕、不改变专家状态；领导与员工均可登记）' })
   rejectExpertVerification(
     @Param('id') id: string,
     @Param('expertId') expertId: string,
@@ -294,7 +294,7 @@ export class BidController {
 
   @Post('projects/:id/expert-verification/:expertId/unreject')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'R5 闭环修复（2026-09-20）：撤销异常登记——误报可更正，追加更正日志不删原记录' })
+  @ApiOperation({ summary: '撤销异常登记（误报更正；追加更正记录，不删原记录）' })
   retractExpertVerification(
     @Param('id') id: string,
     @Param('expertId') expertId: string,
@@ -311,7 +311,7 @@ export class BidController {
 
   @Post('projects/:id/bond-return-supplier')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'A-105: 逐家登记保证金退还/不予退还（同步开标记录 bondStatus，记监督日志；不予退还必填理由）' })
+  @ApiOperation({ summary: '逐家登记保证金退还/不予退还（同步开标记录的缴纳状态，记监督日志；不予退还需填理由）' })
   markSupplierBondReturned(@Param('id') id: string, @Body() dto: SupplierBondReturnDto) {
     return this.bond.markSupplierBondReturned(id, dto);
   }
@@ -319,44 +319,44 @@ export class BidController {
   @Get('projects/:id/report-notes')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: 'A-151: 评标报告章节附注读取（未设置回空数组）' })
+  @ApiOperation({ summary: '读取评标报告章节附注（未设置时为空）' })
   getReportNotes(@Param('id') id: string) { return this.bidService.getReportNotes(id); }
 
   @Put('projects/:id/report-notes')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: 'A-151: 评标报告章节附注编辑（一~十白名单、空数组=清空，记监督日志；签字包重新生成取最新值）' })
+  @ApiOperation({ summary: '编辑评标报告章节附注（仅第一章至第十章节；传空即清空，记监督日志；签字包重新生成时取最新值）' })
   setReportNotes(@Param('id') id: string, @Body() dto: ReportNotesDto, @CurrentUser('sub') actorId?: string) {
     return this.bidService.setReportNotes(id, dto, actorId);
   }
 
   @Get('projects/:id/bond-ledger')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'A-102: 保证金到账台账列表' })
+  @ApiOperation({ summary: '保证金到账台账列表' })
   listBondLedger(@Param('id') id: string) { return this.bondLedger.list(id); }
 
   @Put('projects/:id/bond-ledger')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'A-102: 登记保证金到账（缴纳人/金额/到账时间/账户/支付形式；一家一条幂等，记监督日志）' })
+  @ApiOperation({ summary: '登记保证金到账（缴纳人、金额、到账时间、账户、支付形式；每家一条，重复登记不重复建行，记监督日志）' })
   upsertBondLedger(@Param('id') id: string, @Body() dto: UpsertBondLedgerDto, @CurrentUser('sub') actorId: string) {
     return this.bondLedger.upsert(id, dto, actorId);
   }
 
   @Delete('projects/:id/bond-ledger/:ledgerId')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'A-102: 删除错登的到账记录（高风险留痕）' })
+  @ApiOperation({ summary: '删除错登的到账记录（记高风险监督日志）' })
   removeBondLedger(@Param('id') id: string, @Param('ledgerId') ledgerId: string) { return this.bondLedger.remove(id, ledgerId); }
 
   @Post('projects/:id/qualification-review')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'B3（7.2.3.6）：资格后审复核结果登记（登记制）' })
+  @ApiOperation({ summary: '资格后审复核结果登记' })
   registerQualificationReview(@Param('id') id: string, @Body() dto: { result: string }) {
     return this.bidService.registerQualificationReview(id, dto.result);
   }
 
   @Post('projects/:id/archive-transfer')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'D2（4.1.5.2）：档案移交登记（清单快照+签收留痕）' })
+  @ApiOperation({ summary: '档案移交登记（留存清单快照与签收记录）' })
   registerArchiveTransfer(
     @Param('id') id: string,
     @Body() dto: { receivedByName: string; note?: string; confirm?: boolean },
@@ -367,21 +367,21 @@ export class BidController {
 
   @Post('archive-transfers/:transferId/confirm')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'D2：移交接收确认（二次确认制）' })
+  @ApiOperation({ summary: '档案移交接收确认（须二次确认）' })
   confirmArchiveTransfer(@Param('transferId') transferId: string, @Req() req: any) {
     return this.bidService.confirmArchiveTransfer(transferId, { userId: req.user.sub, username: req.user.username });
   }
 
   @Get('projects/:id/regulatory-timeline')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'D3（8.2/8.3）：监管数据时间线（监督+审计+操作日志聚合）' })
+  @ApiOperation({ summary: '监管数据时间线（监督、审计、操作日志汇总）' })
   supervisionTimeline(@Param('id') id: string) {
     return this.bidService.supervisionTimeline(id);
   }
 
   @Get('projects/:id/regulatory-export')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: 'D3：监管数据包导出（JSON）' })
+  @ApiOperation({ summary: '监管数据包导出' })
   async supervisionExport(@Param('id') id: string, @Res({ passthrough: true }) res: any) {
     const data = await this.bidService.supervisionExport(id);
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -391,14 +391,14 @@ export class BidController {
 
   @Get('projects/:id/archive-template')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'D1: 档案清单对标（GB/T 43711 4.1.5.1 标准 13 类满足度）' })
+  @ApiOperation({ summary: '档案清单对标（按归档规范逐类核对满足情况）' })
   getArchiveTemplate(@Param('id') id: string) {
     return this.bidService.getArchiveTemplate(id);
   }
 
   @Post('projects/:id/archive-manual-item')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'D1: 人工登记档案材料（线下预审/争议文件等，幂等）' })
+  @ApiOperation({ summary: '人工登记档案材料（线下预审、争议文件等；重复登记不重复建行）' })
   registerManualArchiveItem(
     @Param('id') id: string,
     @Body() dto: { categoryKey: string; fileAssetId?: string; note?: string },
@@ -408,7 +408,7 @@ export class BidController {
   }
 
   @Get('projects/:id/award-letter/status')
-  @ApiOperation({ summary: 'A3: 中标通知书签收状态' })
+  @ApiOperation({ summary: '中标通知书签收状态' })
   getAwardLetterStatus(@Param('id') id: string) { return this.bidService.getAwardLetterStatus(id); }
 
   @Post('projects/:id/award-letter/deliver')
@@ -424,11 +424,11 @@ export class BidController {
   ) { return this.bidService.deliverAwardLetter(id, dto, userId); }
 
   @Get('projects/:id/sunshine-award-result')
-  @ApiOperation({ summary: '阳光采购中标结果（SCM0005）：区块预填数据与最近一次推送结果' })
+  @ApiOperation({ summary: '阳光采购中标结果：预填数据与最近一次推送结果' })
   getSunshineAwardResult(@Param('id') id: string) { return this.bidService.getSunshineAwardResult(id); }
 
   @Post('projects/:id/sunshine-award-result/push')
-  @ApiOperation({ summary: '阳光采购中标结果（SCM0005）：推送或重新推送（须已发出中标通知书）' })
+  @ApiOperation({ summary: '阳光采购中标结果推送或重新推送（须已发出中标通知书）' })
   pushSunshineAwardResult(
     @Param('id') id: string,
     @Body() dto: SunshineAwardResultConfigDto,
@@ -441,7 +441,7 @@ export class BidController {
 
   @Patch('projects/:id/price-config')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'P1: 设置最高限价 + 价格分公式配置 + 评标办法' })
+  @ApiOperation({ summary: '设置最高限价、价格分公式与评标办法' })
   updatePriceConfig(
     @Param('id') id: string,
     @Body() dto: { ceilingPrice?: number; evaluationMethod?: string; priceFormulaConfig?: Record<string, unknown> | null; scoreTrimEnabled?: boolean },
@@ -511,7 +511,7 @@ export class BidController {
   ) { return this.bidService.inviteSuppliers(id, dto?.supplierIds ?? [], userId); }
 
   @Post('projects/:id/open-submission')
-  @ApiOperation({ summary: '开放投递 (DOWNLOAD→SUBMIT)' })
+  @ApiOperation({ summary: '开放投递' })
   openSubmission(@Param('id') id: string, @CurrentUser('sub') userId: string) { return this.bidService.openSubmission(id, userId); }
 
   @Post('projects/:id/open')
@@ -519,7 +519,7 @@ export class BidController {
   startOpening(@Param('id') id: string, @Body() dto?: StartOpeningDto, @CurrentUser('sub') userId?: string) { return this.bidService.startOpening(id, dto, userId); }
 
   @Post('projects/:id/abort')
-  @ApiOperation({ summary: '流标（SUBMIT/OPENING→ABORTED）' })
+  @ApiOperation({ summary: '项目流标（投标截止前或开标阶段）' })
   abortBidProject(@Param('id') id: string, @CurrentUser('sub') userId?: string, @Body() body?: { reason?: string }) { return this.bidService.abortBidProject(id, userId, body?.reason); }
 
   @Post('projects/:id/disputes/:disputeId/resolve')
@@ -533,7 +533,7 @@ export class BidController {
   @Post('projects/:id/invalidate-bid/:supplierId')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard) // 裁定2 A 档（复审追加）：最重主持动作，无前端调用者=API 应急通道同须指派
-  @ApiOperation({ summary: 'B1: 手动标记废标(围标/串标/资质造假)' })
+  @ApiOperation({ summary: '手动标记废标（围标、串标、资质造假等）' })
   manualMarkInvalidBid(@Param('id') id: string, @Param('supplierId') supplierId: string, @Body() dto: { reason: string }, @CurrentUser('sub') userId?: string) {
     return this.bidService.manualMarkInvalidBid(id, supplierId, dto.reason, userId);
   }
@@ -557,7 +557,7 @@ export class BidController {
 
   @Post('projects/:id/start-evaluation')
   @UseGuards(AssignedHostGuard) // 裁定2 A 档：启动评标纯 :3007 现场动作（角色集走类级 @Roles）
-  @ApiOperation({ summary: '启动评标 (OPENING→EVALUATING)；可选 evaluationHours 自定义评标时长（缺省 72h）' })
+  @ApiOperation({ summary: '启动评标（开标后）；可自定义评标时长，缺省 72 小时' })
   startEvaluation(
     @Param('id') id: string,
     @Body() dto: StartEvaluationDto,
@@ -587,7 +587,7 @@ export class BidController {
 
   @Post('projects/:id/rerun-ai-analysis')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '重新触发 AI 辅助分析（B8/15.5）——清除旧结果并重新入队' })
+  @ApiOperation({ summary: '重新触发 AI 辅助分析（清除旧结果并重新排队分析）' })
   rerunAiAnalysis(@Param('id') id: string, @CurrentUser('sub') userId: string) { return this.bidService.rerunAiAnalysis(id, userId); }
 
   @Post('projects/:id/regenerate-ai-report')
@@ -597,13 +597,13 @@ export class BidController {
 
   @Post('projects/:id/retry-ai-bidders')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'AI 单家重试（重置 FAILED/卡住的 bidderResult 并重入队）' })
+  @ApiOperation({ summary: 'AI 单家重试（重置失败或卡住的那一家并重新排队分析）' })
   retryAiBidders(@Param('id') id: string, @Body() dto: RetryAiBiddersDto, @CurrentUser('sub') userId: string) {
     return this.bidService.retryAiBidders(id, dto.bidderResultIds, userId);
   }
 
   @Post('projects/:id/suppliers/:supplierId/invalid-bid/revoke')
-  @ApiOperation({ summary: '废标复核撤销（reportConfirmed 前可逆）' })
+  @ApiOperation({ summary: '废标复核撤销（评标报告确认前可撤销）' })
   revokeInvalidBid(
     @Param('id') id: string,
     @Param('supplierId') supplierId: string,
@@ -612,7 +612,7 @@ export class BidController {
   ) { return this.bidService.revokeInvalidBid(id, supplierId, body.scoreItemId, userId); }
 
   @Post('projects/:id/suppliers/:supplierId/manual-invalid-bid/revoke')
-  @ApiOperation({ summary: 'B1: 撤销手动废标（恢复供应商有效状态，reportConfirmed 前可逆）' })
+  @ApiOperation({ summary: '撤销手动废标（恢复供应商有效状态；评标报告确认前可撤销）' })
   revokeManualInvalidBid(
     @Param('id') id: string,
     @Param('supplierId') supplierId: string,
@@ -699,7 +699,7 @@ export class BidController {
   @Post('projects/:id/opening/decrypt-adjudge')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: '解密失败归因裁决（§5.5）：UNKNOWN 家落 BIDDER/PLATFORM 终局（须填原因，告知权利）；BIDDER→PLATFORM 改判；RESET_PENDING 重置解密机会' })
+  @ApiOperation({ summary: '解密失败归因裁决（归因未定的供应商定为投标人原因或平台原因，须填原因并告知权利；可由投标人原因改判为平台原因；或重置解密机会）' })
   @Throttle({ default: { ttl: 60000, limit: 5 } })
   adjudicateDecryptFault(
     @Param('id') id: string,
@@ -710,7 +710,7 @@ export class BidController {
   }
 
   @Get('projects/:id/backup-verify/:supplierId')
-  @ApiOperation({ summary: '核验未解密标书／响应文件备份（三方哈希比对）' })
+  @ApiOperation({ summary: '核验未解密标书／响应文件备份（三方比对指纹）' })
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
   verifyBackup(@Param('id') id: string, @Param('supplierId') supplierId: string, @CurrentUser('sub') userId?: string) {
@@ -725,7 +725,7 @@ export class BidController {
    *  开标开始后 409 锁定（防既有唱标记录历史列漂移）。写径/阶段闸在 BidOpeningRecordService 一处。 */
   @Put('projects/:id/opening-field-config')
   @Roles('staff', 'leader', 'admin')
-  @ApiOperation({ summary: 'A-113：配置项目唱标字段（fields 或 fromTemplateId；开标开始后锁定）' })
+  @ApiOperation({ summary: '配置项目唱标字段（可直接配置，也可套用开标记录模板；开标开始后锁定）' })
   async setOpeningFieldConfig(
     @Param('id') id: string,
     @Body() dto: UpdateOpeningFieldConfigDto,
@@ -753,7 +753,7 @@ export class BidController {
   }
 
   @Get('projects/:id/suppliers/:supplierId/opening-draft')
-  @ApiOperation({ summary: '唱标预填草稿（OPENING 阶段聚合报价/工期/质量目标/保证金凭证）' })
+  @ApiOperation({ summary: '唱标预填草稿（开标阶段汇总报价、工期、质量目标与保证金凭证）' })
   getOpeningRecordDraft(@Param('id') id: string, @Param('supplierId') supplierId: string) {
     return this.openingRecord.getOpeningRecordDraft(id, supplierId);
   }
@@ -803,7 +803,7 @@ export class BidController {
   getAiAnalysisProgress(@Param('id') id: string) { return this.bidService.getAiAnalysisProgress(id); }
 
   @Get('projects/:id/live-official-scores')
-  @ApiOperation({ summary: 'F12：官方口径实时排名预览（未生成结果时排名区用；与生成同源聚合，只读无副作用）' })
+  @ApiOperation({ summary: '官方口径实时排名预览（未生成评标结果时使用；与生成结果同一算法，只读）' })
   getLiveOfficialScores(@Param('id') id: string) { return this.bidService.getLiveOfficialScores(id); }
 
   @Post('projects/:id/evaluation-results/generate')
@@ -840,7 +840,7 @@ export class BidController {
   }
 
   @Get('projects/:id/score-history')
-  @ApiOperation({ summary: 'P5: 评分修订历史（防篡改取证）' })
+  @ApiOperation({ summary: '评分修订历史（留痕备查）' })
   getScoreHistory(@Param('id') id: string) { return this.bidService.getScoreHistory(id); }
 
   @Get('projects/:id/score-items')
@@ -859,7 +859,7 @@ export class BidController {
   }
 
   @Post('projects/:id/score-items/template')
-  @ApiOperation({ summary: '应用标准评分模板（幂等）' })
+  @ApiOperation({ summary: '应用标准评分模板（重复应用不重复建项）' })
   applyScoreItemTemplate(
     @Param('id') id: string,
     @CurrentUser('sub') userId: string,
@@ -934,7 +934,7 @@ export class BidController {
   }
 
   @Post('projects/:id/apply-score-template/:templateId')
-  @ApiOperation({ summary: '应用评分模板到项目（幂等：同名分项跳过）' })
+  @ApiOperation({ summary: '应用评分模板到项目（同名分项跳过）' })
   applyScoreTemplate(
     @Param('id') id: string,
     @Param('templateId') templateId: string,
@@ -1046,7 +1046,7 @@ export class BidController {
 
   @Post('projects/:id/clarifications/:cid/verify-reply')
   @UseGuards(AssignedHostGuard) // 裁定2 A 档（复审追加）：仅 :3007 clarifications-block 调用
-  @ApiOperation({ summary: 'A-143：核验供应商在线答复签名（重算 canonical + SM2 验签）' })
+  @ApiOperation({ summary: '核验供应商在线答复签名' })
   verifyClarificationReply(@Param('id') id: string, @Param('cid') cid: string) {
     return this.bidService.verifyClarificationReply(id, cid);
   }
@@ -1060,7 +1060,7 @@ export class BidController {
 
   @Post('projects/:id/clarifications/:cid/summarize')
   @UseGuards(AssignedHostGuard) // 裁定2 A 档（复审追加）：仅 :3007 调用
-  @ApiOperation({ summary: 'P1-F：AI 提炼回复要点 → aiSummary' })
+  @ApiOperation({ summary: 'AI 提炼澄清回复要点' })
   summarizeClarification(@Param('id') id: string, @Param('cid') cid: string) {
     return this.bidService.summarizeClarification(id, cid);
   }
@@ -1070,7 +1070,7 @@ export class BidController {
   listArchives(@Param('id') id: string) { return this.bidService.listArchives(id); }
 
   @Get('projects/:id/archives/verify')
-  @ApiOperation({ summary: '独立验证归档哈希链完整性' })
+  @ApiOperation({ summary: '独立验证归档防篡改链的完整性' })
   verifyArchiveIntegrity(@Param('id') id: string) { return this.bidService.verifyArchiveIntegrity(id); }
 
   @Get('projects/:id/evaluation-handover')
@@ -1078,7 +1078,7 @@ export class BidController {
   getEvaluationHandover(@Param('id') id: string) { return this.bidService.getEvaluationHandover(id); }
 
   @Post('projects/:id/archive-all')
-  @ApiOperation({ summary: '一键归档（scope=opening 仅归档开标文件，不要求评标结果；full 完整归档）' })
+  @ApiOperation({ summary: '一键归档（仅归档开标文件时不要求评标结果；完整归档须签字闭环与回流包已接收）' })
   archiveAll(@Param('id') id: string, @Body() dto: ArchiveAllDto, @CurrentUser('sub') userId: string) {
     return this.bidService.archiveAll(id, userId, dto.scope ?? 'full');
   }
@@ -1120,7 +1120,7 @@ export class BidController {
   }
 
   @Get('projects/:id/archive-package/export')
-  @ApiOperation({ summary: '导出归档包（JSON/CSV，可选 scope=summary|full，含哈希链）' })
+  @ApiOperation({ summary: '导出归档包（JSON 或 CSV，可只导摘要或全量；含防篡改校验链）' })
   async exportArchivePackage(
     @Param('id') id: string,
     @Query('format') format?: string,
@@ -1163,7 +1163,7 @@ export class BidController {
   @Post('projects/:id/reopen-expert-scoring')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: '重开专家评审确认（受控数据更正：解锁报告确认允许改分；书面理由+监督/审计留痕，评分历史保留）' })
+  @ApiOperation({ summary: '重开评标报告确认（受控数据更正：解锁报告确认、允许改分；须书面理由并记监督与审计留痕，评分历史保留）' })
   reopenExpertScoring(
     @Param('id') id: string,
     @Body() dto: ReopenExpertScoringDto,

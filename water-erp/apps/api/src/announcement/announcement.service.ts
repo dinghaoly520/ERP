@@ -1339,7 +1339,8 @@ export class AnnouncementService {
       where: { id: { in: supplierIds } },
       select: { id: true, userId: true },
     });
-    const method = project.procurementMethod ?? (meta.method as string | undefined);
+    // 空串也算没填：回落公告上的采购方式（`??` 会把 '' 当成有值，取词就成了「采购文件」）
+    const method = project.procurementMethod || (meta.method as string | undefined);
     const tenderDocLabel = tenderDocumentLabel(method);
     const bidDocLabel = bidDocumentLabel(method);
     let sent = 0;

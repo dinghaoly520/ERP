@@ -166,7 +166,7 @@ export class CompanyController {
       弹窗（companies-modal.tsx）经组件内局部 helper 拼 `/api/companies${path}` 调
       `api("/management")`，字面 grep 扫不到端点名，生产弹窗 404（ Cannot GET 实录） */
   @Get('management')
-  @ApiOperation({ summary: '单位管理视图（A-205~207）：主数据 + 账号/项目业绩聚合' })
+  @ApiOperation({ summary: '单位管理视图（主数据与账号、项目业绩汇总）' })
   async management() {
     const [companies, roleCounts, pmCounts, awardedAgg, entryCounts] = await Promise.all([
       this.prisma.company.findMany({
@@ -603,7 +603,7 @@ export class CompanyController {
   /** D4：单位主数据维护（改名/改码同步唯一约束校验；仅 admin）——2026-10-10 起同表单可维护公司信息字段 */
   @Patch(':id')
   @Roles('admin')
-  @ApiOperation({ summary: '编辑单位（名称/简称/编码/公司信息；A-205 单位信息维护）' })
+  @ApiOperation({ summary: '编辑单位（名称、简称、编码、公司信息）' })
   async update(@Param('id') id: string, @Body() body: CompanyInfoBody) {
     return this.updateCompany(id, body);
   }

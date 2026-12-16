@@ -206,7 +206,7 @@ describe('BidDecryptService — 解密失败归因裁决（Task 15, §5.5）', (
         data: { dangerAttribution: 'PLATFORM' },
       }));
       expect(sendToUser).toHaveBeenCalledWith('user-s1', ['in_app'], expect.objectContaining({
-        content: expect.stringContaining('因平台原因未完成解密，视为撤回投标文件，你有权要求责任方赔偿直接损失'),
+        content: expect.stringContaining('因平台原因未完成解密，视为撤回投标文件，您有权要求责任方赔偿直接损失'),
       }));
       expect(r.attribution).toBe('PLATFORM');
     });
@@ -277,7 +277,7 @@ describe('BidDecryptService — 解密失败归因裁决（Task 15, §5.5）', (
         }),
       }));
       expect(sendToUser).toHaveBeenCalledWith('user-s1', ['in_app'], expect.objectContaining({
-        content: expect.stringContaining('因平台原因未完成解密，视为撤回投标文件，你有权要求责任方赔偿直接损失'),
+        content: expect.stringContaining('因平台原因未完成解密，视为撤回投标文件，您有权要求责任方赔偿直接损失'),
       }));
     });
 

@@ -143,7 +143,7 @@ export class CaAuthController {
   @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 5, ttl: 60000 } })
-  @ApiOperation({ summary: 'CA 登录（P7 验签 + 共享登录收尾）' })
+  @ApiOperation({ summary: 'CA 证书登录（验签后按账号密码登录同一流程建立会话）' })
   async login(
     @Body() dto: CaLoginDto,
     @Req() req: Request,

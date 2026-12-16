@@ -65,7 +65,7 @@ export class ExpertController {
 
   @Post('projects/:projectId/pairing-ticket')
   @Roles('bid_expert')
-  @ApiOperation({ summary: '平板配对码签发（桌面端）：核验全齐+口令已验+有活动会话；90s 单次（Redis 原子）' })
+  @ApiOperation({ summary: '签发平板配对码（桌面端；须核验齐全、评标室口令已验、有活动会话；90 秒内有效、只能用一次）' })
   issuePairingTicket(@Param('projectId') projectId: string, @CurrentUser('sub') userId: string) {
     return this.expertService.issuePairingTicket(userId, projectId);
   }
@@ -110,7 +110,7 @@ export class ExpertController {
 
   @Delete('projects/:projectId/pairing')
   @Roles('bid_expert')
-  @ApiOperation({ summary: '桌面端主动解除配对（幂等）：吊销活动配对 + 监督日志；桌面会话不受影响' })
+  @ApiOperation({ summary: '桌面端主动解除配对（吊销活动配对并记监督日志；桌面会话不受影响）' })
   unpair(@Param('projectId') projectId: string, @CurrentUser('sub') userId: string) {
     return this.expertService.unpair(userId, projectId);
   }
@@ -258,7 +258,7 @@ export class ExpertController {
   @Public()
   @Post('rsvp/respond')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: '专家确认/拒绝邀请（公开，token 验证）' })
+  @ApiOperation({ summary: '专家确认或拒绝邀请（公开；凭邀请链接里的回执凭证）' })
   async rsvpRespond(@Query('t') t: string, @Body() body: { status: 'confirmed' | 'declined' }) {
     if (!t) throw new BadRequestException({ error: '缺少邀请凭证', code: 'MISSING_TOKEN' });
     if (!body?.status) throw new BadRequestException({ error: '请选择操作', code: 'MISSING_STATUS' });
@@ -329,7 +329,7 @@ export class ExpertController {
   }
 
   @Post('projects/:projectId/room-code/verify')
-  @ApiOperation({ summary: '评标室口令校验（2026-09-20 spec §4）：通过记 roomVerifiedAt；连错 3 次锁 10 分钟+高风险告警' })
+  @ApiOperation({ summary: '评标室口令校验（通过后记为已核验；连错 3 次锁定 10 分钟并记高风险告警）' })
   verifyRoomCode(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -351,7 +351,7 @@ export class ExpertController {
   }
 
   @Patch('projects/:projectId/agreements')
-  @ApiOperation({ summary: '签署保密承诺/评标纪律 (P4)' })
+  @ApiOperation({ summary: '签署保密承诺与评标纪律' })
   updateAgreements(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -394,7 +394,7 @@ export class ExpertController {
 
   /* 谈判采购文件（2026-10-20：谈判项目无 BidDocument 公告轨，采购文件经 Redis 配置交付——镜像供应商端 14f55c5f） */
 
-  @ApiOperation({ summary: '谈判采购文件逐个下载（inline 预览；Attachment 主轨 + FileAsset 兼容轨，引用集越权闸）' })
+  @ApiOperation({ summary: '谈判采购文件逐个下载（在线预览；只能下载本项目采购文件里引用的文件）' })
   @Get('projects/:projectId/negotiation-files/:fileId/download')
   async downloadNegotiationFile(
     @CurrentUser('sub') userId: string,
@@ -510,7 +510,7 @@ export class ExpertController {
     return this.expertService.listRequirementReviews(userId, projectId, supplierId);
   }
 
-  @ApiOperation({ summary: '保存本人条款标注（幂等：同一 requirementId 覆盖）' })
+  @ApiOperation({ summary: '保存本人条款标注（同一条款重复保存即覆盖）' })
   @Post('projects/:projectId/assist/:supplierId/reviews')
   upsertReview(
     @CurrentUser('sub') userId: string,
@@ -655,7 +655,7 @@ export class ExpertController {
   /* E: 「去打分平板」跨设备联动（Redis focus hint） */
 
   @Post('projects/:projectId/focus-hint')
-  @ApiOperation({ summary: '桌面端发送打分项定位到平板（Redis，TTL 120s）' })
+  @ApiOperation({ summary: '桌面端发送打分项定位到平板（120 秒内有效）' })
   setFocusHint(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -671,7 +671,7 @@ export class ExpertController {
   }
 
   @Get('projects/:projectId/focus-hint/ack')
-  @ApiOperation({ summary: '桌面端查询平板是否已接收 focus hint（ACK 回执）' })
+  @ApiOperation({ summary: '桌面端查询平板是否已接收打分项定位' })
   getFocusHintAck(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -730,25 +730,25 @@ export class ExpertController {
 
   /* 数字证书 + 评标报告电子签名（A-152） */
 
-  @ApiOperation({ summary: '本人 ACTIVE 数字证书（无则 cert=null）' })
+  @ApiOperation({ summary: '本人正在使用的数字证书（没有则为空）' })
   @Get('cert')
   getMyCert(@CurrentUser('sub') userId: string) {
     return this.expertService.getMyCert(userId);
   }
 
-  @ApiOperation({ summary: '绑定数字证书（公钥格式 + DN CN=专家姓名 + certSn 唯一；换证旧 ACTIVE 置 REVOKED）' })
+  @ApiOperation({ summary: '绑定数字证书（公钥格式，证书主题须为专家姓名，证书序列号唯一；换证后旧证作废）' })
   @Post('cert')
   bindCert(@CurrentUser('sub') userId: string, @Body() dto: BindExpertCertDto) {
     return this.expertService.bindCert(userId, dto);
   }
 
-  @ApiOperation({ summary: '评标报告电子签名载荷（canonical 串，本人对此串 SM2 签名）' })
+  @ApiOperation({ summary: '评标报告电子签名载荷（本人对这段内容签名）' })
   @Get('projects/:projectId/esign-payload')
   getEsignPayload(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertService.getEsignPayload(userId, projectId);
   }
 
-  @ApiOperation({ summary: '提交评标报告电子签名（验签 + 原子抢占 PENDING→SIGNED + 闭环判定同闸）' })
+  @ApiOperation({ summary: '提交评标报告电子签名（验签通过后记为已签，并按同一条件判断是否闭环）' })
   @Post('projects/:projectId/esign')
   esignReport(
     @CurrentUser('sub') userId: string,

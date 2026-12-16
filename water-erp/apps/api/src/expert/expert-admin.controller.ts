@@ -56,7 +56,7 @@ export class ExpertAdminController {
   }
 
   @Get()
-  @ApiOperation({ summary: '专家库列表（分页；公司隔离——admin 可 ?companyId= 切单公司，非 admin 强制本公司）' })
+  @ApiOperation({ summary: '专家库列表（分页；按公司隔离——管理员可指定公司，其余只看本公司）' })
   listExperts(
     @Query('search') search?: string,
     @Query('specialty') specialty?: string,
@@ -93,7 +93,7 @@ export class ExpertAdminController {
   }
 
   @Get('specialties')
-  @ApiOperation({ summary: '专家专业列表（去重；显式 companyId=配额公司白名单并集可跨公司，未指定=登录人公司隔离；?scope=group 全库口径——抽取页专业池与 AI 配额/跨公司抽取同口径）' })
+  @ApiOperation({ summary: '专家专业列表（去重；指定公司时按这些公司取并集，未指定按登录人公司隔离；全库口径供抽取页专业池与跨公司抽取使用）' })
   listSpecialties(@Query('companyId') companyId?: string, @Query('scope') scope?: string, @Request() req: any = {}) {
     return this.expertAdminService.listSpecialties(req.user, companyId, scope);
   }
@@ -127,7 +127,7 @@ export class ExpertAdminController {
 
   @Post('demand-rep/external')
   @ApiOperation({
-    summary: '手动录入需求方代表（库外人员，2026-11-05）：建临时专家账号（登录名=姓名、初始口令=身份证号）',
+    summary: '手动录入需求方代表（库外人员）：建临时专家账号（登录名为姓名、初始密码为身份证号）',
     description: '登录与 :3006 功能同正式专家（2026-11-17 凭证口径与专家注册一致），但仅项目存续期有效——确认抽取入组后可登录；项目归档/流标/终止/废标或重抽换人后，登录与会话即时失效（TEMP_ACCOUNT_EXPIRED）。身份证号已绑定库内专家、或姓名与既有专家账号同名时报 409 引导改从库内指定。',
   })
   createExternalDemandRep(
@@ -173,7 +173,7 @@ export class ExpertAdminController {
 
   @Post('extract')
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
-  @ApiOperation({ summary: '专家智能抽取预览（三种模式：specialty_match/random/merit_best；候选池按操作人公司隔离）' })
+  @ApiOperation({ summary: '专家智能抽取预览（按专业匹配、随机、择优三种模式；候选池按操作人公司隔离）' })
   previewExtraction(@Body() dto: ExtractPreviewDto, @Request() req: any = {}) {
     return this.extractionService.previewExtraction(dto.projectId, dto, req.user);
   }
@@ -241,7 +241,7 @@ export class ExpertAdminController {
 
   @Post('projects/:projectId/rsvp-links')
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
-  @ApiOperation({ summary: '预生成 RSVP 确认链接（进入通知页时调用，写入通知模板）；body.force=强制换发（未回复行换新 token）' })
+  @ApiOperation({ summary: '预生成回执确认链接（进入通知页时调用，写入通知模板）；可强制换发（未回复的行换新链接）' })
   prersvpLinks(@Param('projectId') projectId: string, @Request() req: any = {}, @Body() dto: { force?: boolean } = {}) {
     const h = (req.headers || {}) as Record<string, string>;
     return this.expertAdminService.prersvpLinks(projectId, {
@@ -286,7 +286,7 @@ export class ExpertAdminController {
 
   @Get('extract/retrospect')
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
-  @ApiOperation({ summary: '抽取质量复盘（专家组构成 vs 履职表现，LLM 总结）' })
+  @ApiOperation({ summary: '抽取质量复盘（专家组构成与履职表现对照，AI 总结）' })
   retrospectExtraction(@Query('projectId') projectId: string) {
     return this.expertAdminService.retrospectExtraction(projectId);
   }
@@ -415,7 +415,7 @@ export class ExpertAdminController {
 
   @Post('import-batch-approve')
   @Roles('admin') // 与 CSV 导入同权（2026-11-09 用户裁定：导入后一键启用）
-  @ApiOperation({ summary: 'CSV 导入后一键启用：批量审核入库本次导入专家（只动 PENDING 行，幂等）' })
+  @ApiOperation({ summary: 'CSV 导入后一键启用：批量审核入库本次导入的专家（只处理待审核的行）' })
   importBatchApprove(@Body() dto: ImportBatchApproveDto, @Request() req: any) {
     return this.expertAdminService.importBatchApprove(dto.ids, req.user?.sub);
   }
@@ -488,7 +488,7 @@ export class ExpertAdminController {
   }
 
   @Get(':id/evaluation-projects')
-  @ApiOperation({ summary: '专家真实参评项目列表（BidExpert 分配 + 评标结果有无；公司隔离）' })
+  @ApiOperation({ summary: '专家真实参评项目列表（按项目分配与评标结果有无；公司隔离）' })
   listEvaluationProjects(@Param('id') id: string, @Request() req: any = {}) {
     return this.expertAdminService.listEvaluationProjects(id, req.user);
   }
@@ -513,7 +513,7 @@ export class ExpertAdminController {
 
   @Patch(':id/status')
   @Roles('admin', 'leader')
-  @ApiOperation({ summary: 'CTS A-218/222 专家库状态：待审核/在库/退库（暂停已下线 2026-11-16；审核留痕 verifiedBy/At）' })
+  @ApiOperation({ summary: '专家库状态：待审核、在库、退库（审核留痕）' })
   updateStatus(@Param('id') id: string, @Body() dto: UpdateExpertStatusDto, @Request() req: any) {
     return this.expertAdminService.updateProfileStatus(id, dto, req.user);
   }

@@ -54,7 +54,7 @@ export class ProgressController {
   }
 
   @Get('ai-insights/cache')
-  @ApiOperation({ summary: '进度洞察缓存提取（2026-11-10）：按登录人 scope（admin=选择器参数、非 admin=本公司）取最新一份，数据指纹未变即命中' })
+  @ApiOperation({ summary: '进度洞察缓存提取（按登录人数据范围取最新一份，数据未变即命中）' })
   async getAiInsightsCache(
     @CurrentUser() user: AuthenticatedUser,
     @Req() req?: Request,

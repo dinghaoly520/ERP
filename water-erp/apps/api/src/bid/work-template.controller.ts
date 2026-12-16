@@ -48,7 +48,7 @@ export class WorkTemplateController {
 
   /** A-113：把开标记录模板的唱标字段配置应用到项目（写 BidProject.openingFieldConfig，
    *  与 PUT /bid/projects/:id/opening-field-config 复用同一写径/阶段闸——开标开始后 409 锁定） */
-  @ApiOperation({ summary: 'A-113：开标记录模板的唱标字段配置应用到项目（开标开始后锁定）' })
+  @ApiOperation({ summary: '把开标记录模板的唱标字段配置应用到项目（开标开始后锁定）' })
   @Post(':id/apply/:projectId')
   async apply(
     @Param('id') id: string,

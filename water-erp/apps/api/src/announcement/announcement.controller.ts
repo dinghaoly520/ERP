@@ -445,14 +445,14 @@ export class AnnouncementController {
 
   @Post('bid-notice-checklist')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '采购公告要素完整性预检（GB/T 43711 7.2.2.5，dry-run，警告不阻断；仅采购公告，流标/中标公告不检）' })
+  @ApiOperation({ summary: '采购公告要素完整性预检（只提示、不拦截发布；仅采购公告，流标公告与中标公告不检）' })
   previewChecklist(@Body() dto: Pick<CreateAnnouncementDto, 'type' | 'title' | 'content' | 'metadata' | 'relatedProjectCode'>) {
     return this.announcementService.previewBidNoticeChecklist(dto);
   }
 
   @Post(':id/confirm-winner')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '预成交公示期满确认 → 发布成交公告（GB/T 43711 7.5.2.5，两段式第二段）' })
+  @ApiOperation({ summary: '预成交公示期满确认后发布成交公告' })
   async confirmWinner(@Param('id') id: string, @Request() req: any) {
     await this.assertAnnouncementScope(id, req.user);
     return this.announcementService.confirmWinnerNotice(id, {

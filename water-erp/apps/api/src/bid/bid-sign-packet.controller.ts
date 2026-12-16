@@ -67,7 +67,7 @@ export class BidSignPacketController {
   @Post('experts/:expertId/register')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: '登记专家签字状态（§43 语义：已签/拒绝附不同意见/视为同意）' })
+  @ApiOperation({ summary: '登记专家签字状态（已签字、拒绝并附书面不同意见、拒绝且未陈述理由视为同意）' })
   register(
     @Param('id') id: string,
     @Param('expertId') expertId: string,

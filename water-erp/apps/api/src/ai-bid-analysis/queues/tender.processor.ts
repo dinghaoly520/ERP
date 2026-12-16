@@ -20,6 +20,7 @@ import { QUEUE_NAMES } from './queue.module';
 import { processFile } from '../utils/file-processor';
 import { UsageSnapshot, createUsageAccumulator, mergeStageUsage } from '../utils/usage-accumulator';
 import { failureReasonFor } from '../utils/failure-reason';
+import { tenderStages } from '../utils/tender-document-wording';
 import { CHUNK_PAGES } from '../utils/tender-chunks';
 import { assertInputWithinBudget, estimateInputTokens } from '../utils/token-budget';
 import type { AiProvenance } from '../utils/archive-ai-usage';
@@ -66,16 +67,21 @@ export class TenderProcessor extends WorkerHost {
     const { taskId } = job.data;
     this.logger.log(`Processing tender for task ${taskId}`);
 
-    // 失败时写进任务行的原因按阶段组织：读取招标文件 → 提取招标条款 → 保存并启动逐家分析
-    let stage = '读取招标文件';
+    // 失败时写进任务行的原因按阶段组织：读取招标文件／采购文件 → 提取招标／采购条款 → 保存并启动逐家分析。
+    // 称谓按项目的采购方式取（任务行联查 project）：任务行还没读到时拿不到项目，用不带称谓的写法。
+    let stages = tenderStages(null);
+    let stage = stages.read;
     let task: { llmUsage: unknown } | null = null;
     const usage = createUsageAccumulator();
     try {
       const row = await this.prisma.aiBidAnalysisTask.findUnique({
         where: { id: taskId },
+        include: { project: { select: { procurementMethod: true } } },
       });
       if (!row) throw new Error(`Task ${taskId} not found`);
       task = row;
+      stages = tenderStages(row.project);
+      stage = stages.read;
 
       await this.updateTaskStatus(taskId, AiAnalysisTaskStatus.TENDER_PROCESSING);
 
@@ -115,7 +121,7 @@ export class TenderProcessor extends WorkerHost {
         }
       }
 
-      stage = '提取招标条款';
+      stage = stages.extract;
       // 2. 提取招标要求（qualification/technical/commercial/scoringRules）
       // 只提取采购文件本身。评标中的澄清答疑不并入（2026-12-02 去掉；此前把已回复的澄清拼进提取正文）：
       // 澄清是评委对某一家投标文件的提问，不是对所有供应商的采购要求，并进来会让甲家的答复变成乙家的比对依据，

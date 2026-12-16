@@ -48,7 +48,7 @@ export class UploadController {
   @Throttle({ default: { limit: 40, ttl: 60_000 } })
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: '注册附件上传（会话 token 或有效短信验证码，10MB）' })
+  @ApiOperation({ summary: '注册附件上传（凭注册会话或有效短信验证码；单个不超过 10MB）' })
   async uploadRegistration(
     @UploadedFile() file: Express.Multer.File,
     @Body() body: { phone?: string; code?: string; token?: string; category?: string },

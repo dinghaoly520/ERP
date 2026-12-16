@@ -3215,7 +3215,7 @@ export class ExpertService {
       where: { projectId, expertRole: '正选', invitationStatus: 'confirmed', reportConfirmed: false },
     });
     if (unconfirmed > 0) throw new BadRequestException({
-      error: `还有 ${unconfirmed} 位专家未确认报告,无法末签`, code: 'MEMBERS_NOT_CONFIRMED',
+      error: `还有 ${unconfirmed} 位专家未确认报告，无法末签`, code: 'MEMBERS_NOT_CONFIRMED',
     });
 
     const updated = await this.prisma.bidProject.update({
@@ -3335,7 +3335,7 @@ export class ExpertService {
     await this.assertRoomUnlocked(motion.projectId, userId); // 动议表决属评标过程写操作，口令闸不可绕过
 
     const existing = await this.prisma.bidVote.findUnique({ where: { motionId_expertId: { motionId, expertId: expert.id } } });
-    if (existing) throw new BadRequestException({ error: '您已投过票,不可重复投票', code: 'ALREADY_VOTED' });
+    if (existing) throw new BadRequestException({ error: '您已投过票，不可重复投票', code: 'ALREADY_VOTED' });
 
     return this.prisma.bidVote.create({
       data: { motionId, expertId: expert.id, vote, reason },

@@ -8,7 +8,7 @@ import { deriveBusyCounts, lifecycleStateOf, IN_FLIGHT_STAGES, BusyStateLabel } 
 export class ExpertTool implements AssistantTool {
   name = 'expert';
   description =
-    '查询专家库统计/列表/专业方向分布/库况状态/条件检索专家。args: { action: "stats"|"list"|"by_specialty"|"search", specialty?, title?, employer?, keyword?, availability?, limit?（list/by_specialty 取前N条钳1-20；search 批量检索钳1-100，默认均10；用户问"前几位"传对应数） }——stats=多维度结构（专业/部门或公司/职称/评审负荷四分布+总览：leader/staff 单公司视野=部门维度、admin/总数据=公司维度），「专家分布/专家库结构」类问题用 stats 并覆盖全部维度。用户用自然语言找专家（如"找3个做过水利的高工"）时，用 action:"search"，把专业填 specialty、职称填 title、单位填 employer、姓名填 keyword、按当前库况筛人填 availability="空闲"（也可填"正在评标"/"已被抽取"/"候补待命"；"可用"视同"空闲"）——库况按在途项目实时派生，非档案登记值。';
+    '查询专家库统计/列表/专业方向分布/库况状态/条件检索专家。args: { action: "stats"|"list"|"by_specialty"|"search", specialty?, title?, employer?, keyword?, availability?, limit?（list/by_specialty 取前N条钳1-20；search 批量检索钳1-100，默认均10；用户问"前几位"传对应数） }——stats=多维度结构（专业/部门或公司/职称/评标负荷四分布+总览：leader/staff 单公司视野=部门维度、admin/总数据=公司维度），「专家分布/专家库结构」类问题用 stats 并覆盖全部维度。用户用自然语言找专家（如"找3个做过水利的高工"）时，用 action:"search"，把专业填 specialty、职称填 title、单位填 employer、姓名填 keyword、按当前库况筛人填 availability="空闲"（也可填"正在评标"/"已被抽取"/"候补待命"；"可用"视同"空闲"）——库况按在途项目实时派生，非档案登记值。';
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -129,7 +129,7 @@ export class ExpertTool implements AssistantTool {
 
     if (action === 'stats') {
       /* 多维度结构（2026-11-04 用户裁定：「分布」类问题是多结构数据——专业之外还有
-       * 归属公司/职称/评审负荷等维度，只报单一维度=片面）。公司维度在 admin/
+       * 归属公司/职称/评标负荷等维度，只报单一维度=片面）。公司维度在 admin/
        * :3011 总数据口径下跨公司，是结构性重点。 */
       const [total, busyCounts, bySpecialty, profiles, activeAssigns] = await Promise.all([
         this.prisma.expertProfile.count({ where: { user: companyWhere } }),
@@ -146,7 +146,7 @@ export class ExpertTool implements AssistantTool {
           where: { user: companyWhere } as never,
           select: { title: true, user: { select: { company: true, department: { select: { name: true } } } } },
         }),
-        // 评审负荷（在途评审任务）：以 BidExpert 挂在未归档项目上的实际指派数为准——
+        // 评标负荷（在途评标任务）：以 BidExpert 挂在未归档项目上的实际指派数为准——
         // 同 getLoadDistribution 负荷口径（含 expertProfile 人口过滤 ACTIVE+非停用，E8 2026-11-20
         // 补齐使自称成真；stage≠ARCHIVED 含流标痕迹、declined 行保留=负荷语义）
         this.prisma.bidExpert.findMany({
@@ -200,7 +200,7 @@ export class ExpertTool implements AssistantTool {
               { label: '可用', value: String(busyCounts.idle) },
               // E8（2026-11-20）：在途=派生在途并集（与「可用」同分母，idle+occupied=库内可抽取人口；
               // 原宽松集合含 ABORTED/declined/池外用户，与可用不同分母致「在途大于分母」式矛盾）
-              { label: '在途评审中', value: String(busyCounts.occupied) },
+              { label: '在途评标任务', value: String(busyCounts.occupied) },
             ],
           },
           {
@@ -239,7 +239,7 @@ export class ExpertTool implements AssistantTool {
             viz: { kind: 'distribution', category: 'title', value: 'count' },
           },
           {
-            type: 'table', title: '评审负荷分布（在途指派）',
+            type: 'table', title: '评标负荷分布（在途指派）',
             columns: [
               { key: 'load', label: '负荷档' },
               { key: 'count', label: '人数' },
@@ -251,7 +251,7 @@ export class ExpertTool implements AssistantTool {
         /* 交叉提示给第二轮 LLM：口径直述（E8 2026-11-20 重写——原「负荷口径」措辞在在途改派生后失真；
          * 保留「在途并集」字样、无「占用」字样=既有 spec 断言约束） */
         data: {
-          note: `可用=库内可抽取人口−在途并集（与采购管理工作台统计/大屏同口径，停用档案不计）；在途评审中=在途并集人数；专家总数=全部档案（含停用/退库/待审，各分布占比分母同此总数）；负荷分布=未归档项目实际指派（含流标痕迹与拒绝行，与采购管理工作台负荷同口径）。`,
+          note: `可用=库内可抽取人口−在途并集（与采购管理工作台统计/大屏同口径，停用档案不计）；在途评标任务=在途并集人数；专家总数=全部档案（含停用/退库/待审，各分布占比分母同此总数）；评标负荷分布=未归档项目实际指派（含流标痕迹与拒绝行，与采购管理工作台负荷同口径）。`,
         },
       };
     }

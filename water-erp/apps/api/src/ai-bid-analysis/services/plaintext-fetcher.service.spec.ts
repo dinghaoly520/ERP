@@ -36,7 +36,7 @@ jest.mock('../../common/crypto/envelope-crypto', () => ({
   }),
 }));
 
-const { decryptBuffer, streamToBuffer } = require('../../bid/bid-submission.crypto');
+const { decryptBuffer, streamToBuffer, verifyIntegrity } = require('../../bid/bid-submission.crypto');
 const { unwrapKey, isWrappedKey } = require('../../common/crypto/envelope-crypto');
 
 describe('PlaintextFetcherService — 解密双格式测试 (C12)', () => {
@@ -338,6 +338,33 @@ describe('PlaintextFetcherService — 解密双格式测试 (C12)', () => {
 
       expect(out!.fileName).toBe('询比采购文件.pdf');
       expect(redis.get).not.toHaveBeenCalled();
+    });
+
+    /* ── 2026-12-16 术语终审：完整性校验失败的报错经 failureReasonFor 原样落任务行，称谓随项目的采购方式 ── */
+    it('完整性校验失败：法定招标项目说「招标文件」', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ projectCode: 'XB-1', procurementMethod: '邀请招标' });
+      prisma.bidDocument.findFirst.mockResolvedValue({ id: 'bd-9', fileAssetId: 'asset-1', decryptKey: null });
+      verifyIntegrity.mockReturnValueOnce(false);
+      await expect(service.fetchTenderPlaintext('project-1')).rejects.toThrow('招标文件完整性校验失败：SHA-256 不匹配');
+    });
+
+    it('完整性校验失败：非招标项目与采购方式为空都说「采购文件」', async () => {
+      prisma.bidDocument.findFirst.mockResolvedValue({ id: 'bd-9', fileAssetId: 'asset-1', decryptKey: null });
+      prisma.bidProject.findUnique.mockResolvedValue({ projectCode: 'XB-1', procurementMethod: '询比采购' });
+      verifyIntegrity.mockReturnValueOnce(false);
+      await expect(service.fetchTenderPlaintext('project-1')).rejects.toThrow('采购文件完整性校验失败：SHA-256 不匹配');
+
+      prisma.bidProject.findUnique.mockResolvedValue({ projectCode: 'XB-1', projectManagementItemId: 'pmi-1' }); // 没带采购方式
+      verifyIntegrity.mockReturnValueOnce(false);
+      await expect(service.fetchTenderPlaintext('project-1')).rejects.toThrow('采购文件完整性校验失败：SHA-256 不匹配');
+    });
+
+    it('取项目时一并取采购方式（阶段名的称谓与完整性提示同源）', async () => {
+      await service.fetchTenderPlaintext('project-1');
+      expect(prisma.bidProject.findUnique).toHaveBeenCalledWith({
+        where: { id: 'project-1' },
+        select: { projectCode: true, projectManagementItemId: true, procurementMethod: true },
+      });
     });
   });
 

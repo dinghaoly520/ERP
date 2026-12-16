@@ -19,13 +19,13 @@ export class StageComplianceController {
   }
 
   @Get('rules')
-  @ApiOperation({ summary: '某阶段规则（含停用；DB 空则返回内置快照 source=builtin）' })
+  @ApiOperation({ summary: '某阶段规则（含已停用的；未配置时返回内置规则）' })
   rules(@Query('stageKey') stageKey: string) {
     return this.config.listForStage(stageKey);
   }
 
   @Post('init')
-  @ApiOperation({ summary: '从内置表初始化 DB 覆盖层（幂等，不动已存在项）' })
+  @ApiOperation({ summary: '按内置规则初始化配置（已存在的条目不动）' })
   init(@Query('stageKey') stageKey?: string) {
     return this.config.initFromBuiltin(stageKey);
   }
