@@ -334,7 +334,7 @@
 | 专家管理 | `rsvp-links`、`expert-extract-stamp` 等写动作 | 补 `AuditLog` |
 | 项目管理 | 五个附件读端点与 `save-paragraphs`、`save-attachment-html`、`replace-attachment-text`、`attachment/:attachmentId/versions` | 附件须属路径里的 `:id` 项目 |
 | 项目管理 | `archive/:procurementRoundId`、`archive-file/…` | 轮次 → 采购项目 → `assertPmiReadable` |
-| 项目管理 | 列表 `GET /project-management` | `include` 改 `select`，不带出 `createdBy`、`terminatedBy` 整行（N4-1） |
+| 项目管理 | 列表 `GET /project-management` | `include` 改 `select`，不带出 `createdBy`、`terminatedBy` 整行（N4-1）。**2026-12-16 已落地**：只取 `id`、`displayName`、`username` 三列，平铺的两个姓名字段不变；验收 `apps/api/test/project-management-list-user-row.e2e-spec.ts`；计划 `docs/superpowers/plans/2026-12-16-audit-n4-1-project-list-user-row.md` |
 | 供应商 | `POST negotiation-config` | 投标项目归属 |
 | 供应商 | `PATCH contacts/:contactId/personnel`、`POST :id/documents`、`DELETE :id/documents/:docId` | 供应商归属 |
 | 供应商 | `GET participation-export/:bidProjectId` | 投标项目归属 |
