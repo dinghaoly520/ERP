@@ -3243,9 +3243,22 @@ describe('AnnouncementService — 待发定时草稿互斥（2026-11-24 用户�
     expect(prisma.announcement.update).not.toHaveBeenCalled();
   });
 
-  it('create：锁等待被数据库判为死锁（P2034）→ 409 TX_CONFLICT 提示重试，不裸露 500', async () => {
-    prisma.$transaction.mockRejectedValue(Object.assign(new Error('Transaction failed due to a write conflict or a deadlock'), { code: 'P2034' }));
+  // 这把锁的 409 原先只认 e.code === 'P2034'，私有库上真撞出来的死锁是后两种形态（2026-12-16 遗留小项 Task 6）
+  const DEADLOCKS: Array<[string, () => unknown]> = [
+    ['P2034', () => Object.assign(new Error('Transaction failed due to a write conflict or a deadlock'), { code: 'P2034' })],
+    ['原生查询', () => new Prisma.PrismaClientKnownRequestError('Raw query failed. Code: `40P01`.', { code: 'P2010', clientVersion: 'test', meta: { code: '40P01' } })],
+    ['事务里的模型查询', () => new Prisma.PrismaClientUnknownRequestError('… PostgresError { code: "40P01", message: "deadlock detected" } …', { clientVersion: 'test' })],
+  ];
+
+  it.each(DEADLOCKS)('create：锁等待被数据库判成死锁（%s）→ 409 TX_CONFLICT 提示重试，不裸露 500', async (_, mk) => {
+    prisma.$transaction.mockRejectedValue(mk());
     await expect(service.create(scheduledDto(), 'u1', {})).rejects.toMatchObject({ response: { code: 'TX_CONFLICT' } });
+  });
+
+  it('create：别的数据库报错不转 409——原样上抛，交给异常过滤器', async () => {
+    const other = new Prisma.PrismaClientKnownRequestError('Raw query failed. Code: `23505`.', { code: 'P2010', clientVersion: 'test', meta: { code: '23505' } });
+    prisma.$transaction.mockRejectedValue(other);
+    await expect(service.create(scheduledDto(), 'u1', {})).rejects.toBe(other);
   });
 });
 
