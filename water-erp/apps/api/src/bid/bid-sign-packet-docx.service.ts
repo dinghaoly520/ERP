@@ -36,7 +36,8 @@ export interface SignPacketSnapshot {
   bids: Array<{ supplierName: string; amount: string; period: string; submittedAt: string | null }>;
   invalidBids: Array<{ supplierName: string; reason: string | null }>;
   scoreStandard: Array<{ category: string; name: string; maxScore: number; points: string[] }>;
-  results: Array<{ supplierName: string; totalScore: number; averageScore: number; rank: number; recommended: boolean; disqualified: boolean; bidPrice: number | null }>;
+  /** disqualifiedReason：结果行落列的否决原因（与监督日志「废标决议」同源同文）——第五节兜底合并时取用 */
+  results: Array<{ supplierName: string; totalScore: number; averageScore: number; rank: number; recommended: boolean; disqualified: boolean; disqualifiedReason?: string | null; bidPrice: number | null }>;
   expertSheets: Array<{
     expertId: string; name: string; major: string; role: string;
     /** 2026-10-19 none 直接采购：评分确认表渲染「直接采购·不评分」占位页，不渲染空评分表（spec §4.6） */
@@ -115,6 +116,18 @@ const motionResultLabel = (result: string | null): string =>
   result ? (MOTION_RESULT_LABELS[result] ?? result) : '未决';
 const voteLabel = (vote: string): string => VOTE_LABELS[vote] ?? vote;
 
+/** 第五节出字：平台内部词换法定词（基线 §4——对外文书用「否决投标」，异议的处理不写「裁决」）。
+ *  系统自产的固定说法逐条对应（结果行 disqualifiedReason 的「予以废标」、异议否决记录的
+ *  「异议裁决废标：」前缀）；其余来源（主持人手填原因）里出现的「废标」同样换词，事实内容不改写。 */
+const REJECTION_WORDING: Array<[RegExp, string]> = [
+  [/异议裁决废标/g, '经异议处理否决投标'],
+  [/予以废标/g, '予以否决投标'],
+  [/按废标处理/g, '作否决投标处理'],
+];
+const toRejectionWording = (reason: string): string =>
+  REJECTION_WORDING.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), reason)
+    .replace(/废标/g, '否决投标');
+
 @Injectable()
 export class BidSignPacketDocxService {
   private h1(text: string): Paragraph {
@@ -178,14 +191,27 @@ export class BidSignPacketDocxService {
     return new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [this.headerRow(['在线操作留痕（系统记录）']), ...rows] });
   }
 
+  /** 五、否决投标的情况说明——每家一行，被否决必有说明。来源一：快照 invalidBids（buildSnapshot 已并入
+   *  只有结果行否决标记的家，如超限价判废）；来源二：渲染层按 results.disqualified 再兜底补一次，
+   *  不依赖上游口径；原因出字换法定词。 */
+  private rejectedBidRows(s: SignPacketSnapshot): Array<[string, string]> {
+    const rows: Array<[string, string]> = s.invalidBids.map(b => [b.supplierName, b.reason ?? '—']);
+    const listed = new Set(rows.map(([name]) => name));
+    for (const r of s.results) {
+      if (r.disqualified && !listed.has(r.supplierName)) {
+        rows.push([r.supplierName, r.disqualifiedReason ?? '—']);
+        listed.add(r.supplierName);
+      }
+    }
+    return rows.map(([name, reason]) => [name, toRejectionWording(reason)]);
+  }
+
   /** 主报告：《暂行规定》第四十二条十项内容 */
   private buildMainReport(s: SignPacketSnapshot): (Paragraph | Table)[] {
     const p = s.project;
     // QP-07（2026-12-14）：四、符合要求的投标一览表只列未被否决的投标人（与 buildSnapshot 双重兜底）
-    const rejectedSuppliers = new Set<string>([
-      ...s.invalidBids.map(b => b.supplierName),
-      ...s.results.filter(r => r.disqualified).map(r => r.supplierName),
-    ]);
+    const rejectedBidRows = this.rejectedBidRows(s);
+    const rejectedSuppliers = new Set(rejectedBidRows.map(([name]) => name));
     const qualifiedBids = s.bids.filter(b => !rejectedSuppliers.has(b.supplierName));
     const recommendedResults = s.results.filter(r => r.recommended && !r.disqualified);
     const out: (Paragraph | Table)[] = [
@@ -251,10 +277,10 @@ export class BidSignPacketDocxService {
         : [this.para('无。')]),
       ...this.noteParas(s, '四'),
       this.h2('五、否决投标的情况说明'),
-      ...(s.invalidBids.length
+      ...(rejectedBidRows.length
         ? [new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
-            rows: [this.headerRow(['投标人', '原因']), ...s.invalidBids.map(b => new TableRow({ children: [b.supplierName, b.reason ?? '—'].map(v => new TableCell({ children: [this.para(v)] })) }))],
+            rows: [this.headerRow(['投标人', '否决原因']), ...rejectedBidRows.map(([name, reason]) => new TableRow({ children: [name, reason].map(v => new TableCell({ children: [this.para(v)] })) }))],
           })]
         : [this.para('无。')]),
       ...this.noteParas(s, '五'),
@@ -273,12 +299,13 @@ export class BidSignPacketDocxService {
           })]),
       ...this.noteParas(s, '六'),
       this.h2('七、经评审的价格或评分比较一览表'),
+      // 被否决的家照常列出（排序全貌），末列带否决标注——否则在表里与合格家无异
       new Table({
         width: { size: 100, type: WidthType.PERCENTAGE },
         rows: [
-          this.headerRow(['排名', '投标人', '总分', '平均分', '投标报价', '推荐']),
+          this.headerRow(['排名', '投标人', '总分', '平均分', '投标报价', '推荐', '否决投标']),
           ...s.results.map(r => new TableRow({
-            children: [String(r.rank), r.supplierName, String(r.totalScore), String(r.averageScore), r.bidPrice != null ? `¥${r.bidPrice}` : '—', r.recommended ? '推荐中标候选人' : '—'].map(v => new TableCell({ children: [this.para(v)] })),
+            children: [String(r.rank), r.supplierName, String(r.totalScore), String(r.averageScore), r.bidPrice != null ? `¥${r.bidPrice}` : '—', r.recommended ? '推荐中标候选人' : '—', r.disqualified || rejectedSuppliers.has(r.supplierName) ? '是' : '—'].map(v => new TableCell({ children: [this.para(v)] })),
           })),
         ],
       }),
@@ -291,6 +318,11 @@ export class BidSignPacketDocxService {
           : `第 ${r.rank} 名：${r.supplierName}（总分 ${r.totalScore}）`,
       )),
       ...(recommendedResults.length === 0 ? [this.para('无。')] : []),
+      // 标题载明「签订合同前要处理的事宜」而系统没有对应字段：本节附注留空时写明「无」，
+      // 主持人可在报告附注（八）里记入事宜，届时以「附注：」段呈现在此、不再另写「无」
+      ...((s.reportNotes ?? []).some(n => n.section === '八' && n.content)
+        ? []
+        : [this.para('签订合同前要处理的事宜：无。')]),
       ...this.noteParas(s, '八'),
       this.h2('九、澄清、说明、补正事项纪要'),
       ...(s.clarifications.length

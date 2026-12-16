@@ -59,6 +59,8 @@ describe('BidSignPacketDocxService', () => {
       '开标记录', '四、符合要求的投标一览表', '五、否决投标的情况说明',
       '评标标准', '商务评审', '评分比较一览表',
       '八、经评审的投标人排序与推荐的中标候选人名单（含签订合同前要处理的事宜）',
+      // 第八节标题载明的事宜：无附注时写明「无」（不与标题落空）
+      '签订合同前要处理的事宜：无。',
       '澄清', '评标过程其他说明',
       '评标委员会成员声明', '评标委员会成员签字栏', '本人对投标人的独立评分', '周祥志', '商务评分', '在线操作留痕', '签字',
       '已确认',
@@ -97,7 +99,7 @@ describe('BidSignPacketDocxService', () => {
         { supplierName: '乙公司', amount: '470', period: '90日历天', qualityTarget: '合格', bondStatus: '已缴纳', confirmStatus: '供应商提出异议', objectionReason: '唱标金额与密封报价不符' },
       ],
       disputes: [
-        { expertName: '王工', type: '程序', title: '评分口径异议', content: '商务分计算有误', status: 'resolved', response: '维持原评标结论', createdAt: '2026-11-01T00:00:00Z', resolvedBy: '主持人甲', resolvedAt: '2026-11-02T00:00:00Z' },
+        { expertName: '王工', type: '程序', title: '评分口径异议', content: '商务分计算有误', status: 'resolved', response: '采纳，商务分按复核后分数重算', createdAt: '2026-11-01T00:00:00Z', resolvedBy: '主持人甲', resolvedAt: '2026-11-02T00:00:00Z' },
         { expertName: '李工', type: '评分', title: '技术分疑问', content: '核对得分点', status: 'open', response: null, createdAt: '2026-11-01T01:00:00Z', resolvedBy: null, resolvedAt: null },
         { expertName: '赵工', type: '其他', title: '程序复核', content: '申请复核', status: 'rejected', response: '不符合条件', createdAt: '2026-11-01T02:00:00Z', resolvedBy: '主持人甲', resolvedAt: '2026-11-02T01:00:00Z' },
       ],
@@ -122,7 +124,7 @@ describe('BidSignPacketDocxService', () => {
     expect(text).toContain('[其他事项表决/已结束/平票未决] 其他表决事项');
     // N17：异议状态中文化 + 答复人/北京时间
     expect(text).toContain('[已采纳] 王工：评分口径异议');
-    expect(text).toContain('异议答复：维持原评标结论（主持人甲 · 2026-11-02 08:00:00）');
+    expect(text).toContain('异议答复：采纳，商务分按复核后分数重算（主持人甲 · 2026-11-02 08:00:00）');
     expect(text).toContain('[待答复] 李工：技术分疑问');
     expect(text).toContain('[已驳回] 赵工：程序复核');
     // 澄清纪要跨日转北京时间（2026-11-01T16:30:00Z → 2026-11-02 00:30:00）
@@ -137,7 +139,7 @@ describe('BidSignPacketDocxService', () => {
     expect(text).toContain('—'); // 无异议家占位
   });
 
-  it('QP-07：四、符合要求的投标一览表只列未被否决的投标人，被否决家仅列于第五节', () => {
+  it('QP-07：四、符合要求的投标一览表只列未被否决的投标人；被否决家列于第五节并在第七节带否决标注', () => {
     const snap: SignPacketSnapshot = {
       ...baseSnapshot,
       bids: [
@@ -147,21 +149,62 @@ describe('BidSignPacketDocxService', () => {
       ],
       invalidBids: [{ supplierName: '否决乙公司', reason: '资格审查不通过' }],
       results: [
-        { supplierName: '合格甲公司', totalScore: 88.5, averageScore: 88.5, rank: 1, recommended: true, disqualified: false, bidPrice: 4800000 },
-        { supplierName: '超限价丙公司', totalScore: 0, averageScore: 0, rank: 2, recommended: false, disqualified: true, bidPrice: 6000000 },
+        { supplierName: '合格甲公司', totalScore: 88.5, averageScore: 88.5, rank: 1, recommended: true, disqualified: false, disqualifiedReason: null, bidPrice: 4800000 },
+        { supplierName: '超限价丙公司', totalScore: 0, averageScore: 0, rank: 2, recommended: false, disqualified: true, disqualifiedReason: '最终报价超过最高限价，依据招标文件规定予以废标', bidPrice: 6000000 },
       ],
     };
     const text = textOf(svc.buildChildren(snap));
     const sec4Start = text.indexOf('四、符合要求的投标一览表');
     const sec5Start = text.indexOf('五、否决投标的情况说明');
     const sec6Start = text.indexOf('六、评标标准、评标方法一览表');
+    const sec7Start = text.indexOf('七、经评审的价格或评分比较一览表');
+    const sec8Start = text.indexOf('八、经评审的投标人排序');
     const sec4Text = text.slice(sec4Start, sec5Start);
     const sec5Text = text.slice(sec5Start, sec6Start);
+    const sec7Text = text.slice(sec7Start, sec8Start);
+    // 第四节：被否决家不列
     expect(sec4Text).toContain('合格甲公司');
     expect(sec4Text).not.toContain('否决乙公司');
     expect(sec4Text).not.toContain('超限价丙公司');
-    expect(sec5Text).toContain('否决乙公司');
-    expect(sec5Text).toContain('资格审查不通过');
+    // 第五节：否决记录家照列；超限价家即使上游快照未并入（invalidBids 无此行），渲染层也按结果行兜底列出并带原因
+    expect(sec5Text).toContain('投标人否决原因');
+    expect(sec5Text).toContain('否决乙公司资格审查不通过');
+    expect(sec5Text).toContain('超限价丙公司最终报价超过最高限价，依据招标文件规定予以否决投标');
+    expect(sec5Text).not.toContain('予以废标');
+    // 第七节：超限价家照常出现在排序全貌里，但带否决标注；合格家该列为 —
+    expect(sec7Text).toContain('排名投标人总分平均分投标报价推荐否决投标');
+    expect(sec7Text).toContain('1合格甲公司88.588.5¥4800000推荐中标候选人—');
+    expect(sec7Text).toContain('2超限价丙公司00¥6000000—是');
+  });
+
+  it('第五节出字换法定词：系统自产说法逐条对应，其余来源里的「废标」同样换词，事实内容不改写', () => {
+    const snap: SignPacketSnapshot = {
+      ...baseSnapshot,
+      invalidBids: [
+        { supplierName: '异议否决甲公司', reason: '异议裁决废标：采纳，资质证书不符合招标文件要求' },
+        { supplierName: '手填否决乙公司', reason: '报价函未按格式签署，按废标处理' },
+        { supplierName: '复核否决丙公司', reason: '经评标委员会表决，响应性审查不通过（不通过 3/5 票），依据招标文件规定予以废标' },
+      ],
+    };
+    const text = textOf(svc.buildChildren(snap));
+    expect(text).toContain('异议否决甲公司经异议处理否决投标：采纳，资质证书不符合招标文件要求');
+    expect(text).toContain('手填否决乙公司报价函未按格式签署，作否决投标处理');
+    expect(text).toContain('复核否决丙公司经评标委员会表决，响应性审查不通过（不通过 3/5 票），依据招标文件规定予以否决投标');
+    // 第五节原因列不再出现平台内部词
+    const sec5Text = text.slice(text.indexOf('五、否决投标的情况说明'), text.indexOf('六、评标标准、评标方法一览表'));
+    expect(sec5Text).not.toContain('废标');
+    expect(sec5Text).not.toContain('裁决');
+  });
+
+  it('第八节：附注（八）留空时写明「签订合同前要处理的事宜：无」；主持人填了附注则以附注呈现、不再另写「无」', () => {
+    const withoutNote = textOf(svc.buildChildren(baseSnapshot));
+    expect(withoutNote).toContain('第 1 名：重庆蜀通岩土工程有限公司（总分 88.5）签订合同前要处理的事宜：无。');
+    const withNote = textOf(svc.buildChildren({
+      ...baseSnapshot,
+      reportNotes: [{ section: '八', content: '中标人须在签订合同前提交履约保证金。' }],
+    }));
+    expect(withNote).toContain('附注：中标人须在签订合同前提交履约保证金。');
+    expect(withNote).not.toContain('签订合同前要处理的事宜：无。');
   });
 
   it('F5 递延收口：开标异议列覆盖终态——答复后仍显示事由与异议答复说明（不再回落 —）', () => {
