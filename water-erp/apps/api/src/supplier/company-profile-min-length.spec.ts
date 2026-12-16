@@ -132,9 +132,13 @@ describe('企业简介 ≥50 字（全链同尺，2026-12-14）', () => {
   });
 
   describe('变更咽喉接线（读源码）', () => {
-    it("createChangeRequest 对 companyProfile 字段调用尺函数", () => {
-      const src = stripComments(readFileSync(join(__dirname, './supplier.service.ts'), 'utf8')).replace(/\s+/g, ' ');
-      expect(src).toContain("if (dto.fieldName === 'companyProfile') assertCompanyProfileAcceptable(dto.newValue);");
+    const GATE = "if (dto.fieldName === 'companyProfile') assertCompanyProfileAcceptable(dto.newValue);";
+    const sourceOf = (rel: string) => stripComments(readFileSync(join(__dirname, rel), 'utf8')).replace(/\s+/g, ' ');
+    it('直连路由：SupplierService.createChangeRequest 对 companyProfile 字段调用尺函数', () => {
+      expect(sourceOf('./supplier.service.ts')).toContain(GATE);
+    });
+    it('门户路由：SupplierPortalService.createChangeRequest 对 companyProfile 字段调用尺函数（独立实现，须各自接闸）', () => {
+      expect(sourceOf('../supplier-portal/supplier-portal.service.ts')).toContain(GATE);
     });
   });
 });

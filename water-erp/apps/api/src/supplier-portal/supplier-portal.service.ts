@@ -32,6 +32,7 @@ import { captureChangeOldValue } from '../supplier/change-old-value.util';
 import { CONVERT_PAYLOAD_VERSION, validateConvertToRegularPayload, assertConvertDuplicates, assertConvertFilesOwned } from '../supplier/convert-to-regular.util';
 import { assertNoPendingChange } from '../supplier/change-request-duplicate.util';
 import { assertPerformanceChangeAcceptable, loadExistingPerformances, parsePerformanceChangeRows } from '../supplier/performance-change-rules.util';
+import { assertCompanyProfileAcceptable } from '../supplier/company-profile-rule.util';
 import { openPii, openPiiForMask, sealPii, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { assertContactPhonesUnique, assertPrimaryContactMatchesAccount } from '../supplier/contact-phone-unique';
 import { SupplierQualificationClauseService, validateClauseAcks } from './qualification-clause.service';
@@ -1307,6 +1308,9 @@ export class SupplierPortalService {
     if (dto.fieldName === 'performances') {
       assertPerformanceChangeAcceptable(parsePerformanceChangeRows(dto.newValue), await loadExistingPerformances(this.prisma, supplierId));
     }
+
+    // 企业简介（2026-12-14 全链同尺）：新值提交即卡 trim 后 ≥50/≤1000——变更不能把简介改短到下限以下或清空
+    if (dto.fieldName === 'companyProfile') assertCompanyProfileAcceptable(dto.newValue);
 
     // 统一社会信用代码四闸（2026-11-10 放开变更）：格式/同值/全库查重/登录名占用——
     // username=信用代码为注册三处强制口径，新代码被占用若拖到审批时才发现则记录悬死
