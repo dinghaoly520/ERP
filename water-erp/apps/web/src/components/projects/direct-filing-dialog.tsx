@@ -66,8 +66,8 @@ function check(value: string, yes: string, no: string): string {
 const RADIO_ROWS: Array<{ key: RadioKey; label: string; options: [string, string] }> = [
   { key: 'approvalsComplete', label: '审批资料是否齐全', options: ['是', '否'] },
   { key: 'hasNegotiationReport', label: '商谈报告', options: ['有', '无'] },
-  { key: 'hasWinnerConfirmation', label: '中选供应商确认单', options: ['有', '无'] },
-  { key: 'hasNotificationLetter', label: '中选通知书', options: ['有', '无'] },
+  { key: 'hasWinnerConfirmation', label: '成交供应商确认单', options: ['有', '无'] },
+  { key: 'hasNotificationLetter', label: '成交通知书', options: ['有', '无'] },
   { key: 'hasContract', label: '合同书', options: ['有', '无'] },
   { key: 'filingOpinion', label: '备案意见', options: ['同意', '不同意'] },
 ];
@@ -169,7 +169,7 @@ export function DirectFilingDialog({
             type="button"
             onClick={() => void handleGenerateAndUpload()}
             disabled={busy || requiredMissing}
-            title={requiredMissing ? '请先填写项目名称、采购人名称与中标金额' : undefined}
+            title={requiredMissing ? '请先填写项目名称、采购人名称与成交金额' : undefined}
             className="tender-btn tender-btn--export disabled:cursor-not-allowed"
           >
             <span className="tb-icon tb-anim-bob">
@@ -195,8 +195,8 @@ export function DirectFilingDialog({
                 { key: 'filingDate' as const, label: '备案时间', type: 'date' as const },
                 { key: 'purchaserName' as const, label: '采购人名称' },
                 { key: 'projectName' as const, label: '项目名称' },
-                { key: 'amount' as const, label: '中标金额（小写，元）', type: 'number' as const },
-                { key: 'amountChinese' as const, label: '中标金额（大写）', readOnly: true },
+                { key: 'amount' as const, label: '成交金额（小写，元）', type: 'number' as const },
+                { key: 'amountChinese' as const, label: '成交金额（大写）', readOnly: true },
                 { key: 'signatory' as const, label: '签字（经办人）' },
                 { key: 'remark' as const, label: '备注' },
               ]).map((field) => {
@@ -300,7 +300,7 @@ export function DirectFilingDialog({
                     <td className="w-[32%] border border-black px-2 py-2">{draft.projectName || '　'}</td>
                   </tr>
                   <tr>
-                    <td className="border border-black px-2 py-2 text-center font-bold">中标金额</td>
+                    <td className="border border-black px-2 py-2 text-center font-bold">成交金额</td>
                     <td colSpan={3} className="border border-black px-2 py-2">
                       小写：{draft.amount ? `${draft.amount}元` : '　'}　　大写：{draft.amountChinese || '　'}
                     </td>
@@ -312,9 +312,9 @@ export function DirectFilingDialog({
                     <td className="border border-black px-2 py-2">{check(draft.hasNegotiationReport, '有', '无')}</td>
                   </tr>
                   <tr>
-                    <td className="border border-black px-2 py-2 text-center font-bold">中选供应商确认单</td>
+                    <td className="border border-black px-2 py-2 text-center font-bold">成交供应商确认单</td>
                     <td className="border border-black px-2 py-2">{check(draft.hasWinnerConfirmation, '有', '无')}</td>
-                    <td className="border border-black px-2 py-2 text-center font-bold">中选通知书</td>
+                    <td className="border border-black px-2 py-2 text-center font-bold">成交通知书</td>
                     <td className="border border-black px-2 py-2">{check(draft.hasNotificationLetter, '有', '无')}</td>
                   </tr>
                   <tr>

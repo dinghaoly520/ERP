@@ -16,17 +16,17 @@ export const ANNOUNCEMENT_CATEGORIES: AnnouncementCategoryMeta[] = [
   {
     type: "procurement_document",
     label: "采购文件公告",
-    description: "发布招标项目的采购文件公告，公示项目信息、报名方式、开标安排等。",
+    description: "发布项目采购公告，公示项目信息、供应商资格条件及采购文件获取方式、开标安排等。",
   },
   {
     type: "failed_bid",
     label: "流标公告",
-    description: "发布项目流标公示，说明流标原因及后续安排。",
+    description: "发布项目流标公告，说明项目终止（重新采购）原因及后续安排。",
   },
   {
     type: "winning_bid",
     label: "中标公告",
-    description: "发布项目中标结果公示，公告中标候选人及中标金额。",
+    description: "发布项目中标公告，公告评标结果、中标人及中标金额。",
   },
   {
     type: "change_notice",

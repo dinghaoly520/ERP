@@ -128,12 +128,13 @@ export const INVITED_OR_INTERNAL_BIDDING_ANNOUNCEMENT_FIELDS: AnnouncementFieldC
   },
   {
     key: "registrationMethod",
-    label: "报名方式及条件",
-    placeholder: "请输入报名方式及条件",
+    label: "供应商资格条件及采购文件获取",
+    placeholder: "请输入供应商资格条件及采购文件获取",
     multiline: true,
-    // 2026-11-12 用户裁定（二轮细化）：严格分行——报名方式行 + 资格条件编号行；
+    // 2026-11-12 用户裁定（二轮细化）：严格分行——参与方式行 + 资格条件编号行；
     // 骨架项固定，AI 仅提炼第 5 项项目特定条件与第 6 项联合体立场，不编造附件内容
-    aiPrompt: "生成公告「报名方式及条件」，严格按以下分行结构输出、不得增减行序外文字：\n报名方式：访问https://ssyc.scsfjt.com四川水发集团“蜀水云采·智慧水发”的供应商门户进行注册、查询项目、确认投标意向和文件投递。\n资格条件：1.持有有效营业执照或事业单位法人证书；\n2.未被“国家企业信用信息公示系统”列入严重违法失信名单；\n3.未被“信用中国”网站列入严重失信名单；\n4.符合法律、行政法规规定的其他条件；\n5.[综合项目基本信息与采购文件的特定资格要求、技术要求，提炼为一句话，以分号结尾；遇“见附件”类引用改写为概括表述，不得编造附件内容]；\n6.[联合体立场：按采购文件表述；无明确表述则写“不接受联合体”，动词随采购方式（参加谈判/参加投标/参加报价）]。\n除上述7行外不要输出任何内容；不要使用#、*等符号。",
+    // （2026-12-14 文书裁定：栏目名去「报名」，「确认投标意向」改「确认拟参与」）
+    aiPrompt: "生成公告「供应商资格条件及采购文件获取」，严格按以下分行结构输出、不得增减行序外文字：\n参与方式：访问https://ssyc.scsfjt.com四川水发集团“蜀水云采·智慧水发”的供应商门户进行注册、查询项目、确认拟参与和文件投递。\n资格条件：1.持有有效营业执照或事业单位法人证书；\n2.未被“国家企业信用信息公示系统”列入严重违法失信名单；\n3.未被“信用中国”网站列入严重失信名单；\n4.符合法律、行政法规规定的其他条件；\n5.[综合项目基本信息与采购文件的特定资格要求、技术要求，提炼为一句话，以分号结尾；遇“见附件”类引用改写为概括表述，不得编造附件内容]；\n6.[联合体立场：按采购文件表述；无明确表述则写“不接受联合体”，动词随采购方式（参加谈判/参加投标/参加报价）]。\n除上述7行外不要输出任何内容；不要使用#、*等符号。",
   },
   {
     // 2026-10-21 合并单行（用户口径）：起/止两个时间选择器形成时间段。键仍为 announcementStart/
@@ -188,7 +189,7 @@ export const INVITED_OR_INTERNAL_BIDDING_ANNOUNCEMENT_FIELDS: AnnouncementFieldC
 ];
 
 // ─── 公开招标公告 字段配置（2026-11-20 模板适配） ───
-// 法定口吻模板无「报名方式及条件」——拆为 资格审查方式/资格条件/招标文件获取 三字段，
+// 法定口吻模板无「供应商资格条件及采购文件获取」（原「报名方式及条件」）——拆为 资格审查方式/资格条件/招标文件获取 三字段，
 // 插在工期及进度要求之后（对应模板 二之 3、三、四 节）；其余字段与邀请招标公告同源
 
 const PUBLIC_QUALIFICATION_REVIEW_FIELD: AnnouncementFieldConfig = {
@@ -209,7 +210,7 @@ const PUBLIC_QUALIFICATION_CONDITIONS_FIELD: AnnouncementFieldConfig = {
   placeholder: "请输入资格条件",
   multiline: true,
   autoFill: "qualificationRequirements",
-  // 骨架同旧「报名方式及条件」的资格条件编号行（2026-11-12 裁定口径），AI 仅提炼 5/6 两项
+  // 骨架同「供应商资格条件及采购文件获取」的资格条件编号行（2026-11-12 裁定口径），AI 仅提炼 5/6 两项
   aiPrompt:
     "生成招标公告「资格条件」，严格按编号行结构输出、不得增减行序外文字：\n1.持有有效营业执照或事业单位法人证书；\n2.未被“国家企业信用信息公示系统”列入严重违法失信名单；\n3.未被“信用中国”网站列入严重失信名单；\n4.符合法律、行政法规规定的其他条件；\n5.[综合项目基本信息与招标文件的特定资格要求、技术要求，提炼为一句话，以分号结尾；遇“见附件”类引用改写为概括表述，不得编造附件内容]；\n6.[联合体立场：按招标文件表述；无明确表述则写“不接受联合体投标”。]。\n除上述6行外不要输出任何内容；不要使用#、*等符号。",
 };
@@ -498,7 +499,7 @@ export function getAnnouncementFields(
     if (tenderType === "SINGLE_SOURCE") {
       return SINGLE_SOURCE_ANNOUNCEMENT_FIELDS;
     }
-    // 公开招标（2026-11-20 模板适配）：法定口吻三字段替「报名方式及条件」
+    // 公开招标（2026-11-20 模板适配）：法定口吻三字段替「供应商资格条件及采购文件获取」
     if (tenderType === "PUBLIC_BIDDING") {
       return PUBLIC_BIDDING_ANNOUNCEMENT_FIELDS;
     }
@@ -647,7 +648,7 @@ export function createEmptyAnnouncementDraft(
     if (tenderType === "SINGLE_SOURCE") {
       return createEmptySingleSourceAnnouncementDraft();
     }
-    // 公开招标（2026-11-20 模板适配）：同邀请招标草稿 + 法定口吻三字段、无报名方式及条件
+    // 公开招标（2026-11-20 模板适配）：同邀请招标草稿 + 法定口吻三字段、无供应商资格条件及采购文件获取
     if (tenderType === "PUBLIC_BIDDING") {
       return {
         ...createEmptyInvitedBiddingAnnouncementDraft(),

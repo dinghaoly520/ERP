@@ -222,7 +222,7 @@ function BidderEditor({
           投标人（{bidders.length}家）
         </span>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* 第五点公示列类型（2026-12-08 用户裁定）：投标人报价（元）/折扣比例二选一——
+          {/* 第五点公示列类型（2026-12-08 用户裁定）：投标报价（元）/折扣比例二选一——
               表头/输入占位/预览/导出四处同口径；折扣值形如 13%、1%，第六点不做大写包裹。
               下拉用 NeuSelect（与「备注」处枚举下拉同款，2026-12-08 用户裁定） */}
           <label className="flex shrink-0 items-center gap-1.5 text-xs text-[color:var(--muted-foreground)]">
@@ -234,7 +234,7 @@ function BidderEditor({
               panelMinWidth={160}
               aria-label="公示列"
             >
-              <option value="price">投标人报价（元）</option>
+              <option value="price">投标报价（元）</option>
               <option value="discount">折扣比例</option>
               <option value="score">综合评分</option>
             </NeuSelect>
@@ -332,10 +332,11 @@ function announcementFieldHasValue(
 }
 
 
-/** 报名方式及条件保底骨架（2026-11-12 用户裁定二轮）：严格分行——报名方式行 +
+/** 供应商资格条件及采购文件获取保底骨架（2026-11-12 用户裁定二轮；2026-12-14 文书裁定去「报名」、
+ * 「确认投标意向」改「确认拟参与」）：严格分行——参与方式行 +
  * 资格条件基本项 1-4 固定；第 5 项项目特定条件与第 6 项联合体立场由 AI 生成补全 */
 const REGISTRATION_METHOD_FIXED = [
-  "报名方式：访问https://ssyc.scsfjt.com四川水发集团“蜀水云采·智慧水发”的供应商门户进行注册、查询项目、确认投标意向和文件投递。",
+  "参与方式：访问https://ssyc.scsfjt.com四川水发集团“蜀水云采·智慧水发”的供应商门户进行注册、查询项目、确认拟参与和文件投递。",
   "资格条件：1.持有有效营业执照或事业单位法人证书；",
   "2.未被“国家企业信用信息公示系统”列入严重违法失信名单；",
   "3.未被“信用中国”网站列入严重失信名单；",
@@ -830,7 +831,7 @@ export function AnnouncementDialog({
   }, [tenderType, category]);
 
   // ★ 进入公告填写即直接带入（免手动「智能填入」，与采购文件编写的进入预填对齐）：工期及进度
-  // 要求 ← 采购文件商务/提交成果要求 → 项目采购活动时间安排；报名方式及条件 ← 项目供应商资格
+  // 要求 ← 采购文件商务/提交成果要求 → 项目采购活动时间安排；供应商资格条件及采购文件获取 ← 项目供应商资格
   // 要求 + 采购文件需提供资料/特定资格要求。只填空缺不覆盖；无 patch 不再触发，不会循环。
   /* eslint-disable react-hooks/set-state-in-effect -- 进入表单的一次性预填 */
   useEffect(() => {
@@ -858,7 +859,7 @@ export function AnnouncementDialog({
       }
     }
     if (wanted('registrationMethod')) {
-      // 2026-11-12 用户裁定：报名方式固定为供应商门户句（同步保底写入）；资格条件不再直取
+      // 2026-11-12 用户裁定：参与方式固定为供应商门户句（同步保底写入）；资格条件不再直取
       // 字段拼装，由 AI 综合项目基本信息+采购文件生成（见下方自动触发 effect）
       patch.registrationMethod = REGISTRATION_METHOD_FIXED;
     }
@@ -942,7 +943,7 @@ export function AnnouncementDialog({
     }
   }, [draft, category, embedded, onDraftChange]);
 
-  // 报名方式及条件 AI 自动生成（2026-11-12 用户裁定）：预填仅落固定句，条件部分由 AI
+  // 供应商资格条件及采购文件获取 AI 自动生成（2026-11-12 用户裁定）：预填仅落固定句，条件部分由 AI
   // 综合生成——一次性触发（ref 防重入/防循环：AI 写回再渲染不再触发）
   const registrationAiFiredRef = useRef(false);
   // 工期及进度要求 AI 一次性触发（2026-11-16）：源值皆空才触发，防与预填竞态重复生成
@@ -955,7 +956,7 @@ export function AnnouncementDialog({
     registrationAiFiredRef.current = true;
     void handleAiGenerate(
       "registrationMethod",
-      "报名方式及条件",
+      "供应商资格条件及采购文件获取",
       cur,
       registrationField?.aiPrompt,
     );
@@ -1100,7 +1101,7 @@ export function AnnouncementDialog({
         }
       }
 
-      // 项目基本信息（2026-11-12）：报名方式及条件等需综合项目概况/供应商要求/方式/预算
+      // 项目基本信息（2026-11-12）：供应商资格条件及采购文件获取等需综合项目概况/供应商要求/方式/预算
       if (project) {
         const pmEntries: Array<[string, unknown]> = [
           ["项目名称", project.title],
@@ -1497,7 +1498,7 @@ export function AnnouncementDialog({
   };
 
   /** 从评标结果带入（2026-12-08 多家中标）：当前轮评标结果按名次预填候选行（报价为元，
-   *  与「投标人报价（元）」列口径一致；废标行不导），中标行（定标事实 winner 集合）自动勾「中标」——
+   *  与「投标报价（元）」列口径一致；废标行不导），中标行（定标事实 winner 集合）自动勾「中标」——
    *  第六点多家句式随勾选集合生成。无关联投标项目/无评标结果时提示。 */
   const handleImportFromEvaluation = async () => {
     if (!project?.id) { toast.error("本项目尚未关联投标项目，无法带入评标结果"); return; }

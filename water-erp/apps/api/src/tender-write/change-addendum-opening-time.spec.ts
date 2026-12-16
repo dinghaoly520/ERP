@@ -40,16 +40,18 @@ describe('变更/补遗公告开标时间节（2026-12-08）', () => {
   it.each([
     ['变更', CHANGE_NOTICE_ANNOUNCEMENT_TEMPLATE_FILE],
     ['补遗', ADDENDUM_ANNOUNCEMENT_TEMPLATE_FILE],
-  ])('%s模板：恰一个 {{开标时间}} 占位符，节序号四→八顺延', async (_label, file) => {
+  ])('%s模板：恰一个 {{开标时间}} 占位符，节序号四→八顺延，正文用「澄清或修改」与「公示期」', async (_label, file) => {
     const text = await loadTemplateText(file as string);
     expect(text.match(/\{\{开标时间\}\}/g)?.length ?? 0).toBe(1);
+    expect(text).toContain('三、澄清或修改轮次：第{{变更轮次}}轮');
     expect(text).toContain('四、开标时间：{{开标时间}}');
-    expect(text).toMatch(/五、(变更理由|补遗事由)：\{\{变更理由\}\}/);
-    expect(text).toMatch(/六、(变更|补遗)内容：/);
-    expect(text).toContain('七、公示期限：{{公示期限}}');
+    expect(text).toContain('五、澄清或修改事由：{{变更理由}}');
+    expect(text).toContain('六、澄清或修改内容：');
+    expect(text).toContain('七、公示期：{{公示期限}}');
     expect(text).toContain('八、监督举报');
-    // 旧编号不得残留（事由仍是「四、」= 重编号漏改）
-    expect(text).not.toMatch(/四、(变更理由|补遗事由)/);
+    // 旧编号与旧正文词不得残留
+    expect(text).not.toMatch(/四、(变更理由|补遗事由|澄清或修改事由)/);
+    expect(text).not.toContain('公示期限：');
   });
 
   it('两替换计划都产出开标时间目标（datetime-local → 中文墙上时间）', () => {

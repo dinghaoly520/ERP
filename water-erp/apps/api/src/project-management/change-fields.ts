@@ -63,7 +63,7 @@ export const CHANGE_FIELD_GROUPS = [
     fields: [
       { field: 'maxPriceNumeric', label: '预算金额（元）', kind: 'number', target: 'ANN' },
       { field: 'scheduleRequirements', label: '工期要求', kind: 'text', target: 'ANN' },
-      { field: 'registrationMethod', label: '报名方式及条件', kind: 'text', target: 'ANN' },
+      { field: 'registrationMethod', label: '供应商资格条件及采购文件获取', kind: 'text', target: 'ANN' },
       { field: 'announcementStart', label: '公示期（起）', kind: 'datetime', target: 'ANN' },
       { field: 'announcementEnd', label: '公示期（止）', kind: 'datetime', target: 'ANN' },
       { field: 'procurementTime', label: '采购时间', kind: 'datetime', target: 'ANN' },

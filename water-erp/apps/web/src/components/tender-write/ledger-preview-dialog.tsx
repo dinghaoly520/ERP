@@ -25,13 +25,13 @@ const HEADERS = [
   { key: "projectName", label: "项目名称", width: "min-w-[340px]" },
   { key: "winnerName", label: "中标人", width: "min-w-[260px]" },
   { key: "department", label: "需求部门", width: "min-w-[160px]" },
-  { key: "controlPrice", label: "控制价", width: "min-w-[100px]" },
+  { key: "controlPrice", label: "最高限价", width: "min-w-[100px]" },
   { key: "winnerPrice", label: "中标金额（元）", width: "min-w-[120px]" },
   { key: "procurementMethod", label: "采购方式", width: "min-w-[130px]" },
   { key: "remark", label: "备注", width: "min-w-[180px]" },
 ];
 
-// Column indices: 0=序号(skip), 1=时间, 2=类别, 3=项目, 4=项目名称, 5=中标公司, 6=需求部门, 7=控制价, 8=中标价（元）, 9=采购方式, 10=备注
+// Column indices: 0=序号(skip), 1=时间, 2=类别, 3=项目, 4=项目名称, 5=中标人, 6=需求部门, 7=最高限价, 8=中标金额（元）, 9=采购方式, 10=备注
 
 export function LedgerPreviewDialog({
   isOpen,

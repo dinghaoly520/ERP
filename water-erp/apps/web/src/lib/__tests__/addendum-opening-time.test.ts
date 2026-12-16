@@ -110,7 +110,8 @@ test('编辑区实时预览：变更/补遗预览含「四、开标时间」节�
   assert.ok(block.includes('"{{开标时间}}", "bidOpeningTime"'), '取 draft.bidOpeningTime（双击可编辑）');
   assert.ok(block.includes('五、{labels.reasonLabel}'), '事由顺延为五');
   assert.ok(block.includes('六、{labels.contentLabel}'), '内容顺延为六');
-  assert.ok(block.includes('七、公示期限'), '公示期限顺延为七');
+  assert.ok(block.includes('七、公示期：'), '公示期顺延为七（2026-12-14 文书口径：公示期限→公示期）');
+  assert.ok(!block.includes('七、公示期限'), '旧节名「七、公示期限」不得残留');
   assert.ok(block.includes('八、监督举报'), '监督举报顺延为八');
   assert.ok(!block.includes('四、{labels.reasonLabel}'), '旧四（事由）不得残留');
 });

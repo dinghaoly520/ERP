@@ -550,10 +550,13 @@ export type TemplateReplacement = {
   // （如「2、最高限价：详见采购文件。」），渲染时把含 {{targetText}} 的整段重建为该句
   replaceWholeParagraph?: boolean;
   /** 按「段落拼接纯文本」定位整段重建（2026-12-08 折扣比例表头）：表头单元格文字被
-   *  <w:br/> 拆成多个 run（如「投标人报价」+换行+「（元）」），既非占位符也非单 run
+   *  <w:br/> 拆成多个 run（如「投标报价」+换行+「（元）」），既非占位符也非单 run
    *  字面量——现有机制都够不着。此旗按段落 <w:t> 拼接文本精确匹配后整段重建为单文本
    *  （保留段落属性与首个 run 字体）。 */
   matchLiteralParagraph?: boolean;
+  /** 按「段落内字面子串」跨 run 替换，保留段落格式与同行占位符（2026-12-14 文书口径）：
+   *  单模板共用时按采购方式切换固定前缀（如招标「最高投标限价：人民币」、非招标「开启时间：」「开启地点：」）。 */
+  matchLiteralSubstring?: boolean;
   shouldDeleteComprehensiveScoringTable?: boolean;
   // 综合评分法评审标准表注入（询比 v2：评审方法固定综合评分法）——
   // 克隆模板空行生成数据行并写合计，空数组/缺省=不注入
@@ -1659,8 +1662,8 @@ function fillScoringStandardTable(
 
 function deleteComprehensiveScoringTable(xml: string): string {
   // 遍历所有段落，提取纯文本（合并跨 <w:r>/<w:t> 的文本片段），
-  // 定位含「六、综合评分法评标标准」的标题段落。
-  // 「六、」和「综合评分法评标标准」在模板中常在不同 run 里，
+  // 定位含「六、综合评分法评标标准」或「六、综合评分法评审标准」的标题段落。
+  // 「六、」和「综合评分法评[审标]标准」在模板中常在不同 run 里，
   // 直接 regex 匹配 raw XML 会失败。
   let headingStart = -1;
   let headingEnd = -1;
@@ -1687,7 +1690,7 @@ function deleteComprehensiveScoringTable(xml: string): string {
       ...pXml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g),
     ].map((m) => m[1]);
     const plain = texts.join('').trim();
-    if (/六、\s*综合评分法评标标准/.test(plain)) {
+    if (/六、\s*综合评分法评[审标]标准/.test(plain)) {
       headingStart = pStart;
       headingEnd = pEnd;
       break;
@@ -2044,6 +2047,14 @@ export function renderTemplateXml(
       );
     }
 
+    if (replacement.matchLiteralSubstring) {
+      return replaceLiteralSubstringInXml(
+        result,
+        replacement.targetText,
+        replacement.replacementText,
+      );
+    }
+
     if (replacement.replaceWholeParagraph) {
       return replaceParagraphTextPreservingFormat(
         result,
@@ -2333,6 +2344,79 @@ function replaceParagraphLiteralText(
       `${openTag}${pPr}` +
       `<w:r>${rPr}<w:t xml:space="preserve">${escapedReplacement}</w:t></w:r>` +
       `</w:p>`;
+    swaps.push({ start: pStart, end: pEnd, rebuilt });
+  }
+
+  for (let i = swaps.length - 1; i >= 0; i--) {
+    const s = swaps[i];
+    result = result.substring(0, s.start) + s.rebuilt + result.substring(s.end);
+  }
+  return result;
+}
+
+/** 按段落内字面子串跨 <w:t> 替换，保留段落属性、每个 run 的字体以及同段占位符（2026-12-14）。 */
+function replaceLiteralSubstringInXml(
+  xml: string,
+  oldText: string,
+  newText: string,
+): string {
+  if (!oldText || oldText === newText) return xml;
+  const escapedOld = escapeXml(oldText);
+  const escapedNew = escapeXml(newText);
+  let result = xml;
+  const swaps: { start: number; end: number; rebuilt: string }[] = [];
+
+  const endPattern = /<\/w:p>/g;
+  let match;
+  while ((match = endPattern.exec(result)) !== null) {
+    const pEnd = match.index + 6;
+    let pStart = -1;
+    for (let i = match.index - 1; i >= 0; i--) {
+      if (
+        result.substring(i, i + 4) === '<w:p' &&
+        (result[i + 4] === ' ' || result[i + 4] === '>')
+      ) {
+        pStart = i;
+        break;
+      }
+    }
+    if (pStart < 0) continue;
+    const paragraph = result.substring(pStart, pEnd);
+    const tMatches = [...paragraph.matchAll(/<w:t([^>]*)>([^<]*)<\/w:t>/g)];
+    if (tMatches.length === 0) continue;
+    const rawTexts = tMatches.map((m) => m[2]);
+    const full = rawTexts.join('');
+    const idx = full.indexOf(escapedOld);
+    if (idx < 0) continue;
+
+    const end = idx + escapedOld.length;
+    let pos = 0;
+    let first = true;
+    const edits: Array<{ start: number; end: number; replacement: string }> = [];
+    for (let i = 0; i < tMatches.length; i++) {
+      const m = tMatches[i];
+      const text = rawTexts[i];
+      const begin = pos;
+      const finish = pos + text.length;
+      pos = finish;
+      if (finish <= idx || begin >= end) continue;
+      const low = Math.max(idx, begin) - begin;
+      const high = Math.min(end, finish) - begin;
+      const updated = first
+        ? text.slice(0, low) + escapedNew + text.slice(high)
+        : text.slice(0, low) + text.slice(high);
+      first = false;
+      const attrs = m[1].includes('xml:space=') ? m[1] : `${m[1]} xml:space="preserve"`;
+      edits.push({
+        start: m.index!,
+        end: m.index! + m[0].length,
+        replacement: `<w:t${attrs}>${updated}</w:t>`,
+      });
+    }
+    let rebuilt = paragraph;
+    for (let i = edits.length - 1; i >= 0; i--) {
+      rebuilt = rebuilt.slice(0, edits[i].start) + edits[i].replacement + rebuilt.slice(edits[i].end);
+    }
     swaps.push({ start: pStart, end: pEnd, rebuilt });
   }
 
@@ -2707,26 +2791,32 @@ function withScheduleLabel(answers: AnnouncementDraft, labelNo: string): string 
 
 export function buildInvitedBiddingAnnouncementPlan(
   answers: AnnouncementDraft,
-  opts: { scheduleLabelNo?: string } = {},
+  opts: { scheduleLabelNo?: string; tenderType?: string } = {},
 ): TemplateReplacement[] {
+  const isLegalTender =
+    opts.tenderType === 'PUBLIC_BIDDING' || opts.tenderType === 'INVITED_BIDDING';
+  const isNonTender = !!opts.tenderType && !isLegalTender;
+  const maxPriceLabel = isLegalTender ? '最高投标限价' : '最高限价';
+  const openTimeLabel = isNonTender ? '开启时间' : '开标时间';
+  const openLocationLabel = isNonTender ? '开启地点' : '开标地点';
+
   return [
     { targetText: '项目名称', ...buildReplacement('项目名称', answers.projectName) },
     { targetText: '项目概况和采购内容', ...buildReplacement('项目概况和采购内容', answers.projectOverview), isHierarchicalText: true },
-    // 模板（询比采购公示/竞价采购公告/邀请招标公告）占位符为编号式：{{最高限价1}}（大写）/ {{最高限价2}}（小写）。
+    // 模板（询比采购公告/竞价采购公告/谈判采购公告/公开招标公告）占位符为编号式：{{最高限价1}}（大写）/ {{最高限价2}}（小写）。
     // 旧版括号式目标（最高限价（大写）等）在模板中不存在 → 占位符原样残留（用户实测反馈）。
-    // 金额文字模式（2026-12-02 用户裁定）：小写为非纯数字文字（如「详见采购文件」）时，
-    // 「人民币{{大写}}整（¥{{小写}}）（含税价）」整段替换为「2、最高限价：原文。」——
-    // 句式外文字在模板字面量里，占位符替换够不着（replaceWholeParagraph；与预览端同口径）
+    // 金额文字模式（2026-12-02 用户裁定；2026-12-14 招标文书口径用「最高投标限价」）：
+    // 小写为非纯数字文字（如「详见采购文件」）时，整段替换为「2、最高[投标]限价：原文。」
     ...(isTextAmount(answers.maxPriceNumeric)
       ? ([{
           targetText: '最高限价1',
-          replacementText: `2、最高限价：${(answers.maxPriceNumeric ?? '').trim()}。`,
+          replacementText: `2、${maxPriceLabel}：${(answers.maxPriceNumeric ?? '').trim()}。`,
           highlight: false,
           replaceWholeParagraph: true,
         }] as TemplateReplacement[])
       : [
-          { targetText: '最高限价1', ...buildReplacement('最高限价（大写）', stripTrailingZheng(answers.maxPriceChinese)) },
-          { targetText: '最高限价2', ...buildReplacement('最高限价（小写）', answers.maxPriceNumeric) },
+          { targetText: '最高限价1', ...buildReplacement(`${maxPriceLabel}（大写）`, stripTrailingZheng(answers.maxPriceChinese)) },
+          { targetText: '最高限价2', ...buildReplacement(`${maxPriceLabel}（小写）`, answers.maxPriceNumeric) },
         ]),
     // 工期及进度要求：选「无」时导出不再落「无」字（2026-09-21，与预览端对齐——预览对
     // scheduleRequirementsType!=='have' 整行条件渲染省略）；空值+shouldDeleteLine → 整段删除
@@ -2738,7 +2828,7 @@ export function buildInvitedBiddingAnnouncementPlan(
       isHierarchicalText: true,
       shouldDeleteLine: answers.scheduleRequirementsType === 'none',
     },
-    { targetText: '报名方式及条件', ...buildReplacement('报名方式及条件', answers.registrationMethod), isHierarchicalText: true },
+    { targetText: '报名方式及条件', ...buildReplacement('供应商资格条件及采购文件获取', answers.registrationMethod), isHierarchicalText: true },
     // 公开招标公告三占位符（2026-11-20 模板适配）：资格审查方式（短句，非层级）、
     // 资格条件/招标文件获取（多行层级文本）；标签文字同名（如「3、资格审查方式：」）
     // 不受影响——renderTemplateXml 仅匹配 {{…}} 包裹文本
@@ -2746,10 +2836,10 @@ export function buildInvitedBiddingAnnouncementPlan(
     { targetText: '资格条件', ...buildReplacement('资格条件', answers.qualificationConditions), isHierarchicalText: true },
     { targetText: '招标文件获取', ...buildReplacement('招标文件获取', answers.documentAcquisition), isHierarchicalText: true },
     // 模板占位符为编号式：{{公示期限1}}（起）/ {{公示期限2}}（止）
-    { targetText: '公示期限1', ...buildReplacement('公示期限（起）', formatAnnouncementDateToChinese(answers.announcementStart || '')) },
-    { targetText: '公示期限2', ...buildReplacement('公示期限（止）', formatAnnouncementDateToChinese(answers.announcementEnd || '')) },
-    { targetText: '开标时间', ...buildReplacement('开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
-    { targetText: '开标地点', ...buildReplacement('开标地点', answers.openingLocation) },
+    { targetText: '公示期限1', ...buildReplacement('公示期（起）', formatAnnouncementDateToChinese(answers.announcementStart || '')) },
+    { targetText: '公示期限2', ...buildReplacement('公示期（止）', formatAnnouncementDateToChinese(answers.announcementEnd || '')) },
+    { targetText: '开标时间', ...buildReplacement(openTimeLabel, formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
+    { targetText: '开标地点', ...buildReplacement(openLocationLabel, answers.openingLocation) },
     { targetText: '联系人', ...buildReplacement('联系人', answers.contactName) },
     { targetText: '联系电话', ...buildReplacement('联系电话', answers.contactPhone) },
     { targetText: '联系邮箱', ...buildReplacement('联系邮箱', answers.contactEmail) },
@@ -2759,8 +2849,9 @@ export function buildInvitedBiddingAnnouncementPlan(
 
 export function buildInternalBiddingAnnouncementPlan(
   answers: AnnouncementDraft,
+  opts: { tenderType?: string } = {},
 ): TemplateReplacement[] {
-  return buildInvitedBiddingAnnouncementPlan(answers);
+  return buildInvitedBiddingAnnouncementPlan(answers, opts);
 }
 
 export function buildSingleSourceAnnouncementPlan(
@@ -2770,7 +2861,7 @@ export function buildSingleSourceAnnouncementPlan(
     { targetText: '项目名称', ...buildReplacement('项目名称', answers.projectName) },
     { targetText: '项目概况和采购内容', ...buildReplacement('项目概况和采购内容', answers.projectOverview), isHierarchicalText: true },
     // 模板占位符为 {{最高限价1}}（大写）/ {{最高限价2}}（小写）
-    // 金额文字模式（2026-12-02）：同采购公告——整段替换为「拟采购货物预算金额：原文。」
+    // 金额文字模式（2026-12-02）：同采购公告——整段替换为「拟采购货物预算金额：原文。」（直接采购公告模板已冻结）
     ...(isTextAmount(answers.maxPriceNumeric)
       ? ([{
           targetText: '最高限价1',
@@ -2786,8 +2877,8 @@ export function buildSingleSourceAnnouncementPlan(
     { targetText: '供应商名称', ...buildReplacement('供应商名称', answers.supplierName) },
     { targetText: '供应商地址', ...buildReplacement('供应商地址', answers.supplierAddress) },
     // 模板占位符为 {{公示期限1}}（起）/ {{公示期限2}}（止）/ {{公示期限3}}（天数）
-    { targetText: '公示期限1', ...buildReplacement('公示期限（起）', formatAnnouncementDateToChinese(answers.announcementStart || '')) },
-    { targetText: '公示期限2', ...buildReplacement('公示期限（止）', formatAnnouncementDateToChinese(answers.announcementEnd || '')) },
+    { targetText: '公示期限1', ...buildReplacement('公示期（起）', formatAnnouncementDateToChinese(answers.announcementStart || '')) },
+    { targetText: '公示期限2', ...buildReplacement('公示期（止）', formatAnnouncementDateToChinese(answers.announcementEnd || '')) },
     { targetText: '公示期限3', ...buildReplacement('公示天数', answers.announcementDays) },
     { targetText: '采购地点', ...buildReplacement('采购地点', answers.openingLocation) },
     { targetText: '采购时间', ...buildReplacement('采购时间', formatAnnouncementDateToChinese(answers.procurementTime || '')) },
@@ -2803,11 +2894,11 @@ export function buildChangeNoticeAnnouncementPlan(
   return [
     { targetText: '项目名称', ...buildReplacement('项目名称', answers.projectName) },
     { targetText: '项目编号', ...buildReplacement('项目编号', answers.projectCode) },
-    { targetText: '变更轮次', ...buildReplacement('变更轮次', answers.changeRound) },
+    { targetText: '变更轮次', ...buildReplacement('澄清或修改轮次', answers.changeRound) },
     // 开标时间（2026-12-08 用户裁定：变更/补遗公告必须载明——未调整=当前生效值，调整=新值）
     { targetText: '开标时间', ...buildReplacement('开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
-    { targetText: '变更理由', ...buildReplacement('变更理由', answers.changeReason) },
-    { targetText: '变更内容', ...buildReplacement('变更内容', answers.changeContent), isHierarchicalText: true },
+    { targetText: '变更理由', ...buildReplacement('澄清或修改事由', answers.changeReason) },
+    { targetText: '变更内容', ...buildReplacement('澄清或修改内容', answers.changeContent), isHierarchicalText: true },
     { targetText: '公示期限', replacementText: formatPublicityPeriodRange(answers) || '3日', highlight: false },
     { targetText: '落款日期', ...buildReplacement('落款日期', formatAnnouncementDateToChinese(answers.signatureDate || '')) },
   ];
@@ -2820,11 +2911,11 @@ export function buildAddendumAnnouncementPlan(
   return [
     { targetText: '项目名称', ...buildReplacement('项目名称', answers.projectName) },
     { targetText: '项目编号', ...buildReplacement('项目编号', answers.projectCode) },
-    { targetText: '变更轮次', ...buildReplacement('补遗轮次', answers.changeRound) },
+    { targetText: '变更轮次', ...buildReplacement('澄清或修改轮次', answers.changeRound) },
     // 开标时间（2026-12-08 用户裁定：变更/补遗公告必须载明——未调整=当前生效值，调整=新值）
     { targetText: '开标时间', ...buildReplacement('开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
-    { targetText: '变更理由', ...buildReplacement('补遗事由', answers.changeReason) },
-    { targetText: '变更内容', ...buildReplacement('补遗内容', answers.changeContent), isHierarchicalText: true },
+    { targetText: '变更理由', ...buildReplacement('澄清或修改事由', answers.changeReason) },
+    { targetText: '变更内容', ...buildReplacement('澄清或修改内容', answers.changeContent), isHierarchicalText: true },
     { targetText: '公示期限', replacementText: formatPublicityPeriodRange(answers) || '3日', highlight: false },
     { targetText: '落款日期', ...buildReplacement('落款日期', formatAnnouncementDateToChinese(answers.signatureDate || '')) },
   ];
@@ -2832,16 +2923,26 @@ export function buildAddendumAnnouncementPlan(
 
 export function buildFailedBidAnnouncementPlan(
   answers: AnnouncementDraft,
+  opts: { tenderType?: string } = {},
 ): TemplateReplacement[] {
+  const isLegalTender =
+    opts.tenderType === 'PUBLIC_BIDDING' || opts.tenderType === 'INVITED_BIDDING';
+  const isNonTender = !!opts.tenderType && !isLegalTender;
   return [
+    ...(isNonTender
+      ? ([
+          { targetText: '三、开标时间：', replacementText: '三、开启时间：', highlight: false, matchLiteralSubstring: true },
+          { targetText: '开标地点：', replacementText: '开启地点：', highlight: false, matchLiteralSubstring: true },
+        ] as TemplateReplacement[])
+      : []),
     { targetText: '项目名称', ...buildReplacement('项目名称', answers.projectName) },
     { targetText: '项目简要说明', ...buildReplacement('项目简要说明', answers.projectBriefDescription), isHierarchicalText: true },
-    { targetText: '开标时间', ...buildReplacement('开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
+    { targetText: '开标时间', ...buildReplacement(isNonTender ? '开启时间' : '开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
     // 开标地点（2026-12-04 用户裁定）：模板固定串已占位符化（{{开标地点}}），取表单值——
-    // 与采购公告同口径；未填导出「请填写开标地点」高亮
-    { targetText: '开标地点', ...buildReplacement('开标地点', answers.openingLocation) },
-    { targetText: '流标原因', ...buildReplacement('流标原因', answers.resultInfo), isHierarchicalText: true },
-    // 公示期限（2026-11-06 用户裁定）：模板原硬编码「1日」已占位符化；正文取起止选择器
+    // 与采购公告同口径；未填导出「请填写开标地点/开启地点」高亮
+    { targetText: '开标地点', ...buildReplacement(isNonTender ? '开启地点' : '开标地点', answers.openingLocation) },
+    { targetText: '流标原因', ...buildReplacement('项目终止（重新采购）原因', answers.resultInfo), isHierarchicalText: true },
+    // 公示期（2026-11-06 用户裁定）：模板原硬编码「1日」已占位符化；正文取起止选择器
     // 所选区间（与公开端显示窗口同源），未填兜底法定 3 日
     { targetText: '公示期限', replacementText: formatPublicityPeriodRange(answers) || '3日', highlight: false },
     { targetText: '落款日期', ...buildReplacement('落款日期', formatAnnouncementDateToChinese(answers.signatureDate || '')) },
@@ -2850,7 +2951,14 @@ export function buildFailedBidAnnouncementPlan(
 
 export function buildWinningBidAnnouncementPlan(
   answers: AnnouncementDraft,
+  opts: { tenderType?: string } = {},
 ): TemplateReplacement[] {
+  const isLegalTender =
+    opts.tenderType === 'PUBLIC_BIDDING' || opts.tenderType === 'INVITED_BIDDING';
+  const isNonTender = !!opts.tenderType && !isLegalTender;
+  const limitLabel = isLegalTender ? '最高投标限价' : '最高限价';
+  const partyLabel = isNonTender ? '供应商' : '投标人';
+
   // Collect dynamic bidders（含中标行标记，2026-12-08 多家中标）
   const bidders: Array<{ name: string; price: string; winner: boolean }> = [];
   for (let i = 1; i <= 20; i++) {
@@ -2867,43 +2975,65 @@ export function buildWinningBidAnnouncementPlan(
   // 「请填写折扣比例N」「请填写综合评分N」（targetText 仍对模板 {{报价N}} 占位符）
   const priceLabel = answers.bidderPriceMode === 'discount' ? '折扣比例' : answers.bidderPriceMode === 'score' ? '综合评分' : '报价';
 
-  const rankLabels = ['第一名', '第二名', '第三名', '第四名', '第五名', '第六名', '第七名', '第八名', '第九名', '第十名'];
-
   // Build replacement plan
   const replacements: TemplateReplacement[] = [
+    // 单模板按方式切换固定文书词（2026-12-14 文书裁定，置于占位符替换之前防误伤用户输入）
+    ...(isLegalTender
+      ? ([
+          { targetText: '三、最高限价：', replacementText: '三、最高投标限价：', highlight: false, matchLiteralParagraph: true },
+          ...(!isTextAmount(answers.maxPrice)
+            ? [{ targetText: '最高限价：人民币', replacementText: '最高投标限价：人民币', highlight: false, matchLiteralSubstring: true }]
+            : []),
+          { targetText: '已按规定程序完成评标及定标', replacementText: '已按法定招标程序完成开标、评标、定标', highlight: false, matchLiteralSubstring: true },
+          { targetText: '投标人（供应商）名称', replacementText: '投标人名称', highlight: false, matchLiteralParagraph: true },
+        ] as TemplateReplacement[])
+      : isNonTender
+        ? ([
+            { targetText: '四、开标时间：', replacementText: '四、开启时间：', highlight: false, matchLiteralSubstring: true },
+            { targetText: '开标地点：', replacementText: '开启地点：', highlight: false, matchLiteralSubstring: true },
+            { targetText: '已按规定程序完成评标及定标', replacementText: '已按采购文件规定完成评审及定标', highlight: false, matchLiteralSubstring: true },
+            { targetText: '投标人（供应商）名称', replacementText: '供应商名称', highlight: false, matchLiteralParagraph: true },
+          ] as TemplateReplacement[])
+        : []),
     { targetText: '项目名称', ...buildReplacement('项目名称', answers.projectName) },
     { targetText: '项目简要说明', ...buildReplacement('项目简要说明', answers.projectBriefDescription), isHierarchicalText: true },
     // 模板占位符为编号式：{{最高限价1}}（大写）/ {{最高限价2}}（小写）——
-    // 与询比/竞价/邀请招标公告同一套口径（旧版括号式目标在模板中不存在 → 占位符原样残留）
-    // 金额文字模式（2026-12-02；2026-12-08 用户裁定补冒号）：整段替换为「最高限价：原文。」
-    //（与预览端同口径，亦与采购公告族「2、最高限价：原文。」句式对齐）
+    // 金额文字模式（2026-12-02；2026-12-08 补冒号；2026-12-14 招标口径「最高投标限价」）：
+    // 整段替换为「最高[投标]限价：原文。」
     ...(isTextAmount(answers.maxPrice)
       ? ([{
           targetText: '最高限价1',
-          replacementText: `最高限价：${(answers.maxPrice ?? '').trim()}。`,
+          replacementText: `${limitLabel}：${(answers.maxPrice ?? '').trim()}。`,
           highlight: false,
           replaceWholeParagraph: true,
         }] as TemplateReplacement[])
       : [
-          { targetText: '最高限价1', ...buildReplacement('最高限价（大写）', stripTrailingZheng(answers.maxPriceChinese)) },
-          { targetText: '最高限价2', ...buildReplacement('最高限价（小写）', answers.maxPrice) },
+          { targetText: '最高限价1', ...buildReplacement(`${limitLabel}（大写）`, stripTrailingZheng(answers.maxPriceChinese)) },
+          { targetText: '最高限价2', ...buildReplacement(`${limitLabel}（小写）`, answers.maxPrice) },
         ]),
-    { targetText: '开标时间', ...buildReplacement('开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
+    { targetText: '开标时间', ...buildReplacement(isNonTender ? '开启时间' : '开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
     // 开标地点（2026-12-04 用户裁定）：模板固定串已占位符化（{{开标地点}}），取表单值——
-    // 与采购公告同口径；未填导出「请填写开标地点」高亮
-    { targetText: '开标地点', ...buildReplacement('开标地点', answers.openingLocation) },
-    // 第五点公示列表头（2026-12-08 用户裁定，三选一）：折扣比例/综合评分模式下模板固定表头
-    // 「投标人报价（元）」替换为所选列名；报价模式（默认/存量）不动。表头单元格文字被
+    // 与采购公告同口径；未填导出「请填写开标地点/开启地点」高亮
+    { targetText: '开标地点', ...buildReplacement(isNonTender ? '开启地点' : '开标地点', answers.openingLocation) },
+    // 第五点公示列表头（2026-12-08 用户裁定，三选一；2026-12-14 模板表头由「投标人报价（元）」改「投标报价（元）」，
+    // 非招标默认切「响应报价（元）」）：折扣比例/综合评分模式下替换为所选列名。表头单元格文字被
     // <w:br/> 拆成两个 run，走 matchLiteralParagraph（按段落拼接文本定位整段重建）
     ...((answers.bidderPriceMode === 'discount' || answers.bidderPriceMode === 'score')
       ? ([{
-          targetText: '投标人报价（元）',
+          targetText: '投标报价（元）',
           replacementText: answers.bidderPriceMode === 'score' ? '综合评分' : '折扣比例',
           highlight: false,
           matchLiteralParagraph: true,
         }] as TemplateReplacement[])
-      : []),
-    // 正文「{{项目名称}}的中标单位为{{投标单位1}}，中标金额为人民币{{中标金额1}}（￥{{中标金额2}}）（含税价）」：
+      : isNonTender
+        ? ([{
+            targetText: '投标报价（元）',
+            replacementText: '响应报价（元）',
+            highlight: false,
+            matchLiteralParagraph: true,
+          }] as TemplateReplacement[])
+        : []),
+    // 正文「{{项目名称}}的中标人为{{投标单位1}}，中标金额为人民币{{中标金额1}}（¥{{中标金额2}}）（含税价）」：
     // 第一名报价大小写；金额文字模式（2026-12-02）整段替换（段落内含项目名称/投标单位占位符，
     // 整句以 answers 现值拼装，与逐占位符替换结果一致）。
     // 折扣比例模式（2026-12-08 用户裁定）：第六点改「中标折扣为×××。」直出——折扣值形如 13%、
@@ -2914,8 +3044,8 @@ export function buildWinningBidAnnouncementPlan(
       ? ([{
           targetText: '中标金额1',
           replacementText: effectiveWinners.length >= 2
-            ? `${(answers.projectName ?? '').trim()}的中标单位为${effectiveWinners.map((w) => w.name.trim()).join('、')}，中标综合得分分别为${effectiveWinners.map((w) => w.price.trim()).join('、')}。`
-            : `${(answers.projectName ?? '').trim()}的中标单位为${effectiveWinners[0]?.name.trim() ?? ''}，中标综合得分为${effectiveWinners[0]?.price.trim() ?? ''}。`,
+            ? `${(answers.projectName ?? '').trim()}的中标人为${effectiveWinners.map((w) => w.name.trim()).join('、')}，中标综合得分分别为${effectiveWinners.map((w) => w.price.trim()).join('、')}。`
+            : `${(answers.projectName ?? '').trim()}的中标人为${effectiveWinners[0]?.name.trim() ?? ''}，中标综合得分为${effectiveWinners[0]?.price.trim() ?? ''}。`,
           highlight: false,
           replaceWholeParagraph: true,
         }] as TemplateReplacement[])
@@ -2928,7 +3058,7 @@ export function buildWinningBidAnnouncementPlan(
             const proj = (answers.projectName ?? '').trim();
             const names = effectiveWinners.map((w) => w.name.trim()).join('、');
             if (answers.bidderPriceMode === 'discount') {
-              return `${proj}的中标单位为${names}，中标折扣分别为${effectiveWinners.map((w) => w.price.trim()).join('、')}。`;
+              return `${proj}的中标人为${names}，中标折扣分别为${effectiveWinners.map((w) => w.price.trim()).join('、')}。`;
             }
             const parts = effectiveWinners.map((w) =>
               isTextAmount(w.price)
@@ -2936,7 +3066,7 @@ export function buildWinningBidAnnouncementPlan(
                 : `人民币${numberToChineseUppercase(w.price)}（¥${w.price.trim()}）`,
             );
             const suffix = effectiveWinners.every((w) => isTextAmount(w.price)) ? '' : '（含税价）';
-            return `${proj}的中标单位为${names}，中标金额分别为${parts.join('、')}${suffix}。`;
+            return `${proj}的中标人为${names}，中标金额分别为${parts.join('、')}${suffix}。`;
           })(),
           highlight: false,
           replaceWholeParagraph: true,
@@ -2945,14 +3075,14 @@ export function buildWinningBidAnnouncementPlan(
         ? answers.bidderPriceMode === 'discount'
           ? ([{
               targetText: '中标金额1',
-              replacementText: `${(answers.projectName ?? '').trim()}的中标单位为${bidders[0].name.trim()}，中标折扣为${bidders[0].price.trim()}。`,
+              replacementText: `${(answers.projectName ?? '').trim()}的中标人为${bidders[0].name.trim()}，中标折扣为${bidders[0].price.trim()}。`,
               highlight: false,
               replaceWholeParagraph: true,
             }] as TemplateReplacement[])
           : isTextAmount(bidders[0].price)
             ? ([{
                 targetText: '中标金额1',
-                replacementText: `${(answers.projectName ?? '').trim()}的中标单位为${bidders[0].name.trim()}，中标金额为${bidders[0].price.trim()}。`,
+                replacementText: `${(answers.projectName ?? '').trim()}的中标人为${bidders[0].name.trim()}，中标金额为${bidders[0].price.trim()}。`,
                 highlight: false,
                 replaceWholeParagraph: true,
               }] as TemplateReplacement[])
@@ -2961,7 +3091,7 @@ export function buildWinningBidAnnouncementPlan(
                 { targetText: '中标金额2', ...buildReplacement('中标金额（小写）', bidders[0].price) },
               ]
         : []),
-    // 公示期限（2026-09-07 占位符化；2026-11-06 改起止选择）：正文取公示期限起止区间
+    // 公示期（2026-09-07 占位符化；2026-11-06 改起止选择）：正文取公示期起止区间
     // （draft.announcementStart/End，与公开端显示窗口同源），未填兜底法定 3 日
     { targetText: '公示期限', replacementText: formatPublicityPeriodRange(answers) || '3日', highlight: false },
   ];
@@ -2971,7 +3101,7 @@ export function buildWinningBidAnnouncementPlan(
   // We replace the entire bidder data section with dynamic rows
   if (bidders.length > 0) {
     replacements.push(
-      { targetText: '投标单位1', ...buildReplacement('投标单位1', bidders[0]?.name ?? '') },
+      { targetText: '投标单位1', ...buildReplacement(`${partyLabel}1`, bidders[0]?.name ?? '') },
       { targetText: '报价1', ...buildReplacement(priceLabel + '1', bidders[0]?.price ?? '') },
       { targetText: '备注', ...buildReplacement('备注', answers.bidder1Remark) },
     );
@@ -2979,7 +3109,7 @@ export function buildWinningBidAnnouncementPlan(
     // If only 1 bidder, fill row 2 & 3 with the bidder name but mark for deletion if needed
     if (bidders.length >= 2) {
       replacements.push(
-        { targetText: '投标单位2', ...buildReplacement('投标单位2', bidders[1]?.name ?? '') },
+        { targetText: '投标单位2', ...buildReplacement(`${partyLabel}2`, bidders[1]?.name ?? '') },
         { targetText: '报价2', ...buildReplacement(priceLabel + '2', bidders[1]?.price ?? '') },
       );
     } else {
@@ -2992,7 +3122,7 @@ export function buildWinningBidAnnouncementPlan(
 
     if (bidders.length >= 3) {
       replacements.push(
-        { targetText: '投标单位3', ...buildReplacement('投标单位3', bidders[2]?.name ?? '') },
+        { targetText: '投标单位3', ...buildReplacement(`${partyLabel}3`, bidders[2]?.name ?? '') },
         { targetText: '报价3', ...buildReplacement(priceLabel + '3', bidders[2]?.price ?? '') },
       );
     } else {
@@ -3007,7 +3137,7 @@ export function buildWinningBidAnnouncementPlan(
     // 此前 plan 只出到第三家，注入行的占位符无替换项，发布正文残留 {{投标单位4}} 等字样
     for (let i = 4; i <= bidders.length; i++) {
       replacements.push(
-        { targetText: `投标单位${i}`, ...buildReplacement(`投标单位${i}`, bidders[i - 1]?.name ?? '') },
+        { targetText: `投标单位${i}`, ...buildReplacement(`${partyLabel}${i}`, bidders[i - 1]?.name ?? '') },
         { targetText: `报价${i}`, ...buildReplacement(`${priceLabel}${i}`, bidders[i - 1]?.price ?? '') },
       );
     }
@@ -3039,7 +3169,7 @@ export function buildNotificationLetterPlan(
   // formatAnnouncementDateToChinese already handles Chinese date (pass through), ISO date (convert), and empty
   const chineseDate = formatAnnouncementDateToChinese(draft.signatureDate || '');
   return [
-    { targetText: '中标单位名称', ...buildReplacement('中标单位名称', draft.winnerName) },
+    { targetText: '中标单位名称', ...buildReplacement('中标人名称', draft.winnerName) },
     { targetText: '项目名称', ...buildReplacement('项目名称', draft.projectName) },
     { targetText: '中标金额1', ...buildReplacement('中标金额1', draft.winnerPrice) },
     { targetText: '中标金额2', ...buildReplacement('中标金额2', draft.winnerPriceChinese) },
@@ -3060,17 +3190,17 @@ export type DirectFilingDraft = {
   purchaserName?: string;
   /** 备案时间（ISO/中文日期均可，渲染归一为中文日期） */
   filingDate?: string;
-  /** 中标金额（元，小写） */
+  /** 成交金额（元，小写） */
   amount?: string;
-  /** 中标金额大写 */
+  /** 成交金额大写 */
   amountChinese?: string;
   /** 审批资料是否齐全：是/否 */
   approvalsComplete?: string;
   /** 商谈报告：有/无 */
   hasNegotiationReport?: string;
-  /** 中选供应商确认单：有/无 */
+  /** 成交供应商确认单：有/无 */
   hasWinnerConfirmation?: string;
-  /** 中选通知书：有/无 */
+  /** 成交通知书：有/无 */
   hasNotificationLetter?: string;
   /** 合同书：有/无 */
   hasContract?: string;
@@ -3089,8 +3219,8 @@ function toCheckBox(value: string | undefined, yes: string, no: string): string 
 }
 
 /** 直接采购商谈报告（2026-11-18）：模板 直接采购评审报告模板.docx 十占位——
- *  封面（采购人名称/封面时间）+ 五章（项目概况/供应商名称×2/开标地点/开标时间/
- *  专家组成员/监督人员/商谈过程/最终报价）；空值置空格防未填红显残留 */
+ *  封面（采购人名称/封面时间）+ 五章（项目概况/供应商名称×2/商谈地点/商谈时间/
+ *  商谈小组成员/监督人员/商谈过程/最终报价）；空值置空格防未填红显残留 */
 export function buildDirectTalkReportPlan(draft: {
   purchaserName?: string; coverDate?: string; projectOverview?: string; supplierName?: string;
   openingPlace?: string; openingTime?: string; expertMembers?: string; supervisors?: string;
@@ -3101,9 +3231,9 @@ export function buildDirectTalkReportPlan(draft: {
     { targetText: '封面时间', replacementText: formatAnnouncementDateToChinese(draft.coverDate || '') || ' ', highlight: false },
     { targetText: '项目概况', ...buildReplacement('项目概况', draft.projectOverview) },
     { targetText: '供应商名称', ...buildReplacement('供应商名称', draft.supplierName) },
-    { targetText: '开标地点', ...buildReplacement('开标地点', draft.openingPlace) },
+    { targetText: '开标地点', ...buildReplacement('商谈地点', draft.openingPlace) },
     { targetText: '开标时间', replacementText: draft.openingTime?.trim() || ' ', highlight: false },
-    { targetText: '专家组成员', ...buildReplacement('专家组成员', draft.expertMembers) },
+    { targetText: '专家组成员', ...buildReplacement('商谈小组成员', draft.expertMembers) },
     { targetText: '监督人员', ...buildReplacement('监督人员', draft.supervisors) },
     { targetText: '商谈过程', ...buildReplacement('商谈过程', draft.talkProcess), isHierarchicalText: true },
     { targetText: '最终报价', ...buildReplacement('最终报价', draft.finalQuote) },
@@ -3118,7 +3248,7 @@ export function buildDirectFilingPlan(draft: DirectFilingDraft): TemplateReplace
     { targetText: '采购人名称', ...buildReplacement('采购人名称', draft.purchaserName) },
     { targetText: '项目名称', ...buildReplacement('项目名称', draft.projectName) },
     { targetText: '中标金额小写', replacementText: amount ? `${amount}元` : ' ', highlight: false },
-    { targetText: '中标金额大写', ...buildReplacement('中标金额大写', draft.amountChinese) },
+    { targetText: '中标金额大写', ...buildReplacement('成交金额大写', draft.amountChinese) },
     { targetText: '审批资料是否齐全', replacementText: toCheckBox(draft.approvalsComplete, '是', '否'), highlight: false },
     { targetText: '商谈报告', replacementText: toCheckBox(draft.hasNegotiationReport, '有', '无'), highlight: false },
     { targetText: '中选供应商确认单', replacementText: toCheckBox(draft.hasWinnerConfirmation, '有', '无'), highlight: false },

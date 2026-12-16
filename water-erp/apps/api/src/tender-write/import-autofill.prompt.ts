@@ -85,7 +85,7 @@ export function buildAnnouncementMappingGuidance(category: string): string {
 - 项目概况和采购内容 ← 采购邀请/项目概况/采购需求章节的项目介绍与采购范围
 - 最高限价（小写） ← 最高限价/采购预算/预算金额（纯数值）
 - 工期及进度要求 / 其内容 ← 工期/服务期/交付（完成）期限/进度要求
-- 报名方式及条件 ← 供应商资格条件/报名方式/文件获取方式与要求
+- 供应商资格条件及采购文件获取（原「报名方式及条件」） ← 供应商资格条件/参与（报名）方式/文件获取方式与要求
 - 公示期（起始日） ← 公告公示期/异议期起算表述；资料无公示期概念则 not_found
 - 开标时间 ← 开标时间/响应文件递交截止时间/报价截止时间
 - 联系人/联系电话/联系邮箱 ← 采购人/采购代理机构联系方式（纯号码/纯邮箱）
@@ -494,7 +494,7 @@ const PROCUREMENT_BIDDING_ANNOUNCEMENT_SECTIONS: TenderSectionDef[] = [
       { key: 'maxPriceNumeric', label: '最高限价（小写）' },
       { key: 'scheduleRequirementsType', label: '工期及进度要求' },
       { key: 'scheduleRequirements', label: '工期及进度要求内容' },
-      { key: 'registrationMethod', label: '报名方式及条件' },
+      { key: 'registrationMethod', label: '供应商资格条件及采购文件获取' },
       { key: 'announcementStart', label: '公示期（起始日）' },
       { key: 'bidOpeningTime', label: '开标时间' },
       { key: 'contactName', label: '联系人' },
@@ -509,7 +509,7 @@ const PROCUREMENT_BIDDING_ANNOUNCEMENT_SECTIONS: TenderSectionDef[] = [
   },
 ];
 
-// 公开招标公告（2026-11-20 模板适配）：法定口吻三字段替「报名方式及条件」——
+// 公开招标公告（2026-11-20 模板适配）：法定口吻三字段替「供应商资格条件及采购文件获取」（原「报名方式及条件」）——
 // key/label 与 web 端 PUBLIC_BIDDING_ANNOUNCEMENT_FIELDS 逐一对应
 const PROCUREMENT_PUBLIC_BIDDING_ANNOUNCEMENT_SECTIONS: TenderSectionDef[] = [
   {

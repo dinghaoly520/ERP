@@ -40,7 +40,7 @@ export function checkBidNoticeElements(input: BidNoticeChecklistInput): Checklis
 
   // 3. 供应商资格条件（7.2.2.5；直接采购类无投标竞争，向导有意省略，跳过）
   if (!isDirectProcurementMethod(meta.method) && !meta.qualification && !/资格|资质/.test(content)) {
-    warnings.push({ item: '供应商资格条件', clause: '7.2.2.5', message: '未填写供应商资格条件——请在公告制作的报名方式及条件中补充' });
+    warnings.push({ item: '供应商资格条件', clause: '7.2.2.5', message: '未填写供应商资格条件——请在公告制作的供应商资格条件及采购文件获取中补充' });
   }
 
   // 4. 采购文件获取方法（7.2.2.5）

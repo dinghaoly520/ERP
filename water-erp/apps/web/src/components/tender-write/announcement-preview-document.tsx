@@ -266,6 +266,7 @@ function InvitedOrInternalBiddingAnnouncementPreview({
   // 「谈判采购公告」+「采用竞争性谈判方式」；竞价模板标题为「内部竞标（竞价）公告」另议不动
   // 公开招标（2026-11-20 用户裁定）：法定口吻——招标公告/招标人/进行招标，现公告如下
   const isPublic = tenderType === "PUBLIC_BIDDING";
+  const isLegalTender = isPublic || tenderType === "INVITED_BIDDING";
   const docLabel =
     tenderType === "INQUIRY_PURCHASE"
       ? "询比采购公告"
@@ -291,10 +292,10 @@ function InvitedOrInternalBiddingAnnouncementPreview({
 
       <div className="text-[0.92rem] leading-8 text-[color:var(--foreground)]">
         <p className="indent-8">
-          {/* 导语句式与各 docx 模板对齐（2026-11-23）：询比/竞价=拟采用…欢迎具备承担能力的
-              供应商参加（公告发布组织口径）；邀请/谈判=采用…方式；公开=招标口吻 */}
+          {/* 导语句式与各 docx 模板对齐（2026-11-23；2026-12-14 文书口径）：询比/竞价=拟采用…欢迎具备承担能力的
+              供应商参加，现公告如下；谈判=采用谈判采购方式…现公告如下；公开=招标口吻 */}
           {(() => {
-            // 询比（INQUIRY）与竞价（else 分支）为公告制充实句式；邀请/谈判/公开维持模板原句
+            // 询比（INQUIRY）与竞价（else 分支）为公告制充实句式；邀请/谈判/公开维持各自句式
             const enriched = !isPublic && tenderType !== "INVITED_BIDDING" && tenderType !== "COMPETITIVE_NEGOTIATION";
             const method = tenderType === "INQUIRY_PURCHASE"
               ? "询比采购"
@@ -303,13 +304,13 @@ function InvitedOrInternalBiddingAnnouncementPreview({
                 : isPublic
                   ? "公开招标"
                   : tenderType === "COMPETITIVE_NEGOTIATION"
-                    ? "竞争性谈判"
+                    ? "谈判采购"
                     : "竞价采购";
             return (
               <>
                 {company}{enriched ? "拟" : ""}采用{method}方式对
                 {PV(draft.projectName, "{{项目名称}}", "projectName")}
-                {isPublic ? "进行招标，现公告如下：" : enriched ? "进行采购，欢迎具备承担能力的供应商参加，现公示如下：" : "进行采购，现公示如下："}
+                {isPublic ? "进行招标，现公告如下：" : enriched ? "进行采购，欢迎具备承担能力的供应商参加，现公告如下：" : "进行采购，现公告如下："}
               </>
             );
           })()}
@@ -338,17 +339,17 @@ function InvitedOrInternalBiddingAnnouncementPreview({
           <p>
             {isPublic ? "1、招标内容包括：" : "1、采购内容包括："}{PV(draft.projectOverview, "{{项目概况和采购内容}}", "projectOverview", true)}
           </p>
-          {/* 金额文字模式（2026-12-02 用户裁定）：小写填文字（如「详见采购文件」）时整句直显，
+          {/* 金额文字模式（2026-12-02 用户裁定；2026-12-14 招标文书口径「最高投标限价」）：小写填文字（如「详见采购文件」）时整句直显，
               不再套「人民币大写整（¥小写）（含税价）」句式——与导出端整段替换同口径 */}
           {isTextAmount(draft.maxPriceNumeric) ? (
             <p>
-              2、最高限价：{PV(draft.maxPriceNumeric, "{{最高限价（小写）}}", "maxPriceNumeric")}。
+              2、{isLegalTender ? "最高投标限价" : "最高限价"}：{PV(draft.maxPriceNumeric, isLegalTender ? "{{最高投标限价（小写）}}" : "{{最高限价（小写）}}", "maxPriceNumeric")}。
             </p>
           ) : (
             <p>
-              2、最高限价：人民币
-              {PV(draft.maxPriceChinese, "{{最高限价（大写）}}", "maxPriceChinese")}整（¥
-              {PV(draft.maxPriceNumeric, "{{最高限价（小写）}}", "maxPriceNumeric")}）（含税价）。
+              2、{isLegalTender ? "最高投标限价" : "最高限价"}：人民币
+              {PV(draft.maxPriceChinese, isLegalTender ? "{{最高投标限价（大写）}}" : "{{最高限价（大写）}}", "maxPriceChinese")}整（¥
+              {PV(draft.maxPriceNumeric, isLegalTender ? "{{最高投标限价（小写）}}" : "{{最高限价（小写）}}", "maxPriceNumeric")}）（含税价）。
             </p>
           )}
           {isPublic && (
@@ -364,7 +365,7 @@ function InvitedOrInternalBiddingAnnouncementPreview({
         </div>
       </div>
 
-      {/* 三、报名方式及条件（公开招标：三、资格条件 + 四、招标文件获取） */}
+      {/* 三、供应商资格条件及采购文件获取（公开招标：三、资格条件 + 四、招标文件获取） */}
       {isPublic ? (
         <>
           <div>
@@ -387,36 +388,37 @@ function InvitedOrInternalBiddingAnnouncementPreview({
       ) : (
         <div>
           <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[rgba(95,126,188,0.7)]">
-            三、报名方式及条件
+            三、供应商资格条件及采购文件获取
           </div>
           <div className="mt-2 text-[0.92rem] leading-8">
-            {PV(draft.registrationMethod, "{{报名方式及条件}}", "registrationMethod", true)}
+            {PV(draft.registrationMethod, "{{供应商资格条件及采购文件获取}}", "registrationMethod", true)}
           </div>
         </div>
       )}
 
-      {/* 公示期限（公开招标顺延为五） */}
+      {/* 公示期（公开招标顺延为五） */}
       <div>
         <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[rgba(95,126,188,0.7)]">
-          {isPublic ? "五、公示期限" : "四、公示期限"}
+          {isPublic ? "五、公示期" : "四、公示期"}
         </div>
         <div className="mt-2 text-[0.92rem] leading-8">
           本公告有效期从
-          {PV(formatDateToChinese(draft.announcementStart), "{{公示期限（起）}}", "announcementStart")}至
-          {PV(formatDateToChinese(draft.announcementEnd), "{{公示期限（止）}}", "announcementEnd")}。
+          {PV(formatDateToChinese(draft.announcementStart), "{{公示期（起）}}", "announcementStart")}至
+          {PV(formatDateToChinese(draft.announcementEnd), "{{公示期（止）}}", "announcementEnd")}。
         </div>
       </div>
 
-      {/* 开标时间及地点（公开招标顺延为六） */}
+      {/* 开标/开启时间及地点（公开招标顺延为六；非招标与中标、流标公告同口径写「开启时间」——填的是开标时间，
+          不写「提交响应文件截止时间」，免与平台「截止＝开标前 10 分钟」字面差 10 分钟） */}
       <div>
         <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[rgba(95,126,188,0.7)]">
-          {isPublic ? "六、开标时间及地点" : "五、开标时间及地点"}
+          {isPublic ? "六、开标时间及地点" : isLegalTender ? "五、开标时间及地点" : "五、开启时间及地点"}
         </div>
         <div className="mt-2 space-y-1 text-[0.92rem] leading-8">
           <p>
-            开标时间：{PV(formatDateToChinese(draft.bidOpeningTime), "{{开标时间}}", "bidOpeningTime")}。
+            {isLegalTender ? "开标时间" : "开启时间"}：{PV(formatDateToChinese(draft.bidOpeningTime), isLegalTender ? "{{开标时间}}" : "{{开启时间}}", "bidOpeningTime")}。
           </p>
-          <p>开标地点：{PV(draft.openingLocation, "{{开标地点}}", "openingLocation")}</p>
+          <p>{isLegalTender ? "开标地点" : "开启地点"}：{PV(draft.openingLocation, isLegalTender ? "{{开标地点}}" : "{{开启地点}}", "openingLocation")}</p>
         </div>
       </div>
 
@@ -587,10 +589,12 @@ function SingleSourceAnnouncementPreview({
 
 function FailedBidAnnouncementPreview({
   draft,
+  tenderType,
   companyName,
   onValueChange,
 }: {
   draft: FailedBidAnnouncementDraft;
+  tenderType?: TenderDocumentType;
   companyName?: string;
   onValueChange?: (fieldKey: AnnouncementFieldKey, value: string) => void;
 }) {
@@ -600,13 +604,14 @@ function FailedBidAnnouncementPreview({
 
   const company = companyName?.trim() || OWNER_COMPANY_FALLBACK;
   const cd = useCompanyDefaults();
+  const isNonTender = !!tenderType && tenderType !== "PUBLIC_BIDDING" && tenderType !== "INVITED_BIDDING";
 
   return (
     <div className="mx-auto max-w-[72ch] space-y-5">
       {/* 标题 */}
       <div className="text-center">
         <div className="text-xl font-semibold tracking-[-0.03em] text-[color:var(--foreground)]">
-          {PV(draft.projectName, "{{项目名称}}", "projectName")}流标公示
+          {PV(draft.projectName, "{{项目名称}}", "projectName")}流标公告
         </div>
       </div>
 
@@ -625,24 +630,24 @@ function FailedBidAnnouncementPreview({
         {/* 三 */}
         <div>
           <p>
-            三、开标时间：{PV(formatDateToChinese(draft.bidOpeningTime), "{{开标时间}}", "bidOpeningTime")}
+            三、{isNonTender ? "开启时间" : "开标时间"}：{PV(formatDateToChinese(draft.bidOpeningTime), isNonTender ? "{{开启时间}}" : "{{开标时间}}", "bidOpeningTime")}
           </p>
           <p>
-            {"    "}开标地点：{PV(draft.openingLocation, "{{开标地点}}", "openingLocation")}
+            {"    "}{isNonTender ? "开启地点" : "开标地点"}：{PV(draft.openingLocation, isNonTender ? "{{开启地点}}" : "{{开标地点}}", "openingLocation")}
           </p>
         </div>
 
         {/* 四 */}
         <div>
-          <p>四、流标原因</p>
-          <p>{PV(draft.resultInfo, "{{流标原因}}", "resultInfo", true)}</p>
+          <p>四、项目终止（重新采购）原因</p>
+          <p>{PV(draft.resultInfo, "{{项目终止（重新采购）原因}}", "resultInfo", true)}</p>
         </div>
 
-        {/* 五、公示期限（2026-12-04 用户裁定）：正文取起止区间「X 至 Y（N日）」——不再硬编码「1日」，与导出端同口径 */}
+        {/* 五、公示期（2026-12-04 用户裁定）：正文取起止区间「X 至 Y（N日）」——不再硬编码「1日」，与导出端同口径 */}
         <p>
-          五、公示期限：
-          {PV(formatDateToChinese(draft.announcementStart), "{{公示期限（起）}}", "announcementStart")}至
-          {PV(formatDateToChinese(draft.announcementEnd), "{{公示期限（止）}}", "announcementEnd")}（
+          五、公示期：
+          {PV(formatDateToChinese(draft.announcementStart), "{{公示期（起）}}", "announcementStart")}至
+          {PV(formatDateToChinese(draft.announcementEnd), "{{公示期（止）}}", "announcementEnd")}（
           <PreviewValue value={publicityDaysLabel(draft.announcementStart, draft.announcementEnd)} placeholder="{{公示天数}}" />）
         </p>
 
@@ -669,10 +674,12 @@ function FailedBidAnnouncementPreview({
 
 function WinningBidAnnouncementPreview({
   draft,
+  tenderType,
   companyName,
   onValueChange,
 }: {
   draft: WinningBidAnnouncementDraft;
+  tenderType?: TenderDocumentType;
   companyName?: string;
   onValueChange?: (fieldKey: AnnouncementFieldKey, value: string) => void;
 }) {
@@ -682,6 +689,10 @@ function WinningBidAnnouncementPreview({
 
   const company = companyName?.trim() || OWNER_COMPANY_FALLBACK;
   const cd = useCompanyDefaults();
+  const isLegalTender = tenderType === "PUBLIC_BIDDING" || tenderType === "INVITED_BIDDING";
+  const isNonTender = !!tenderType && !isLegalTender;
+  const limitLabel = isLegalTender ? "最高投标限价" : "最高限价";
+  const partyLabel = isNonTender ? "供应商" : "投标人";
 
   // Build dynamic bidder rows from draft
   const rankLabels = ["第一名", "第二名", "第三名", "第四名", "第五名", "第六名", "第七名", "第八名", "第九名", "第十名"];
@@ -740,42 +751,43 @@ function WinningBidAnnouncementPreview({
           <p>{PV(draft.projectBriefDescription, "{{项目简要说明}}", "projectBriefDescription", true)}</p>
         </div>
 
-        {/* 三（金额文字模式 2026-12-02：小写填文字时直显，不套大写句式——与导出端同口径） */}
+        {/* 三（金额文字模式 2026-12-02；2026-12-14 招标口径「最高投标限价」）：小写填文字时直显，不套大写句式——与导出端同口径 */}
         <p>
-          三、采购限价：
+          三、{limitLabel}：
           <br />
           {isTextAmount(draft.maxPrice)
-            ? <>最高限价：{PV(draft.maxPrice, "{{最高限价（小写）}}", "maxPrice")}。</>
-            : <>最高限价人民币{PV((draft as Record<string, string>).maxPriceChinese ?? "", "{{最高限价（大写）}}", "maxPriceChinese" as AnnouncementFieldKey)}（¥
-              {PV(draft.maxPrice, "{{最高限价（小写）}}", "maxPrice")}）（含税价）。</>}
+            ? <>{limitLabel}：{PV(draft.maxPrice, `{{${limitLabel}（小写）}}`, "maxPrice")}。</>
+            : <>{limitLabel}：人民币{PV((draft as Record<string, string>).maxPriceChinese ?? "", `{{${limitLabel}（大写）}}`, "maxPriceChinese" as AnnouncementFieldKey)}（¥
+              {PV(draft.maxPrice, `{{${limitLabel}（小写）}}`, "maxPrice")}）（含税价）。</>}
         </p>
 
         {/* 四 */}
         <div>
           <p>
-            四、开标时间：{PV(formatDateToChinese(draft.bidOpeningTime), "{{开标时间}}", "bidOpeningTime")}
+            四、{isNonTender ? "开启时间" : "开标时间"}：{PV(formatDateToChinese(draft.bidOpeningTime), isNonTender ? "{{开启时间}}" : "{{开标时间}}", "bidOpeningTime")}
           </p>
-          <p>开标地点：{PV(draft.openingLocation, "{{开标地点}}", "openingLocation")}</p>
+          <p>{isNonTender ? "开启地点" : "开标地点"}：{PV(draft.openingLocation, isNonTender ? "{{开启地点}}" : "{{开标地点}}", "openingLocation")}</p>
         </div>
 
-        {/* 五、中标候选人 */}
+        {/* 五、评审排序 */}
         <div>
-          <p>五、中标候选人公示信息</p>
+          <p>五、评审排序</p>
           <p>
-            {PV(draft.projectName, "{{项目名称}}", "projectName")}按规定招标流程进行了开标、评标、定标，现将本次项目的中标结果公告如下：
+            {PV(draft.projectName, "{{项目名称}}", "projectName")}
+            {isLegalTender ? "已按法定招标程序完成开标、评标、定标" : isNonTender ? "已按采购文件规定完成评审及定标" : "已按规定程序完成评标及定标"}，现将评审排序情况公告如下：
           </p>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full border-collapse border border-[rgba(200,210,230,0.6)]">
               <thead>
                 <tr className="bg-[rgba(240,245,255,0.5)]">
                   <th className="border border-[rgba(200,210,230,0.6)] px-3 py-2 text-center text-sm">
-                    中标候选人排序
+                    评审排序
                   </th>
                   <th className="border border-[rgba(200,210,230,0.6)] px-3 py-2 text-center text-sm">
-                    中标候选人名称
+                    {isLegalTender ? "投标人名称" : isNonTender ? "供应商名称" : "投标人（供应商）名称"}
                   </th>
                   <th className="border border-[rgba(200,210,230,0.6)] px-3 py-2 text-center text-sm">
-                    {(draft as Record<string, string>).bidderPriceMode === "discount" ? "折扣比例" : (draft as Record<string, string>).bidderPriceMode === "score" ? "综合评分" : "投标人报价（元）"}
+                    {(draft as Record<string, string>).bidderPriceMode === "discount" ? "折扣比例" : (draft as Record<string, string>).bidderPriceMode === "score" ? "综合评分" : isNonTender ? "响应报价（元）" : "投标报价（元）"}
                   </th>
                   <th className="border border-[rgba(200,210,230,0.6)] px-3 py-2 text-center text-sm">
                     备注
@@ -795,7 +807,7 @@ function WinningBidAnnouncementPreview({
                     <td className="border border-[rgba(200,210,230,0.6)] px-3 py-2 text-center text-sm">
                       {PV(
                         bidder.name,
-                        `{{投标单位${idx + 1}}}`,
+                        `{{${partyLabel}${idx + 1}}}`,
                         `bidder${idx + 1}Name` as AnnouncementFieldKey,
                       )}
                     </td>
@@ -822,17 +834,16 @@ function WinningBidAnnouncementPreview({
           </div>
         </div>
 
-        {/* 六、中标结果（2026-12-08）：始终显示——导出模板第六点是固定段落（占位符未填时
-            原样保留），预览不得因第一名为空而隐藏；未填按占位符展示，与一~五同口径。
+        {/* 六、中标结果（2026-12-08；2026-12-14 合并去重「中标候选人公示／中标结果公示」）：始终显示——
+            导出模板第六点是固定段落（占位符未填时原样保留），预览不得因第一名为空而隐藏；未填按占位符展示，与一~五同口径。
             折扣比例模式（同日用户裁定）：句式改「中标折扣为×××。」直出，不做大写包裹。
             多家中标（同日裁定）：中标行集合（勾选行，无勾选回退第一名）列举——各家金额/折扣
             直出；单家句式与存量完全一致 */}
         <div className="mt-4">
-          <p>六、中标结果公示信息</p>
-          <p>现将本次项目的中标结果公示如下：</p>
+          <p>六、中标结果</p>
           {multiWinner ? (
             <p>
-              {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标单位为
+              {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标人为
               {winnerEntries.map((w) => w.name.trim()).join("、")}
               ，{(draft as Record<string, string>).bidderPriceMode === "score"
                 ? <>中标综合得分分别为{winnerEntries.map((w) => w.price.trim()).join("、")}。</>
@@ -846,8 +857,8 @@ function WinningBidAnnouncementPreview({
             </p>
           ) : (
             <p>
-              {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标单位为
-              {PV(draft.bidder1Name, "{{投标单位1}}", "bidder1Name")}
+              {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标人为
+              {PV(draft.bidder1Name, `{{${partyLabel}1}}`, "bidder1Name")}
               ，{(draft as Record<string, string>).bidderPriceMode === "score"
                 ? <>中标综合得分为{PV(draft.bidder1Price, `{{${valueLabel}1}}`, "bidder1Price")}。</>
                 : (draft as Record<string, string>).bidderPriceMode === "discount"
@@ -860,19 +871,18 @@ function WinningBidAnnouncementPreview({
           )}
         </div>
 
-        {/* 七、公示期限（2026-12-04 用户裁定）：正文取起止区间「X 至 Y（N日）」——不再硬编码「1日」，与导出端同口径 */}
+        {/* 七、公示期（2026-12-04 用户裁定）：正文取起止区间「X 至 Y（N日）」——不再硬编码「1日」，与导出端同口径 */}
         <p>
-          七、中标候选人公示期限：
-          {PV(formatDateToChinese(draft.announcementStart), "{{公示期限（起）}}", "announcementStart")}至
-          {PV(formatDateToChinese(draft.announcementEnd), "{{公示期限（止）}}", "announcementEnd")}（
+          七、公示期：
+          {PV(formatDateToChinese(draft.announcementStart), "{{公示期（起）}}", "announcementStart")}至
+          {PV(formatDateToChinese(draft.announcementEnd), "{{公示期（止）}}", "announcementEnd")}（
           <PreviewValue value={publicityDaysLabel(draft.announcementStart, draft.announcementEnd)} placeholder="{{公示天数}}" />）
         </p>
 
-        {/* 八、监督举报（2026-12-04 用户裁定：模板此节无「监督部门」行——首行为采购人
-            名称（{{采购人名称}}），仅地址/联系人/监督电话三项，与导出文书对齐） */}
+        {/* 八、提出异议的渠道和方式及监督举报（2026-12-14 文书裁定：补异议渠道说明，与导出模板对齐） */}
         <div>
-          <p>八、监督举报</p>
-          <p>{company}</p>
+          <p>八、提出异议的渠道和方式及监督举报</p>
+          <p>投标人（供应商）或者其他利害关系人对公示内容有异议的，应当在公示期内通过本平台或书面形式向招标人（采购人）提出。受理单位：{company}</p>
           <p>地址：{PV(draft.supervisionAddress || cd?.supervisionAddress || '', "{{监督地址}}", "supervisionAddress")}</p>
           <p>联系人：{PV(draft.supervisionContact || cd?.supervisionContact || '', "{{监督人}}", "supervisionContact")}</p>
           <p>监督电话：{PV(draft.supervisionPhone || cd?.supervisionPhone || '', "{{监督电话}}", "supervisionPhone")}</p>
@@ -893,10 +903,10 @@ function WinningBidAnnouncementPreview({
 // 轮次/理由/内容由变更弹窗经 initialDraftPatch 注入；监督块经 applyTenantTokens 统一替换
 // （模板含「监督部门」行——与中标公告 2026-12-04 删行口径不同，勿对齐）。
 
-/** 两类各自的节标签（2026-11-12 拆分裁定：两类各自表单与文案，不共用词） */
+/** 两类各自的标题保留栏目名，正文节标签统一用法定词「澄清或修改」（2026-12-14 文书裁定） */
 const CHANGE_ADDENDUM_LABELS = {
-  change_notice: { docTitle: "变更公告", roundLabel: "变更轮次", reasonLabel: "变更理由", contentLabel: "变更内容" },
-  addendum: { docTitle: "补遗公告", roundLabel: "补遗轮次", reasonLabel: "补遗事由", contentLabel: "补遗内容" },
+  change_notice: { docTitle: "变更公告", roundLabel: "澄清或修改轮次", reasonLabel: "澄清或修改事由", contentLabel: "澄清或修改内容" },
+  addendum: { docTitle: "补遗公告", roundLabel: "澄清或修改轮次", reasonLabel: "澄清或修改事由", contentLabel: "澄清或修改内容" },
 } as const;
 
 function ChangeAddendumAnnouncementPreview({
@@ -939,11 +949,11 @@ function ChangeAddendumAnnouncementPreview({
           <p>六、{labels.contentLabel}：</p>
           <p>{PV(draft.changeContent, `{{${labels.contentLabel}}}`, "changeContent", true)}</p>
         </div>
-        {/* 七、公示期限（导出 formatPublicityPeriodRange：「X 至 Y（N日）」，未填兜底法定 3 日） */}
+        {/* 七、公示期（导出 formatPublicityPeriodRange：「X 至 Y（N日）」，未填兜底法定 3 日） */}
         <p>
-          七、公示期限：
-          {PV(formatDateToChinese(draft.announcementStart), "{{公示期限（起）}}", "announcementStart")}至
-          {PV(formatDateToChinese(draft.announcementEnd), "{{公示期限（止）}}", "announcementEnd")}（
+          七、公示期：
+          {PV(formatDateToChinese(draft.announcementStart), "{{公示期（起）}}", "announcementStart")}至
+          {PV(formatDateToChinese(draft.announcementEnd), "{{公示期（止）}}", "announcementEnd")}（
           <PreviewValue value={publicityDaysLabel(draft.announcementStart, draft.announcementEnd)} placeholder="{{公示天数}}" />）
         </p>
         {/* 八、监督举报 */}
@@ -1005,6 +1015,7 @@ export function AnnouncementPreviewDocument({
     return (
       <FailedBidAnnouncementPreview
         draft={draft as FailedBidAnnouncementDraft}
+        tenderType={tenderType}
         companyName={companyName}
         onValueChange={onValueChange}
       />
@@ -1015,6 +1026,7 @@ export function AnnouncementPreviewDocument({
     return (
       <WinningBidAnnouncementPreview
         draft={draft as WinningBidAnnouncementDraft}
+        tenderType={tenderType}
         companyName={companyName}
         onValueChange={onValueChange}
       />

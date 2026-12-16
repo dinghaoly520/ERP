@@ -890,6 +890,123 @@ describe('single-source tender template helpers', () => {
     expect(result).toContain('第四章 采购需求');
   });
 
+  it('removes comprehensive scoring table when heading uses 评审标准 (JJ-01 C-class compatibility)', () => {
+    const xml = `<w:body><w:p><w:r><w:t>六、</w:t></w:r><w:r><w:t>综合评分法评审标准</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>评分标准</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>第四章 采购需求</w:t></w:r></w:p></w:body>`;
+
+    const result = renderTemplateXml(
+      xml,
+      buildInternalBiddingReplacementPlan({
+        projectName: '测试项目',
+        coverDate: '2026-06-02',
+        projectOverview: '项目概况内容',
+        procurementContent: '采购内容',
+        maxPrice: '1000元',
+        qualificationRequirements: '特定资质要求',
+        consortiumForm: '',
+        consortiumFormType: 'reject',
+        documentPrice: '0元',
+        responseSubmissionTime: '2026-06-04',
+        contactName: '张三',
+        contactPhone: '13800000000',
+        contactEmail: 'test@example.com',
+        responseDepositType: 'none',
+        responseDepositAmount: '',
+        responseDepositForm: 'cash',
+        responseDepositBankInfo: '',
+        responseDepositOtherForm: '',
+        responseDepositOtherRequirement: '',
+        responseDepositOtherRequirementType: 'none',
+        responseDepositNonRefundType: 'none',
+        responseDepositNonRefundContent: '',
+        performanceDepositType: 'none',
+        performanceDepositAmount: '',
+        performanceDepositForm: 'cash',
+        performanceDepositOtherForm: '',
+        evaluationMethod: '最低评标价法',
+        contractSubcontracting: '',
+        contractSubcontractingType: 'none',
+        siteSurvey: '',
+        siteSurveyType: 'none',
+        copyCount: '1',
+        businessRequirements: '商务要求',
+        technicalRequirements: '技术要求',
+        submissionRequirements: '',
+        submissionRequirementsType: 'none',
+        quotationLetterType: 'text',
+        quotationLetter: '',
+      }),
+    );
+
+    expect(result).not.toContain('综合评分法评审标准');
+    expect(result).not.toContain('<w:tbl>');
+    expect(result).toContain('第四章 采购需求');
+  });
+
+  it('real template: removes comprehensive scoring heading & table on 竞价采购文件模板 for lowest price evaluation', async () => {
+    const projectRoot = path.resolve(__dirname, '..', '..');
+    const tplPath = path.resolve(projectRoot, INTERNAL_BIDDING_TEMPLATE_FILE);
+    const zip = await JSZip.loadAsync(fs.readFileSync(tplPath));
+    const xml = await zip.file('word/document.xml')!.async('string');
+
+    const baseAnswers: InternalBiddingAnswers = {
+      projectName: '真实模板删表测试项目',
+      coverDate: '2026-12',
+      projectOverview: '项目概况内容',
+      procurementContent: '采购内容',
+      maxPrice: '100000元',
+      qualificationRequirements: '特定资格要求',
+      consortiumForm: '',
+      consortiumFormType: 'reject',
+      documentPrice: '0元',
+      responseSubmissionTime: '2026-12-25',
+      contactName: '张三',
+      contactPhone: '13800000000',
+      contactEmail: 'test@example.com',
+      responseDepositType: 'none',
+      responseDepositAmount: '',
+      responseDepositForm: 'cash',
+      responseDepositBankInfo: '',
+      responseDepositOtherForm: '',
+      responseDepositOtherRequirement: '',
+      responseDepositOtherRequirementType: 'none',
+      responseDepositNonRefundType: 'none',
+      responseDepositNonRefundContent: '',
+      performanceDepositType: 'none',
+      performanceDepositAmount: '',
+      performanceDepositForm: 'cash',
+      performanceDepositOtherForm: '',
+      evaluationMethod: '最低评标价法',
+      contractSubcontracting: '',
+      contractSubcontractingType: 'none',
+      siteSurvey: '',
+      siteSurveyType: 'none',
+      copyCount: '1',
+      businessRequirements: '商务要求',
+      technicalRequirements: '技术要求',
+      submissionRequirements: '',
+      submissionRequirementsType: 'none',
+      quotationLetterType: 'text',
+      quotationLetter: '',
+    };
+
+    const origTables = (xml.match(/<w:tbl\b/g) ?? []).length;
+    const lowestXml = renderTemplateXml(xml, buildInternalBiddingReplacementPlan(baseAnswers));
+    const lowestText = lowestXml.replace(/<[^>]+>/g, '');
+    const lowestTables = (lowestXml.match(/<w:tbl\b/g) ?? []).length;
+
+    expect(lowestText).not.toMatch(/六、\s*综合评分法评[审标]标准/);
+    expect(lowestTables).toBe(origTables - 1);
+    expect(lowestText).toContain('第四章');
+
+    const compXml = renderTemplateXml(
+      xml,
+      buildInternalBiddingReplacementPlan({ ...baseAnswers, evaluationMethod: '综合评分法' }),
+    );
+    const compText = compXml.replace(/<[^>]+>/g, '');
+    expect(compText).toMatch(/六、\s*综合评分法评[审标]标准/);
+    expect((compXml.match(/<w:tbl\b/g) ?? []).length).toBe(origTables);
+  });
+
   it('generates Word table from table data', () => {
     const result = buildSingleSourceReplacementPlan({
       projectName: '测试项目',

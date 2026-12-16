@@ -471,7 +471,7 @@ export function NotificationLetterDialog({
     { key: "projectName" as const, label: "项目名称", placeholder: "项目名称" },
     { key: "winnerName" as const, label: "中标人名称", placeholder: "中标人名称" },
     { key: "department" as const, label: "需求部门", placeholder: "需求部门" },
-    { key: "controlPrice" as const, label: "控制价（元）", placeholder: "控制价" },
+    { key: "controlPrice" as const, label: "最高限价（元）", placeholder: "最高限价" },
     { key: "winnerPrice" as const, label: "中标金额（元）", placeholder: "中标金额（元）" },
     { key: "winnerPriceChinese" as const, label: "中标金额（大写）", placeholder: "自动生成", readOnly: true },
     { key: "contactName" as const, label: "联系人", placeholder: "联系人", isContact: true },
@@ -1004,7 +1004,7 @@ function NotificationPreview({ draft, companyName }: { draft: NotificationLetter
         <PreviewField value={draft.winnerName} placeholder="中标人名称" />：
       </p>
       <p className="text-indent-[2em]">
-        经过我方组织项目（<PreviewField value={draft.projectName} placeholder="项目名称" />）的招标、评标工作已结束，现通知贵单位中标。
+        我方组织的<PreviewField value={draft.projectName} placeholder="项目名称" />项目评标工作已结束，现确定贵单位为中标人。
       </p>
       <p className="text-indent-[2em]">
         中标金额为人民币：<PreviewField value={draft.winnerPrice} placeholder="中标金额" />
@@ -1036,7 +1036,7 @@ function LedgerPreview({ draft }: { draft: NotificationLetterDraft }) {
     return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
   };
 
-  const headers = ["时间", "类别", "项目", "项目名称", "中标人", "需求部门", "控制价", "中标金额（元）", "采购方式", "备注"];
+  const headers = ["时间", "类别", "项目", "项目名称", "中标人", "需求部门", "最高限价", "中标金额（元）", "采购方式", "备注"];
   const values = [
     formatDate(draft.signatureDate),
     draft.category,

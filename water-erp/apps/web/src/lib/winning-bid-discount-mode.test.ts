@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { stripComments } from "./__tests__/helpers/strip-comments";
 
 /**
- * 中标公告第五点公示列三选一（2026-12-08 用户裁定）：投标人报价（元）/折扣比例/综合评分。
+ * 中标公告第五点公示列三选一（2026-12-08 用户裁定；2026-12-14 文书口径表头改「投标报价（元）」）：投标报价（元）/折扣比例/综合评分。
  * 折扣与综合评分完全同构：值形如 13%、92.5——第六点句式「中标折扣为/分别为×××。」
  * 「中标综合得分为/分别为×××。」直出，不做大写包裹；表头/输入占位/预览/导出四处同口径
  * （导出侧见 api announcement-amount-text.spec 综合评分模式 describe）。
@@ -24,7 +24,8 @@ test("表单 BidderEditor：两行头部（标题一行；公示列选择器+操
   // price 归一空串=存量缺省
   assert.ok(dialog.includes('onChange("bidderPriceMode", e.target.value === "price" ? "" : e.target.value)'), "选择三值直通落 bidderPriceMode（price 归一空串）");
   assert.ok(dialog.includes('value={scoreMode ? "score" : discountMode ? "discount" : "price"}'), "受控值三态回显");
-  assert.ok(dialog.includes('<option value="price">投标人报价（元）</option>'), "选项一：投标人报价（元）");
+  assert.ok(dialog.includes('<option value="price">投标报价（元）</option>'), "选项一：投标报价（元）（2026-12-14 与模板表头同口径）");
+  assert.ok(!dialog.includes("投标人报价（元）"), "旧表头「投标人报价（元）」不再出现在编写弹窗");
   assert.ok(dialog.includes('<option value="discount">折扣比例</option>'), "选项二：折扣比例");
   assert.ok(dialog.includes('<option value="score">综合评分</option>'), "选项三：综合评分");
   // 下拉与「备注」处枚举下拉同款：NeuSelect（2026-12-08 用户裁定「与备注处保持一致」）；
@@ -51,9 +52,10 @@ test("表单：行输入占位符跟随模式（投标报价（元）↔折扣�
 
 test("预览：第五点表头三选一；第六点综合评分与折扣同构（为/分别为直出、不大写）", () => {
   assert.ok(
-    preview.includes('(draft as Record<string, string>).bidderPriceMode === "score" ? "综合评分" : "投标人报价（元）"'),
-    "表头三选一（含综合评分）",
+    preview.includes('(draft as Record<string, string>).bidderPriceMode === "discount" ? "折扣比例" : (draft as Record<string, string>).bidderPriceMode === "score" ? "综合评分" : isNonTender ? "响应报价（元）" : "投标报价（元）"'),
+    "表头三选一（含综合评分；默认列招标「投标报价（元）」、非招标「响应报价（元）」——与导出模板同口径）",
   );
+  assert.ok(!preview.includes("投标人报价（元）"), "旧表头「投标人报价（元）」不再出现在预览");
   assert.ok(
     preview.includes('<>中标综合得分为{PV(draft.bidder1Price'),
     "第六点单家：中标综合得分为×××。（与折扣句式同构）",
@@ -63,7 +65,7 @@ test("预览：第五点表头三选一；第六点综合评分与折扣同构�
     "第六点多家：中标综合得分分别为×××、×××。",
   );
   // 分支序：score 在 isTextAmount 之前（评分值 92.5 不走金额文字判定）
-  const p6 = preview.indexOf("六、中标结果公示信息");
+  const p6 = preview.indexOf("六、中标结果");
   const scoreAt = preview.indexOf("中标综合得分为", p6);
   const textAmountAt = preview.indexOf("isTextAmount(draft.bidder1Price)", p6);
   assert.ok(scoreAt > 0 && textAmountAt > scoreAt, "综合评分分支先于金额文字模式");

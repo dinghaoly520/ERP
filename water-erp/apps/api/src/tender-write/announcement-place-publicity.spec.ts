@@ -64,7 +64,30 @@ describe('流标/中标公告 — 开标地点占位符与公示期限区间', (
       buildWinningBidAnnouncementPlan({ projectName: '钻机采购' } as any),
     );
     const text = xmlText(rendered);
-    expect(text).toContain('公示期限：3日');
+    expect(text).toContain('公示期：3日');
     expect(text).toContain('请填写开标地点');
+  });
+
+  it.each([
+    ['中标公告', WINNING_BID_ANNOUNCEMENT_TEMPLATE_FILE, buildWinningBidAnnouncementPlan],
+    ['流标公告', FAILED_BID_ANNOUNCEMENT_TEMPLATE_FILE, buildFailedBidAnnouncementPlan],
+  ] as const)('%s（非招标方式）：输出开启时间与开启地点', async (_label, file, build) => {
+    const xml = await loadTemplateXml(file);
+    const rendered = renderTemplateXml(xml, build(base, { tenderType: 'COMPETITIVE_NEGOTIATION' }));
+    const text = xmlText(rendered);
+    expect(text).toContain('开启时间：');
+    expect(text).toContain('开启地点：成都市高新区天府大道北段1号2楼');
+    expect(text).not.toContain('开标地点：');
+  });
+
+  it('流标公告模板口径：标题流标公告、正文四「项目终止（重新采购）原因」、五「公示期」', async () => {
+    const xml = await loadTemplateXml(FAILED_BID_ANNOUNCEMENT_TEMPLATE_FILE);
+    const rendered = renderTemplateXml(xml, buildFailedBidAnnouncementPlan({ projectName: '钻机采购' } as any));
+    const text = xmlText(rendered);
+    expect(text).toContain('钻机采购流标公告');
+    expect(text).not.toContain('流标公示');
+    expect(text).toContain('四、项目终止（重新采购）原因');
+    expect(text).toContain('请填写项目终止（重新采购）原因');
+    expect(text).toContain('五、公示期：3日');
   });
 });
