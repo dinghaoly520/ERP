@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, ForbiddenException, ConflictException,
 import { readFile } from 'node:fs/promises';
 import { readAttachmentBuffer } from '../common/attachment-object-store';
 import { resolve } from 'node:path';
-import { parseAmountToYuan } from '@water-erp/shared';
+import { bidDocumentLabel, parseAmountToYuan } from '@water-erp/shared';
 import type Redis from 'ioredis';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -762,12 +762,12 @@ export class SupplierPortalService {
     if (ids.length === 0) return;
     const assets = await this.prisma.fileAsset.findMany({ where: { id: { in: ids } } });
     if (assets.length !== ids.length) {
-      throw new BadRequestException({ error: '投标文件不存在', code: 'FILE_NOT_FOUND' });
+      throw new BadRequestException({ error: '投递文件不存在', code: 'FILE_NOT_FOUND' });
     }
     const invalid = assets.find(a => a.uploaderId !== userId || a.category !== 'bid_document');
     if (invalid) {
       throw new BadRequestException({
-        error: '投标文件无权使用或分类错误',
+        error: '投递文件无权使用或分类错误',
         code: invalid.uploaderId !== userId ? 'FILE_NOT_OWNED' : 'INVALID_BID_FILE',
       });
     }
@@ -943,7 +943,7 @@ export class SupplierPortalService {
 
     const cn = extractDnCn(certDn);
     if (!cn || !normalizeCn(cn).includes(normalizeCn(supplier.name))) {
-      throw new BadRequestException({ error: '证书主体(CN)与注册企业名称不一致', code: 'DN_MISMATCH' });
+      throw new BadRequestException({ error: '证书主体（CN）与注册企业名称不一致', code: 'DN_MISMATCH' });
     }
 
     const existing = await this.prisma.supplierCert.findUnique({ where: { certSn } });
@@ -2060,10 +2060,10 @@ export class SupplierPortalService {
    *  未排开标（openTime 为空）不卡窗口——2026-12-11 裁定可取消。 */
   private intentCancelBlocker(project: { stage: string; openTime?: Date | null }): { code: string; error: string } | null {
     if (!['DOWNLOAD', 'SUBMIT'].includes(project.stage)) {
-      return { code: 'INTENT_CANCEL_STAGE_CLOSED', error: '项目已开标，参与意向不能取消' };
+      return { code: 'INTENT_CANCEL_STAGE_CLOSED', error: '项目已开标，不能取消参与' };
     }
     if (project.openTime && Date.now() >= project.openTime.getTime() - INTENT_CANCEL_BEFORE_OPENING_MS) {
-      return { code: 'INTENT_CANCEL_WINDOW_CLOSED', error: '距开标时间不足 24 小时，参与意向不能取消' };
+      return { code: 'INTENT_CANCEL_WINDOW_CLOSED', error: '距开标时间不足 24 小时，不能取消参与' };
     }
     return null;
   }
@@ -2090,7 +2090,7 @@ export class SupplierPortalService {
       select: { id: true },
     });
     if (!intent) {
-      throw new BadRequestException({ error: '请先确认参与意向，再投递标书', code: 'INTENT_REQUIRED' });
+      throw new BadRequestException({ error: '请先确认参与，再投递', code: 'INTENT_REQUIRED' });
     }
   }
 
@@ -2111,13 +2111,13 @@ export class SupplierPortalService {
     await this.assertProjectVisibleToSupplier(project, supplierId);
     const self = await this.prisma.supplier.findUnique({ where: { id: supplierId }, select: { status: true } });
     if (self?.status === 'BLACKLIST') {
-      throw new ForbiddenException({ error: '贵单位已被列入黑名单，无法确认参与意向', code: 'SUPPLIER_BLACKLISTED' });
+      throw new ForbiddenException({ error: '贵单位已被列入黑名单，无法确认参与', code: 'SUPPLIER_BLACKLISTED' });
     }
     if (!['DOWNLOAD', 'SUBMIT'].includes(project.stage)) {
-      throw new ConflictException({ error: '项目已进入开标或后续阶段，无法确认参与意向', code: 'INTENT_STAGE_CLOSED' });
+      throw new ConflictException({ error: '项目已进入开标或后续阶段，无法确认参与', code: 'INTENT_STAGE_CLOSED' });
     }
     if (project.deadline && project.deadline.getTime() < Date.now()) {
-      throw new ConflictException({ error: '投标截止时间已过，无法确认参与意向', code: 'INTENT_DEADLINE_PASSED' });
+      throw new ConflictException({ error: '投标截止时间已过，无法确认参与', code: 'INTENT_DEADLINE_PASSED' });
     }
     // 资格条款硬闸（2026-12-11）：排在业务闸（黑名单/阶段/截标）之后——业务闸先报错；勾选校验全部先于落库。
     // 意向已在（幂等重认）不要求勾选；带了就须合法，并另落一行留痕。
@@ -2178,7 +2178,7 @@ export class SupplierPortalService {
       select: { id: true },
     });
     if (submitted) {
-      throw new ConflictException({ error: '贵单位已投递标书，不能取消参与意向；如需退出，请先撤回标书', code: 'INTENT_CANCEL_SUBMITTED' });
+      throw new ConflictException({ error: '贵单位已投递，不能取消参与；如需退出，请先撤回投递文件', code: 'INTENT_CANCEL_SUBMITTED' });
     }
     await this.prisma.supplierBidIntent.deleteMany({ where: { projectId, supplierId } });
     return { cancelled: true, ...this.intentStateOf(project, null, false) };
@@ -2381,7 +2381,7 @@ export class SupplierPortalService {
       where: { id: projectId },
       select: { id: true, projectCode: true, projectManagementItemId: true, downloadDeadline: true, companyId: true },
     });
-    if (!project) throw new BadRequestException({ error: '招标项目不存在', code: 'PROJECT_NOT_FOUND' });
+    if (!project) throw new BadRequestException({ error: '项目不存在', code: 'PROJECT_NOT_FOUND' });
     // 公司隔离读闸（2026-10-21）：与详情/概览同口径
     await this.assertProjectVisibleToSupplier(project, supplierId);
 
@@ -2451,12 +2451,12 @@ export class SupplierPortalService {
     if (supplier.isTemporary && supplier.temporaryExpiresAt && supplier.temporaryExpiresAt < new Date()) {
       throw new BadRequestException({ error: '临时供应商权限已过期，无法投标', code: 'TEMPORARY_EXPIRED' });
     }
-    if (!project) throw new BadRequestException({ error: '招标项目不存在', code: 'PROJECT_NOT_FOUND' });
+    if (!project) throw new BadRequestException({ error: '项目不存在', code: 'PROJECT_NOT_FOUND' });
     if (project.stage !== 'DOWNLOAD' && project.stage !== 'SUBMIT') {
       throw new BadRequestException({ error: '当前项目已进入开标或后续阶段，无法投递', code: 'PROJECT_NOT_SUBMITTING' });
     }
     if (project.deadline.getTime() < Date.now()) {
-      throw new BadRequestException({ error: '投递截止时间已过', code: 'DEADLINE_PASSED' });
+      throw new BadRequestException({ error: '投标截止时间已过', code: 'DEADLINE_PASSED' });
     }
     // G3 权威兜底（放宽口径，2026-09-04 与门户可见性同口径；2026-11-12 流程互换后口径）：
     // 公告公开型（询比/竞价/谈判/公开招标等，默认）已发布招标公示 → 全体供应商可投递；
@@ -2485,7 +2485,7 @@ export class SupplierPortalService {
         throw new BadRequestException({
           error: invitationRequired
             ? '该项目仅面向受邀供应商，暂未见您的受邀确认记录'
-            : '该项目尚未发布招标公告，也未见您的受邀确认记录，暂无法投递',
+            : '该项目尚未发布采购公告，也未见您的受邀确认记录，暂无法投递',
           code: invitationRequired ? 'INVITATION_REQUIRED' : 'BID_NOTICE_REQUIRED',
         });
       }
@@ -2507,12 +2507,12 @@ export class SupplierPortalService {
     if (supplier.status !== 'APPROVED') {
       throw new BadRequestException({ error: '供应商未通过审核，无法保存投标草稿', code: 'NOT_APPROVED' });
     }
-    if (!project) throw new BadRequestException({ error: '招标项目不存在', code: 'PROJECT_NOT_FOUND' });
+    if (!project) throw new BadRequestException({ error: '项目不存在', code: 'PROJECT_NOT_FOUND' });
     if (project.stage !== 'DOWNLOAD' && project.stage !== 'SUBMIT') {
       throw new BadRequestException({ error: '当前项目不允许保存投标草稿', code: 'PROJECT_NOT_DRAFTABLE' });
     }
     if (project.deadline.getTime() < Date.now()) {
-      throw new BadRequestException({ error: '投递截止时间已过', code: 'DEADLINE_PASSED' });
+      throw new BadRequestException({ error: '投标截止时间已过', code: 'DEADLINE_PASSED' });
     }
 
     return { supplier, project };
@@ -2524,7 +2524,7 @@ export class SupplierPortalService {
       where: { supplierId_projectId: { supplierId, projectId } },
     });
     if (existing && existing.status === 'submitted') {
-      throw new BadRequestException({ error: '已提交过标书，不可重复提交', code: 'ALREADY_SUBMITTED' });
+      throw new BadRequestException({ error: '已投递，不可重复投递', code: 'ALREADY_SUBMITTED' });
     }
 
     // 临时供应商权限过期禁止投标（登录拦截外的业务侧兜底，防投标后过期）
@@ -2593,10 +2593,10 @@ export class SupplierPortalService {
       if (existing.status === 'withdrawn') {
         // 与已递交分开说：撤回过的人看到「请先撤回」会不知所措。
         // 点过来的人刚试着存草稿——先说为什么不行，再说下一步；说法与提交页的提示条一致
-        throw new BadRequestException({ error: '标书已撤回，不能另存草稿；修改后请直接重新提交', code: 'WITHDRAWN_NOT_DRAFT' });
+        throw new BadRequestException({ error: '投递文件已撤回，不能另存草稿；修改后请直接重新投递', code: 'WITHDRAWN_NOT_DRAFT' });
       }
       if (existing.status !== 'draft') {
-        throw new BadRequestException({ error: '标书已递交，不可再保存草稿（如需修改请先撤回）', code: 'NOT_DRAFT' });
+        throw new BadRequestException({ error: '投递后不可再保存草稿（如需修改请先撤回）', code: 'NOT_DRAFT' });
       }
       // 两处返回整行直达供应商——统一剔除 submittedIp（草稿行本不落 IP，预防性收口；口径同 getMySubmissions）
       return this.prisma.supplierBidSubmission.update({
@@ -2625,9 +2625,9 @@ export class SupplierPortalService {
     if (existing.status !== 'draft') {
       // 已撤回的按已撤回说——「请使用撤回」对撤回过的人是句空话
       if (existing.status === 'withdrawn') {
-        throw new BadRequestException({ error: '已撤回的标书不可删除', code: 'DRAFT_NOT_DELETABLE' });
+        throw new BadRequestException({ error: '已撤回的投递文件不可删除', code: 'DRAFT_NOT_DELETABLE' });
       }
-      throw new BadRequestException({ error: '已递交的标书不可删除，请使用撤回', code: 'DRAFT_NOT_DELETABLE' });
+      throw new BadRequestException({ error: '投递后不可删除，请先撤回', code: 'DRAFT_NOT_DELETABLE' });
     }
     await this.prisma.supplierBidSubmission.delete({ where: { id: existing.id } });
     return { deleted: true };
@@ -2647,13 +2647,13 @@ export class SupplierPortalService {
     }
     const project = await this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { stage: true } });
     if (!project || project.stage !== 'OPENING') {
-      throw new BadRequestException({ error: '仅开标阶段可补传投标文件', code: 'PROJECT_NOT_OPENING' });
+      throw new BadRequestException({ error: '仅开标阶段可补传', code: 'PROJECT_NOT_OPENING' });
     }
     const submission = await this.prisma.supplierBidSubmission.findUnique({
       where: { supplierId_projectId: { supplierId, projectId } },
     });
     if (!submission || submission.status !== 'submitted') {
-      throw new BadRequestException({ error: '供应商未提交投标文件', code: 'NO_SUBMISSION' });
+      throw new BadRequestException({ error: '供应商未投递，没有可补传的文件', code: 'NO_SUBMISSION' });
     }
     const track = resolveEnvelopeVersion(submission);
     if (track !== 'dual-v3') {
@@ -2695,13 +2695,13 @@ export class SupplierPortalService {
     // ── ① 阶段门 + 投递行 ──
     const project = await this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { stage: true } });
     if (!project || project.stage !== 'OPENING') {
-      throw new BadRequestException({ error: '仅开标阶段可补传投标文件', code: 'PROJECT_NOT_OPENING' });
+      throw new BadRequestException({ error: '仅开标阶段可补传', code: 'PROJECT_NOT_OPENING' });
     }
     const submission = await this.prisma.supplierBidSubmission.findUnique({
       where: { supplierId_projectId: { supplierId, projectId } },
     });
     if (!submission || submission.status !== 'submitted') {
-      throw new BadRequestException({ error: '供应商未提交投标文件', code: 'NO_SUBMISSION' });
+      throw new BadRequestException({ error: '供应商未投递，没有可补传的文件', code: 'NO_SUBMISSION' });
     }
     if (submission.envelopeVersion !== 'dual-v3') {
       throw new BadRequestException({ error: '该供应商未使用新版双信封加密投递，请走对应补传通道', code: 'NOT_DUAL_TRACK' });
@@ -2746,7 +2746,7 @@ export class SupplierPortalService {
         const a = byId.get(id);
         if (!a) throw new BadRequestException({ error: `暂存资产不存在: ${id}`, code: 'FILE_NOT_OWNED' });
         if (a.uploaderId !== supplier.userId) {
-          throw new BadRequestException({ error: '投标文件无权使用（暂存资产非本司上传）', code: 'FILE_NOT_OWNED' });
+          throw new BadRequestException({ error: '投递文件无权使用（暂存资产非本司上传）', code: 'FILE_NOT_OWNED' });
         }
       }
     }
@@ -2769,7 +2769,7 @@ export class SupplierPortalService {
       },
     });
     if (!verification.ok) {
-      throw new BadRequestException({ error: verificationFailedMessage('补传标书的签名', verification.code), code: verification.code });
+      throw new BadRequestException({ error: verificationFailedMessage('补传投递文件的签名', verification.code), code: verification.code });
     }
 
     // ── ⑤ 锚点闸（全部 vs 版本快照——签名覆盖的历史版本，非当前行） ──
@@ -2951,11 +2951,11 @@ export class SupplierPortalService {
       const foreign = assets.find((a) => a.uploaderId !== supplier.userId);
       const wrongCategory = assets.find((a) => a.category !== 'bid_document');
       if (assets.length !== new Set(assetIds).size || foreign) {
-        throw new BadRequestException({ error: '投标文件无权使用（暂存资产不存在或非本司上传）', code: 'FILE_NOT_OWNED' });
+        throw new BadRequestException({ error: '投递文件无权使用（暂存资产不存在或非本司上传）', code: 'FILE_NOT_OWNED' });
       }
       if (wrongCategory) {
         throw new BadRequestException({
-          error: '投标文件须引用本项目已上传的加密件，不可引用其他业务文件',
+          error: '投递文件须引用本项目已上传的加密件，不可引用其他业务文件',
           code: 'INVALID_BID_FILE',
         });
       }
@@ -3008,7 +3008,7 @@ export class SupplierPortalService {
         // 证据链要件不宜 best-effort（v3 无补账路径，缺失=永久缺口仅 verify 报 missing）
         if (!staged) {
           throw new BadRequestException({
-            error: `投标备份固化失败（${role}）——标书证据链要求完整备份，请稍后重试或联系管理员`,
+            error: `投递文件备份固化失败（${role}）——投递文件证据链要求完整备份，请稍后重试或联系管理员`,
             code: 'BACKUP_REQUIRED',
           });
         }
@@ -3031,13 +3031,13 @@ export class SupplierPortalService {
           throw new BadRequestException({ error: '当前项目已进入开标或后续阶段，无法投递', code: 'PROJECT_NOT_SUBMITTING' });
         }
         if (freshGate.deadline && freshGate.deadline.getTime() < Date.now()) {
-          throw new BadRequestException({ error: '投递截止时间已过', code: 'DEADLINE_PASSED' });
+          throw new BadRequestException({ error: '投标截止时间已过', code: 'DEADLINE_PASSED' });
         }
         const existing = await tx.supplierBidSubmission.findUnique({
           where: { supplierId_projectId: { supplierId, projectId } },
         });
         if (existing?.status === 'submitted') {
-          throw new BadRequestException({ error: '已提交过标书', code: 'ALREADY_SUBMITTED' });
+          throw new BadRequestException({ error: '已投递，不可重复投递', code: 'ALREADY_SUBMITTED' });
         }
 
         const now = new Date();
@@ -3181,7 +3181,7 @@ export class SupplierPortalService {
       where: { supplierId_projectId: { supplierId, projectId } },
     });
     if (!submission || submission.status !== 'submitted') {
-      throw new BadRequestException({ error: '供应商未提交投标文件', code: 'NO_SUBMISSION' });
+      throw new BadRequestException({ error: '供应商未投递，没有可解密的文件', code: 'NO_SUBMISSION' });
     }
     const track = resolveEnvelopeVersion(submission); // Task13：读端统一分派
     const isV3 = track === 'dual-v3';
@@ -3299,7 +3299,7 @@ export class SupplierPortalService {
       throw new ForbiddenException({ error: '未参与该项目，无权解密上传', code: 'NOT_PROJECT_MEMBER' });
     }
     if (bidSupplier.decryptStatus === 'SUCCESS') {
-      throw new BadRequestException({ error: '标书已解密成功，无需重复解密', code: 'ALREADY_DECRYPTED' });
+      throw new BadRequestException({ error: '已解密成功，无需重复解密', code: 'ALREADY_DECRYPTED' });
     }
     const project = await this.prisma.bidProject.findUnique({ where: { id: projectId } });
     if (!project || project.stage !== 'OPENING') {
@@ -3327,7 +3327,7 @@ export class SupplierPortalService {
       where: { supplierId_projectId: { supplierId, projectId } },
     });
     if (!submission || submission.status !== 'submitted') {
-      throw new BadRequestException({ error: '供应商未提交投标文件', code: 'NO_SUBMISSION' });
+      throw new BadRequestException({ error: '供应商未投递，没有可解密的文件', code: 'NO_SUBMISSION' });
     }
     const track = resolveEnvelopeVersion(submission); // Task13：读端统一分派
     const isV3 = track === 'dual-v3';
@@ -3439,7 +3439,7 @@ export class SupplierPortalService {
         select: { decryptStatus: true, updatedAt: true },
       });
       if (fresh?.decryptStatus === 'SUCCESS') {
-        throw new BadRequestException({ error: '标书已解密成功，无需重复解密', code: 'ALREADY_DECRYPTED' });
+        throw new BadRequestException({ error: '已解密成功，无需重复解密', code: 'ALREADY_DECRYPTED' });
       }
       if (fresh?.decryptStatus === 'RUNNING') {
         // 崩溃接管：RUNNING 停滞超 60s（进程崩溃/外部 IO 卡死遗留）方可重占（同 decryptSupplier 口径）
@@ -3448,13 +3448,13 @@ export class SupplierPortalService {
           data: { decryptStatus: 'RUNNING' },
         });
         if (takeover.count === 0) {
-          throw new ConflictException({ error: '该供应商标书正在解密中，请勿重复提交', code: 'DECRYPT_ALREADY_IN_FLIGHT' });
+          throw new ConflictException({ error: `该供应商${bidDocumentLabel(project.procurementMethod)}正在解密中，请勿重复提交`, code: 'DECRYPT_ALREADY_IN_FLIGHT' });
         }
       } else {
         throw new ConflictException({
           error: fresh?.decryptStatus === 'DANGER'
-            ? '该供应商标书已定性为解密异常，无需重复操作'
-            : '该供应商标书正在解密中，请勿重复提交',
+            ? `该供应商${bidDocumentLabel(project.procurementMethod)}已定性为解密异常，无需重复操作`
+            : `该供应商${bidDocumentLabel(project.procurementMethod)}正在解密中，请勿重复提交`,
           code: 'DECRYPT_ALREADY_IN_FLIGHT',
         });
       }
@@ -3502,7 +3502,7 @@ export class SupplierPortalService {
             break; // UNKNOWN
           }
           if ((await sha256Hex(buf)) !== entry.plainSha256) {
-            gateError = '标书文件完整性校验失败：SHA-256 不匹配（疑似篡改或损坏）';
+            gateError = `${bidDocumentLabel(project.procurementMethod)}完整性校验失败：SHA-256 不匹配（疑似篡改或损坏）`;
             break; // UNKNOWN
           }
           uploaded.push({ role, buf });
@@ -3532,11 +3532,11 @@ export class SupplierPortalService {
       // 纵深交叉比对：锚点须与签名覆盖的 envelope.files[role].sha256 一致——防锚点被替换
       const entry = envelope.files[role];
       if (!entry || entry.sha256 !== anchor.sha256) {
-        gateError = '标书文件锚点与信封签名值交叉比对不符（疑似锚点被替换）';
+        gateError = `${bidDocumentLabel(project.procurementMethod)}锚点与信封签名值交叉比对不符（疑似锚点被替换）`;
         break; // UNKNOWN
       }
       if ((await sha256Hex(buf)) !== anchor.sha256) {
-        gateError = '标书文件完整性校验失败：SHA-256 不匹配（疑似篡改或损坏）';
+        gateError = `${bidDocumentLabel(project.procurementMethod)}完整性校验失败：SHA-256 不匹配（疑似篡改或损坏）`;
         break; // UNKNOWN
       }
       uploaded.push({ role, buf });
@@ -3608,7 +3608,7 @@ export class SupplierPortalService {
         await tx.bidSupervisionLog.create({
           data: {
             projectId, time: new Date(), role: '系统', target: bidSupplier.supplierName,
-            action: '标书解密', result: `解密异常：${gateError}`, riskFlag: '高风险',
+            action: `${bidDocumentLabel(project.procurementMethod)}解密`, result: `解密异常：${gateError}`, riskFlag: '高风险',
           },
         });
       } else {
@@ -3676,7 +3676,7 @@ export class SupplierPortalService {
         await tx.bidSupervisionLog.create({
           data: {
             projectId, time: new Date(), role: '系统', target: bidSupplier.supplierName,
-            action: '标书解密',
+            action: `${bidDocumentLabel(project.procurementMethod)}解密`,
             // dual-v3（Task9）：P7 解密证明验证结论随监督日志留痕（certSn+网关 evidenceId）
             result: decryptProof
               ? `供应商解密成功（P7 证明已验：certSn=${decryptProof.certSn}），等待供应商确认唱标信息`
@@ -3706,7 +3706,7 @@ export class SupplierPortalService {
     if (outcome === 'DANGER') {
       this.gateway?.notifyDecryptStatus(projectId, bidSupplier.id, bidSupplier.supplierName, 'DANGER');
       this.gateway?.notifySupervisionLog(projectId, {
-        role: '系统', action: '标书解密', target: bidSupplier.supplierName,
+        role: '系统', action: `${bidDocumentLabel(project.procurementMethod)}解密`, target: bidSupplier.supplierName,
         result: `解密异常：${gateError}`, riskFlag: '高风险',
       });
       this.gateway?.notifyAnomaly(projectId, {
@@ -3731,7 +3731,7 @@ export class SupplierPortalService {
         }
       }
       this.gateway?.notifySupervisionLog(projectId, {
-        role: '系统', action: '标书解密', target: bidSupplier.supplierName,
+        role: '系统', action: `${bidDocumentLabel(project.procurementMethod)}解密`, target: bidSupplier.supplierName,
         result: '供应商解密成功，等待供应商确认唱标信息', riskFlag: '无',
       });
     }
@@ -3767,8 +3767,8 @@ export class SupplierPortalService {
         // 项目查不到时整段兜底、不内插裸主键
         await this.notificationService.sendToUser(supplier.userId, ['in_app'], {
           type: 'BID_DECRYPT_FAILED',
-          title: `投标文件解密异常${project ? `：${project.name}` : ''}`,
-          content: `您${project ? `在项目「${project.name}」中` : ''}的投标文件解密失败：${reason}。请联系开标主持人处理或等待重新解密。`,
+          title: `投递文件解密异常${project ? `：${project.name}` : ''}`,
+          content: `您${project ? `在项目「${project.name}」中` : ''}的投递文件解密失败：${reason}。请联系开标主持人处理或等待重新解密。`,
           link: `/my-bids/${projectId}/opening-hall`,
         });
       }
@@ -3954,7 +3954,7 @@ export class SupplierPortalService {
         stage: true, updatedAt: true, companyId: true,
       },
     });
-    if (!project) throw new BadRequestException({ error: '招标项目不存在', code: 'PROJECT_NOT_FOUND' });
+    if (!project) throw new BadRequestException({ error: '项目不存在', code: 'PROJECT_NOT_FOUND' });
     await this.assertProjectVisibleToSupplier(project, supplierId); // 公司隔离读闸同口径
 
     if (project.stage !== 'ARCHIVED' && project.stage !== 'ABORTED') {
@@ -4079,24 +4079,24 @@ export class SupplierPortalService {
       where: { id: submissionId },
     });
     if (!submission || submission.supplierId !== supplierId) {
-      throw new BadRequestException({ error: '标书不存在', code: 'NOT_FOUND' });
+      throw new BadRequestException({ error: '投递记录不存在', code: 'NOT_FOUND' });
     }
     if (submission.status !== 'submitted') {
-      throw new BadRequestException({ error: '只能撤回已提交的标书', code: 'INVALID_STATUS' });
+      throw new BadRequestException({ error: '仅已投递的可撤回', code: 'INVALID_STATUS' });
     }
 
     const project = await this.prisma.bidProject.findUnique({
       where: { id: submission.projectId },
       select: { stage: true, name: true, deadline: true },
     });
-    if (!project) throw new BadRequestException({ error: '招标项目不存在', code: 'PROJECT_NOT_FOUND' });
+    if (!project) throw new BadRequestException({ error: '项目不存在', code: 'PROJECT_NOT_FOUND' });
     if (project.stage !== 'DOWNLOAD' && project.stage !== 'SUBMIT') {
       throw new BadRequestException({ error: '项目已进入开标或后续阶段，无法撤回', code: 'PROJECT_ALREADY_OPENING' });
     }
     // 截标后（:3005 尚未按时开标、stage 仍 SUBMIT 的窗口期）依法不得撤回
     // （《招标投标法实施条例》第 35 条：撤回投标文件应当在投标截止时间前）。
     if (project.deadline && project.deadline.getTime() < Date.now()) {
-      throw new BadRequestException({ error: '投标截止时间已过，依法不得撤回标书', code: 'DEADLINE_PASSED' });
+      throw new BadRequestException({ error: '投标截止时间已过，依法不得撤回投递文件', code: 'DEADLINE_PASSED' });
     }
 
     // 收集密封文件路径供事务后异步清理
@@ -4123,7 +4123,7 @@ export class SupplierPortalService {
           target: supplierId,
           action: '撤回投标',
           // 按事实措辞（此前恒写「截止前」；截止后撤回已被上方闸门拦截，此路径必为截止前）
-          result: '供应商在投递截止前撤回标书',
+          result: '供应商在投标截止时间前撤回投递文件',
           riskFlag: '无',
         },
       });
@@ -4224,7 +4224,7 @@ export class SupplierPortalService {
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
     if (!['OPENING', 'EVALUATING', 'ARCHIVED'].includes(project.stage)) {
-      throw new BadRequestException({ error: '开标尚未开始，唱标记录暂不可见', code: 'OPENING_NOT_STARTED' });
+      throw new BadRequestException({ error: '开标尚未开始，开标记录暂不可见', code: 'OPENING_NOT_STARTED' });
     }
     const [records, unitMap] = await Promise.all([
       this.prisma.bidOpeningRecord.findMany({
@@ -4272,7 +4272,7 @@ export class SupplierPortalService {
     const bidSupplier = await this.prisma.bidSupplier.findFirst({ where: { supplierId, projectId } });
     if (!bidSupplier) throw new BadRequestException({ error: '投标记录不存在', code: 'BID_SUPPLIER_NOT_FOUND' });
     if (bidSupplier.decryptStatus !== 'SUCCESS') {
-      throw new BadRequestException({ error: '标书尚未解密成功', code: 'NOT_DECRYPTED' });
+      throw new BadRequestException({ error: `${bidDocumentLabel(project.procurementMethod)}尚未解密成功`, code: 'NOT_DECRYPTED' });
     }
 
     const record = await this.prisma.bidOpeningRecord.findFirst({ where: { projectId, bidSupplierId: bidSupplier.id } });
@@ -4852,7 +4852,7 @@ export class SupplierPortalService {
         supplierId: supplier.id,
         fieldName: 'convertToRegular',
         fieldLabel: '临时转正式',
-        // PII（法人身份证/法人电话/公司邮箱/联系人证号手机邮箱/银行账号）在 JSON 内密封落库（等保+密评）；审批应用端拆封
+        // PII（法人身份证/法定代表人联系电话/公司邮箱/联系人证号手机邮箱/银行账号）在 JSON 内密封落库（等保+密评）；审批应用端拆封
         newValue: sealChangeValue('convertToRegular', JSON.stringify({ ...data!, schemaVersion: CONVERT_PAYLOAD_VERSION })) as string,
         status: 'PENDING',
       },

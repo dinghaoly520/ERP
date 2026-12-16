@@ -860,14 +860,15 @@ describe('SupplierPortalService', () => {
       expect(caught).toBeInstanceOf(BadRequestException);
       const body = caught.getResponse() as any;
       expect(body.code).toBe('WITHDRAWN_NOT_DRAFT');
-      // 这句按 2026-12-02 用户裁定保持原样，意思与提交页的提示条一致（页面上说「请重新填写并直接提交」，
-      // 两句不要求逐字相同）；点过来的人刚试着存草稿，先说为什么不行
-      expect(body.error).toBe('标书已撤回，不能另存草稿；修改后请直接重新提交');
+      // 这句按 2026-12-02 用户裁定与「已递交」分开说，意思与提交页的提示条一致（页面上说「撤回后重新投递」，
+      // 两句不要求逐字相同）；点过来的人刚试着存草稿，先说为什么不行。
+      // 用词随术语基线（2026-12-11）：界面不写「投标文件」，拿不到采购方式时用通称「投递文件」
+      expect(body.error).toBe('投递文件已撤回，不能另存草稿；修改后请直接重新投递');
       expect(prisma.supplierBidSubmission.update).not.toHaveBeenCalled();
       expect(prisma.supplierBidSubmission.create).not.toHaveBeenCalled();
     });
 
-    it('已递交 → 400 NOT_DRAFT（原码原文案不变，与已撤回分得开）', async () => {
+    it('已投递 → 400 NOT_DRAFT（与已撤回分得开）', async () => {
       passGates();
       prisma.supplierBidSubmission.findUnique.mockResolvedValue({ id: 'sub1', status: 'submitted' });
 
@@ -876,7 +877,7 @@ describe('SupplierPortalService', () => {
       expect(caught).toBeInstanceOf(BadRequestException);
       const body = caught.getResponse() as any;
       expect(body.code).toBe('NOT_DRAFT');
-      expect(body.error).toBe('标书已递交，不可再保存草稿（如需修改请先撤回）');
+      expect(body.error).toBe('投递后不可再保存草稿（如需修改请先撤回）');
       expect(prisma.supplierBidSubmission.update).not.toHaveBeenCalled();
       expect(prisma.supplierBidSubmission.create).not.toHaveBeenCalled();
     });
@@ -930,7 +931,7 @@ describe('SupplierPortalService', () => {
       try { await service.deleteBidDraft('sup1', 'proj1'); } catch (e) { caught = e; }
       expect(caught).toBeInstanceOf(BadRequestException);
       expect((caught.getResponse() as any).code).toBe('DRAFT_NOT_DELETABLE');
-      expect((caught.getResponse() as any).error).toBe('已递交的标书不可删除，请使用撤回');
+      expect((caught.getResponse() as any).error).toBe('投递后不可删除，请先撤回');
       expect(prisma.supplierBidSubmission.delete).not.toHaveBeenCalled();
     });
     it('已撤回 → 400 DRAFT_NOT_DELETABLE：提示按「已撤回」说（不再说「请使用撤回」），不删行', async () => {
@@ -941,7 +942,7 @@ describe('SupplierPortalService', () => {
       expect(caught).toBeInstanceOf(BadRequestException);
       const body = caught.getResponse() as any;
       expect(body.code).toBe('DRAFT_NOT_DELETABLE');
-      expect(body.error).toBe('已撤回的标书不可删除');
+      expect(body.error).toBe('已撤回的投递文件不可删除');
       expect(prisma.supplierBidSubmission.delete).not.toHaveBeenCalled();
     });
   });
@@ -2530,8 +2531,9 @@ describe('SupplierPortalService', () => {
       prisma.bidOpeningRecord.upsert = jest.fn().mockResolvedValue({});
       prisma.bidOpeningRecord.create = jest.fn();
 
-      // 默认门控放行 + 双角色真实锚点
-      prisma.bidProject.findUnique.mockResolvedValue({ id: 'project-1', stage: 'OPENING' });
+      // 默认门控放行 + 双角色真实锚点（公开招标：监督日志动作名按采购方式取词为「标书解密」，见成功用例；
+      // 非招标方式的取词另有用例）
+      prisma.bidProject.findUnique.mockResolvedValue({ id: 'project-1', stage: 'OPENING', procurementMethod: '公开招标' });
       prisma.bidOpeningSession.findUnique.mockResolvedValue({
         pausedAt: null,
         decryptWindowStart: new Date(Date.now() - 3600_000),
@@ -2659,8 +2661,31 @@ describe('SupplierPortalService', () => {
 
       // WS 事务提交后广播（同 decryptSupplier 模式）
       expect(gateway.notifyDecryptStatus).toHaveBeenCalledWith('project-1', 'bs-1', '四川水发建设有限公司', 'SUCCESS');
-      expect(gateway.notifySupervisionLog).toHaveBeenCalled();
+      expect(gateway.notifySupervisionLog).toHaveBeenCalledWith('project-1', expect.objectContaining({ action: '标书解密' }));
       expect(gateway.notifyAnomaly).not.toHaveBeenCalled();
+    });
+
+    it('decrypt-upload：监督日志动作名按采购方式取词——谈判采购写「响应文件解密」（基线 §2，不写死「标书」）', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ id: 'project-1', stage: 'OPENING', procurementMethod: '谈判采购' });
+
+      const res: any = await service.decryptUpload('supplier-1', 'project-1',
+        { technical: plainT, business: plainB }, JSON.stringify(FIELDS), NONCE);
+
+      expect(res.decryptStatus).toBe('SUCCESS');
+      expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ projectId: 'project-1', action: '响应文件解密', riskFlag: '无' }),
+      }));
+      expect(gateway.notifySupervisionLog).toHaveBeenCalledWith('project-1', expect.objectContaining({ action: '响应文件解密' }));
+    });
+
+    it('decrypt-upload：明文与锚点不符时闸门原因同样按采购方式取词（公开招标→「标书完整性校验失败」）', async () => {
+      const tampered = Buffer.from('被调包的技术标明文', 'utf8');
+      const res: any = await service.decryptUpload('supplier-1', 'project-1',
+        { technical: tampered, business: plainB }, JSON.stringify(FIELDS), NONCE);
+
+      expect(res.decryptStatus).toBe('DANGER');
+      const dangerUpdate = prisma.bidSupplier.update.mock.calls.find((c: any) => c[0]?.data?.decryptStatus === 'DANGER');
+      expect(dangerUpdate[0].data.decryptError).toContain('标书完整性校验失败：SHA-256 不匹配');
     });
 
     it('decrypt-upload：#150 明文资产反显名继承投递原始名（外层资产名剥 .outer）——create/update 两分支同刷（DANGER 重置重试不复留旧错名）', async () => {
