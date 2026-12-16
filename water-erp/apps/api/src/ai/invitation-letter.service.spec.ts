@@ -69,3 +69,48 @@ describe('InvitationLetterService.exportDocx — 文书名按采购方式取', (
     expect(result.originalName).toContain('-采购邀请书-');
   });
 });
+
+/**
+ * 正文口吻随采购方式（2026-12-16 裁定）：邀请招标是招标文书——提示词的文书名、称谓表与保底稿都用招标人口吻
+ * （招标人／投标人／招标文件／投标文件、开标时间）；其余方式维持采购口吻。文书名与导出端同出共享包。
+ */
+describe('InvitationLetterService.generate — 提示词与保底稿按采购方式取口吻', () => {
+  function build(method: string) {
+    const prisma = {
+      bidProject: { findUnique: jest.fn().mockResolvedValue({ id: 'bp1', name: '钻机采购', projectCode: 'SWHI-YQ-1', procurementMethod: method, qualification: '具备勘察资质', contact: '张工 028-12345678' }) },
+      projectManagementItem: { findFirst: jest.fn().mockResolvedValue({ title: '钻机采购', projectCode: 'SWHI-YQ-1', requesterDepartment: '采购中心' }) },
+    };
+    const chatJson = jest.fn().mockRejectedValue(new Error('模型不可用'));
+    const svc = new InvitationLetterService(prisma as any, {} as any, { chatJson } as any);
+    return { svc, chatJson };
+  }
+
+  it('邀请招标：提示词写《投标邀请书》并点明招标人称谓；保底稿通篇招标口吻', async () => {
+    const { svc, chatJson } = build('邀请招标');
+    const r = await svc.generate('bp1', {});
+    const prompt = chatJson.mock.calls[0][1] as string;
+    expect(prompt).toContain('起草一份《投标邀请书》的正文');
+    expect(prompt).toContain('对发出方称「招标人」');
+    expect(prompt).toContain('"招标人": "采购中心"');
+    expect(r.source).toBe('fallback');
+    const text = r.paragraphs.join('\n');
+    expect(text).toContain('以邀请招标方式组织招标，招标人为');
+    expect(text).toContain('参加本次招标活动的投标人应当具备下列资格条件');
+    expect(text).toContain('投标文件请于');
+    expect(text).toContain('提交投标文件截止时间即开标时间');
+    expect(text).toContain('向招标人提出异议（联系人及电话见招标文件）');
+    for (const w of ['采购人', '供应商', '采购文件', '响应文件', '开启时间', '采购公告']) expect(text).not.toContain(w);
+  });
+
+  it('谈判采购：提示词与保底稿维持采购口吻', async () => {
+    const { svc, chatJson } = build('谈判采购');
+    const r = await svc.generate('bp1', {});
+    const prompt = chatJson.mock.calls[0][1] as string;
+    expect(prompt).toContain('起草一份《采购邀请书》的正文');
+    const text = r.paragraphs.join('\n');
+    expect(text).toContain('以谈判采购方式组织采购，采购人为');
+    expect(text).toContain('响应文件请于');
+    expect(text).toContain('提交响应文件截止时间即开启时间');
+    for (const w of ['招标人', '投标人', '招标文件', '投标文件', '开标时间']) expect(text).not.toContain(w);
+  });
+});

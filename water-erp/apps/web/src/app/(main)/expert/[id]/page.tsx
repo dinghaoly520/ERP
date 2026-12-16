@@ -650,7 +650,7 @@ export default function ExpertDetailPage() {
                       <button
                         onClick={(ev) => { ev.stopPropagation(); setInviteProxy({ projectId: a.project.id, projectName: a.project.name, target: a.invitationStatus === 'confirmed' ? 'declined' : 'confirmed', current: a.invitationStatus as 'confirmed' | 'declined' }); setInviteProxyReason(''); }}
                         className="neu-btn-xs"
-                        title="工作人员代为变更邀请，必填理由并全程留痕"
+                        title="经办人代为变更邀请，必填理由并全程留痕" // copy-lint-allow: 按钮有可见文字，这句只是悬浮补充说明
                       >代为变更</button>
                     )}
                     {a.invitationStatus === 'confirmed' && <StatusBadge tone="green">已确认</StatusBadge>}
@@ -658,7 +658,7 @@ export default function ExpertDetailPage() {
                     {a.invitationActorType === 'STAFF' && (
                       <span className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-bold"
                         style={{ background: 'color-mix(in oklch, var(--warning) 14%, transparent)', color: 'var(--warning)' }}>
-                        工作人员代回应{a.invitationActorName ? ` · ${a.invitationActorName}` : ''}
+                        经办人代回应{a.invitationActorName ? ` · ${a.invitationActorName}` : ''}
                       </span>
                     )}
                   </div>
@@ -691,8 +691,8 @@ export default function ExpertDetailPage() {
                               {/* 轨迹动作中文化（2026-12-04 用户裁定：轨迹处不允许出现英文；同日抽取页已改，
                                   本页漏改——NOTIFIED 每次 发邀请 都落一行，缺失即整行裸显英文）。
                                   未知动作兜底「系统操作」，与抽取页同口径 */}
-                              {({ NOTIFIED: '发出通知', RESPONDED: '专家自答', AUTO_DECLINED: '超时自动弃权', STAFF_MARKED: '工作人员代回应/变更', PROMOTED: '递补转正', SWAP_OUT: '替换换出', SWAP_IN: '替换换入' } as Record<string, string>)[t.action] ?? '系统操作'}
-                              {t.actorType === 'STAFF' ? `（${t.actorName || '工作人员'}）` : ''}
+                              {({ NOTIFIED: '发出通知', RESPONDED: '专家自答', AUTO_DECLINED: '超时自动弃权', STAFF_MARKED: '经办人代回应/变更', PROMOTED: '递补转正', SWAP_OUT: '替换换出', SWAP_IN: '替换换入' } as Record<string, string>)[t.action] ?? '系统操作'}
+                              {t.actorType === 'STAFF' ? `（${t.actorName || '经办人'}）` : ''}
                               {t.fromStatus && t.toStatus && t.fromStatus !== t.toStatus ? `：${t.fromStatus === 'confirmed' ? '确认参加' : t.fromStatus === 'declined' ? '已拒绝' : '待回复'} → ${t.toStatus === 'confirmed' ? '确认参加' : '已拒绝'}` : ''}
                               {t.fromRole && t.toRole && t.fromRole !== t.toRole ? ` · ${t.fromRole}→${t.toRole}` : ''}
                             </span>
@@ -949,7 +949,7 @@ export default function ExpertDetailPage() {
           closeOnBackdrop={!inviteProxyBusy}
           closeOnEsc={!inviteProxyBusy}
           size="md"
-          title={inviteProxy.current === 'pending' ? '工作人员代回应专家邀请' : '工作人员代为变更专家邀请'}
+          title={inviteProxy.current === 'pending' ? '经办人代回应专家邀请' : '经办人代为变更专家邀请'}
           description={`${expert?.displayName ?? ''} · ${inviteProxy.projectName} · 当前${
             inviteProxy.current === 'pending' ? '待回复' : inviteProxy.current === 'confirmed' ? '确认参加' : '已拒绝'
           }`}

@@ -32,7 +32,7 @@ import { StepTrack } from '@/components/step-track';
 import { apiFetch } from '@/lib/api/api-fetch';
 import { CopyIconButton } from '@/components/copy-icon-button';
 import { api } from '@/lib/api';
-import { SUPPLIER_STATUS_LABEL } from '@water-erp/shared';
+import { SUPPLIER_STATUS_LABEL, tenderDocumentLabel, invitationLetterLabel } from '@water-erp/shared';
 import { tenderDraftStorageKey } from '@/lib/tender-write/storage';
 import { userFacingMessage } from '@water-erp/client';
 
@@ -518,7 +518,7 @@ export function SupplierSelectionPage({
     return () => clearInterval(timer);
   }, [step, baseConfirmStep, finalConfirmStep, loadRsvpList]);
   const [notified, setNotified] = useState(false); // 第 4 步：是否已完成通知发送
-  // 第 5 步：逐供应商确认状态（待确认 / 已确认 / 已放弃）
+  // 第 5 步：逐供应商确认状态（待确认 / 已确认 / 未参加：拒绝参加或超时弃权）
   const [confirmations, setConfirmations] = useState<Map<string, 'pending' | 'confirmed' | 'declined'>>(new Map());
   const [notifyNotFound, setNotifyNotFound] = useState(0); // 第 5 步：通知未找到关联账户的供应商数
   const [completed, setCompleted] = useState(false); // 第 5 步：本批次选取是否已确认完成
@@ -1132,7 +1132,7 @@ export function SupplierSelectionPage({
       }
       if (fileAnalysisContext) {
         contextParts.push('');
-        contextParts.push('--- 采购文件阶段（招标文件/采购公告）---');
+        contextParts.push(`--- 采购文件阶段（${tenderDocumentLabel(project?.procurementMethod)}/采购公告）---`);
         contextParts.push(fileAnalysisContext);
       }
       const additionalContext = contextParts.join('\n');
@@ -1624,7 +1624,7 @@ export function SupplierSelectionPage({
     setStep(targetPickStep);
     if (mode === 'manual') return;
     // 智能选取：沿用需求 + 标签，排除所有已选（正选+历史补选）
-    // 补选数量 = 已放弃数 + 1（pending 不算，避免待确认者最终确认后多补）
+    // 补选数量 = 未参加数 + 1（pending 不算，避免待确认者最终确认后多补）
     setRerunLoading(true);
     const excludeIds = [...shortlist.keys(), ...previousRerunShortlist.keys(), ...rerunShortlist.keys()];
     const totalDeclined = [...allSupplierStatuses.values()].filter(s => s === 'declined').length;
@@ -1768,7 +1768,8 @@ export function SupplierSelectionPage({
 
   // 第 5 步：完成本批次选取（记录汇总、清空会话，给采购员闭环）
   const completeSelection = () => {
-    const summary = `已记录：${confirmedCount} 家确认 / ${declinedCount} 家放弃 / ${pendingCount} 家待确认`;
+    // 「未参加」同时覆盖供应商拒绝参加与超时弃权两种（两个数这里分不开）
+    const summary = `已记录：${confirmedCount} 家确认 / ${declinedCount} 家未参加 / ${pendingCount} 家待确认`;
     toast.success(summary);
     setCompleted(true);
     // 完成后清空会话，下次进入从第 1 步开始（2026-09-28 审计 S6 修复：此前裸键/服务端
@@ -1782,7 +1783,7 @@ export function SupplierSelectionPage({
     }, 500);
   };
 
-  // 第 5 步：工作人员代回应/代变更（2026-10-21 回执锁定口径重设计）：回执锁定后不再点击循环切换，
+  // 第 5 步：经办人代回应/代变更（2026-10-21 回执锁定口径重设计）：回执锁定后不再点击循环切换，
   // 代确认/代拒绝走弹窗——必填理由落 InvitationRsvp.staffReason + 轨迹 STAFF_MARKED；「确认→拒绝」后端
   // 联动通知供应商（RSVP_OVERRIDDEN）并计回执经历；本地三套确认 Map（正选/补选/历史轮）同源刷新。
   const [proxyMark, setProxyMark] = useState<{
@@ -1847,7 +1848,8 @@ export function SupplierSelectionPage({
       status === 'confirmed'
         ? { label: '已确认', color: 'var(--success)', bg: 'color-mix(in oklch, var(--success) 12%, transparent)' }
         : status === 'declined'
-          ? { label: '已放弃', color: 'var(--danger)', bg: 'color-mix(in oklch, var(--danger) 10%, transparent)' }
+          // 拒绝参加与超时弃权分开叫：超时弃权不是供应商拒绝（术语基线 3.5 回执状态统一「拒绝」）
+          ? { label: rsvpItem?.respondentType === 'SYSTEM' ? '超时弃权' : '已拒绝参加', color: 'var(--danger)', bg: 'color-mix(in oklch, var(--danger) 10%, transparent)' }
           : { label: '待确认', color: 'var(--muted-foreground)', bg: 'color-mix(in oklch, var(--muted-foreground) 10%, transparent)' };
     return (
       <div key={sid} className="rounded-xl px-4 py-3 transition-shadow"
@@ -1858,7 +1860,7 @@ export function SupplierSelectionPage({
         <div className="flex-1 min-w-0">
           <div className="text-sm font-bold text-[var(--foreground)] truncate flex items-center gap-1.5">
             {r.name}
-            {/* 回执号=供应商自答凭证（2026-10-21 用户口径）：工作人员代回应/代变更的行不展示 */}
+            {/* 回执号=供应商自答凭证（2026-10-21 用户口径）：经办人代回应/代变更的行不展示 */}
             {rsvpItem && rsvpItem.respondentType !== 'STAFF' && (
               <span className="text-[10px] font-mono text-[var(--muted-foreground)] shrink-0" title={`回执号 #${rsvpItem.rsvpNo}`}>#{rsvpItem.rsvpNo}</span>
             )}
@@ -1876,12 +1878,12 @@ export function SupplierSelectionPage({
             {rsvpItem?.respondentType === 'STAFF' && rsvpItem.supplierRespondedAt
               ? ` · 供应商自答于 ${new Date(rsvpItem.supplierRespondedAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}（原${rsvpItem.supplierStatus === 'ACCEPTED' ? '确认参加' : '拒绝参加'}）· 代变更于 ${rsvpItem.respondedAt ? new Date(rsvpItem.respondedAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'}`
               : rsvpItem?.respondedAt ? ` · 回执于 ${new Date(rsvpItem.respondedAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}
-            {/* 作答方标注：工作人员代回应 / 超时自动弃权（无标注=供应商链接自答） */}
+            {/* 作答方标注：经办人代回应 / 超时自动弃权（无标注=供应商链接自答） */}
             {rsvpItem?.respondentType === 'STAFF' && (
               <span className="ml-1 inline-flex items-center gap-0.5 rounded-[4px] px-1 py-0.5 text-[9px] font-bold"
                 style={{ background: 'color-mix(in oklch, var(--warning) 14%, transparent)', color: 'var(--warning)' }}
-                title={`工作人员代回应${rsvpItem.respondedByName ? `：${rsvpItem.respondedByName}` : ''}`}>
-                <User size={9} />工作人员代回应{rsvpItem.respondedByName ? ` · ${rsvpItem.respondedByName}` : ''}
+                title={`经办人代回应${rsvpItem.respondedByName ? `：${rsvpItem.respondedByName}` : ''}`}>
+                <User size={9} />经办人代回应{rsvpItem.respondedByName ? ` · ${rsvpItem.respondedByName}` : ''}
               </span>
             )}
             {rsvpItem?.respondentType === 'SYSTEM' && (
@@ -1926,7 +1928,7 @@ export function SupplierSelectionPage({
               </span>
             </div>
           )}
-          {/* 工作人员代回应理由（必填落库；与供应商自答备注分列展示） */}
+          {/* 经办人代回应理由（必填落库；与供应商自答备注分列展示） */}
           {rsvpItem?.staffReason && (
             <div className="mt-1 flex items-start gap-1.5 rounded-[6px] px-2 py-1 max-w-full"
               title={rsvpItem.staffReason}
@@ -1946,7 +1948,7 @@ export function SupplierSelectionPage({
             变更覆盖——每次的理由/时刻/操作人在轨迹里，入口必须显眼（原小时钟图标不显眼） */}
         {rsvpItem && (rsvpItem.trail?.length ?? 0) > 0 && (
           <button onClick={() => setExpandedTrailSid(trailOpen ? null : sid)}
-            title="回执轨迹：通知发送 → 供应商回执 → 工作人员变更，每次理由全量留痕"
+            title="回执轨迹：通知发送 → 供应商回执 → 经办人变更，每次理由全量留痕" // copy-lint-allow: 按钮有可见文字「回执轨迹」，这句只是悬浮补充说明
             className={`neu-btn-xs !px-2 shrink-0 gap-1 ${trailOpen ? 'is-warning' : ''}`}>
             <Clock3 size={11} />轨迹({rsvpItem.trail!.length})
           </button>
@@ -1968,7 +1970,7 @@ export function SupplierSelectionPage({
               {statusPill.label}
             </span>
             <button onClick={() => openProxyMark(sid, r.name, status === 'confirmed' ? 'DECLINED' : 'ACCEPTED', status)}
-              title="工作人员代为变更回执，必填理由；由确认改为拒绝将通知供应商并计入其邀请回执经历"
+              title="经办人代为变更回执，必填理由；由确认改为拒绝将通知供应商并计入其邀请回执经历" // copy-lint-allow: 按钮有可见文字「代为变更」，这句只是悬浮补充说明
               className="neu-btn-xs !py-1.5 !px-3">代为变更</button>
           </div>
         )}
@@ -1980,9 +1982,9 @@ export function SupplierSelectionPage({
             <div className="space-y-1">
               {(rsvpItem.trail ?? []).map((t, i) => {
                 const actionLabel: Record<string, string> = {
-                  NOTIFIED: '邀请通知已发送', RESPONDED: '供应商回执', STAFF_MARKED: '工作人员代变更', AUTO_DECLINED: '超时自动弃权',
+                  NOTIFIED: '邀请通知已发送', RESPONDED: '供应商回执', STAFF_MARKED: '经办人代变更', AUTO_DECLINED: '超时自动弃权',
                 };
-                const actorLabel = t.actorType === 'STAFF' ? `（${t.actorName || '工作人员'}）` : '';
+                const actorLabel = t.actorType === 'STAFF' ? `（${t.actorName || '经办人'}）` : '';
                 const statusCn = (s: string | null) => (s === 'ACCEPTED' ? '确认参加' : s === 'DECLINED' ? '拒绝参加' : '待回执');
                 const changeLabel = t.fromStatus && t.toStatus && t.fromStatus !== t.toStatus
                   ? `：${statusCn(t.fromStatus)} → ${statusCn(t.toStatus)}`
@@ -2004,7 +2006,7 @@ export function SupplierSelectionPage({
 
   // 过滤 RSVP 列表：仅展示当前候选名单中供应商的回执记录
   // 同一供应商可能有多条 RSVP 记录（如多次生成通知），优先取已有回执结果的记录；
-  // 若全部 PENDING 则取最新一条，确保已确认/已放弃的状态不被新生成的 PENDING 记录覆盖。
+  // 若全部 PENDING 则取最新一条，确保已确认/已拒绝参加的状态不被新生成的 PENDING 记录覆盖。
   const filteredRsvp = useMemo(() => {
     if (!rsvpList) return null;
     const supplierIds = new Set([...shortlist.keys(), ...previousRerunShortlist.keys(), ...rerunShortlist.keys()]);
@@ -2953,9 +2955,9 @@ export function SupplierSelectionPage({
                 <Upload size={15} className="text-[var(--accent)]" />
                 <h2 className="text-[12px] font-extrabold uppercase tracking-[0.06em] text-[var(--muted-foreground)]">上传附件</h2>
                 <button type="button" onClick={() => setInvitationOpen(true)} disabled={!projectId && !(project as any)?.id}
-                  className="neu-btn-xs is-danger gap-1.5 font-bold" title={projectId || project?.id ? 'AI 起草采购邀请书并导出 Word，自动加入附件——建议先生成' : '请先选择项目'}>
+                  className="neu-btn-xs is-danger gap-1.5 font-bold" title={projectId || project?.id ? `AI 起草${invitationLetterLabel(project?.procurementMethod)}并导出 Word，自动加入附件——建议先生成` : '请先选择项目'}>
                   <FileSignature size={13} />
-                  采购邀请书
+                  {invitationLetterLabel(project?.procurementMethod)}
                 </button>
                 {attachFiles.length > 0 && <span className="text-[11px] tabular-nums font-bold text-[var(--accent)] ml-auto">{attachFiles.length} 个</span>}
               </div>
@@ -3067,7 +3069,7 @@ export function SupplierSelectionPage({
               </div>
               <h3 className="mt-5 text-lg font-bold text-[var(--foreground)]">本批次选取已完成</h3>
               <p className="mt-2 text-sm tabular-nums text-[var(--muted-foreground)]">
-                已记录 <strong className="text-[var(--success)]">{confirmedCount}</strong> 家确认 · <strong className="text-[var(--danger)]">{declinedCount}</strong> 家放弃 · <strong className="text-[var(--foreground)]">{pendingCount}</strong> 家待确认
+                已记录 <strong className="text-[var(--success)]">{confirmedCount}</strong> 家确认 · <strong className="text-[var(--danger)]">{declinedCount}</strong> 家未参加 · <strong className="text-[var(--foreground)]">{pendingCount}</strong> 家待确认
               </p>
               <div className="flex justify-center gap-3 mt-6">
                 <button onClick={() => router.push('/supplier/repository')} className="neu-btn-soft gap-2 is-porcelain">
@@ -3105,7 +3107,7 @@ export function SupplierSelectionPage({
                       <div className="flex items-center gap-3 text-[11px] tabular-nums">
                         <span className="font-bold text-[var(--success)]">{rsvpList?.counts.ACCEPTED ?? 0} 已确认</span>
                         <span className="text-[var(--muted-foreground)]">{rsvpList?.counts.PENDING ?? 0} 待确认</span>
-                        {(rsvpList?.counts.DECLINED ?? 0) > 0 && <span className="font-bold text-[var(--danger)]">{rsvpList!.counts.DECLINED} 已放弃</span>}
+                        {(rsvpList?.counts.DECLINED ?? 0) > 0 && <span className="font-bold text-[var(--danger)]">{rsvpList!.counts.DECLINED} 未参加</span>}
                       </div>
                     </div>
                   </div>
@@ -3508,7 +3510,7 @@ export function SupplierSelectionPage({
                       <div key={s.id} className="flex items-center justify-between rounded-[14px] p-3" style={{ background: 'oklch(1 0 0 / 0.5)' }}>
                         <span className="text-sm font-bold">{s.name}</span>
                         <span className="text-[11px] font-semibold" style={{ color: origStatus === 'confirmed' ? 'var(--success)' : origStatus === 'declined' ? 'var(--danger)' : 'var(--muted-foreground)' }}>
-                          {origStatus === 'confirmed' ? '已确认参加' : origStatus === 'declined' ? '已放弃' : '待确认'}
+                          {origStatus === 'confirmed' ? '已确认参加' : origStatus === 'declined' ? '已拒绝参加' : '待确认'}
                         </span>
                       </div>
                     );
@@ -3757,7 +3759,7 @@ export function SupplierSelectionPage({
                   <div className="flex items-center gap-3 text-[11px] tabular-nums">
                     <span className="font-bold text-[var(--success)]">{allConfirmationStats.confirmed} 已确认</span>
                     <span className="text-[var(--muted-foreground)]">{allConfirmationStats.pending} 待确认</span>
-                    {allConfirmationStats.declined > 0 && <span className="font-bold text-[var(--danger)]">{allConfirmationStats.declined} 已放弃</span>}
+                    {allConfirmationStats.declined > 0 && <span className="font-bold text-[var(--danger)]">{allConfirmationStats.declined} 未参加</span>}
                   </div>
                 </div>
               </div>
@@ -4150,6 +4152,7 @@ export function SupplierSelectionPage({
         open={invitationOpen}
         projectId={projectId || (project as any)?.id || ''}
         pmiId={project?.id}
+        procurementMethod={project?.procurementMethod}
         times={{
           acquireStart: acquireFrom ? `${acquireFrom}:00` : undefined,
           acquireEnd: acquireTo ? `${acquireTo}:00` : undefined,
@@ -4163,7 +4166,7 @@ export function SupplierSelectionPage({
       />
       {dialog}
 
-      {/* 工作人员代回应/代变更弹窗（2026-10-21 回执锁定口径）：必填理由落库并展示；
+      {/* 经办人代回应/代变更弹窗（2026-10-21 回执锁定口径）：必填理由落库并展示；
           确认→拒绝由后端联动通知供应商本人并计入其邀请回执经历 */}
       <Modal
         open={!!proxyMark}
@@ -4177,10 +4180,10 @@ export function SupplierSelectionPage({
               style={{ borderColor: 'color-mix(in oklch, var(--warning) 25%, transparent)', background: 'color-mix(in oklch, var(--warning) 10%, transparent)' }}>
               <User size={20} strokeWidth={1.9} />
             </span>
-            {proxyMark?.current === 'pending' ? '工作人员代回应' : '工作人员代为变更回执'}
+            {proxyMark?.current === 'pending' ? '经办人代回应' : '经办人代为变更回执'}
           </span>
         }
-        description={proxyMark ? `${proxyMark.name} · 当前${proxyMark.current === 'pending' ? '待回执' : proxyMark.current === 'confirmed' ? '已确认参加' : '已放弃'}` : undefined}
+        description={proxyMark ? `${proxyMark.name} · 当前${proxyMark.current === 'pending' ? '待回执' : proxyMark.current === 'confirmed' ? '已确认参加' : '已拒绝参加'}` : undefined}
         footer={
           <>
             <button onClick={() => setProxyMark(null)} disabled={proxySubmitting} className="neu-btn-soft !h-9 !text-[13px] disabled:opacity-40">取消</button>
@@ -4198,7 +4201,7 @@ export function SupplierSelectionPage({
               style={{ background: 'oklch(1 0 0 / 0.45)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
               <span className="text-[12px] font-semibold"
                 style={{ color: proxyMark.current === 'confirmed' ? 'var(--success)' : proxyMark.current === 'declined' ? 'var(--danger)' : 'var(--muted-foreground)' }}>
-                {proxyMark.current === 'pending' ? '待回执' : proxyMark.current === 'confirmed' ? '已确认参加' : '已放弃'}
+                {proxyMark.current === 'pending' ? '待回执' : proxyMark.current === 'confirmed' ? '已确认参加' : '已拒绝参加'}
               </span>
               <span className="text-[var(--muted-foreground)]">→</span>
               <span className="text-[12px] font-bold" style={{ color: proxyMark.target === 'ACCEPTED' ? 'var(--success)' : 'var(--danger)' }}>

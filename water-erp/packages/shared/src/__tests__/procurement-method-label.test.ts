@@ -2,7 +2,7 @@
 // bug#73 词表锁——判定逻辑与词汇域变化必须在此显式变更（生产 distinct 核对后并入）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tenderDocumentLabel, bidDocumentLabel, decryptFaultDocumentLabels, isLegalTenderMethod, LEGAL_TENDER_METHODS, KNOWN_NON_TENDER_METHODS } from '../procurement-method-label';
+import { tenderDocumentLabel, bidDocumentLabel, decryptFaultDocumentLabels, invitationLetterLabel, isLegalTenderMethod, LEGAL_TENDER_METHODS, KNOWN_NON_TENDER_METHODS } from '../procurement-method-label';
 
 test('isLegalTenderMethod：只有两个法定招标方式为真，其余（非招标、变体、空）为假；与两个取词函数同口径', () => {
   for (const m of LEGAL_TENDER_METHODS) {
@@ -75,5 +75,12 @@ test('解密归因文案的称谓：有采购方式时随两个取词函数（�
 test('解密归因文案的称谓：采购方式缺失或为空时回落「投标文件／招标文件」（引电子招标投标办法第三十一条，不随界面默认）', () => {
   for (const m of ['', null, undefined]) {
     assert.deepEqual(decryptFaultDocumentLabels(m), { bidLabel: '投标文件', tenderLabel: '招标文件' }, String(m));
+  }
+});
+
+test('定向邀请文书名：法定招标方式→投标邀请书，其余（含缺失）→采购邀请书', () => {
+  for (const m of LEGAL_TENDER_METHODS) assert.equal(invitationLetterLabel(m), '投标邀请书', m);
+  for (const m of [...KNOWN_NON_TENDER_METHODS, '邀请招标（二次）', '', null, undefined]) {
+    assert.equal(invitationLetterLabel(m), '采购邀请书', String(m));
   }
 });

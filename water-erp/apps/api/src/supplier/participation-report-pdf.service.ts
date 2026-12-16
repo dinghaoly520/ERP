@@ -223,7 +223,7 @@ export class ParticipationReportPdfService {
         batches.set(r.invitationId, arr);
       }
       const rsvpCn = (s: string) => (s === 'ACCEPTED' ? '已确认参加' : s === 'DECLINED' ? '已拒绝' : '待回执');
-      const respondentCn = (t: string | null) => (t === 'SUPPLIER' ? '供应商链接自答' : t === 'STAFF' ? `工作人员代回应${''}` : t === 'SYSTEM' ? '系统（超时弃权）' : '—');
+      const respondentCn = (t: string | null) => (t === 'SUPPLIER' ? '供应商链接自答' : t === 'STAFF' ? `经办人代回应${''}` : t === 'SYSTEM' ? '系统（超时弃权）' : '—');
 
       sections.push({ text: '三、邀请批次与回执情况', style: 'h1' });
       if (batches.size === 0) {
@@ -385,7 +385,7 @@ export class ParticipationReportPdfService {
         ...sections,
         { text: '说明', bold: true, fontSize: 10.5, margin: [0, 16, 0, 4] },
         { text: '1. 本材料由蜀水云采·智慧水发系统根据供应商邀请回执留痕与投递记录自动生成。', fontSize: 9, color: '#666666' },
-        { text: '2. 邀请制项目的回执状态含供应商链接自答、工作人员代回应（附理由留痕）与系统超时弃权三类。', fontSize: 9, color: '#666666' },
+        { text: '2. 邀请制项目的回执状态含供应商链接自答、经办人代回应（附理由留痕）与系统超时弃权三类。', fontSize: 9, color: '#666666' },
         { text: `3. ${bidDocumentLabel(method)}报价为密封信息，开标解密前不在本材料中体现。`, fontSize: 9, color: '#666666' },
       ],
       styles: {

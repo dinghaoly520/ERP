@@ -1433,7 +1433,7 @@ export class ExpertAdminService {
   }
 
   /**
-   * 工作人员代回应/代变更（2026-10-21 代为变更设计适配专家域）：
+   * 经办人代回应/代变更（2026-10-21 代为变更设计适配专家域）：
    * - 专家未回链接（电话核实）→ 代确认/代婉拒；专家已确认但需调整 → 代为变更；
    * - 理由必填（≥5 字）落 invitationReason 展示；每次变更落 ExpertInvitationLog 轨迹；
    * - 「确认 → 婉拒」联动站内信通知专家本人（EXPERT_INVITATION_OVERRIDDEN）并触发递补；

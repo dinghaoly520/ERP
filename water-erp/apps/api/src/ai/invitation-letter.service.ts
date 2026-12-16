@@ -4,7 +4,7 @@ import * as crypto from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { LlmService } from '../local-ai/llm.service';
-import { buildStandardFileName, LEGAL_TENDER_METHODS } from '@water-erp/shared';
+import { buildStandardFileName, invitationLetterLabel, isLegalTenderMethod } from '@water-erp/shared';
 
 /**
  * 采购邀请书（CTS-EBS01 A-53 邀请采购 · 非招标方式）：
@@ -21,8 +21,13 @@ const SIGN_OFF = '四川省水利发展集团有限公司采购中心';
 const SALUTATION = '致：受邀供应商';
 
 const MEDIA_DEFAULT = '四川省水利发展集团有限公司电子招标采购平台（蜀水云采，https://ssyc.scswdc.com）及本项目信息门户';
-const OBJECTION_DEFAULT =
-  '贵单位认为采购文件、采购过程中存在使自己权益受到损害的情形的，可以以书面形式向采购人提出异议（联系人及电话见采购文件），或通过平台「异议」通道在线提交；对答复不满意或者采购人未在规定时间内作出答复的，可以在答复期满后依法向有关行政监督部门投诉。';
+/** 口吻随采购方式（2026-12-16 裁定）：邀请招标是招标文书（《招标投标法》第十七条的投标邀请书），用招标人口吻；
+ *  其余方式维持采购口吻。起草提示词、保底稿、文书名都从这张表取词。 */
+type LetterTerms = { doc: string; party: string; bidder: string; tenderDoc: string; bidDoc: string; act: string; open: string; notice: string };
+const TENDER_TERMS: LetterTerms = { doc: '投标邀请书', party: '招标人', bidder: '投标人', tenderDoc: '招标文件', bidDoc: '投标文件', act: '招标', open: '开标时间', notice: '招标公告' };
+const PURCHASE_TERMS: LetterTerms = { doc: '采购邀请书', party: '采购人', bidder: '供应商', tenderDoc: '采购文件', bidDoc: '响应文件', act: '采购', open: '开启时间', notice: '采购公告' };
+const objectionParagraph = (t: LetterTerms) =>
+  `贵单位认为${t.tenderDoc}、${t.act}过程中存在使自己权益受到损害的情形的，可以以书面形式向${t.party}提出异议（联系人及电话见${t.tenderDoc}），或通过平台「异议」通道在线提交；对答复不满意或者${t.party}未在规定时间内作出答复的，可以在答复期满后依法向有关行政监督部门投诉。`;
 
 @Injectable()
 export class InvitationLetterService {
@@ -77,23 +82,24 @@ export class InvitationLetterService {
   }
 
   /** 结构化已知信息直接成稿（LLM 不可用时的保底，保证功能可用）：公文体连续段落 */
-  private fallbackParagraphs(ctx: Awaited<ReturnType<InvitationLetterService['loadContext']>>): string[] {
+  private fallbackParagraphs(ctx: Awaited<ReturnType<InvitationLetterService['loadContext']>>, isTender: boolean): string[] {
     const p = ctx.project;
+    const t = isTender ? TENDER_TERMS : PURCHASE_TERMS;
     const fmt = (iso?: string) => {
-      if (!iso) return '以采购公告载明的时间为准';
+      if (!iso) return `以${t.notice}载明的时间为准`;
       const d = new Date(iso);
       if (isNaN(d.getTime())) return iso;
       return d.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
     };
     return [
-      `${SIGN_OFF}现就「${p.name}」（项目编码：${p.code}）以${p.method}方式组织采购，采购人为${ctx.purchaser || SIGN_OFF}，现邀请贵单位参加本次采购活动。`,
+      `${SIGN_OFF}现就「${p.name}」（项目编码：${p.code}）以${p.method}方式组织${t.act}，${t.party}为${ctx.purchaser || SIGN_OFF}，现邀请贵单位参加本次${t.act}活动。`,
       p.qualification
-        ? `参加本次采购活动的供应商应当具备下列资格条件：${p.qualification}。`
-        : '参加本次采购活动的供应商应当具备承担本项目的能力，具体资格条件以采购文件载明为准。',
-      `采购文件（含资格预审文件，如有）请贵单位登录${MEDIA_DEFAULT.split('（')[0]}，于${p.acquireStart ? fmt(p.acquireStart) : '公告发布后'}至${p.acquireEnd ? fmt(p.acquireEnd) : '提交响应文件截止时间前'}期间在线获取；逾期未获取的，视为放弃参与资格。`,
-      `响应文件请于${p.openTime ? fmt(p.openTime) : '采购文件载明的提交响应文件截止时间'}前通过上述平台在线投递，逾期投递的不予接收；提交响应文件截止时间即开启时间（竞价采购的报价开始时间以采购文件载明为准）。`,
-      `本项目采购公告已同步通过${MEDIA_DEFAULT}发布，邀请书内容与公告不一致的，以采购文件为准。`,
-      OBJECTION_DEFAULT,
+        ? `参加本次${t.act}活动的${t.bidder}应当具备下列资格条件：${p.qualification}。`
+        : `参加本次${t.act}活动的${t.bidder}应当具备承担本项目的能力，具体资格条件以${t.tenderDoc}载明为准。`,
+      `${t.tenderDoc}（含资格预审文件，如有）请贵单位登录${MEDIA_DEFAULT.split('（')[0]}，于${p.acquireStart ? fmt(p.acquireStart) : '公告发布后'}至${p.acquireEnd ? fmt(p.acquireEnd) : `提交${t.bidDoc}截止时间前`}期间在线获取；逾期未获取的，视为放弃参与资格。`,
+      `${t.bidDoc}请于${p.openTime ? fmt(p.openTime) : `${t.tenderDoc}载明的提交${t.bidDoc}截止时间`}前通过上述平台在线投递，逾期投递的不予接收；提交${t.bidDoc}截止时间即${t.open}（竞价采购的报价开始时间以${t.tenderDoc}载明为准）。`,
+      `本项目${t.notice}已同步通过${MEDIA_DEFAULT}发布，邀请书内容与公告不一致的，以${t.tenderDoc}为准。`,
+      objectionParagraph(t),
     ];
   }
 
@@ -119,28 +125,31 @@ export class InvitationLetterService {
   async generate(projectId: string, times: { acquireStart?: string; acquireEnd?: string; bidAt?: string }) {
     const ctx = await this.loadContext(projectId, times);
     const p = ctx.project;
-    const fallback = this.fallbackParagraphs(ctx);
+    const isTender = isLegalTenderMethod(p.method);
+    const t = isTender ? TENDER_TERMS : PURCHASE_TERMS;
+    const fallback = this.fallbackParagraphs(ctx, isTender);
 
     let paragraphs = fallback;
     let source: 'ai' | 'fallback' = 'fallback';
     try {
       const known = JSON.stringify(
         {
-          项目名称: p.name, 项目编码: p.code, 采购方式: p.method, 采购人: ctx.purchaser,
+          项目名称: p.name, 项目编码: p.code, 采购方式: p.method, [t.party]: ctx.purchaser,
           资格条件原文: p.qualification, 质量要求: p.quality, 预算金额: p.budget,
-          联系方式: p.contact, 采购文件获取起止: [p.acquireStart, p.acquireEnd].filter(Boolean).join(' ~ ') || undefined,
-          响应提交或开启时间: p.openTime || undefined, 已邀请供应商: p.invited || undefined,
+          联系方式: p.contact, [`${t.tenderDoc}获取起止`]: [p.acquireStart, p.acquireEnd].filter(Boolean).join(' ~ ') || undefined,
+          [`${t.bidDoc}提交或${t.open}`]: p.openTime || undefined, [`已邀请${t.bidder}`]: p.invited || undefined,
         },
         null, 2,
       );
       const userPrompt = [
-        '请根据以下项目已知信息，起草一份《采购邀请书》的正文。这是发给受邀供应商的正式公文，不是要素清单。',
+        `请根据以下项目已知信息，起草一份《${t.doc}》的正文。这是发给受邀${t.bidder}的正式公文，不是要素清单。`,
         '',
         '文体与结构要求：',
         '- 书面公文体，连续段落行文，段与段之间内容自然衔接；',
         '- 严禁使用任何条目编号（一、1.、（1）等）、小标题或列表，每段就是一段完整的叙述；',
-        '- 第一段为引言：以「四川省水利发展集团有限公司采购中心现就〈项目名称〉（项目编码：××）以××方式组织采购……现邀请贵单位参加」起笔；',
-        '- 之后 4~6 段依序涵盖：供应商资格条件、采购文件获取方法、响应文件提交方法与截止时间、公告发布媒介、异议渠道；',
+        `- 第一段为引言：以「四川省水利发展集团有限公司采购中心现就〈项目名称〉（项目编码：××）以××方式组织${t.act}……${t.party}为××……现邀请贵单位参加本次${t.act}活动」起笔；`,
+        `- 全文口吻：对发出方称「${t.party}」、对受邀方称「${t.bidder}」、采购人发出的文件称「${t.tenderDoc}」、受邀方提交的文件称「${t.bidDoc}」，不要混用另一套说法；`,
+        `- 之后 4~6 段依序涵盖：${t.bidder}资格条件、${t.tenderDoc}获取方法、${t.bidDoc}提交方法与截止时间、公告发布媒介、异议渠道；`,
         '- 对受邀方统一称「贵单位」；语气正式庄重；',
         '- 纯文本，禁止任何 HTML 标签或 Markdown 标记；已知信息不足处按行业规范表述补全（不得编造具体人名/电话/金额）。',
         '',
@@ -150,7 +159,9 @@ export class InvitationLetterService {
         '输出 json：{"paragraphs": ["第一段", "第二段", ...]}，共 5~7 段。',
       ].join('\n');
       const result = await this.llm.chatJson<{ paragraphs?: unknown }>(
-        '你是国企采购公文写作专家，精通《电子采购交易规范》与邀请采购公函。只输出 json。',
+        isTender
+          ? '你是国企招标公文写作专家，精通《中华人民共和国招标投标法》及其实施条例与投标邀请书公函。只输出 json。'
+          : '你是国企采购公文写作专家，精通《电子采购交易规范》与邀请采购公函。只输出 json。',
         userPrompt,
         0.2,
       );
@@ -211,7 +222,7 @@ export class InvitationLetterService {
       ?? (project.code
         ? (await this.prisma.projectManagementItem.findFirst({ where: { projectCode: project.code }, select }))?.procurementMethod
         : undefined);
-    return (LEGAL_TENDER_METHODS as readonly string[]).includes(method ?? '') ? '投标邀请书' : '采购邀请书';
+    return invitationLetterLabel(method);
   }
 
   /** 公文排版（标题/编号/称谓/正文段落/右落款）→ DOCX → 落 MinIO 建 FileAsset（供附件清单直接引用） */

@@ -4,7 +4,7 @@ import { ProjectManagementService } from '../project-management/project-manageme
 import { NotificationService } from '../notification/notification.service';
 
 export type RsvpStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED';
-/** 回执作答方：供应商链接自答 | 工作人员代回应 | 系统超时自动弃权（2026-10-21 回执锁定口径） */
+/** 回执作答方：供应商链接自答 | 经办人代回应 | 系统超时自动弃权（2026-10-21 回执锁定口径） */
 export type RsvpActorType = 'SUPPLIER' | 'STAFF' | 'SYSTEM';
 
 /** 回执轨迹条目（list/history 返回给 :3005 展示的精简口径） */
@@ -83,7 +83,7 @@ export class RsvpService {
   }
 
   /** 邀请待办消音（回执即办结，2026-10-14 闭环的同族收口）：任何把 RSVP 行推离 PENDING 的
-   *  路径（供应商自答 / 工作人员代变更 / 超时自动弃权）都应调用——按供应商账号 + link 含
+   *  路径（供应商自答 / 经办人代变更 / 超时自动弃权）都应调用——按供应商账号 + link 含
    *  token 精确圈定该次邀请的站内通知，不误伤其他项目邀请；失败不阻断业务（仅影响展示）。
    *  2026-12-02 补：此前仅自答路径消音，代变更/自动弃权后邀请通知永挂未读（实录 2 token）。 */
   private async resolveInviteTodo(supplierId: string, token: string | null): Promise<void> {
@@ -161,7 +161,7 @@ export class RsvpService {
     // 回执一次性锁定（2026-10-21 用户裁定）：确认/拒绝仅可提交一次，不允许供应商自行变更；
     // 采购方如需调整走 manualMark 代回应（必填理由 + 全程留痕）
     if (row.respondedAt) {
-      throw new ConflictException({ error: '回执已提交，不可变更。如有疑问请联系采购方工作人员。', code: 'RSVP_ALREADY_RESPONDED' });
+      throw new ConflictException({ error: '回执已提交，不可变更。如有疑问请联系采购人。', code: 'RSVP_ALREADY_RESPONDED' });
     }
 
     const note = (body.note ?? '').trim().slice(0, 500) || null;
@@ -176,7 +176,7 @@ export class RsvpService {
           note,
           respondedAt: new Date(),
           // 供应商自答快照（2026-10-21 用户口径）：自答时刻与原始选择单独留存，
-          // 后续工作人员代变更只改当前生效状态，不触碰这两列
+          // 后续经办人代变更只改当前生效状态，不触碰这两列
           supplierRespondedAt: new Date(),
           supplierStatus: body.status,
           respondentType: 'SUPPLIER',
@@ -188,7 +188,7 @@ export class RsvpService {
         },
       });
       if (lock.count === 0) {
-        throw new ConflictException({ error: '回执已提交，不可变更。如有疑问请联系采购方工作人员。', code: 'RSVP_ALREADY_RESPONDED' });
+        throw new ConflictException({ error: '回执已提交，不可变更。如有疑问请联系采购人。', code: 'RSVP_ALREADY_RESPONDED' });
       }
       const r = await tx.invitationRsvp.findUniqueOrThrow({ where: { id: row.id } });
       await writeRsvpLog(tx, {
@@ -414,7 +414,7 @@ export class RsvpService {
   }
 
   /**
-   * 工作人员代回应/代变更（2026-10-21 重设计，原「手动标记」）：
+   * 经办人代回应/代变更（2026-10-21 重设计，原「手动标记」）：
    * - 供应商未点链接（电话核实等）→ 代确认/代拒绝；
    * - 供应商已回执但采购方需调整（如确认后发现资质不符）→ 代为变更；
    * - 理由必填（≥5 字）且界面展示；每次变更落 InvitationRsvpLog 轨迹；
@@ -434,7 +434,7 @@ export class RsvpService {
   ): Promise<void> {
     // 名单同步是回执主流程的副作用——失败降级留痕、不向上抛：RSVP 事务先于此提交且回执
     // 一次性锁定，若同步抖错还抛错，供应商重试只会撞 409 RSVP_ALREADY_RESPONDED
-    // （拒绝已记录却永远看到报错）。名单失同步可由工作人员代变更/重邀补救，可恢复。
+    // （拒绝已记录却永远看到报错）。名单失同步可由经办人代变更/重邀补救，可恢复。
     try {
       const bp = (await this.prisma.bidProject.findUnique({ where: { id: projectIdRaw }, select: { id: true } })) ||
         (await this.prisma.bidProject.findFirst({
@@ -498,7 +498,7 @@ export class RsvpService {
       select: { displayName: true },
     });
     if (!actor) throw new NotFoundException({ error: '操作人账号不存在', code: 'ACTOR_NOT_FOUND' });
-    const actorName = actor.displayName || '工作人员';
+    const actorName = actor.displayName || '经办人';
 
     // 兼容 PMI / BidProject 两个 id 空间（与邀请通知写入空间保持一致）
     const bp = await this.prisma.bidProject.findFirst({
@@ -570,7 +570,7 @@ export class RsvpService {
         projectId: bp?.id ?? projectId,
         supplierId,
         supplierName: supplier.name,
-        title: '工作人员代回应（电话/线下核实）',
+        title: '经办人代回应（电话/线下核实）',
         summary: '{}',
         status,
         respondedAt: new Date(),

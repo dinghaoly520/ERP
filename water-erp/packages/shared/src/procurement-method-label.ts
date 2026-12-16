@@ -52,6 +52,12 @@ export function bidDocumentLabel(procurementMethod: string | null | undefined): 
   return isLegalTenderMethod(procurementMethod) ? '标书' : '响应文件';
 }
 
+/** 定向邀请文书名（术语基线 3.3；《招标投标法》第十七条：邀请招标发出的是投标邀请书）：
+ *  法定招标方式→「投标邀请书」，其余（含未知/缺失）→「采购邀请书」。起草、导出、回执、工作台入口同一个来源。 */
+export function invitationLetterLabel(procurementMethod: string | null | undefined): string {
+  return isLegalTenderMethod(procurementMethod) ? '投标邀请书' : '采购邀请书';
+}
+
 /** 解密失败归因文案里的文件称谓——发给供应商的通知、写进监督日志的归因判定、主持人的裁决弹窗三处同口径。
  *  按方式取词；采购方式缺失或为空时回落「投标文件／招标文件」（与界面通称的默认值不同）：这句话引的是
  *  《电子招标投标办法》第三十一条，拿不到方式的项目按招标口径说。 */

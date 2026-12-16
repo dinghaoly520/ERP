@@ -442,7 +442,7 @@ export function ExpertExtractPage({
   // 轨迹动作中文化（2026-12-04 用户裁定：轨迹处不允许出现英文）——未知动作兜底「系统操作」，
   // 绝不裸显 action 代码
   const TRAIL_ACTION_LABEL: Record<string, string> = {
-    NOTIFIED: '发出通知', RESPONDED: '专家自答', AUTO_DECLINED: '超时自动弃权', STAFF_MARKED: '工作人员代回应/变更',
+    NOTIFIED: '发出通知', RESPONDED: '专家自答', AUTO_DECLINED: '超时自动弃权', STAFF_MARKED: '经办人代回应/变更',
     PROMOTED: '递补转正', SWAP_OUT: '替换换出', SWAP_IN: '替换换入',
   };
   /** 轨迹节点圆点色：通知=蓝、确认类=绿、婉拒/弃权类=红、角色流转=紫 */
@@ -469,7 +469,7 @@ export function ExpertExtractPage({
                 <span className="absolute -left-5 top-[4px] h-[9px] w-[9px] rounded-full border-2" style={{ background: 'oklch(1 0 0 / 0.9)', borderColor: trailDotColor(t.action) }} aria-hidden />
                 <span className="shrink-0 tabular-nums text-[var(--muted-foreground)]">{fmtDt(t.createdAt)}</span>
                 <span className="shrink-0 font-bold text-[var(--foreground)]">
-                  {TRAIL_ACTION_LABEL[t.action] ?? '系统操作'}{t.actorType === 'STAFF' ? `（${t.actorName || '工作人员'}）` : ''}
+                  {TRAIL_ACTION_LABEL[t.action] ?? '系统操作'}{t.actorType === 'STAFF' ? `（${t.actorName || '经办人'}）` : ''}
                 </span>
                 {t.fromStatus && t.toStatus && t.fromStatus !== t.toStatus && (
                   <span className="shrink-0 rounded-[5px] bg-[color-mix(in_oklch,var(--accent)_7%,transparent)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--foreground)]">{stCnLabel(t.fromStatus)} → {stCnLabel(t.toStatus)}</span>
@@ -3206,7 +3206,7 @@ export function ExpertExtractPage({
                           <td className="text-center">{/* 回执号口径（2026-10-21 正式化）：回执号=专家自答凭证——
     代回应/代变更行不展示号，改显标注 + 代回应理由明示（title 悬停看全文） */}
               <div className="flex flex-col items-center gap-0.5">
-                <span className="text-[11px] font-mono text-[var(--muted-foreground)]">{e.invitationActorType === 'STAFF' ? (e.invitationActorName ? `代回应·${e.invitationActorName}` : '工作人员代回应') : (e.invitationActorType === 'SYSTEM' ? (e.invitationStatus === 'confirmed' ? '递补转正' : '超时弃权') : (e.invitationStatus !== 'pending' ? (e.rsvpNo || '—') : '—'))}</span>
+                <span className="text-[11px] font-mono text-[var(--muted-foreground)]">{e.invitationActorType === 'STAFF' ? (e.invitationActorName ? `代回应·${e.invitationActorName}` : '经办人代回应') : (e.invitationActorType === 'SYSTEM' ? (e.invitationStatus === 'confirmed' ? '递补转正' : '超时弃权') : (e.invitationStatus !== 'pending' ? (e.rsvpNo || '—') : '—'))}</span>
                 {e.invitationReason && (
                   <span className="inline-block max-w-[180px] truncate rounded-[4px] px-1.5 py-0.5 text-[9px] font-semibold"
                     style={{ background: 'color-mix(in oklch, var(--warning) 10%, transparent)', color: 'var(--foreground)' }}
@@ -3226,7 +3226,7 @@ export function ExpertExtractPage({
                                 <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'confirmed',current:'pending'})}} className="neu-btn-xs is-success" title="电话或线下核实后代为确认，必填理由并留痕">代确认</button>
                                 <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'declined',current:'pending'})}} className="neu-btn-xs is-danger" title="代为拒绝，必填理由；拒绝释放席位后可补选" /* copy-lint-allow: 按钮有可见文字「代拒绝」，弹窗内另有完整说明（原行在基线，本次只改术语） */>代拒绝</button>
                               </>) : (<>
-                                <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:e.invitationStatus==='confirmed'?'declined':'confirmed',current:e.invitationStatus as 'confirmed'|'declined'})}} className="neu-btn-xs" title={e.invitationStatus==='confirmed'?'工作人员代为变更，必填理由；由确认改为拒绝将通知专家本人':'恢复该专家的确认；席位已被递补占用时无法恢复'}>{e.invitationStatus==='confirmed'?'代为变更':'恢复'}</button>
+                                <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:e.invitationStatus==='confirmed'?'declined':'confirmed',current:e.invitationStatus as 'confirmed'|'declined'})}} className="neu-btn-xs" title={e.invitationStatus==='confirmed'?'经办人代为变更，必填理由；由确认改为拒绝将通知专家本人':'恢复该专家的确认；席位已被递补占用时无法恢复'}>{e.invitationStatus==='confirmed'?'代为变更':'恢复'}</button>
                               </>)}
                             </div>
                           </td>
@@ -3268,7 +3268,7 @@ export function ExpertExtractPage({
                             <td className="text-center"><div className="flex flex-col items-center gap-0.5">{e.invitationStatus==='confirmed'?<StatusBadge tone="green">确认参加</StatusBadge>:e.invitationStatus==='pending'?<StatusBadge tone="blue">待回复</StatusBadge>:(e.invitationActorType === 'SYSTEM' || (!e.invitationActorType && e.rsvpExpiresAt && e.rsvpRespondedAt && new Date(e.rsvpRespondedAt).getTime() >= new Date(e.rsvpExpiresAt).getTime()) ? <StatusBadge tone="red">超时弃权</StatusBadge> : <StatusBadge tone="red">已拒绝</StatusBadge>)}{e.rsvpRespondedAt && (<span className="text-[10px] leading-4 text-[var(--muted-foreground)] tabular-nums">{e.invitationActorType === 'STAFF' && e.expertRespondedAt ? `自答 ${fmtDt(e.expertRespondedAt)}（原${e.expertStatus === 'confirmed' ? '确认' : '拒绝'}）→ 变更 ${fmtDt(e.rsvpRespondedAt)}` : e.invitationActorType === 'STAFF' ? `代回应于 ${fmtDt(e.rsvpRespondedAt)}` : `回执于 ${fmtDt(e.rsvpRespondedAt)}`}</span>)}</div></td>
                             <td className="text-center">
                               <div className="flex flex-col items-center gap-0.5">
-                                <span className="text-[11px] font-mono text-[var(--muted-foreground)]">{e.invitationActorType === 'STAFF' ? (e.invitationActorName ? `代回应·${e.invitationActorName}` : '工作人员代回应') : (e.invitationActorType === 'SYSTEM' ? (e.invitationStatus === 'confirmed' ? '递补转正' : '超时弃权') : (e.invitationStatus !== 'pending' ? (e.rsvpNo || '—') : '—'))}</span>
+                                <span className="text-[11px] font-mono text-[var(--muted-foreground)]">{e.invitationActorType === 'STAFF' ? (e.invitationActorName ? `代回应·${e.invitationActorName}` : '经办人代回应') : (e.invitationActorType === 'SYSTEM' ? (e.invitationStatus === 'confirmed' ? '递补转正' : '超时弃权') : (e.invitationStatus !== 'pending' ? (e.rsvpNo || '—') : '—'))}</span>
                                 {(e.invitationTrail?.length ?? 0) > 0 && (
                                   <button onClick={() => setTrailOpenExpertId(trailOpenExpertId === e.id ? null : e.id)} className="text-[9px] font-bold text-[var(--accent)] underline underline-offset-2">
                                     轨迹({e.invitationTrail!.length}){trailOpenExpertId === e.id ? ' ▲' : ' ▼'}
@@ -3386,7 +3386,7 @@ export function ExpertExtractPage({
                                   <td className="text-center"><div className="flex flex-col items-center gap-0.5">{e.expertRole !== '正选' ? <StatusBadge tone="red">已拒绝</StatusBadge> : e.invitationStatus==='confirmed'?<StatusBadge tone="green">确认参加</StatusBadge>:e.invitationStatus==='pending'?<StatusBadge tone="blue">待回复</StatusBadge>:(e.invitationActorType === 'SYSTEM' || (!e.invitationActorType && e.rsvpExpiresAt && e.rsvpRespondedAt && new Date(e.rsvpRespondedAt).getTime() >= new Date(e.rsvpExpiresAt).getTime()) ? <StatusBadge tone="red">超时弃权</StatusBadge> : <StatusBadge tone="red">已拒绝</StatusBadge>)}{e.expertRole !== '正选' && (e.invitationTrail ?? []).some(t => t.action === 'SWAP_OUT') && (<span className="text-[10px] leading-4 text-[var(--muted-foreground)] tabular-nums">换出于 {fmtDt((e.invitationTrail ?? []).filter(t => t.action === 'SWAP_OUT').pop()!.createdAt)}</span>)}{e.rsvpRespondedAt && (<span className="text-[10px] leading-4 text-[var(--muted-foreground)] tabular-nums">{e.invitationActorType === 'STAFF' && e.expertRespondedAt ? `自答 ${fmtDt(e.expertRespondedAt)}（原${e.expertStatus === 'confirmed' ? '确认' : '拒绝'}）→ 变更 ${fmtDt(e.rsvpRespondedAt)}` : e.invitationActorType === 'STAFF' ? `代回应于 ${fmtDt(e.rsvpRespondedAt)}` : `回执于 ${fmtDt(e.rsvpRespondedAt)}`}</span>)}</div></td>
                                   <td className="text-center">{/* 回执号口径（2026-10-21）：代回应行显标注+理由+全量轨迹入口，自答显回执号 */}
               <div className="flex flex-col items-center gap-0.5">
-                <span className="text-[11px] font-mono text-[var(--muted-foreground)]">{e.invitationActorType === 'STAFF' ? (e.invitationActorName ? `代回应·${e.invitationActorName}` : '工作人员代回应') : (e.invitationActorType === 'SYSTEM' ? (e.invitationStatus === 'confirmed' ? '递补转正' : '超时弃权') : (e.invitationStatus !== 'pending' ? (e.rsvpNo || '—') : '—'))}</span>
+                <span className="text-[11px] font-mono text-[var(--muted-foreground)]">{e.invitationActorType === 'STAFF' ? (e.invitationActorName ? `代回应·${e.invitationActorName}` : '经办人代回应') : (e.invitationActorType === 'SYSTEM' ? (e.invitationStatus === 'confirmed' ? '递补转正' : '超时弃权') : (e.invitationStatus !== 'pending' ? (e.rsvpNo || '—') : '—'))}</span>
                 {e.invitationReason && (
                   <span className="inline-block max-w-[180px] truncate rounded-[4px] px-1.5 py-0.5 text-[9px] font-semibold"
                     style={{ background: 'color-mix(in oklch, var(--warning) 10%, transparent)', color: 'var(--foreground)' }}
@@ -3409,7 +3409,7 @@ export function ExpertExtractPage({
                                         <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'confirmed',current:'pending'})}} className="neu-btn-xs is-success" title="电话/线下核实后代为确认（必填理由，留痕展示）">代确认</button>
                                         <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'declined',current:'pending'})}} className="neu-btn-xs is-danger" title="代为拒绝（必填理由）">代拒绝</button>
                                       </>) : (<>
-                                        <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:e.invitationStatus==='confirmed'?'declined':'confirmed',current:e.invitationStatus as 'confirmed'|'declined'})}} className="neu-btn-xs" title={e.invitationStatus==='confirmed'?'工作人员代为变更，必填理由；由确认改为拒绝将通知专家本人':'恢复该专家的确认；席位已被递补占用时无法恢复'}>{e.invitationStatus==='confirmed'?'代为变更':'恢复'}</button>
+                                        <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:e.invitationStatus==='confirmed'?'declined':'confirmed',current:e.invitationStatus as 'confirmed'|'declined'})}} className="neu-btn-xs" title={e.invitationStatus==='confirmed'?'经办人代为变更，必填理由；由确认改为拒绝将通知专家本人':'恢复该专家的确认；席位已被递补占用时无法恢复'}>{e.invitationStatus==='confirmed'?'代为变更':'恢复'}</button>
                                       </>)}
                                     </div>
                                   </td>
@@ -3538,7 +3538,7 @@ export function ExpertExtractPage({
                           <td className="text-center"><div className="flex flex-col items-center gap-0.5">{e.invitationStatus === 'confirmed' ? <StatusBadge tone="green">确认参加</StatusBadge> : e.invitationStatus === 'declined' ? (e.invitationActorType === 'SYSTEM' ? <StatusBadge tone="red">超时弃权</StatusBadge> : <StatusBadge tone="red">已拒绝</StatusBadge>) : <StatusBadge tone="blue">待回复</StatusBadge>}{e.rsvpRespondedAt && (<span className="text-[10px] leading-4 text-[var(--muted-foreground)] tabular-nums">{e.invitationActorType === 'STAFF' && e.expertRespondedAt ? `自答 ${fmtDt(e.expertRespondedAt)}（原${e.expertStatus === 'confirmed' ? '确认' : '拒绝'}）→ 变更 ${fmtDt(e.rsvpRespondedAt)}` : e.invitationActorType === 'STAFF' ? `代回应于 ${fmtDt(e.rsvpRespondedAt)}` : `回执于 ${fmtDt(e.rsvpRespondedAt)}`}</span>)}</div></td>
                           <td className="text-center">{/* 回执号口径（2026-10-21 正式化）：代回应行显标注+理由+全量轨迹入口，自答显回执号 */}
               <div className="flex flex-col items-center gap-0.5">
-                <span className="text-[11px] font-mono text-[var(--muted-foreground)]">{e.invitationActorType === 'STAFF' ? (e.invitationActorName ? `代回应·${e.invitationActorName}` : '工作人员代回应') : (e.invitationActorType === 'SYSTEM' ? (e.invitationStatus === 'confirmed' ? '递补转正' : '超时弃权') : (e.invitationStatus !== 'pending' ? (e.rsvpNo || '—') : '—'))}</span>
+                <span className="text-[11px] font-mono text-[var(--muted-foreground)]">{e.invitationActorType === 'STAFF' ? (e.invitationActorName ? `代回应·${e.invitationActorName}` : '经办人代回应') : (e.invitationActorType === 'SYSTEM' ? (e.invitationStatus === 'confirmed' ? '递补转正' : '超时弃权') : (e.invitationStatus !== 'pending' ? (e.rsvpNo || '—') : '—'))}</span>
                 {e.invitationReason && (
                   <span className="inline-block max-w-[180px] truncate rounded-[4px] px-1.5 py-0.5 text-[9px] font-semibold"
                     style={{ background: 'color-mix(in oklch, var(--warning) 10%, transparent)', color: 'var(--foreground)' }}
@@ -4262,7 +4262,7 @@ export function ExpertExtractPage({
                 style={{ borderColor: 'color-mix(in oklch, var(--warning) 25%, transparent)', background: 'color-mix(in oklch, var(--warning) 10%, transparent)' }}>
                 <ShieldCheck size={16} />
               </span>
-              {exProxy.current === 'pending' ? '工作人员代回应专家邀请' : '工作人员代为变更专家邀请'}
+              {exProxy.current === 'pending' ? '经办人代回应专家邀请' : '经办人代为变更专家邀请'}
             </span>
           }
           description={`${exProxy.name}（${exProxy.role}） · 当前${exProxy.current === 'pending' ? (exProxy.role === '候补' ? '待命' : '待回复') : exProxy.current === 'confirmed' ? '确认参加' : '已拒绝'}`}

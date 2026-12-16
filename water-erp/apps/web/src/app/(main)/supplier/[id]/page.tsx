@@ -1249,7 +1249,7 @@ export default function SupplierDetailPage() {
                           {it.respondentType === 'STAFF' && (
                             <span className="inline-flex items-center gap-0.5 rounded-[4px] px-1.5 py-0.5 text-[10px] font-bold"
                               style={{ background: 'color-mix(in oklch, var(--warning) 14%, transparent)', color: 'var(--warning)' }}>
-                              <User size={9} />工作人员代回应{it.respondedByName ? ` · ${it.respondedByName}` : ''}
+                              <User size={9} />经办人代回应{it.respondedByName ? ` · ${it.respondedByName}` : ''}
                             </span>
                           )}
                           {it.respondentType === 'SYSTEM' && (
@@ -1273,7 +1273,7 @@ export default function SupplierDetailPage() {
                           <div className="mt-2 border-t pt-2 space-y-1" style={{ borderColor: 'color-mix(in oklch, var(--muted-foreground) 15%, transparent)' }}>
                             {it.trail.map((t, i) => {
                               const actionLabel: Record<string, string> = {
-                                NOTIFIED: '邀请通知已发送', RESPONDED: '供应商回执', STAFF_MARKED: '工作人员代变更', AUTO_DECLINED: '超时自动弃权',
+                                NOTIFIED: '邀请通知已发送', RESPONDED: '供应商回执', STAFF_MARKED: '经办人代变更', AUTO_DECLINED: '超时自动弃权',
                               };
                               const statusCn = (s: string | null) => (s === 'ACCEPTED' ? '确认参加' : s === 'DECLINED' ? '拒绝参加' : '待回执');
                               const changeLabel = t.fromStatus && t.toStatus && t.fromStatus !== t.toStatus ? `：${statusCn(t.fromStatus)} → ${statusCn(t.toStatus)}` : '';
@@ -1282,7 +1282,7 @@ export default function SupplierDetailPage() {
                                 <div key={i} className={`flex flex-wrap items-start gap-2 text-[10px] leading-4 ${isKeyEvent ? 'font-bold' : ''}`}>
                                   <span className="shrink-0 tabular-nums text-[var(--muted-foreground)]">{new Date(t.createdAt).toLocaleString('zh-CN')}</span>
                                   <span className={isKeyEvent ? 'text-[var(--warning)]' : 'text-[var(--foreground)]'}>
-                                    {actionLabel[t.action] ?? t.action}{t.actorType === 'STAFF' ? `（${t.actorName || '工作人员'}）` : ''}{changeLabel}
+                                    {actionLabel[t.action] ?? t.action}{t.actorType === 'STAFF' ? `（${t.actorName || '经办人'}）` : ''}{changeLabel}
                                   </span>
                                   {t.reason && <span className="text-[var(--warning)]">{isKeyEvent ? '【计入经历】' : ''}理由：{t.reason}</span>}
                                 </div>

@@ -222,10 +222,10 @@ export class ExtractionReportPdfService {
       specialty_match: '专业匹配（按专业配额在候选池中匹配择定）',
       random: '随机抽取（系统在符合条件的候选池中随机抽出）',
       merit_best: '综合择优（按履职评价/偏离度/负荷等综合评分排序择定）',
-      manual: '专家选取（工作人员按需求手动选定）',
+      manual: '专家选取（经办人按需求手动选定）',
     };
     const stCn = (s: string) => (s === 'confirmed' ? '已确认参加' : s === 'declined' ? '已拒绝' : '待回复');
-    const actorCn = (a: string | null) => (a === 'EXPERT' ? '专家本人回复' : a === 'STAFF' ? '工作人员代回应' : a === 'SYSTEM' ? '系统（超时/递补）' : '—');
+    const actorCn = (a: string | null) => (a === 'EXPERT' ? '专家本人回复' : a === 'STAFF' ? '经办人代回应' : a === 'SYSTEM' ? '系统（超时/递补）' : '—');
     const actorShort = (a: string | null) => (a === 'EXPERT' ? '本人回复' : a === 'STAFF' ? '代回应' : a === 'SYSTEM' ? '系统' : '—');
     const fmt = (d: Date | null | undefined) => (d ? new Date(d).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
     const fmtCell = (d: Date | null | undefined) => (d ? fmt(d).replace(' ', '\n') : '—');
@@ -358,7 +358,7 @@ export class ExtractionReportPdfService {
         aiSpecCount > 0 ? `专业配额建议 ${aiSpecCount} 次` : '',
         aiLeaderCount > 0 ? `组长推荐 ${aiLeaderCount} 次` : '',
       ].filter(Boolean).join('、');
-      configSection.push({ text: `AI 辅助留痕：${traces}——建议仅供参考，专业配额、专家人选与组长均由工作人员确认后生效。`, fontSize: 9, color: '#666666', margin: [0, 4, 0, 0] });
+      configSection.push({ text: `AI 辅助留痕：${traces}——建议仅供参考，专业配额、专家人选与组长均由经办人确认后生效。`, fontSize: 9, color: '#666666', margin: [0, 4, 0, 0] });
     }
 
     /* ── 三、抽取结果与流转：各轮选定人员及当前状态 ── */
@@ -493,7 +493,7 @@ export class ExtractionReportPdfService {
       NOTIFIED: '发出邀请通知',
       RESPONDED: '自答回复',
       AUTO_DECLINED: '超时自动弃权',
-      STAFF_MARKED: '工作人员代回应',
+      STAFF_MARKED: '经办人代回应',
       PROMOTED: '递补转正',
       SWAP_OUT: '替换换出',
       SWAP_IN: '替换换入',
@@ -501,7 +501,7 @@ export class ExtractionReportPdfService {
     };
     const stShort = (s2: string | null) => (s2 === 'confirmed' ? '已确认' : s2 === 'declined' ? '已拒绝' : s2 === 'pending' ? '待回复' : s2 ?? '');
     const actorOfLog = (l: { actorType: string; actorName: string | null }) =>
-      l.actorType === 'EXPERT' ? '专家本人' : l.actorType === 'STAFF' ? `工作人员${l.actorName ? `（${l.actorName}）` : ''}` : '系统';
+      l.actorType === 'EXPERT' ? '专家本人' : l.actorType === 'STAFF' ? `经办人${l.actorName ? `（${l.actorName}）` : ''}` : '系统';
     type TlRow = { at: Date; name: string; action: string; actor: string; note: string; toStatus?: string | null; fromStatus?: string | null; fromRole?: string | null; toRole?: string | null; reason?: string | null };
     const timeline: TlRow[] = [
       ...allInvLogs.map(l => ({ at: l.createdAt, name: logNameOf(l), action: l.action, actor: actorOfLog(l), note: '', toStatus: l.toStatus, fromStatus: l.fromStatus, fromRole: l.fromRole, toRole: l.toRole, reason: l.reason })),
@@ -509,7 +509,7 @@ export class ExtractionReportPdfService {
     ].sort((a, b) => a.at.getTime() - b.at.getTime());
     const timelineSection: any[] = timeline.length === 0 ? [] : [
       { text: '六、专家操作留痕时间线', style: 'h1' },
-      { text: '按时间顺序完整记录专家抽取向导与开标确认页面的全部专家操作：邀请通知、专家自答回复、工作人员代回应（附理由）、超时自动弃权、替换互换、递补转正与补抽入库。', fontSize: 9, color: '#666666', margin: [0, 0, 0, 6] },
+      { text: '按时间顺序完整记录专家抽取向导与开标确认页面的全部专家操作：邀请通知、专家自答回复、经办人代回应（附理由）、超时自动弃权、替换互换、递补转正与补抽入库。', fontSize: 9, color: '#666666', margin: [0, 0, 0, 6] },
       {
         layout: GRID_COMPACT,
         table: {
@@ -614,7 +614,7 @@ export class ExtractionReportPdfService {
         ...declinedSection,
         { text: '说明', bold: true, fontSize: 10.5, margin: [0, 16, 0, 4] },
         { text: '1. 本材料由蜀水云采·智慧水发系统根据专家抽取审计日志与邀请回执留痕自动生成。', fontSize: 9, color: '#666666' },
-        { text: '2. 确认方式包括专家本人回复、工作人员代回应（附理由留痕）与系统超时/递补三类。', fontSize: 9, color: '#666666' },
+        { text: '2. 确认方式包括专家本人回复、经办人代回应（附理由留痕）与系统超时/递补三类。', fontSize: 9, color: '#666666' },
         { text: '3. 专家历次邀请流转轨迹与联系电话可在系统专家详情页逐条查证。', fontSize: 9, color: '#666666' },
         { text: '4. 替换互换、递补转正、补抽与代回应等开标确认页面操作，均按时间收录于「专家操作留痕时间线」一节。', fontSize: 9, color: '#666666' },
       ],

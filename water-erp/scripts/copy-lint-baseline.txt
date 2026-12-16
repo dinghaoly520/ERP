@@ -127,7 +127,6 @@ S3	apps/web/src/app/(main)/admin/compliance-rules/page.tsx	<button onClick={() =
 S3	apps/web/src/app/(main)/company-info/page.tsx	title="项目编号首段（编号格式：公司编码-方式前缀-日期序号，全局唯一）；修改将同步更新本公司在办项目编号，归档/回收项目不动。大写字母/数字，≤20 字符"
 S3	apps/web/src/app/(main)/expert/[id]/page.tsx	<NeuSelect value={editForm.expertLevel} onChange={e => setEditForm(prev => ({ ...prev, expertLevel: e.target.value }))} title="专家库档案等级（区别于履职评价等级），抽取配额可按此过滤">
 S3	apps/web/src/app/(main)/expert/[id]/page.tsx	title="专家编号：公司编码-入库序号（如设计院 SWHI-0001）"
-S3	apps/web/src/app/(main)/expert/[id]/page.tsx	title="工作人员代为变更邀请，必填理由并全程留痕"
 S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'confirmed',current:'pending'})}} className="neu-btn-xs is-success" title="电话/线下核实后代为确认（必填理由，留痕展示）">代确认</button>
 S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'confirmed',current:'pending'})}} className="neu-btn-xs is-success" title="电话或线下核实后代为确认，必填理由并留痕">代确认</button>
 S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={aiQuota} disabled={quotaAnalyzing || !pid} className="neu-btn-xs is-info" title="读取项目需求/立项/采购文件生成专业配额">
@@ -152,8 +151,6 @@ S3	apps/web/src/app/(main)/supplier/repository/page.tsx	title={`按当前筛选�
 S3	apps/web/src/app/(main)/supplier/selection/page.tsx	title="代为拒绝参加，必填理由并留痕"
 S3	apps/web/src/app/(main)/supplier/selection/page.tsx	title="供应商回执确认参加达到该数量后，可在项目详情页标记「供应商邀请」阶段完成" />
 S3	apps/web/src/app/(main)/supplier/selection/page.tsx	title="全部供应商（正选+补选）确认参加达到该数量后，可在项目详情页标记「供应商邀请」阶段完成" />
-S3	apps/web/src/app/(main)/supplier/selection/page.tsx	title="回执轨迹：通知发送 → 供应商回执 → 工作人员变更，每次理由全量留痕"
-S3	apps/web/src/app/(main)/supplier/selection/page.tsx	title="工作人员代为变更回执，必填理由；由确认改为拒绝将通知供应商并计入其邀请回执经历"
 S3	apps/web/src/app/(main)/supplier/selection/page.tsx	title="电话或线下核实后代为确认参加，必填理由并留痕"
 S3	apps/web/src/app/(main)/supplier/selection/page.tsx	title="被条件筛选剔除的供应商（必须级不满足）——可复核是否误杀">
 S3	apps/web/src/components/admin/account-management-panel.tsx	<button type="button" onClick={() => setToolView("companies")} className="neu-btn-soft" title="公司信息与业绩维护（全部公司）">公司信息管理</button>
