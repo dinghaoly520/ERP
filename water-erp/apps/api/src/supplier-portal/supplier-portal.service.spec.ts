@@ -4078,7 +4078,11 @@ describe('SupplierPortalService — getNegotiationFiles / downloadNegotiationFil
     downloadMode: 'free',
   };
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // 四个下载用例往 uploads/ 写临时文件。那是运行期目录（不入库）：本机开着接口所以一直存在，
+    // 干净检出（CI、新建 worktree）里要等别的用例顺带建出来才有——先建，别让这几条看调度运气
+    const { mkdir } = require('node:fs/promises');
+    await mkdir(require('node:path').resolve(process.cwd(), 'uploads'), { recursive: true });
     prisma = {
       supplier: { findUnique: jest.fn().mockResolvedValue({ id: 'sup-1', name: '腾威达液压设备（成都）有限公司' }) },
       bidSupplier: { findUnique: jest.fn().mockResolvedValue({ id: 'roster-1' }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
