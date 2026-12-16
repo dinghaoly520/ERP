@@ -17,6 +17,7 @@ import {
 } from './expert-id-number.util';
 import { refreshAllExpertAiEvaluations } from './expert-ai-evaluation';
 import type { AuthenticatedUser } from '../auth/auth.types';
+import { DELETE_BEFORE_ACCOUNT_REFS } from '../auth/account-delete-guard.util';
 import { EmbeddingService } from '../local-ai/embedding.service';
 import { LlmService } from '../local-ai/llm.service';
 import { OCR_UNLIMITED_PAGES, OcrService } from '../local-ai/ocr.service';
@@ -3636,11 +3637,23 @@ ${combined}`,
     }
 
     const counts = await this.prisma.$transaction(async (tx) => {
-      // ① 断审计链：AuditLog.userId → User onDelete Cascade，不先置 null 删号即毁全部留痕
+      // 加锁顺序与删账号、三个批准事务一致（2026-12-16 评审遗留小项）：申请行在前、留痕链居中、账号行最后。
+      // 三个批准事务都是「先占申请行、再改账号」；这里原先先删账号行、再级联到申请行，两边各持一半互相等死
+      // （数据库判成死锁、回滚清名单这一边，管理员看到 500）。
+      // ① 先删本人提的改密、资料变更申请：本来随账号级联删除，终态不变。清单与删账号是同一份——
+      //    新加「先占申请行、再改账号」的审批事务时在 account-delete-guard.util 登记，这里自动跟上
+      for (const ref of DELETE_BEFORE_ACCOUNT_REFS) {
+        await (tx as unknown as Record<string, {
+          deleteMany: (args: { where: Record<string, unknown> }) => Promise<unknown>;
+        }>)[ref.model].deleteMany({ where: { [ref.field]: { in: ids } } });
+      }
+      // ② 断审计链：AuditLog.userId → User onDelete Cascade，不先置 null 删号即毁全部留痕
       const auditDetached = await tx.auditLog.updateMany({ where: { userId: { in: ids } }, data: { userId: null } });
-      // ② 审查任务随人走（ReviewTask.userId 无显式 onDelete，防 Restrict 挡删号）
+      // ③ 审查任务随人走（ReviewTask.userId 无显式 onDelete，防 Restrict 挡删号）
       const reviewTasksRemoved = await tx.reviewTask.deleteMany({ where: { userId: { in: ids } } });
-      // ③ 删名单：Cascade 带走 ExpertProfile/ExpertCert/ExpertEvaluation/Notification/AssistantConversation 等
+      // ④ 断「匹配到本人」的忘记密码申请：外键本来就是删号时置空，提前到删账号行之前，理由同 ①
+      await tx.passwordResetRequest.updateMany({ where: { matchedUserId: { in: ids } }, data: { matchedUserId: null } });
+      // ⑤ 删名单：Cascade 带走 ExpertProfile/ExpertCert/ExpertEvaluation/Notification/AssistantConversation 等
       const clearedExperts = await tx.user.deleteMany({ where: { id: { in: ids } } });
       // 三处批量写入回的都是 { count }，对外给数字（工作台把计数拼进成功提示）
       return {

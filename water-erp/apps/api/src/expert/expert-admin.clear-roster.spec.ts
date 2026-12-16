@@ -1,5 +1,8 @@
 import { Test } from '@nestjs/testing';
 import { BadRequestException, ConflictException, HttpException } from '@nestjs/common';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { stripComments } from '../../test/helpers/strip-comments';
 import { ExpertAdminService } from './expert-admin.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ExpertCrossConflictService } from './expert-cross-conflict.service';
@@ -45,8 +48,11 @@ describe('ExpertAdminService.clearExpertRoster', () => {
     PROJECTS = [];
     // 批量写入的桩按 Prisma 的真实返回回 `{ count }`——数字要由服务自己取
     tx = {
+      passwordChangeRequest: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      profileChangeRequest: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       auditLog: { updateMany: jest.fn().mockResolvedValue({ count: 7 }) },
       reviewTask: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      passwordResetRequest: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       // 按 where.id.in 动态计数
       user: { deleteMany: jest.fn(async (args: any) => ({ count: (args?.where?.id?.in ?? []).length })) },
     };
@@ -155,6 +161,9 @@ describe('ExpertAdminService.clearExpertRoster', () => {
     expect(caught?.body?.error).not.toContain('专家一');
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(tx.user.deleteMany).not.toHaveBeenCalled();
+    expect(tx.passwordChangeRequest.deleteMany).not.toHaveBeenCalled(); // 拦下时一条申请都不删、一条链都不动
+    expect(tx.profileChangeRequest.deleteMany).not.toHaveBeenCalled();
+    expect(tx.passwordResetRequest.updateMany).not.toHaveBeenCalled();
   });
 
   it('点名最多 3 人：4 人上过项目 → 列前 3 人并带「等」，人数写 4', async () => {
@@ -194,5 +203,31 @@ describe('ExpertAdminService.clearExpertRoster', () => {
         details: { expertCount: 2, auditDetached: 7, reviewTasksRemoved: 0 },
       }),
     }));
+  });
+
+  // 2026-12-16 评审遗留小项：三个批准事务都是「先占申请行、再改账号」；清名单原先先删账号行、再级联到申请行——
+  // 两边各持一半互相等死（数据库判成死锁、回滚清名单这一边，管理员看到 500）
+  it('加锁顺序与删账号、三个批准事务一致：申请行 → 留痕链 → 账号行', async () => {
+    await service.clearExpertRoster('op-admin', '清空', ['e1', 'e2', 'e1']); // 勾选去重后是两人
+    expect(tx.passwordChangeRequest.deleteMany).toHaveBeenCalledWith({ where: { userId: { in: ['e1', 'e2'] } } });
+    expect(tx.profileChangeRequest.deleteMany).toHaveBeenCalledWith({ where: { userId: { in: ['e1', 'e2'] } } });
+    expect(tx.passwordResetRequest.updateMany).toHaveBeenCalledWith({ where: { matchedUserId: { in: ['e1', 'e2'] } }, data: { matchedUserId: null } });
+    const at = (fn: jest.Mock) => fn.mock.invocationCallOrder[0];
+    // 两类申请行排在最前；审计链与「匹配到本人」那条链的先后与删账号同序（UNLINK_BEFORE_DELETE_REFS：审计在前）
+    expect(Math.max(at(tx.passwordChangeRequest.deleteMany), at(tx.profileChangeRequest.deleteMany))).toBeLessThan(at(tx.auditLog.updateMany));
+    expect(at(tx.auditLog.updateMany)).toBeLessThan(at(tx.passwordResetRequest.updateMany));
+    expect(at(tx.passwordResetRequest.updateMany)).toBeLessThan(at(tx.user.deleteMany));
+  });
+
+  it('先删的那两类申请行与删账号是同一份清单（读源码）：清空名单引用 account-delete-guard 的清单，不自己另列', () => {
+    const source = stripComments(readFileSync(join(__dirname, 'expert-admin.service.ts'), 'utf8'));
+    const start = source.indexOf('async clearExpertRoster(');
+    const end = source.indexOf('REVEALABLE_EXPERT_FIELDS = [', start); // 下一个成员（代码里的锚点——注释已剥掉）
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const body = source.slice(start, end);
+    expect(source).toContain("from '../auth/account-delete-guard.util'");
+    expect(body).toContain('for (const ref of DELETE_BEFORE_ACCOUNT_REFS)');
+    expect(body).toContain('tx.passwordResetRequest.updateMany');
   });
 });
