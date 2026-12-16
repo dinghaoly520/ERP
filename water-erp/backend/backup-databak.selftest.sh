@@ -9,6 +9,8 @@
 #     没带就不动同名文件（mc 的行为）；
 #   - 参数里出现 --remove 就以 9 退出（备份不许删文件）。
 # 假 mountpoint：FAKE_MOUNTED 里用空格列出的目录算已挂载。
+# cronbin：照定时任务的 PATH 造的目录——常用命令都有，唯独没有 docker（生产上 docker 在 /usr/local/bin，不在定时任务的默认 PATH 里）。
+#   用例 17、18 用它当 PATH，不直接用 /usr/bin:/bin：开发机上那里面有真的 docker 与 mountpoint，不能让脚本够得着。
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -69,6 +71,11 @@ FAKE
 chmod +x "$T/bin/docker" "$T/bin/mountpoint"
 export PATH="$T/bin:$PATH"
 
+# cronbin：常用命令各一条软链到真的，mountpoint 链到假的；没有 docker
+mkdir -p "$T/cronbin"
+for t in bash env sed tail tr find wc cp mkdir date flock; do ln -s "$(command -v "$t")" "$T/cronbin/$t"; done
+ln -s "$T/bin/mountpoint" "$T/cronbin/mountpoint"
+
 # ══ 0 PATH 上排第一的 docker 是假的 ═════════════════════════════════════════════
 say "0 PATH 上排第一的 docker 是假的"
 first_docker="$(command -v docker)"
@@ -100,6 +107,16 @@ run_backup() {
     env FAKE_DOCKER_LOG="$DLOG" FAKE_DOCKER_ENV="$DENV" FAKE_MINIO_ROOT="$C/minio-src" FAKE_MOUNTED="$MOUNTED" \
         DATA_DIR="$DATA" BAK_DIR="$BAK" APP_HOME="$APP" LOG_FILE="$LOGD/backup.log" LOCK_FILE="$LOCKD/backup.lock" \
         MINIO_IMAGE="minio/minio:selftest" MINIO_URL="http://minio-selftest:9000" "$@" >"$OUT" 2>&1 || RC=$?
+}
+# run_as_cron <docker 目录> [脚本参数…]：按定时任务的环境跑脚本——环境变量清空，PATH 上只有 cronbin（没有 docker 的目录）。
+#   docker 的目录（<docker 目录>）经 DOCKER_BIN_DIR 交给脚本，由脚本自己补进 PATH；给一个空目录就是「找不到 docker」。
+run_as_cron() {
+    RC=0
+    env -i HOME="$C/home" LOGNAME=root SHELL=/bin/sh PATH="$T/cronbin" \
+        FAKE_DOCKER_LOG="$DLOG" FAKE_DOCKER_ENV="$DENV" FAKE_MINIO_ROOT="$C/minio-src" FAKE_MOUNTED="$MOUNTED" \
+        DATA_DIR="$DATA" BAK_DIR="$BAK" APP_HOME="$APP" LOG_FILE="$LOGD/backup.log" LOCK_FILE="$LOCKD/backup.lock" \
+        MINIO_IMAGE="minio/minio:selftest" MINIO_URL="http://minio-selftest:9000" DOCKER_BIN_DIR="$1" \
+        bash "$SCRIPT" "${@:2}" 9>&- >"$OUT" 2>&1 || RC=$?
 }
 
 # ══ 1 数据盘没挂上 ═════════════════════════════════════════════════════════════
@@ -280,6 +297,29 @@ check "私钥目录照备了" 在 "$(is_there "$BAK/water-erp/api-data/admin-key
 last_starts "末行照常以数量开头" "$OUT" "备份完成｜MinIO 对象 2｜附件文件 0｜"
 tail -n 1 "$OUT" >"$C/last.txt"
 has_text "末行带出没备份的那一项" "$C/last.txt" "｜没备份：附件目录"
+
+# ══ 17 定时任务的环境 ══════════════════════════════════════════════════════════
+say "17 定时任务的环境（环境变量清空、PATH 里没有 docker 的目录）：脚本自己把 docker 的目录补进 PATH，照常备份"
+new_case 17; mkdir -p "$C/home"
+has_text "docker 的目录，默认写的是生产上它在的那个（自测里才换成假 docker 的目录）" "$SCRIPT" 'DOCKER_BIN_DIR="${DOCKER_BIN_DIR:-/usr/local/bin}"'
+run_as_cron "$T/bin" --stdout
+check_rc "定时任务的环境" 0
+check "docker 恰好调用 1 次" 1 "$(nlines "$DLOG")"
+has_text "挂的是备份盘上的镜像目录" "$DLOG" "-v $BAK/water-erp/minio:/backup"
+last_starts "末行汇报数量" "$OUT" "备份完成｜MinIO 对象 2｜附件文件 1｜"
+
+# ══ 18 找不到 docker ══════════════════════════════════════════════════════════
+say "18 找不到 docker：说清楚是找不到 docker，不说成镜像出错；干跑不需要 docker"
+new_case 18; mkdir -p "$C/home" "$C/no-docker"
+run_as_cron "$C/no-docker" --stdout
+check_rc "找不到 docker" 1
+has_text "输出说明找不到 docker" "$OUT" "备份失败｜找不到 docker 命令"
+lacks_text "不说成镜像出错" "$OUT" "MinIO 镜像出错"
+lacks_text "没有谎报完成" "$OUT" "备份完成"
+check "备份盘上没有建任何东西" 不在 "$(is_there "$BAK/water-erp")"
+run_as_cron "$C/no-docker" --dry-run --stdout
+check_rc "干跑不需要 docker" 0
+last_starts "干跑照常汇报" "$OUT" "备份完成｜"
 
 printf '\n自测通过：%d 项，失败 %d 项\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

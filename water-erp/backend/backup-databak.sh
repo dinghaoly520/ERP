@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 生产每日备份：把 MinIO 的全部桶、管理方私钥目录、接口容器的附件目录、部署配置各留一份到备份盘（缺省 /data-bak，生产 vdb）。
-# 定时任务每天 04:10 跑一次（root 的 crontab：10 4 * * * /home/develop-back/backup-databak.sh），也可以手工跑。
+# 定时任务每天 04:10 跑一次（root 的 crontab：10 4 * * * /home/develop-back/backup-databak.sh >> /var/log/water-erp-backup.log 2>&1），
+# 也可以手工跑。定时任务的 PATH 里没有 docker 也不要紧（见下面「约定」最后一条）。
 #
 #   backup-databak.sh [--dry-run] [--stdout]
 #     --dry-run  只列出要执行的命令，不写任何东西（也不写日志文件）
@@ -14,6 +15,8 @@
 #   - 同一时间只跑一轮。
 #   - 私钥目录找不到就停（这一份丢了补不回来）；附件目录找不到就跳过，末行带出「没备份：附件目录」。
 #   - 失败只记日志、退出码记 1，没有别的告警渠道——要看结果查日志末行。
+#   - 定时任务给的 PATH 默认只有 /usr/bin:/bin，docker 不在里面（生产在 /usr/local/bin）：脚本自己把它的目录补进 PATH，
+#     定时那一行不用另写 PATH，手工跑与定时跑是同一份命令。
 #
 # 自测：bash backend/backup-databak.selftest.sh（改过本文件之后跑一遍）。
 # 设计：docs/superpowers/specs/2026-12-16-prod-data-disks-minio-migration-design.md
@@ -26,6 +29,7 @@ MINIO_IMAGE="${MINIO_IMAGE:-minio/minio:latest}"   # 本机已有的 MinIO 镜�
 MINIO_URL="${MINIO_URL:-http://127.0.0.1:9000}"
 LOG_FILE="${LOG_FILE:-/var/log/water-erp-backup.log}"
 LOCK_FILE="${LOCK_FILE:-/var/lock/water-erp-backup.lock}"
+DOCKER_BIN_DIR="${DOCKER_BIN_DIR:-/usr/local/bin}"  # docker 所在的目录，PATH 里没有它就补到最前（见下）
 DRY=0
 SKIPPED=""                                      # 这一轮跳过没备的目录（叫法），末行带出来
 
@@ -107,6 +111,7 @@ main() {
     sk="$(get_env MINIO_SECRET_KEY "$APP_HOME/.env.backend")"
     if [ -z "$ak" ] || [ -z "$sk" ]; then die "读不到 MinIO 的账号或口令"; fi
     export MINIO_ACCESS_KEY="$ak" MINIO_SECRET_KEY="$sk"
+    [ "$DRY" = 1 ] || command -v docker >/dev/null 2>&1 || die "找不到 docker 命令"
     backup_minio || die "MinIO 镜像出错"
     log "MinIO 镜像｜备份盘上 $(nfiles "$BAK_DIR/water-erp/minio") 个文件"
     copy_tree "私钥目录" "$APP_HOME/data/api-data" "$BAK_DIR/water-erp/api-data" 必须
@@ -114,5 +119,12 @@ main() {
     copy_config || die "复制部署配置出错"
     log "备份完成｜MinIO 对象 $(nfiles "$BAK_DIR/water-erp/minio")｜附件文件 $(nfiles "$BAK_DIR/water-erp/api-uploads")｜耗时 $SECONDS 秒${SKIPPED:+｜没备份：$SKIPPED}"
 }
+
+# PATH 里还没有 docker 的目录就补到最前：定时任务的环境与手工登录不一样，这样两边的命令才一样
+case ":$PATH:" in
+    *":$DOCKER_BIN_DIR:"*) ;;
+    *) PATH="$DOCKER_BIN_DIR${PATH:+:$PATH}" ;;
+esac
+export PATH
 
 main "$@"
