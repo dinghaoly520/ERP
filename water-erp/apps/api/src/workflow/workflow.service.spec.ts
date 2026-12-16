@@ -38,6 +38,35 @@ describe('WorkflowService（C1 统一流程中心）', () => {
     expect(prisma.passwordChangeRequest.findMany).not.toHaveBeenCalled();
   });
 
+  it('忘记密码重置件按账号类型指路：供应商账号去供应商审批中心，其余去账号管理·安全审批', async () => {
+    const t0 = new Date('2026-08-26T08:00:00Z');
+    const t1 = new Date('2026-08-26T09:00:00Z');
+    const prisma: any = {
+      supplier: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findMany: jest.fn().mockResolvedValue([]) },
+      passwordChangeRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      profileChangeRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      supplierChangeRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      // 管理端入口只收内部账号的申请、供应商入口只收供应商账号的——各指各的页面，否则点进死胡同
+      passwordResetRequest: { findMany: jest.fn().mockResolvedValue([
+        { id: 'r-sup', requestedAt: t1, requestedUsername: '某供应商', applicantName: '某供应商', matchedUser: { role: 'supplier' } },
+        { id: 'r-int', requestedAt: t0, requestedUsername: 'cgzx05', applicantName: '彭强', matchedUser: { role: 'staff' } },
+        { id: 'r-legacy', requestedAt: t0, requestedUsername: '旧账号', applicantName: null, matchedUser: null },
+      ]) },
+    };
+
+    const items = await mk(prisma).pending('admin');
+
+    expect(items.filter((i: WorkflowItem) => i.source === 'password_reset').map((i: WorkflowItem) => [i.sourceId, i.deepLink])).toEqual([
+      ['r-sup', '/supplier/approval?requestId=r-sup'],
+      ['r-int', '/admin/accounts?tab=password&requestId=r-int'],
+      ['r-legacy', '/admin/accounts?tab=password&requestId=r-legacy'],
+    ]);
+    expect(prisma.passwordResetRequest.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      include: { matchedUser: { select: { role: true } } },
+    }));
+  });
+
   it('mine 只返回本人发起的申请并带状态', async () => {
     const prisma = {
       passwordChangeRequest: { findMany: jest.fn().mockResolvedValue([{ id: 'p1', requestedAt: new Date(), status: 'PENDING', user: { displayName: '张三' } }]) },
@@ -62,5 +91,29 @@ describe('WorkflowService（C1 统一流程中心）', () => {
     const items = await mk(prisma).done();
     expect(items[0].source).toBe('internal_registration'); // RegistrationReview=管理端账号注册（R6-3 语义修正）
     expect(items.map(i => i.status)).not.toContain('PENDING');
+  });
+
+  it('已办的重置件同样按账号类型指路（供应商账号不在账号管理·安全审批里，指过去是死胡同）', async () => {
+    const t0 = new Date('2026-08-26T10:00:00Z');
+    const prisma: any = {
+      registrationReview: { findMany: jest.fn().mockResolvedValue([]) },
+      passwordChangeRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      profileChangeRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      supplierChangeRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      passwordResetRequest: { findMany: jest.fn().mockResolvedValue([
+        { id: 'r-sup', requestedAt: t0, reviewedAt: t0, status: 'APPROVED', requestedUsername: '某供应商', matchedUser: { role: 'supplier' } },
+        { id: 'r-int', requestedAt: t0, reviewedAt: t0, status: 'REJECTED', requestedUsername: 'cgzx05', matchedUser: { role: 'staff' } },
+      ]) },
+    };
+
+    const items = await mk(prisma).done();
+
+    expect(items.filter((i: WorkflowItem) => i.source === 'password_reset').map((i: WorkflowItem) => [i.sourceId, i.deepLink])).toEqual([
+      ['r-sup', '/supplier/approval'],
+      ['r-int', '/admin/accounts'],
+    ]);
+    expect(prisma.passwordResetRequest.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      include: { matchedUser: { select: { role: true } } },
+    }));
   });
 });

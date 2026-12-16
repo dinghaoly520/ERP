@@ -58,9 +58,10 @@ export class CompanyScopeService {
    * `x-portal-source: mobile-3011` 由 :3011 代理注入（浏览器 JS 不可伪造）——
    * 内部角色（leader/staff/bid_host）无显式公司筛选时放开为全库视野；
    * :3005/:3008 不带头维持公司隔离。admin 分支不受影响（本就全库+选择器）。
+   * 只读账号 id 与角色：调用方手里只有这两项（如密码审批的审批人）也能直接传。
    */
   async resolveScope(
-    user: AuthenticatedUser | undefined,
+    user: Pick<AuthenticatedUser, 'sub' | 'role'> | undefined,
     requestedCompanyId?: string,
     portalSource?: string,
   ): Promise<CompanyScope> {

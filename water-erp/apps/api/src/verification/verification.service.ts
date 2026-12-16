@@ -27,6 +27,50 @@ end
 return 0
 `;
 
+/**
+ * 忘记密码验证码核销（2026-12-15 评审修复）：读记录、比对、记错、消费在同一段脚本里原子完成——
+ * 此前连错计数是「读—加一—写回」，同刻并发的错码互相覆盖，只扣一两次；错码那一路还会把刚被核销的码写回。
+ * KEYS[1]＝验证码键；ARGV[1]＝用户填的码；ARGV[2]＝最多连错次数。
+ * 返回值按符号分：0＝核销成功；正整数＝已错次数（剩余次数由调用方减）；-1＝连错次数用完、已作废；
+ * -2＝没有在途验证码（含记录读不出来、在途键没有有效期——写键的入口恒带有效期，走到了按过期处理，对的码也不认）。
+ * 已错次数不能与成功撞值——第 1 次输错也回 1 的话调用方分不出来。
+ * 与键无关——注册、手机登录以后可以照接。
+ */
+const RESET_CODE_VERIFY_SCRIPT = `
+local raw = redis.call('GET', KEYS[1])
+if not raw then return -2 end
+local ok, record = pcall(cjson.decode, raw)
+if not ok or type(record) ~= 'table' then
+  redis.call('DEL', KEYS[1])
+  return -2
+end
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl <= 0 then
+  redis.call('DEL', KEYS[1])
+  return -2
+end
+if record.code == ARGV[1] then
+  redis.call('DEL', KEYS[1])
+  return 0
+end
+local attempts = (tonumber(record.attempts) or 0) + 1
+if attempts >= tonumber(ARGV[2]) then
+  redis.call('DEL', KEYS[1])
+  return -1
+end
+record.attempts = attempts
+redis.call('SET', KEYS[1], cjson.encode(record), 'PX', ttl)
+return attempts
+`;
+
+/** 键在就删并回 1，不在回 0——开发万能码的「占位」用它，同刻并发提交只成一次 */
+const EXISTS_AND_DELETE_SCRIPT = `
+if redis.call('EXISTS', KEYS[1]) == 1 then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
+`;
+
 @Injectable()
 export class VerificationService {
   private readonly logger: Logger = new Logger(VerificationService.name);
@@ -68,7 +112,7 @@ export class VerificationService {
   async sendRegistrationCode(
     phone: string,
     clientIp: string,
-    scene: 'supplier_registration' | 'management_registration' | 'management_password_reset' | 'supplier_password_reset' = 'supplier_registration',
+    scene: 'supplier_registration' | 'management_registration' = 'supplier_registration',
   ) {
     // IP rate limit
     const ipCount = await this.redis.incr(this.ipKey(clientIp));
@@ -292,6 +336,106 @@ export class VerificationService {
     await this.redis.del(this.regSessionKey(tokenHash));
     await this.redis.del(this.regSessionByPhoneKey(phone));
     return { ok: true };
+  }
+
+  // ── 忘记密码验证码（审计第 6 处 P6-1）：按账号绑定，发到账号预留手机 ──
+
+  /** 每个账号每个北京时间自然日最多发几次 */
+  private static readonly RESET_DAILY_LIMIT = 5;
+  /** 东八区偏移（毫秒）——不依赖宿主时区 */
+  private static readonly BEIJING_OFFSET_MS = 8 * 3600_000;
+
+  private resetCodeKey(userId: string) {
+    return `verification:password-reset:${userId}`;
+  }
+
+  private resetCooldownKey(userId: string) {
+    return `verification:cooldown:password-reset:${userId}`;
+  }
+
+  /** 北京时间自然日：日期串与距当日结束还剩多少秒（时间基准只取 Date.now()，不读宿主时区） */
+  private beijingDay(nowMs: number = Date.now()) {
+    const shifted = nowMs + VerificationService.BEIJING_OFFSET_MS;
+    const day = new Date(shifted).toISOString().slice(0, 10);
+    const dayEndMs = Date.parse(`${day}T00:00:00.000Z`) + 24 * 3600_000;
+    return { day, secondsLeft: Math.ceil((dayEndMs - shifted) / 1000) };
+  }
+
+  /**
+   * 向账号预留手机发送重置验证码。键按账号 id：验证码只认发码的那个账号，调用方填不了手机号，
+   * 也就没法把码发到自己手里去重置别人的账号。
+   * 冷却中或超过当日上限：不发短信，返回 sent=false（调用方对外响应保持一致，防账号枚举）。
+   * 短信失败：回滚验证码与当日计数后抛出；冷却保留（与注册场景同口径，避免对网关的失败重试风暴）。
+   * 冷却键先占位（SET NX，2026-12-15 评审修复）：此前「先查后写」两步，同一账号同刻并发发码每个请求都查不到冷却，
+   * 一次到了多条短信、当日额度瞬间用完。占位之后再动当日计数——没占到的请求不占额度。
+   */
+  async sendPasswordResetCode(
+    userId: string,
+    phone: string,
+  ): Promise<{ sent: boolean; reason?: 'cooldown' | 'daily_limit' }> {
+    const claimed = await this.redis.set(this.resetCooldownKey(userId), '1', 'EX', COOLDOWN_TTL, 'NX');
+    if (!claimed) {
+      return { sent: false, reason: 'cooldown' };
+    }
+    const { day, secondsLeft } = this.beijingDay();
+    const dailyKey = `verification:daily:password-reset:${userId}:${day}`;
+    const sentToday = await this.redis.incr(dailyKey);
+    if (sentToday === 1) await this.redis.expire(dailyKey, secondsLeft + 60);
+    if (sentToday > VerificationService.RESET_DAILY_LIMIT) {
+      return { sent: false, reason: 'daily_limit' };
+    }
+
+    const code = this.generateCode();
+    const record: VerificationRecord = { code, phone, attempts: 0 };
+    await this.redis.set(this.resetCodeKey(userId), JSON.stringify(record), 'EX', CODE_TTL);
+
+    try {
+      await this.sms.send(phone, code, 'password_reset');
+    } catch (err) {
+      try {
+        await this.redis.del(this.resetCodeKey(userId));
+        const left = await this.redis.decr(dailyKey);
+        if (left <= 0) await this.redis.del(dailyKey);
+      } catch { /* 回滚尽力而为 */ }
+      this.logger.error(`SMS 发送失败（scene=password_reset）：${(err as Error).message}`);
+      throw new BadRequestException({
+        code: 'SMS_PROVIDER_FAILED',
+        error: '验证码发送失败，请稍后重试或联系管理员',
+      });
+    }
+
+    return { sent: true };
+  }
+
+  /**
+   * 按账号核销重置验证码：一次性消费，连错 5 次作废——比对、记错、消费在同一段原子脚本里完成
+   * （2026-12-15 评审修复：此前连错计数是「读—加一—写回」，同刻并发的错码互相覆盖只扣一两次；
+   * 错码那一路还会把刚被核销的码写回）。
+   * 开发万能码（SMS_DEBUG_BYPASS）同样要求该账号有在途验证码——没发过码的账号（包括想借
+   * 别人已发的码蹭万能码）一律不过；万能码也是一次性消费。生产环境不认万能码。
+   */
+  async verifyPasswordResetCode(userId: string, code: string): Promise<{ ok: true }> {
+    const key = this.resetCodeKey(userId);
+    const expired = () =>
+      new BadRequestException({ code: 'CODE_EXPIRED', error: '验证码已过期，请重新获取' });
+
+    // 开发万能码只在非生产环境认；生产环境里它就是一个普通验证码，走下面的常规校验——
+    // 不另抛「万能码不可用」：调用方把验证码类错误归成同一句，那句话到不了用户，开关名却进了异常文案
+    if (process.env.NODE_ENV !== 'production' && process.env.SMS_DEBUG_BYPASS === 'true' && code === DEBUG_BYPASS_CODE) {
+      const consumed = await this.redis.eval(EXISTS_AND_DELETE_SCRIPT, 1, key);
+      if (Number(consumed) !== 1) throw expired();
+      return { ok: true };
+    }
+
+    const outcome = Number(
+      await this.redis.eval(RESET_CODE_VERIFY_SCRIPT, 1, key, code, String(MAX_ATTEMPTS)),
+    );
+    if (outcome === 0) return { ok: true };
+    if (outcome === -2) throw expired();
+    if (outcome === -1) {
+      throw new BadRequestException({ code: 'ATTEMPTS_EXCEEDED', error: '尝试次数过多，请重新获取验证码' });
+    }
+    throw new BadRequestException({ code: 'CODE_INVALID', error: `验证码错误，剩余 ${MAX_ATTEMPTS - outcome} 次尝试` });
   }
 
   /** 注册验证码预检（不消费）：前端输满 6 位即时反馈 ✓/✗ 用；沿用 attempts≤5 防爆破。 */

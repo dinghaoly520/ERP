@@ -251,7 +251,7 @@ describe('opening-package v3 + 解密上传 P7 证明（Task9）', () => {
         create: expect.objectContaining({ customFields: { projectManager: '张三', warrantyMonths: '24' } }),
         update: expect.objectContaining({ customFields: { projectManager: '张三', warrantyMonths: '24' } }),
       }));
-      // 监督日志动作名按采购方式取词（术语基线 §2）：本文件夹具都是询比采购 → 「响应文件解密」
+      // 监督日志的动作名按采购方式取词（术语基线第 2 节）：本组夹具的项目是询比采购，写「响应文件解密」；招标方式才是「标书解密」
       expect(prisma.tx.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({ action: '响应文件解密', riskFlag: '无' }),
       }));

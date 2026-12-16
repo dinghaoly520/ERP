@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, ConflictException, ForbiddenException,
 import { assertBidNoticeTiming } from '../bid/bid-timing-rules';
 import { parseFlexibleDate } from '../common/parse-date.util';
 import { userFacingReason } from '../common/filters/describe-exception.util';
+import { isDeadlockError } from '../common/prisma-errors.util';
 import { joinSoftWrappedPlainText } from '../tender-write/announcement-content-html.util';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -1928,8 +1929,8 @@ export class AnnouncementService {
     }
   }
 
-  /** 锁项目行后执行临界区（查互斥 + 写入）。锁等待被数据库判为死锁/写冲突（P2034）时转 409 提示重试，
-   *  不裸露 500；事务超时（P2028）由异常过滤器映射。 */
+  /** 锁项目行后执行临界区（查互斥 + 写入）。锁等待被数据库判成死锁（`isDeadlockError`，三种形态——只判 P2034
+   *  认不出真死锁）时转 409 提示重试，不裸露 500；事务超时（P2028）由异常过滤器映射。 */
   private async runInProjectRowLock<T>(code: string, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -1937,7 +1938,7 @@ export class AnnouncementService {
         return fn(tx);
       });
     } catch (e: any) {
-      if (e?.code === 'P2034') {
+      if (isDeadlockError(e)) {
         throw new ConflictException({ error: '操作与其他请求冲突，请重试', code: 'TX_CONFLICT' });
       }
       throw e;

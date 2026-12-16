@@ -1,3 +1,4 @@
+import { ApiError, toApiError } from "@water-erp/client";
 import {
   rememberWebSession,
   saveLoginPrefill,
@@ -61,25 +62,10 @@ export async function parseJsonResponse<T>(response: Response): Promise<T> {
     const contentType = response.headers.get("content-type") ?? "";
 
     if (contentType.includes("application/json")) {
-      try {
-        const body = (await response.json()) as {
-          message?: string | string[];
-          error?: string;
-        };
-        // API HttpExceptionFilter 使用 error 字段传递错误信息，message 仅用于
-        // NestJS 标准 ValidationPipe 校验错误，两者需同时读取。
-        const apiError = body.error ?? body.message;
-        const message = Array.isArray(apiError)
-          ? apiError[0]
-          : apiError;
-        throw new Error(message || fallbackMessage);
-      } catch (error) {
-        if (error instanceof Error && error.message !== fallbackMessage) {
-          throw error;
-        }
-
-        throw new Error(fallbackMessage);
-      }
+      // 经共享包统一构造：状态码、业务码与原始回包跟着错一起带出，页面按业务码分流
+      // （如审批口的 ALREADY_REVIEWED＝这条申请已被别的审批人办掉，不算失败）。
+      // 提示取 body.error（HttpExceptionFilter）或 body.message（ValidationPipe 数组取首条），都没有才用兜底。
+      throw await toApiError(response, fallbackMessage);
     }
 
     const text = (await response.text()).trim();
@@ -145,7 +131,13 @@ async function requestJson<T>(input: RequestInfo | URL, init?: RequestInit) {
     const response = await fetch(input, { ...init, headers, credentials: init?.credentials ?? "include" });
     return await parseJsonResponse<T>(response);
   } catch (error) {
-    throw new Error(normalizeRequestErrorMessage(error));
+    const message = normalizeRequestErrorMessage(error);
+    // 接口的错只换成中文消息，状态码与业务码照带（此前一律包成普通 Error，业务码在这里丢掉）；
+    // 其余报错照旧包成普通 Error
+    if (error instanceof ApiError) {
+      throw new ApiError(error.status, error.code, message, error.data);
+    }
+    throw new Error(message);
   }
 }
 
@@ -244,10 +236,22 @@ export async function requestPasswordChange(payload: {
   });
 }
 
+/**
+ * 忘记密码第一步：只传登录账号——验证码由服务端发到该账号预留的手机，调用方填不了手机号
+ * （2026-12 审计第 6 处）。账号存在、能否申请、有没有预留手机，接口都回同一句，不透露账号是否存在。
+ */
+export async function sendPasswordResetCode(username: string): Promise<{ ok: boolean; message: string }> {
+  return requestJson<{ ok: boolean; message: string }>(`${API_BASE}/auth/password-reset-code`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username }),
+  });
+}
+
+/** 忘记密码第二步：提交重置申请（管理员审批后按新密码生效）；申请人姓名与联系方式由服务端按账号取 */
 export async function requestPasswordReset(payload: {
   username: string;
-  applicantName: string;
-  applicantContact: string;
   verificationCode: string;
   newPassword: string;
 }) {
@@ -290,6 +294,8 @@ export type PendingPasswordResetRequest = {
   requestedAt: string;
   decisionNote: string | null;
   matchedUser: AuthUser | null;
+  /** 申请留下的手机是不是账号的预留手机；升级前提交、对不上的为 false（旧接口不回这一项） */
+  reservedPhoneVerified?: boolean;
 };
 
 export async function fetchPendingPasswordResetRequests() {
@@ -349,7 +355,6 @@ export async function rejectPasswordResetRequest(
 ) {
   return requestJson<{
     id: string;
-    requestedUsername: string;
     status: "REJECTED";
     reviewedAt: string;
     decisionNote?: string | null;
@@ -424,7 +429,9 @@ export async function rejectProfileChange(id: string, note?: string) {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ note }),
+      // 键名是接口的 decisionNote：全局校验管道开着 whitelist，写成别的键会被悄悄剥掉，
+      // 拒绝理由就到不了后端（此前写的是 note，理由一直没落库、没进通知）
+      body: JSON.stringify({ decisionNote: note }),
     },
   );
 }
@@ -481,7 +488,8 @@ export type RegisterPayload = {
   requestedRole: string;
 };
 
-export type RegistrationSmsScene = "supplier_registration" | "management_registration" | "management_password_reset";
+/** 注册发码的场景只有两个：重置验证码另走 sendPasswordResetCode（接口侧不再收重置场景） */
+export type RegistrationSmsScene = "supplier_registration" | "management_registration";
 
 export async function sendRegistrationCode(
   phone: string,

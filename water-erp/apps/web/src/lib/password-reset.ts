@@ -1,7 +1,7 @@
+// 忘记密码（登录页）：验证码由服务端发到账号预留的手机（2026-12 审计第 6 处）——
+// 表单只收登录账号、验证码与新密码；申请人姓名与联系方式不再由调用方填写
 export type PasswordResetForm = {
   username: string;
-  applicantName: string;
-  applicantContact: string;
   verificationCode: string;
   newPassword: string;
   confirmPassword: string;
@@ -11,9 +11,6 @@ import { isPasswordAcceptable, PASSWORD_POLICY_MESSAGE } from "@water-erp/shared
 
 export function validatePasswordResetRequest(input: PasswordResetForm): string | null {
   if (!input.username.trim()) return "请输入需要重置的账号。";
-  if (!input.applicantName.trim()) return "请输入申请人姓名。";
-  if (!input.applicantContact.trim()) return "请输入申请人联系方式。";
-  if (!/^\d{11}$/.test(input.applicantContact.trim())) return "联系方式必须是11位手机号。";
   if (!input.verificationCode.trim()) return "请输入短信验证码。";
   if (!/^\d{6}$/.test(input.verificationCode.trim())) return "验证码应为6位数字。";
   if (!input.newPassword) return "请输入新密码。";
@@ -26,8 +23,6 @@ export function validatePasswordResetRequest(input: PasswordResetForm): string |
 export function normalizePasswordResetRequest(input: PasswordResetForm) {
   return {
     username: input.username.trim(),
-    applicantName: input.applicantName.trim(),
-    applicantContact: input.applicantContact.trim(),
     verificationCode: input.verificationCode.trim(),
     newPassword: input.newPassword,
   };

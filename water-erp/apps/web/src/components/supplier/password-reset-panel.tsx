@@ -4,24 +4,33 @@ import { useCallback, useEffect, useState } from 'react';
 import { Check, KeyRound, RefreshCw, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Modal } from '@/components/workbench';
+import { useConfirm } from '@/components/workbench/use-confirm';
 import {
   approveSupplierPasswordReset,
   fetchSupplierPasswordResets,
   rejectSupplierPasswordReset,
   type SupplierPasswordResetRequest,
 } from '@/lib/api/supplier';
+import {
+  LEGACY_RESET_APPROVE_NOTE,
+  LEGACY_RESET_BADGE,
+  LEGACY_RESET_BADGE_TITLE,
+  isLegacyResetRequest,
+} from '@/lib/reset-request-provenance';
 import { userFacingMessage } from '@water-erp/client';
 
 /**
  * 供应商密码重置审批（2026-09-03）：供应商门户「忘记密码」提交的重置申请在此审批
  * （供应商管理中心 · 供应商审批页顶部），由 staff/leader 日常处理；
- * 批准后按申请人提交的新密码生效（申请时已做短信验证码核验 + 人工电话核验提示）。
+ * 批准后按申请人提交的新密码生效（2026-12-15 起验证码按账号发到预留手机、按账号核销）。
  */
 export function SupplierPasswordResetPanel() {
   const [items, setItems] = useState<SupplierPasswordResetRequest[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<SupplierPasswordResetRequest | null>(null);
   const [rejectNote, setRejectNote] = useState('');
+  // 升级前提交的申请点了「通过」要先确认（这一列平时是点了就批）
+  const { confirm, dialog } = useConfirm({ mountToBody: true });
 
   const load = useCallback(async () => {
     try {
@@ -34,6 +43,13 @@ export function SupplierPasswordResetPanel() {
   useEffect(() => { load(); }, [load]);
 
   async function approve(row: SupplierPasswordResetRequest) {
+    // 升级前提交的申请没有经账号预留手机验证（验证码发在申请人自己填的号码上）：先让人确认
+    if (isLegacyResetRequest(row) && !(await confirm({
+      title: '确认通过',
+      message: `${LEGACY_RESET_APPROVE_NOTE}系统将按申请人提交的新密码重置「${row.requestedUsername}」。`,
+    }))) {
+      return;
+    }
     setBusyId(row.id);
     try {
       await approveSupplierPasswordReset(row.id);
@@ -106,7 +122,18 @@ export function SupplierPasswordResetPanel() {
                 <tr key={row.id} className="row-clickable">
                   <td className="font-medium">{supplierName(row)}</td>
                   <td style={{ textAlign: 'center' }} className="font-mono text-xs">{row.requestedUsername}</td>
-                  <td>{row.applicantName} · {row.applicantContact}</td>
+                  <td>
+                    {row.applicantName} · {row.applicantContact}
+                    {/* 升级前提交的申请：验证码不是发到账号预留手机上核销的（2026-12 审计第 6 处） */}
+                    {isLegacyResetRequest(row) && (
+                      <span
+                        className="ml-2 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none text-[var(--warning)] bg-[color-mix(in_oklch,var(--warning)_16%,transparent)]"
+                        title={LEGACY_RESET_BADGE_TITLE}
+                      >
+                        {LEGACY_RESET_BADGE}
+                      </span>
+                    )}
+                  </td>
                   <td style={{ textAlign: 'center' }} className="text-xs">{new Date(row.requestedAt).toLocaleString('zh-CN', { hour12: false })}</td>
                   <td style={{ textAlign: 'center' }}>
                     <div className="flex items-center justify-center gap-1.5">
@@ -148,6 +175,8 @@ export function SupplierPasswordResetPanel() {
           />
         </label>
       </Modal>
+
+      {dialog}
     </div>
   );
 }

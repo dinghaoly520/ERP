@@ -1,4 +1,4 @@
-import { Body, BadRequestException, ConflictException, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
+import { Body, BadRequestException, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, HttpStatus, NotFoundException, Param, Patch, Post } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsArray, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Matches } from 'class-validator';
@@ -6,7 +6,8 @@ import { hashSync } from 'bcryptjs';
 import { sealPii, openPiiForMask, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { maskPhone, maskEmail } from '../common/pii-mask';
 import { PASSWORD_PATTERN, PASSWORD_POLICY_MESSAGE } from '../common/validators/password-strength';
-import { decryptPasswordVault, encryptPasswordVault } from './password-vault.util';
+import { decryptPasswordVault, encryptPasswordVaultFor } from './password-vault.util';
+import { assertPhoneNotUsed } from './phone-uniqueness.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from './current-user.decorator';
@@ -14,6 +15,7 @@ import type { AuthenticatedUser } from './auth.types';
 import { AUTHENTICATED_ROLES, INTERNAL_ROLES } from './auth-scope';
 import { planSupplierCompanySync } from './supplier-company-sync.util';
 import { CompanyScopeService } from '../company/company-scope';
+import { DELETE_BEFORE_ACCOUNT_REFS, UNLINK_BEFORE_DELETE_REFS, findUserBusinessDataHolders } from './account-delete-guard.util';
 
 /**
  * 管理员「账号管理」（:3005 系统管理，2026-08-21）：
@@ -27,7 +29,35 @@ import { CompanyScopeService } from '../company/company-scope';
  * （passwordVault AES 解密+审计留痕）/ 归属公司调整；密码修改仍归供应商门户自助。
  * 2026-11-04 归属公司多选：归属=APPROVED SupplierCompanyLink 集合（与 :3004 隔离
  * 引擎同口径），多选保存=替换集（直批/移出），Supplier.companyId 快照同步主归属。
+ * 2026-12-15 口令副本只给供应商账号（审计第 6 处 P5-2）：建号、重置、改成内部角色都不留副本，
+ * 查看口对非供应商账号 403；供应商列表只下发「有没有副本」，密文不出接口。
+ * 2026-12-15 删号与留痕（审计第 6 处 P6-3）：删号在事务里先查业务数据（有就 409）、
+ * 再断审计链、再删；六个写操作都落 AuditLog（口令与口令哈希永不进审计）。
  */
+
+/** 审计用：账号的非联系方式字段改前改后（只记真变了的） */
+function accountFieldChanges(
+  before: { displayName: string; role: string; company: string | null; departmentName: string | null; officeLocation: string | null },
+  dto: { displayName?: string; role?: string; company?: string; departmentName?: string; officeLocation?: string },
+): Record<string, { from: string | null; to: string | null }> {
+  const changes: Record<string, { from: string | null; to: string | null }> = {};
+  for (const field of ['displayName', 'role', 'company', 'departmentName', 'officeLocation'] as const) {
+    const next = dto[field];
+    if (next === undefined) continue;
+    const to = next || null;
+    const from = before[field] ?? null;
+    if (to !== from) changes[field] = { from, to };
+  }
+  return changes;
+}
+
+/** 审计用：手机、邮箱只记「改了」还是「清空」，不记值 */
+function contactChanges(dto: { phone?: string; email?: string }): Record<string, 'updated' | 'cleared'> {
+  const out: Record<string, 'updated' | 'cleared'> = {};
+  if (dto.phone !== undefined) out.phone = dto.phone ? 'updated' : 'cleared';
+  if (dto.email !== undefined) out.email = dto.email ? 'updated' : 'cleared';
+  return out;
+}
 
 export class CreateAccountDto {
   @IsString() @IsNotEmpty() username: string;
@@ -183,7 +213,9 @@ export class AccountAdminController {
       const companies = (companyLinks ?? [])
         .filter((l) => l.status === 'APPROVED')
         .map((l) => l.company);
-      return { ...u, supplier: supplier.name ? { ...supplier, companies } : null, lastLogin: lastLoginMap.get(u.id) ?? null };
+      // 密文不出接口：列表只需要「有没有副本」，要明文走 /:id/password（解密 + 留痕）
+      const { passwordVault, ...account } = u;
+      return { ...account, hasVault: !!passwordVault, supplier: supplier.name ? { ...supplier, companies } : null, lastLogin: lastLoginMap.get(u.id) ?? null };
     });
   }
 
@@ -262,13 +294,18 @@ export class AccountAdminController {
   }
 
   @Get(':id/password')
-  @ApiOperation({ summary: '查看账号密码（内部人员账号无副本返回空）' })
+  @ApiOperation({ summary: '查看供应商账号密码（非供应商账号不存副本，403）' })
   async revealPassword(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     const account = await this.prisma.user.findUnique({
       where: { id },
       select: { id: true, username: true, role: true, passwordVault: true },
     });
     if (!account) throw new BadRequestException({ error: '账号不存在', code: 'NOT_FOUND' });
+    // 可恢复的口令副本是给供应商账号的产品决策；工作人员口令只存哈希——
+    // 库里哪怕还留着发版前的副本，也不从这里出（存量由订正脚本清掉）
+    if (account.role !== 'supplier') {
+      throw new ForbiddenException({ error: '仅供应商账号支持查看存档密码', code: 'PASSWORD_VAULT_SUPPLIER_ONLY' });
+    }
     const password = decryptPasswordVault(account.passwordVault);
     // 敏感操作留痕（审计失败不阻断，但不静默——日志兜底）
     this.prisma.auditLog
@@ -365,7 +402,7 @@ export class AccountAdminController {
 
   @Post()
   @ApiOperation({ summary: '新增账号（直接激活；用户名全局唯一）' })
-  async create(@Body() dto: CreateAccountDto) {
+  async create(@Body() dto: CreateAccountDto, @CurrentUser() user: AuthenticatedUser) {
     // 用户名全局查重（2026-08-24）：不限角色——任何账号占用该用户名即拒绝
     const taken = await this.prisma.user.findFirst({
       where: { username: dto.username },
@@ -374,16 +411,18 @@ export class AccountAdminController {
     if (taken) {
       throw new ConflictException({ error: `用户名「${dto.username}」已被使用`, code: 'USERNAME_EXISTS' });
     }
+    // 预留手机查重（审计第 6 处评审修复）：库里 phoneIdx 是普通索引，重复手机号靠这里拦
+    await assertPhoneNotUsed(this.prisma, dto.phone);
     // 公司名 → Company 记录并联动 companyId（2026-09-17）：此前只写 company 文本、
     // companyId 恒空 → 账号管理建的账号在公司隔离引擎里全部「未归属」（resolveScope 读 companyId）。
     // 2026-11-06 收口到 CompanyScopeService.resolveCompanyRecord（注册/资料变更审批同源）
     const companyRec = dto.company ? await this.companyScope.resolveCompanyRecord(dto.company) : null;
-    return this.prisma.user.create({
+    const created = await this.prisma.user.create({
       data: {
         username: dto.username,
         displayName: dto.displayName,
+        // 只存哈希：这里建的只有采购中心角色，口令副本只给供应商账号（审计第 6 处 P5-2）
         passwordHash: hashSync(dto.password, 10),
-        passwordVault: encryptPasswordVault(dto.password) ?? null,
         role: dto.role,
         company: companyRec?.name ?? null,
         companyId: companyRec?.id ?? null,
@@ -395,6 +434,12 @@ export class AccountAdminController {
       },
       select: ACCOUNT_SELECT,
     }).then(maskAccount);
+    await this.writeAccountAudit(this.prisma, user, '新增账号', created, {
+      company: created.company ?? null,
+      // 手机、邮箱只记「填了」，不记值；口令根本不进审计
+      contact: [dto.phone ? 'phone' : null, dto.email ? 'email' : null].filter((x): x is string => !!x),
+    }).catch(() => undefined);
+    return created;
   }
 
   @Patch(':id')
@@ -408,20 +453,29 @@ export class AccountAdminController {
     if (id === user.sub && dto.role && dto.role !== 'admin') {
       throw new BadRequestException({ error: '不能修改自己的管理员角色', code: 'SELF_ROLE_LOCK' });
     }
-    // 公司名 → Company 记录（联动 companyId，口径同 create；空串=清除归属；2026-11-06 收口 CompanyScopeService）
-    const companyRec = dto.company ? await this.companyScope.resolveCompanyRecord(dto.company) : null;
+    // 改前取一行现状：账号不在就明说（此前外键报错落成 500），审计的「改前」也从这里来
+    const before = await this.prisma.user.findUnique({ where: { id }, select: ACCOUNT_SELECT });
+    if (!before) throw new NotFoundException({ error: '账号不存在', code: 'ACCOUNT_NOT_FOUND' });
     // 掩码回声防御（2026-10-15）：编辑表单回填的是出口掩码（173****0762 / a***@x.com），
     // 原样提交会把掩码串密封入库 → 本人 /auth/me 拆封回显掩码 → 个人中心资料修改校验卡死。
     // 含 * 的 phone/email 一律视为「未修改」剔除（同 supervision authToken '******'=保持现有 惯例）；
     // 空串=清空、正常值=密封写入，语义不变。
     if (dto.phone?.includes('*')) dto.phone = undefined;
     if (dto.email?.includes('*')) dto.email = undefined;
+    // 预留手机查重（审计第 6 处评审修复）：排除本人——原样保存自己的手机号不算占用。
+    // 排在按名字建档之前（2026-12-16 评审遗留小项）：同时填新公司名和别人的手机号时，不然会先建出一条公司记录再被拦下
+    await assertPhoneNotUsed(this.prisma, dto.phone, id);
+    // 公司名 → Company 记录（联动 companyId，口径同 create；空串=清除归属；2026-11-06 收口 CompanyScopeService）
+    const companyRec = dto.company ? await this.companyScope.resolveCompanyRecord(dto.company) : null;
+    let updated;
     try {
-      return await this.prisma.user.update({
+      updated = await this.prisma.user.update({
         where: { id },
         data: {
           ...(dto.displayName !== undefined && { displayName: dto.displayName }),
           ...(dto.role !== undefined && { role: dto.role }),
+          // 改成非供应商角色 → 口令副本一并清空（副本只给供应商账号；只在带了角色时写，不动别的修改）
+          ...(dto.role !== undefined && dto.role !== 'supplier' && { passwordVault: null }),
           ...(dto.company !== undefined && (dto.company
             ? { company: companyRec!.name, companyId: companyRec!.id }
             : { company: null, companyId: null })),
@@ -438,18 +492,27 @@ export class AccountAdminController {
       }
       throw e;
     }
+    await this.writeAccountAudit(this.prisma, user, '修改账号', updated, {
+      changes: accountFieldChanges(before, dto), // 角色、公司这类记改前改后
+      contact: contactChanges(dto), // 手机、邮箱只记「改了」或「清空」，不记值
+    }).catch(() => undefined);
+    return updated;
   }
 
   @Post(':id/reset-password')
   @ApiOperation({ summary: '重置密码（并吊销该账号全部工作台会话）' })
-  async resetPassword(@Param('id') id: string, @Body() dto: ResetPasswordDto) {
+  async resetPassword(@Param('id') id: string, @Body() dto: ResetPasswordDto, @CurrentUser() user: AuthenticatedUser) {
+    // 先取角色：口令副本只给供应商账号（审计第 6 处 P5-2），其余角色显式置空
+    const account = await this.prisma.user.findUnique({ where: { id }, select: { role: true } });
+    if (!account) throw new NotFoundException({ error: '账号不存在', code: 'ACCOUNT_NOT_FOUND' });
     const updated = await this.prisma.user.update({
       where: { id },
       data: {
         passwordHash: hashSync(dto.password, 10),
         // 密码副本同步（2026-09-18 根因修复）：改密弹窗「原密码」读 vault 解密，
-        // 此前重置只写 hash → 弹窗回显的是重置前的旧密码
-        passwordVault: encryptPasswordVault(dto.password) ?? null,
+        // 此前重置只写 hash → 弹窗回显的是重置前的旧密码。供应商账号照旧；
+        // 内部账号置空——发版前留下的副本在这次重置时一并清掉
+        passwordVault: encryptPasswordVaultFor(account.role, dto.password),
         passwordChangedAt: new Date(), // R6-5①：全命名空间旧 token 立即失效
         webSessionId: null,
         sessionMeta: Prisma.DbNull,
@@ -458,6 +521,7 @@ export class AccountAdminController {
     });
     // 重置密码 = 对「异地登录反馈」采取了实质安全处置 → 相关提醒自动消（无需逐条点击）
     await this.resolveSecurityFeedback(updated.username);
+    await this.writeAccountAudit(this.prisma, user, '重置账号密码', updated).catch(() => undefined);
     return maskAccount(updated);
   }
 
@@ -473,18 +537,21 @@ export class AccountAdminController {
     });
     // 冻结 = 对「异地登录反馈」采取了实质安全处置 → 相关提醒自动消
     await this.resolveSecurityFeedback(updated.username);
+    await this.writeAccountAudit(this.prisma, user, '冻结账号', updated).catch(() => undefined);
     return maskAccount(updated);
   }
 
   @Post(':id/unfreeze')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '解冻账号' })
-  unfreeze(@Param('id') id: string) {
-    return this.prisma.user.update({
+  async unfreeze(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    const updated = await this.prisma.user.update({
       where: { id },
       data: { isFrozen: false },
       select: ACCOUNT_SELECT,
-    }).then(maskAccount);
+    });
+    await this.writeAccountAudit(this.prisma, user, '解冻账号', updated).catch(() => undefined);
+    return maskAccount(updated);
   }
 
   @Delete(':id')
@@ -492,10 +559,47 @@ export class AccountAdminController {
   async remove(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     if (id === user.sub) throw new BadRequestException({ error: '不能删除自己的账号', code: 'SELF_LOCK' });
     try {
-      await this.prisma.user.delete({ where: { id } });
+      // 全程一个事务（审计第 6 处 P6-3）：查业务数据 → 断留痕链 → 删号 → 写删号审计。
+      // 此前只靠外键报错兜底：级联的表跟着账号一起没了（专家档案、专家评分、工作安排……），
+      // 没建外键的表留下悬空的账号 id，AuditLog.userId 还是级联删除——连留痕一起毁掉。
+      await this.prisma.$transaction(async (tx) => {
+        const account = await tx.user.findUnique({
+          where: { id },
+          select: { id: true, username: true, displayName: true, role: true },
+        });
+        if (!account) throw new NotFoundException({ error: '账号不存在', code: 'ACCOUNT_NOT_FOUND' });
+
+        const holders = await findUserBusinessDataHolders(tx, id);
+        if (holders.length > 0) {
+          // 说清是哪几类（至多三项），不然管理员只知道「删不掉」不知道为什么
+          const named = holders.slice(0, 3).join('、') + (holders.length > 3 ? ' 等' : '');
+          throw new ConflictException({
+            error: `该账号存在关联业务数据（${named}），无法删除；可改为「冻结」保留追溯`,
+            code: 'ACCOUNT_HAS_DATA',
+          });
+        }
+
+        // 先删本人提的改密、资料变更申请（本来随账号级联删除，终态不变）：与批准事务同一个加锁顺序——
+        // 申请行在前、账号行在后，不然两边互相等死
+        for (const ref of DELETE_BEFORE_ACCOUNT_REFS) {
+          await (tx as unknown as Record<string, {
+            deleteMany: (args: { where: Record<string, string> }) => Promise<unknown>;
+          }>)[ref.model].deleteMany({ where: { [ref.field]: id } });
+        }
+
+        // 断留痕链：审计行、匹配到本人的忘记密码申请都保留，只把账号 id 置空
+        for (const ref of UNLINK_BEFORE_DELETE_REFS) {
+          await (tx as unknown as Record<string, {
+            updateMany: (args: { where: Record<string, string>; data: Record<string, null> }) => Promise<unknown>;
+          }>)[ref.model].updateMany({ where: { [ref.field]: id }, data: { [ref.field]: null } });
+        }
+        await tx.user.delete({ where: { id } });
+        // 删号审计写在事务里：写不进去整个事务回滚——删了号却没留痕，不如不删
+        await this.writeAccountAudit(tx, user, '删除账号', account);
+      });
       return { ok: true };
     } catch (e: any) {
-      // 外键限制 = 该账号留有业务数据（项目/公告/评分等）
+      // 上面查漏的关联被数据库外键拦下 → 同样按「有业务数据」回
       if (e?.code === 'P2003') {
         throw new ConflictException({
           error: '该账号存在关联业务数据，无法删除；可改为「冻结」保留追溯',
@@ -504,6 +608,34 @@ export class AccountAdminController {
       }
       throw e;
     }
+  }
+
+  /**
+   * 账号管理的写操作留痕（审计第 6 处 P6-3）：记操作人、动作、目标账号。
+   * details 由调用方给——口令与口令哈希永不进审计，手机、邮箱不记值。
+   * client 传事务客户端时审计与业务写入同成同败（删号）；传普通客户端时由调用方兜住失败。
+   */
+  private writeAccountAudit(
+    client: Pick<PrismaService, 'auditLog'>,
+    actor: Pick<AuthenticatedUser, 'sub'>,
+    action: string,
+    account: { id: string; username: string; displayName: string | null; role: string },
+    details: Record<string, unknown> = {},
+  ) {
+    return client.auditLog.create({
+      data: {
+        userId: actor.sub,
+        action,
+        resourceType: 'User',
+        resourceId: account.id,
+        details: {
+          target: account.username,
+          displayName: account.displayName ?? null,
+          role: account.role,
+          ...details,
+        } as Prisma.InputJsonObject,
+      },
+    });
   }
 
   /** 对某账号采取了安全处置（重置密码/冻结）后，清除各管理员名下该账号的「异地登录反馈」（resolvedAt 打标） */

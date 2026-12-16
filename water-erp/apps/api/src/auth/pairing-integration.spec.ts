@@ -24,13 +24,14 @@ const SCOPED_CLAIMS = {
   jti: 'jti-1',
 };
 
-/** AuthGuard 复查用户行（isActive/isFrozen/tempExpert/sid 全通过——单测只关心配对面） */
+/** AuthGuard 复查用户行（isActive/isFrozen/tempExpert/sid 全通过——单测只关心配对面；role=库内角色，覆盖令牌角色用） */
 const USER_ROW = {
   isActive: true,
   isFrozen: false,
   isTempExpert: false,
   webSessionId: 'desk-sid-1',
   passwordChangedAt: null as Date | null,
+  role: 'bid_expert',
 };
 
 describe('AuthGuard × tablet-pairing（Task 4）', () => {

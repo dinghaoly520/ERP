@@ -56,13 +56,17 @@ export class AuthGuard implements CanActivate {
       // 此处即时止损，避免退役/停用用户的 JWT 在自然过期前继续有效。
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { isActive: true, isFrozen: true, isTempExpert: true, webSessionId: true, passwordChangedAt: true, displayName: true },
+        select: { isActive: true, isFrozen: true, isTempExpert: true, webSessionId: true, passwordChangedAt: true, displayName: true, role: true },
       });
+      // 审计第 6 处 P5-1：角色以库内为准——改权限、改角色后不用等令牌过期，下一请求即生效
+      // （令牌签发后账号被降权，此前仍按令牌里的旧角色放行到自然过期）。
+      // 库里查到账号就用库内角色；查不到（下一步就 401）才沿用令牌角色，只为把日志身份记全。
+      const effectiveRole: string = user?.role ?? payload.role;
       // 验签成功、查到用户就立刻记日志身份（姓名来自同一次查询）——后面启用/冻结/会话/
       // 改密/角色端口各项校验的 401/403 也因此看得出是谁。这只是日志身份，不影响下面的
       // 拒绝条件与顺序（noteLogIdentity 形参不可空，identityFromToken 可能返回 undefined，
       // 先取值、判空、再记）。
-      const identity = identityFromToken({ ...payload, displayName: user?.displayName });
+      const identity = identityFromToken({ ...payload, displayName: user?.displayName, role: effectiveRole });
       if (identity) noteLogIdentity(identity);
       if (!user || !user.isActive) throw new UnauthorizedException();
       // 冻结账号即时止损：已签发的 token 立刻失效，登录端另行提示 ACCOUNT_FROZEN。
@@ -100,11 +104,12 @@ export class AuthGuard implements CanActivate {
       } else if (fromWebCookie || fromSupplierCookie || fromExpertCookie) {
         throw new UnauthorizedException({ error: '登录已失效，请重新登录', code: 'SESSION_REPLACED' });
       }
-      (req as any).user = payload;
+      // 挂到请求上的角色取库内值：RolesGuard、公司隔离、操作日志身份看到的都是当前角色
+      (req as any).user = { ...payload, role: effectiveRole };
 
       // L4 运行时角色-端口校验：即使 cookie 被手动伪造，角色与端口不匹配也会 403。
       // 公共端点（login/logout/health）已由 @Public 豁免，不会走到这里。
-      const roleCheck = checkPortRole(payload.role, portalFromRequest(req));
+      const roleCheck = checkPortRole(effectiveRole, portalFromRequest(req));
       if (roleCheck) {
         throw new ForbiddenException({ error: roleCheck, code: 'PORT_ROLE_MISMATCH' });
       }

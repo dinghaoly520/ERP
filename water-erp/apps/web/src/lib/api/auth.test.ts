@@ -7,6 +7,9 @@ import {
   normalizeApiBaseUrl,
   parseJsonResponse,
   normalizeRequestErrorMessage,
+  rejectPasswordChangeRequest,
+  rejectPasswordResetRequest,
+  rejectProfileChange,
 } from "./auth";
 import {
   getWebToken,
@@ -70,6 +73,51 @@ test("parseJsonResponse converts plain-text 500 responses into a friendly messag
         }),
       ),
     new Error("服务处理失败，请稍后重试。"),
+  );
+});
+
+// ── 请求体的键名（2026-12-15 终审补）──
+// 接口的全局校验管道开着 whitelist：请求体里键名写错的字段会被悄悄剥掉——不报错、不落库。
+// 拒绝资料变更的理由此前放在 note 键里（接口收的是 decisionNote），从来到不了后端：
+// 审批人白填、申请人不知道为什么被拒、审计里原因是空。这里让真的请求函数发请求，抓请求体逐个核键名。
+
+/** 让这一段里的请求都拿到同一个回包，并把每个请求的方法、路径与请求体记下来 */
+async function captureRequests(run: () => Promise<void>) {
+  const saved = globalThis.fetch;
+  const sent: Array<{ method: string; path: string; body: unknown }> = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    sent.push({
+      method: init?.method ?? "GET",
+      path: url.slice(url.indexOf("/api") + 4),
+      body: JSON.parse(String(init?.body ?? "null")) as unknown,
+    });
+    return new Response(JSON.stringify({ id: "req-1", status: "REJECTED" }), {
+      status: 201,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  try {
+    await run();
+  } finally {
+    globalThis.fetch = saved;
+  }
+  return sent;
+}
+
+test("拒绝类的请求体用接口认的键名 decisionNote：三个拒绝函数填的理由都带得出去", async () => {
+  const sent = await captureRequests(async () => {
+    await rejectPasswordChangeRequest("req-1", "理由甲");
+    await rejectPasswordResetRequest("req-1", "理由乙");
+    await rejectProfileChange("req-1", "理由丙");
+  });
+  assert.deepEqual(
+    sent.map((s) => `${s.method} ${s.path} ${JSON.stringify(s.body)}`),
+    [
+      'POST /auth/admin/password-change-requests/req-1/reject {"decisionNote":"理由甲"}',
+      'POST /auth/admin/password-reset-requests/req-1/reject {"decisionNote":"理由乙"}',
+      'POST /auth/admin/profile-change-requests/req-1/reject {"decisionNote":"理由丙"}',
+    ],
   );
 });
 
