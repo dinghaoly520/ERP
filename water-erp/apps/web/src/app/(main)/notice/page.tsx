@@ -14,7 +14,7 @@ import { fetchCurrentUser } from '@/lib/api/auth';
 import { StatusBadge, TableSkeleton, Modal } from '@/components/workbench';
 import { isOverdueScheduledDraft, scheduledPublishErrorOf, scheduledDuplicatePendingErrorOf } from '@/lib/notice/schedule';
 import { useConfirm } from '@/components/workbench/use-confirm';
-import { ANNOUNCEMENT_TYPE_ORDER, STAGE_LABEL } from '@water-erp/shared';
+import { ANNOUNCEMENT_TYPE_ORDER, STAGE_LABEL, ANNOUNCEMENT_TYPE_LABELS } from '@water-erp/shared';
 import {
   FileText, Megaphone as MegaphoneIcon, PlusCircle, Search,
   ChevronUp, ChevronDown, ChevronsUpDown,
@@ -34,15 +34,15 @@ import { userFacingMessage } from '@water-erp/client';
 // type 过滤——成交/合同/履行结果公告（C1 自动派生+手工可建）无专属 tab，此前永久不可见。
 type TypeTabKey = AnnouncementType | 'WIN_BID_NOTICE,PRE_WIN_NOTICE' | 'ALL';
 const typeMeta: Partial<Record<TypeTabKey, { label: string; tone: 'blue' | 'green' | 'orange' | 'gray' }>> = {
-  BID_NOTICE: { label: '采购公告', tone: 'blue' },
-  FAILED_BID_NOTICE: { label: '流标公告', tone: 'orange' },
-  'WIN_BID_NOTICE,PRE_WIN_NOTICE': { label: '中标公告', tone: 'green' },
-  ADDENDUM: { label: '补遗公告', tone: 'orange' },
+  BID_NOTICE: { label: ANNOUNCEMENT_TYPE_LABELS.BID_NOTICE, tone: 'blue' },
+  FAILED_BID_NOTICE: { label: ANNOUNCEMENT_TYPE_LABELS.FAILED_BID_NOTICE, tone: 'orange' },
+  'WIN_BID_NOTICE,PRE_WIN_NOTICE': { label: ANNOUNCEMENT_TYPE_LABELS.WIN_BID_NOTICE, tone: 'green' },
+  ADDENDUM: { label: ANNOUNCEMENT_TYPE_LABELS.ADDENDUM, tone: 'orange' },
   // 变更公告（2026-12-07）：项目管理变更登记后发布，此处仅展示筛选（不提供手工创建）
-  CHANGE_NOTICE: { label: '变更公告', tone: 'orange' },
-  PREQUAL_NOTICE: { label: '资格预审公告', tone: 'blue' },
-  POLICY: { label: '政策法规', tone: 'orange' },
-  PLATFORM: { label: '平台通知', tone: 'gray' },
+  CHANGE_NOTICE: { label: ANNOUNCEMENT_TYPE_LABELS.CHANGE_NOTICE, tone: 'orange' },
+  PREQUAL_NOTICE: { label: ANNOUNCEMENT_TYPE_LABELS.PREQUAL_NOTICE, tone: 'blue' },
+  POLICY: { label: ANNOUNCEMENT_TYPE_LABELS.POLICY, tone: 'orange' },
+  PLATFORM: { label: ANNOUNCEMENT_TYPE_LABELS.PLATFORM, tone: 'gray' },
 };
 // 复合 tab 键（逗号联合多类型）排序/分组锚定其首个类型，保持规范页签顺序
 const tabAnchor = (t: string): string => t.split(',')[0];

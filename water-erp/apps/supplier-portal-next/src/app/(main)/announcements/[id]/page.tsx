@@ -12,15 +12,12 @@ import { LoadingBlock, SpButton, SpInput } from "@/components/ui";
 import { normalizeAnnouncementContentHtml } from "@/lib/announcement-prose";
 import "@/styles/pages/announcements.css";
 import { userFacingMessage } from '@water-erp/client';
+import { ANNOUNCEMENT_TYPE_LABELS } from '@water-erp/shared';
 
 // B4-4（2026-09-30）：与列表页 typeTagMap 全量对齐——此前缺 PREQUAL_NOTICE（详情徽标渲染
 // 英文枚举）且 ADDENDUM/CONTRACT_NOTICE/PERFORMANCE_NOTICE 无配色（降级 info，与列表不一致）
-const typeLabel: Record<string, string> = {
-  BID_NOTICE: "采购公告", ADDENDUM: "补遗公告", CHANGE_NOTICE: "变更公告", CLARIFY_NOTICE: "澄清与修改公告",
-  PREQUAL_NOTICE: "资格预审公告", PRE_WIN_NOTICE: "中标公告", WIN_NOTICE: "成交公告",
-  CONTRACT_NOTICE: "合同公告", PERFORMANCE_NOTICE: "履行结果公告", POLICY: "政策法规", PLATFORM: "平台通知",
-  FAILED_BID_NOTICE: "流标公告", WIN_BID_NOTICE: "中标公告",
-};
+// 类型名只有共享包一份（术语巡查「第二份公告类型字面表」收口，2026-12-16）：徽标与列表都从这里取词
+const typeLabel: Record<string, string> = ANNOUNCEMENT_TYPE_LABELS;
 const typeTagType: Record<string, string> = {
   BID_NOTICE: "primary", ADDENDUM: "warning", CHANGE_NOTICE: "warning", CLARIFY_NOTICE: "info",
   PREQUAL_NOTICE: "primary", PRE_WIN_NOTICE: "success", WIN_NOTICE: "success",

@@ -76,8 +76,9 @@ struct Index {
           if (event) {
             if (event.request.isMainFrame()) {
               this.failed = true;
-              this.errorText = event.error.getErrorInfo();
-              hilog.error(0x0000, TAG, 'main frame error: %{public}s', this.errorText);
+              // 覆盖层只写中文提示（2026-12-16 用户裁定：用户可见文案不出现英文）；原生错误信息只进日志
+              hilog.error(0x0000, TAG, 'main frame error: %{public}s', event.error.getErrorInfo());
+              this.errorText = '请检查网络连接后重试';
             }
           }
         })
@@ -85,7 +86,8 @@ struct Index {
           // 主文档 4xx/5xx（服务起了但异常）→ 同样落覆盖层
           if (event && event.request.isMainFrame()) {
             this.failed = true;
-            this.errorText = `HTTP ${event.response.getResponseCode()}`;
+            hilog.error(0x0000, TAG, 'main frame http error: %{public}d', event.response.getResponseCode());
+            this.errorText = '服务暂时无法访问，请稍后重试';
           }
         })
 

@@ -3,28 +3,29 @@
 import { PhoneCall } from 'lucide-react';
 import { formatYuanExact } from '@/lib/format';
 import { normalizeAnnouncementContentHtml } from '@/lib/announcement-prose';
+import { ANNOUNCEMENT_TYPE_LABELS } from '@water-erp/shared';
 
 /* ── 门户公告发布效果预览（共享组件，2026-12-09 抽取自 components/projects/announcement-publish-wizard.tsx
       Step3 预览件——公告正文 AI+发布预览确认 spec §C：发布向导与新建/编辑公告页的发布预览弹窗共用）：
       复刻信息门户公告详情页（public-portal lib/announcements + announcements/[id]/page）的展示映射与
       版式——口径照抄勿自创；门户侧改字段两处同步（类名/结构/CSS 自向导逐字迁出，勿顺手改版式）。── */
 export const PORTAL_TYPE_TAG: Record<string, { tag: string; color: string }> = {
-  BID_NOTICE: { tag: '采购公告', color: '#064ea2' },
-  WIN_BID_NOTICE: { tag: '中标公告', color: '#18a56c' },
-  PRE_WIN_NOTICE: { tag: '中标公告', color: '#18a56c' },
-  FAILED_BID_NOTICE: { tag: '流标公告', color: '#e08a00' },
-  CHANGE_NOTICE: { tag: '变更公告', color: '#b45309' },
-  ADDENDUM: { tag: '补遗公告', color: '#0e7490' },
+  BID_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.BID_NOTICE, color: '#064ea2' },
+  WIN_BID_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.WIN_BID_NOTICE, color: '#18a56c' },
+  PRE_WIN_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.PRE_WIN_NOTICE, color: '#18a56c' },
+  FAILED_BID_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.FAILED_BID_NOTICE, color: '#e08a00' },
+  CHANGE_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.CHANGE_NOTICE, color: '#b45309' },
+  ADDENDUM: { tag: ANNOUNCEMENT_TYPE_LABELS.ADDENDUM, color: '#0e7490' },
   // 2026-12-09 补三类型（新建/编辑公告页发布预览所需，标签文案取两页 typeLabel，色系与现有标签协调）
-  POLICY: { tag: '政策法规', color: '#7c3aed' },
-  PLATFORM: { tag: '平台通知', color: '#0e7490' },
-  PREQUAL_NOTICE: { tag: '资格预审公告', color: '#064ea2' },
+  POLICY: { tag: ANNOUNCEMENT_TYPE_LABELS.POLICY, color: '#7c3aed' },
+  PLATFORM: { tag: ANNOUNCEMENT_TYPE_LABELS.PLATFORM, color: '#0e7490' },
+  PREQUAL_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.PREQUAL_NOTICE, color: '#064ea2' },
   // 2026-12-09 补四类型（编辑公告页发布预览所需——标签/色值照抄 :3002 TYPE_META，勿自创；
   // 缺条目时兜底会把英文类型码裸露到预览标签上）
-  WIN_NOTICE: { tag: '成交公告', color: '#18a56c' },
-  CONTRACT_NOTICE: { tag: '合同公告', color: '#064ea2' },
-  PERFORMANCE_NOTICE: { tag: '履行结果公告', color: '#4c9a7a' },
-  CLARIFY_NOTICE: { tag: '澄清与修改公告', color: '#e08a00' },
+  WIN_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.WIN_NOTICE, color: '#18a56c' },
+  CONTRACT_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.CONTRACT_NOTICE, color: '#064ea2' },
+  PERFORMANCE_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.PERFORMANCE_NOTICE, color: '#4c9a7a' },
+  CLARIFY_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.CLARIFY_NOTICE, color: '#e08a00' },
 };
 export type PortalMetaField = { key: string; label: string; area?: boolean; date?: boolean };
 export const PORTAL_META_FIELDS: Record<string, PortalMetaField[]> = {

@@ -24,64 +24,78 @@ type Session = { supplierId: string; supplierName: string; checkInAt: string | n
  *  故解密组均为「主持人解密」视角，不得写成「请各家完成解密」。
  *  投标方提交的文件称谓按采购方式取词（bidDocumentLabel：招标方式「标书」、其余「响应文件」），
  *  随项目的 documentLabel 传入、组内逐条代入。 */
-function hostPhrases(doc: string): { label: string; items: string[] }[] {
+/** 内置常用语：每条带稳定 id（分组序号:条目序号）。主持人删除的内置语按 id 记，不按原文记——
+ *  原文会随文件称谓（标书／响应文件）和改措辞变，按原文记曾让删过的常用语改字后重新出现、旧原文成为无主条目。
+ *  新增内置语一律加在分组末尾，别插在中间（id 按位置定）。 */
+function hostPhrases(doc: string): { label: string; items: { id: string; text: string }[] }[] {
   return [
   {
     label: '开场签到',
     items: [
-      '各位投标人，本项目开标会现在开始，请各家确认在线并签到。',
-      '请尚未签到的投标人尽快完成签到，开标时间即将到来。',
-      `签到已完成，感谢各家准时参加，现在进入${doc}解密环节。`,
+      { id: '0:0', text: '各位投标人，本项目开标会现在开始，请各家确认在线并签到。' },
+      { id: '0:1', text: '请尚未签到的投标人尽快完成签到，开标时间即将到来。' },
+      { id: '0:2', text: `签到已完成，感谢各家准时参加，现在进入${doc}解密环节。` },
     ],
   },
   {
     label: '文件解密',
     items: [
-      `现在进入${doc}解密环节，将由主持人对各家的${doc}进行统一解密，请各家留意解密结果。`,
-      `正在对各家的${doc}进行解密，请各家耐心等待并留意本公司的解密状态。`,
-      `全部${doc}解密完成，现在进入唱标环节。`,
-      '个别投标人文件解密异常，工作人员正在处理，请相关单位耐心等待。',
-      '解密窗口即将关闭，请各家留意解密结果，如有疑问请及时联系工作人员。',
+      { id: '1:0', text: `现在进入${doc}解密环节，将由主持人对各家的${doc}进行统一解密，请各家留意解密结果。` },
+      { id: '1:1', text: `正在对各家的${doc}进行解密，请各家耐心等待并留意本公司的解密状态。` },
+      { id: '1:2', text: `全部${doc}解密完成，现在进入唱标环节。` },
+      { id: '1:3', text: '个别投标人文件解密异常，工作人员正在处理，请相关单位耐心等待。' },
+      { id: '1:4', text: '解密窗口即将关闭，请各家留意解密结果，如有疑问请及时联系工作人员。' },
     ],
   },
   {
     label: '唱标',
     items: [
-      '现在开始唱标，请各家投标人仔细核对唱标内容。',
-      `唱标完毕，请各家确认唱标内容与${doc}是否一致。`,
+      { id: '2:0', text: '现在开始唱标，请各家投标人仔细核对唱标内容。' },
+      { id: '2:1', text: `唱标完毕，请各家确认唱标内容与${doc}是否一致。` },
     ],
   },
   {
     label: '异议处理',
     items: [
-      '如对唱标内容有异议，请在异议窗口内通过平台提交，我们将依规处理。',
-      '异议已收到，工作人员正在核实，请稍候。',
-      '异议已处理完毕，感谢各家配合。',
+      { id: '3:0', text: '如对唱标内容有异议，请在异议窗口内通过平台提交，我们将依规处理。' },
+      { id: '3:1', text: '异议已收到，工作人员正在核实，请稍候。' },
+      { id: '3:2', text: '异议已处理完毕，感谢各家配合。' },
     ],
   },
   {
     label: '结束离场',
     items: [
-      '本次开标会各项议程已全部完成，感谢各位投标人参与，开标会到此结束。',
-      '开标记录已生成，请各家确认后离场，谢谢。',
+      { id: '4:0', text: '本次开标会各项议程已全部完成，感谢各位投标人参与，开标会到此结束。' },
+      { id: '4:1', text: '开标记录已生成，请各家确认后离场，谢谢。' },
     ],
   },
   {
     label: '通用',
     items: [
-      '请各位投标人保持在线，不要关闭会场。',
-      '如遇平台问题，请及时通过会场交流联系工作人员。',
-      '会场纪律提醒：请勿在会场内发布与开标无关的内容。',
+      { id: '5:0', text: '请各位投标人保持在线，不要关闭会场。' },
+      { id: '5:1', text: '如遇平台问题，请及时通过会场交流联系工作人员。' },
+      { id: '5:2', text: '会场纪律提醒：请勿在会场内发布与开标无关的内容。' },
     ],
   },
   ];
 }
 
-/** 自定义常用语持久化（浏览器本地）：custom = 用户新增条目；hiddenBuiltin = 被删除的内置语原文。 */
-const PHRASES_STORAGE_KEY = 'bid-portal.host-phrases.v1';
+/** 自定义常用语持久化（浏览器本地）：custom = 用户新增条目；hiddenBuiltin = 被删除的内置语 id（v2）。
+ *  v1 存的是原文：首载按当前内置语（标书／响应文件／旧写法「投标文件」三种称谓各渲染一遍）对一次，对得上的转成 id，对不上的丢弃。 */
+const PHRASES_STORAGE_KEY = 'bid-portal.host-phrases.v2';
+const PHRASES_STORAGE_KEY_V1 = 'bid-portal.host-phrases.v1';
 type CustomPhrase = { label: string; text: string };
 type PhraseStore = { custom: CustomPhrase[]; hiddenBuiltin: string[] };
-type PhraseItem = { text: string; builtin: boolean };
+type PhraseItem = { id: string; text: string; builtin: boolean };
+
+/** v1 原文 → v2 id：同一位置在不同称谓下的几种写法都认 */
+function migrateHiddenTexts(texts: string[]): string[] {
+  const byText = new Map<string, string>();
+  for (const doc of ['响应文件', '标书', '投标文件']) {
+    hostPhrases(doc).forEach(g => g.items.forEach(it => byText.set(it.text, it.id)));
+  }
+  return texts.map(t => byText.get(t)).filter((id): id is string => !!id);
+}
 /** 未读红角标（微信式圆形数字胶囊，99+ 封顶）——2026-11-17 会场交流改造：
  *  原私聊未读仅文字 ●n 且 tab/会话行皆无醒目提示，报告人漏看私聊（生产反馈#2）。 */
 function UnreadBadge({ n }: { n: number }) {
@@ -282,14 +296,28 @@ export function ExchangeDrawer({ projectId, initialStageClosed, sessionActive = 
   useEffect(() => {
     try {
       const raw = localStorage.getItem(PHRASES_STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as Partial<PhraseStore>;
-      if (Array.isArray(parsed.custom)) {
-        setCustomPhrases(parsed.custom.filter((c): c is CustomPhrase => !!c && typeof c.label === 'string' && typeof c.text === 'string'));
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<PhraseStore>;
+        if (Array.isArray(parsed.custom)) {
+          setCustomPhrases(parsed.custom.filter((c): c is CustomPhrase => !!c && typeof c.label === 'string' && typeof c.text === 'string'));
+        }
+        if (Array.isArray(parsed.hiddenBuiltin)) {
+          setHiddenBuiltin(parsed.hiddenBuiltin.filter((t): t is string => typeof t === 'string'));
+        }
+        return;
       }
-      if (Array.isArray(parsed.hiddenBuiltin)) {
-        setHiddenBuiltin(parsed.hiddenBuiltin.filter((t): t is string => typeof t === 'string'));
-      }
+      // 没读过 v2：把 v1（按原文记的）转成 id 后落到 v2，旧键删掉
+      const legacy = localStorage.getItem(PHRASES_STORAGE_KEY_V1);
+      if (!legacy) return;
+      const parsed = JSON.parse(legacy) as Partial<PhraseStore>;
+      const custom = Array.isArray(parsed.custom)
+        ? parsed.custom.filter((c): c is CustomPhrase => !!c && typeof c.label === 'string' && typeof c.text === 'string')
+        : [];
+      const hidden = Array.isArray(parsed.hiddenBuiltin) ? migrateHiddenTexts(parsed.hiddenBuiltin.filter((t): t is string => typeof t === 'string')) : [];
+      setCustomPhrases(custom);
+      setHiddenBuiltin(hidden);
+      localStorage.setItem(PHRASES_STORAGE_KEY, JSON.stringify({ custom, hiddenBuiltin: hidden }));
+      localStorage.removeItem(PHRASES_STORAGE_KEY_V1);
     } catch { /* 损坏数据跳过 */ }
   }, []);
 
@@ -307,10 +335,10 @@ export function ExchangeDrawer({ projectId, initialStageClosed, sessionActive = 
     setShowAddForm(false);
   }
 
-  /** 删除常用语：内置语记入 hiddenBuiltin（下次渲染即隐藏），自定义条目直接移除；均持久化 */
+  /** 删除常用语：内置语按 id 记入 hiddenBuiltin（下次渲染即隐藏），自定义条目直接移除；均持久化 */
   function removePhrase(item: PhraseItem, groupLabel: string) {
     if (item.builtin) {
-      const next = [...hiddenBuiltin, item.text];
+      const next = [...hiddenBuiltin, item.id];
       setHiddenBuiltin(next);
       persistPhrases(customPhrases, next);
     } else {
@@ -323,7 +351,7 @@ export function ExchangeDrawer({ projectId, initialStageClosed, sessionActive = 
   function restoreDefaultPhrases() {
     setCustomPhrases([]);
     setHiddenBuiltin([]);
-    try { localStorage.removeItem(PHRASES_STORAGE_KEY); } catch {}
+    try { localStorage.removeItem(PHRASES_STORAGE_KEY); localStorage.removeItem(PHRASES_STORAGE_KEY_V1); } catch {}
   }
 
   async function openPrivate(s: Session) {
@@ -385,12 +413,12 @@ export function ExchangeDrawer({ projectId, initialStageClosed, sessionActive = 
     const map = new Map<string, PhraseItem[]>();
     const order: string[] = [];
     for (const g of builtinPhrases) {
-      const items = g.items.filter(t => !hiddenBuiltin.includes(t)).map(t => ({ text: t, builtin: true }));
+      const items = g.items.filter(it => !hiddenBuiltin.includes(it.id)).map(it => ({ id: it.id, text: it.text, builtin: true }));
       if (items.length) { map.set(g.label, items); order.push(g.label); }
     }
     for (const c of customPhrases) {
       if (!map.has(c.label)) { map.set(c.label, []); order.push(c.label); }
-      map.get(c.label)!.push({ text: c.text, builtin: false });
+      map.get(c.label)!.push({ id: `custom:${c.label}:${c.text}`, text: c.text, builtin: false });
     }
     return order.map(label => ({ label, items: map.get(label)! }));
   }, [builtinPhrases, customPhrases, hiddenBuiltin]);

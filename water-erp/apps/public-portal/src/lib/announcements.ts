@@ -1,6 +1,7 @@
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
    公告数据 — 首页、列表页、详情页共用
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+import { ANNOUNCEMENT_TYPE_LABELS } from '@water-erp/shared';
 
 export interface AnnouncementItem {
   id: string;
@@ -157,26 +158,26 @@ export const ANNOUNCEMENT_TABS = [
   { key: 'WIN_BID_NOTICE,PRE_WIN_NOTICE', label: '中标公告', color: '#18a56c' },
   { key: 'ADDENDUM', label: '补遗公告', color: '#e08a00' },
   { key: 'CHANGE_NOTICE', label: '变更公告', color: '#e08a00' },
-  { key: 'PREQUAL_NOTICE', label: '资格预审', color: '#0b63ce' },
+  { key: 'PREQUAL_NOTICE', label: '资格预审公告', color: '#0b63ce' },
   { key: 'POLICY', label: '政策法规', color: '#d43030' },
   { key: 'PLATFORM', label: '平台通知', color: '#f5a623' },
 ];
 
 /* ── 类型→标签/颜色 映射 ── */
 const TYPE_META: Record<string, { tag: string; color: string }> = {
-  BID_NOTICE: { tag: '采购公告', color: '#064ea2' },
-  ADDENDUM: { tag: '补遗公告', color: '#e08a00' },
-  CLARIFY_NOTICE: { tag: '澄清与修改公告', color: '#e08a00' },
-  CHANGE_NOTICE: { tag: '变更公告', color: '#e08a00' },
-  PREQUAL_NOTICE: { tag: '资格预审公告', color: '#0b63ce' },
-  PRE_WIN_NOTICE: { tag: '中标公告', color: '#18a56c' },
-  WIN_BID_NOTICE: { tag: '中标公告', color: '#18a56c' },
-  FAILED_BID_NOTICE: { tag: '流标公告', color: '#e08a00' },
-  WIN_NOTICE: { tag: '成交公告', color: '#18a56c' },
-  CONTRACT_NOTICE: { tag: '合同公告', color: '#064ea2' },
-  PERFORMANCE_NOTICE: { tag: '履行结果公告', color: '#4c9a7a' },
-  POLICY:     { tag: '政策法规', color: '#d43030' },
-  PLATFORM:   { tag: '平台通知', color: '#f5a623' },
+  BID_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.BID_NOTICE, color: '#064ea2' },
+  ADDENDUM: { tag: ANNOUNCEMENT_TYPE_LABELS.ADDENDUM, color: '#e08a00' },
+  CLARIFY_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.CLARIFY_NOTICE, color: '#e08a00' },
+  CHANGE_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.CHANGE_NOTICE, color: '#e08a00' },
+  PREQUAL_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.PREQUAL_NOTICE, color: '#0b63ce' },
+  PRE_WIN_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.PRE_WIN_NOTICE, color: '#18a56c' },
+  WIN_BID_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.WIN_BID_NOTICE, color: '#18a56c' },
+  FAILED_BID_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.FAILED_BID_NOTICE, color: '#e08a00' },
+  WIN_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.WIN_NOTICE, color: '#18a56c' },
+  CONTRACT_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.CONTRACT_NOTICE, color: '#064ea2' },
+  PERFORMANCE_NOTICE: { tag: ANNOUNCEMENT_TYPE_LABELS.PERFORMANCE_NOTICE, color: '#4c9a7a' },
+  POLICY:     { tag: ANNOUNCEMENT_TYPE_LABELS.POLICY, color: '#d43030' },
+  PLATFORM:   { tag: ANNOUNCEMENT_TYPE_LABELS.PLATFORM, color: '#f5a623' },
 };
 
 /* ── 本地日历日（YYYY-MM-DD）——与 :3005 toLocaleDateString 同口径；禁 UTC 切片

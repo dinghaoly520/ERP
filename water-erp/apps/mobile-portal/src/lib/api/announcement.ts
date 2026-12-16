@@ -27,7 +27,8 @@ export const ANNOUNCEMENT_TABS: Array<{ key: string; label: string; types?: stri
   { key: 'FAILED_BID_NOTICE',label: '流标公告', types: ['FAILED_BID_NOTICE'] },
   { key: 'win',              label: '中标公告', types: ['WIN_BID_NOTICE', 'PRE_WIN_NOTICE'] },
   { key: 'ADDENDUM',         label: '补遗公告', types: ['ADDENDUM'] },
-  { key: 'PREQUAL_NOTICE',   label: '资格预审', types: ['PREQUAL_NOTICE'] },
+  { key: 'CHANGE_NOTICE',   label: '变更公告', types: ['CHANGE_NOTICE'] },
+  { key: 'PREQUAL_NOTICE',   label: '资格预审公告', types: ['PREQUAL_NOTICE'] },
   { key: 'POLICY',           label: '政策法规', types: ['POLICY'] },
   { key: 'PLATFORM',         label: '平台通知', types: ['PLATFORM'] },
 ];

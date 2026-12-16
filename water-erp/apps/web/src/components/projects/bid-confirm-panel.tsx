@@ -25,7 +25,7 @@ import {
   X,
   ScrollText,
 } from 'lucide-react';
-import { BID_DEADLINE_BEFORE_OPENING_MS, BID_OPENING_IMMINENT_WARNING_MS, formatDurationCn, BID_ABORT_WINDOW_BEFORE_OPENING_MS, bidDocumentLabel } from '@water-erp/shared';
+import { BID_DEADLINE_BEFORE_OPENING_MS, BID_OPENING_IMMINENT_WARNING_MS, formatDurationCn, BID_ABORT_WINDOW_BEFORE_OPENING_MS, bidDocumentLabel, ANNOUNCEMENT_TYPE_LABELS } from '@water-erp/shared';
 // 间隔展示标签（formatDurationCn：<1 小时显示分钟）
 const DEADLINE_GAP_LABEL = formatDurationCn(BID_DEADLINE_BEFORE_OPENING_MS);
 import type { ProjectManagementItem } from '@/lib/types/project-management';
@@ -1657,7 +1657,7 @@ function EmptyHint({ text }: { text: string }) {
 
 /** 公示载体公告类型 → 中文名（publicity-status.announcement.type 展示用；系统实际只有中标公告一轨，2026-10-19） */
 const PUBLICITY_CARRIER_LABEL: Record<string, string> = {
-  WIN_BID_NOTICE: '中标公告',
+  WIN_BID_NOTICE: ANNOUNCEMENT_TYPE_LABELS.WIN_BID_NOTICE,
 };
 
 /** A1+A3: 公示期状态指示 + 中标通知书推送——归档后显示公示倒计时 / 期满可发通知书 */
