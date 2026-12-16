@@ -44,3 +44,16 @@ export function ukeyErrorText(error: unknown): string | null {
 export function ukeyErrorMessage(error: unknown, fallback: string): string {
   return ukeyErrorText(error) ?? fallback;
 }
+
+/**
+ * 验登录密码没成功时显示的话（换绑、取消绑定前的密码验证）。
+ * 验密码按登录类请求处理，页面的全局 401 处理（含被顶下线时的全屏遮罩）不管它，话由这里说：
+ * 会话已被顶下线时不说「请重试」——重试多少次都一样，要刷新页面重新登录；其余同 `ukeyErrorMessage`。
+ */
+export function reauthFailureText(error: unknown, fallback: string): string {
+  const data = (error as { data?: { code?: unknown } } | null | undefined)?.data;
+  if (error instanceof ApiError && data?.code === 'SESSION_REPLACED') {
+    return '登录已过期（账号在其他设备登录）——请刷新页面重新登录后再试';
+  }
+  return ukeyErrorMessage(error, fallback);
+}
