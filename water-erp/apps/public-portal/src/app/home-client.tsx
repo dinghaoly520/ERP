@@ -55,7 +55,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
     { key: 'win', label: '中标公告', color: '#18a56c', types: ['WIN_BID_NOTICE', 'PRE_WIN_NOTICE'] },
     { key: 'ADDENDUM', label: '补遗公告', color: '#e08a00', types: ['ADDENDUM'] },
     { key: 'CHANGE_NOTICE', label: '变更公告', color: '#e08a00', types: ['CHANGE_NOTICE'] },
-    { key: 'PREQUAL_NOTICE', label: '资格预审', color: '#0b63ce', types: ['PREQUAL_NOTICE'] },
+    { key: 'PREQUAL_NOTICE', label: '资格预审公告', color: '#0b63ce', types: ['PREQUAL_NOTICE'] },
     { key: 'POLICY', label: '政策法规', color: '#d43030', types: ['POLICY'] },
     { key: 'PLATFORM', label: '平台通知', color: '#f5a623', types: ['PLATFORM'] },
   ], []);
