@@ -3,13 +3,14 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { enterOpeningRecord, resolveOpeningDispute, getOpeningSessionTime, getOpeningDraft, completeOpening, startOpening, acceptSupplierDanger, overrideDispute, pauseOpening, resumeOpening, decryptOuter, decryptAdjudge, listBondLedger, upsertBondLedger, removeBondLedger, type BondLedgerRow, type DecryptAdjudgeAttribution, type DecryptOuterResult, type DecryptOuterDetail, type OpeningFieldDef } from '@/lib/api';
 import type { BidProjectDetail } from '@/lib/types';
+import { amountUnitOnOpen } from '@/lib/opening-amount-unit';
 import StartOpeningDialog from '@/components/start-opening-dialog';
 import AdjudicateDialog, { type AdjudgeMode } from '@/components/adjudicate-dialog';
 import {
   Unlock, Clock, Shield, CheckCircle, AlertTriangle, ExternalLink,
   Volume2, Zap, Loader, LoaderCircle, FileText, RotateCcw, PencilLine, Lock, Gavel,
   Eye, ShieldCheck } from "lucide-react";
-import { DECRYPT_LABEL, BOND_STATUS_OPTIONS, deriveOpeningSessionStatus, deriveOpeningStageStep, evaluateBondCompliance } from '@water-erp/shared';
+import { DECRYPT_LABEL, BOND_STATUS_OPTIONS, deriveOpeningSessionStatus, deriveOpeningStageStep, evaluateBondCompliance, tenderDocumentLabel, bidDocumentLabel } from '@water-erp/shared';
 import { toast } from 'sonner';
 import { ExchangeDrawer } from '@/components/bid/exchange-drawer';
 import { portalURL } from '@water-erp/config';
@@ -33,10 +34,10 @@ const decryptColors: Record<string, { cls: string }> = {
 };
 
 // #79（2026-11-12 用户裁定 A 案）：步 0 改「待开标」——大厅可见时（OPENING 起）截标已完成，
-// 「投递中」在现场语义失真；ABORTED 终局变体「已流标」（danger 色）——流标非完成，旧并到
-// 「已完成」是为避开「投递中脉动」的历史权宜（步 0 语义修正后该权宜不再必要）。
+// 「投递中」在现场语义失真；ABORTED 终局变体「流标」（danger 色，与共享包 STAGE_LABEL 同名）——
+// 流标非完成，旧并到「已完成」是为避开「投递中脉动」的历史权宜（步 0 语义修正后该权宜不再必要）。
 const STAGES = ['待开标', '解密中', '确认中', '已完成'] as const;
-const STAGES_FAILED = ['待开标', '解密中', '确认中', '已流标'] as const;
+const STAGES_FAILED = ['待开标', '解密中', '确认中', '流标'] as const;
 
 /** 双信封轨判据（阶段2.5 收口：dual-v2|dual-v3 同走新轨——旧轨主持端代解密 decryptSupplier 已于 2026-10-14 剪除） */
 const isDualTrack = (v?: string | null): boolean => v === 'dual-v2' || v === 'dual-v3';
@@ -185,9 +186,12 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
     fieldConfig: OpeningFieldDef[];
     /** A-113：动态字段值（非法定键；重录时预填既有记录回读值） */
     customFields: Record<string, string>;
-  }>({ amount: '', period: '', qualityTarget: '', bondStatus: '', amountUnit: null, bondCompliance: null, fieldConfig: [], customFields: {} });
+    /** 附加唱标项是否来自供应商加密承诺（true = 只读公布，false = 存量旧信封回退手填） */
+    customFieldsReadOnly: boolean;
+  }>({ amount: '', period: '', qualityTarget: '', bondStatus: '', amountUnit: null, bondCompliance: null, fieldConfig: [], customFields: {}, customFieldsReadOnly: false });
   const [bidBondAssetId, setBidBondAssetId] = useState<string | null>(null);
   const [recordEntryLoading, setRecordEntryLoading] = useState(false);
+  const [recordDraftLoadFailed, setRecordDraftLoadFailed] = useState(false);
   const [serverTimeOffset, setServerTimeOffset] = useState(0);
   const [resuming, setResuming] = useState(false);
   // DANGER 兜底：重新封标（从系统内原始明文恢复）
@@ -410,6 +414,8 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
   const recordTableColSpan = tableFields.length + 3; // 供应商 + 字段列 + 确认状态 + 操作
   // A-113：录入弹窗字段序——draft 拉取后为 draft.fieldConfig（T2 随草稿下发），此前兜底项目配置/默认四字段
   const entryFields = recordDraft.fieldConfig.length ? recordDraft.fieldConfig : tableFields;
+  const dynamicEntryFields = entryFields.filter(f => !isStatutoryKey(f.key));
+  const sealedCustomReadOnly = Boolean(recordEntry?.readOnly && recordDraft.customFieldsReadOnly);
 
   /** 开标完成判定（口径对齐后端可评供应商过滤集 bid.service.ts）：
    *  - 参标家 = 已投递（submitStatus='已提交'）——未投递（待提交）与已撤回均排除出全集，
@@ -518,10 +524,16 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
   const openRecordEntry = async (s: { id: string; supplierName: string; envelopeVersion?: string | null }, reentry = false) => {
     if (!projectId) return;
     if (recordEntryLoading) return; // C2（第四波补）：行级禁用后防弹窗目标切换竞态（同 openAdjudge 款）
-    const dualReadOnly = isDualV3(s.envelopeVersion ?? (project.suppliers.find(x => x.id === s.id)?.envelopeVersion));
+    const envelopeVersion = s.envelopeVersion ?? project.suppliers.find(x => x.id === s.id)?.envelopeVersion;
+    const dualReadOnly = isDualV3(envelopeVersion);
     setRecordEntry({ bidSupplierId: s.id, supplierName: s.supplierName, reentry, readOnly: dualReadOnly });
-    setRecordDraft({ amount: '', period: '', qualityTarget: '', bondStatus: '', amountUnit: null, bondCompliance: null, fieldConfig: [], customFields: {} });
+    // dual-v3 查看态打开即按只读初始化 customFieldsReadOnly，避免草稿加载期短暂闪烁可编辑动态输入框；
+    // 拉取完成后再按后端权威 customFieldsReadOnly 切换（存量旧信封自动回退可编辑）
+    // 金额单位同理：双信封报价以万元入库，打开那一刻就按投递方式带出，不等草稿回来才换
+    // （否则标签先「元」后「万元」闪一下）；草稿回来后仍以接口下发的为准
+    setRecordDraft({ amount: '', period: '', qualityTarget: '', bondStatus: '', amountUnit: amountUnitOnOpen(envelopeVersion), bondCompliance: null, fieldConfig: [], customFields: {}, customFieldsReadOnly: dualReadOnly });
     setBidBondAssetId(null);
+    setRecordDraftLoadFailed(false);
     setRecordEntryLoading(true);
     try {
       const draft = await getOpeningDraft(projectId, s.id);
@@ -537,17 +549,26 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
           bondCompliance: draft.bondCompliance ?? null,
           fieldConfig,
           customFields: draft.customFields ?? {},
+          customFieldsReadOnly: Boolean(draft.customFieldsReadOnly),
         });
         setBidBondAssetId(draft.bidBondAssetId ?? null);
       } else {
-        setRecordDraft(d => ({ ...d, fieldConfig }));
+        setRecordDraft(d => ({ ...d, fieldConfig, customFieldsReadOnly: Boolean(draft.customFieldsReadOnly) }));
       }
-    } catch { /* 预填失败不阻断手填 */ }
+    } catch {
+      setRecordDraftLoadFailed(true);
+      if (dualReadOnly) toast.error('加载唱标信息失败，请点击「刷新」');
+      /* 非 dual-v3 预填失败不阻断手填 */
+    }
     finally { setRecordEntryLoading(false); }
   };
 
   const handleEnterRecord = async (confirmSealedPrice = false, confirmSealedPeriod = false) => {
-    if (!projectId || !recordEntry) return;
+    if (!projectId || !recordEntry || recordEntryLoading) return;
+    if (recordEntry.readOnly && recordDraftLoadFailed) {
+      toast.error('唱标信息尚未加载完成，请先点击「刷新」');
+      return;
+    }
     const { amount, period, qualityTarget, bondStatus } = recordDraft;
     if (recordEntry.readOnly) {
       // 裁定②（2026-11-12，bug#60）：查看态（dual-v3）只校验可编辑字段——法定唱标值来自
@@ -557,26 +578,31 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
       toast.error('请完整填写唱标信息'); return;
     }
     // A-113：动态字段校验（法定四字段校验在上方，保持既有文案零漂移）——
-    // required 空→提示含 label；number 与后端正则同源轻校验（服务端 400 为准）
-    const dynamicFields = entryFields.filter(f => !isStatutoryKey(f.key));
-    const missingLabels = dynamicFields
-      .filter(f => f.required && !(recordDraft.customFields[f.key] ?? '').trim())
-      .map(f => f.label);
-    if (missingLabels.length > 0) {
-      toast.error(`请填写「${missingLabels.join('」「')}」`); return;
-    }
-    const badNumber = dynamicFields.find(f => f.type === 'number'
-      && (recordDraft.customFields[f.key] ?? '').trim() !== ''
-      && !/^-?\d+(\.\d+)?$/.test((recordDraft.customFields[f.key] ?? '').trim()));
-    if (badNumber) {
-      toast.error(`「${badNumber.label}」须为数值`); return;
+    // 供应商已随加密承诺提交附加唱标项（sealedCustomReadOnly）时跳过动态项校验且不传 customFields，
+    // 由后端沿用加密承诺权威值；存量旧信封（customFieldsReadOnly=false）保持原有主持人人工补录校验。
+    const dynamicFields = dynamicEntryFields;
+    if (!sealedCustomReadOnly) {
+      const missingLabels = dynamicFields
+        .filter(f => f.required && !(recordDraft.customFields[f.key] ?? '').trim())
+        .map(f => f.label);
+      if (missingLabels.length > 0) {
+        toast.error(`请填写「${missingLabels.join('」「')}」`); return;
+      }
+      const badNumber = dynamicFields.find(f => f.type === 'number'
+        && (recordDraft.customFields[f.key] ?? '').trim() !== ''
+        && !/^-?\d+(\.\d+)?$/.test((recordDraft.customFields[f.key] ?? '').trim()));
+      if (badNumber) {
+        toast.error(`「${badNumber.label}」须为数值`); return;
+      }
     }
     const customFields: Record<string, string> = {};
-    for (const f of dynamicFields) customFields[f.key] = (recordDraft.customFields[f.key] ?? '').trim();
+    if (!sealedCustomReadOnly) {
+      for (const f of dynamicFields) customFields[f.key] = (recordDraft.customFields[f.key] ?? '').trim();
+    }
     try {
       await enterOpeningRecord(projectId, {
         bidSupplierId: recordEntry.bidSupplierId, amount, period, qualityTarget, bondStatus,
-        customFields: dynamicFields.length > 0 ? customFields : undefined,
+        customFields: !sealedCustomReadOnly && dynamicFields.length > 0 ? customFields : undefined,
         confirmSealedPrice: confirmSealedPrice || undefined, confirmSealedPeriod: confirmSealedPeriod || undefined,
       });
       toast.success('唱标信息已录入，待供应商确认');
@@ -912,7 +938,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
             {/* Wave 5-6：阶段已离 OPENING 后才开抽屉时，initialStageClosed 让输入框初始即禁用（免首次发送撞 403）；
                 sessionActive：未组建会话时交流输入禁用（后端 SESSION_NOT_CREATED 闸的前端映射）；
                 sessionEnded：完成开标·移交后 stage 停留 OPENING，会话终局须独立传递（2026-11-05） */}
-            {projectId && <ExchangeDrawer projectId={projectId} initialStageClosed={project.stage !== 'OPENING'} sessionActive={!!session} sessionEnded={sessionEnded} />}
+            {projectId && <ExchangeDrawer projectId={projectId} initialStageClosed={project.stage !== 'OPENING'} sessionActive={!!session} sessionEnded={sessionEnded} documentLabel={bidDocumentLabel(project.procurementMethod)} />}
           </div>
         </div>
 
@@ -972,7 +998,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                 <span className="text-[var(--success)]">{decryptProgress.success}</span>
                 <span className="text-[color:var(--muted-foreground)]">/{decryptProgress.total} 成功</span>
                 {decryptProgress.danger > 0 && <span className="text-[var(--danger)]"> · {decryptProgress.danger} 异常</span>}
-                <span className="ml-1 text-[color:var(--muted-foreground)]">({Math.round(decryptProgress.pct * 100)}% 已处理)</span>
+                <span className="ml-1 text-[color:var(--muted-foreground)]">（{Math.round(decryptProgress.pct * 100)}% 已处理）</span>
               </span>
             </div>
           </div>
@@ -982,7 +1008,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
           <table className="neu-table is-dense w-full">
             <thead>
               <tr className="text-[color:var(--muted-foreground)]">
-                <th className="px-5 py-3 text-[11px] font-medium uppercase tracking-wider">投标单位</th>
+                <th className="px-5 py-3 text-[11px] font-medium uppercase tracking-wider">投标人</th>
                 <th className="px-5 py-3 text-[11px] font-medium uppercase tracking-wider">回执编号</th>
                 <th className="px-5 py-3 text-[11px] font-medium uppercase tracking-wider">密文状态</th>
                 <th className="px-5 py-3 text-[11px] font-medium uppercase tracking-wider">解密状态</th>
@@ -1229,7 +1255,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
           <h2 className="text-sm font-bold text-[color:var(--foreground)]">保证金到账台账</h2>
           <span className="text-[11px] text-[color:var(--muted-foreground)]">
             {project.bondAmount != null ? `要求缴纳 ${Number(project.bondAmount).toLocaleString('zh-CN')} 元 · ` : '未设金额要求 · '}
-            截标 {project.deadline ? new Date(project.deadline).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '—'} 前到账
+            投标截止时间 {project.deadline ? new Date(project.deadline).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '—'} 前到账
           </span>
         </div>
         {/* 登记表单（一家一条，重复登记按缴纳人覆盖更正） */}
@@ -1431,7 +1457,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                                 <textarea
                                   value={disputeHandleResult}
                                   onChange={e => setDisputeHandleResult(e.target.value)}
-                                  placeholder="输入处理结果说明..."
+                                  placeholder="输入处理结果说明…"
                                   className="h-20 w-full resize-y rounded-xl bg-[oklch(0.99_0.004_258)] px-3 py-2 text-xs text-[color:var(--foreground)] shadow-[inset_2px_2px_4px_oklch(0.55_0.03_258_/_0.08),inset_-2px_-2px_4px_oklch(1_0_0_/_0.6)] focus:outline-none"
                                 />
                               </div>
@@ -1473,6 +1499,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
         open={adjudgeTarget !== null}
         supplierName={adjudgeTarget?.name ?? ''}
         mode={adjudgeTarget?.mode ?? 'unknown'}
+        procurementMethod={project.procurementMethod}
         windowOpen={!windowExpired}
         submitting={adjudgeSubmitting}
         onConfirm={handleAdjudge}
@@ -1483,19 +1510,42 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
       {recordEntry && (
         /* O10：遮罩点击不再关弹窗——已填报价/工期草稿易误触丢失，关闭走「取消」按钮 */
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--background)]/60 backdrop-blur-sm">
-          <div className="bid-dialog w-[480px] p-6" onClick={e => e.stopPropagation()}>
-            <h3 className="text-base font-black text-[color:var(--foreground)]">
-              {recordEntry.readOnly ? '查看唱标信息' : recordEntry.reentry ? '重录唱标信息' : '录入唱标信息'} — {recordEntry.supplierName}
-            </h3>
-            <p className="mt-1 text-xs text-[color:var(--muted-foreground)]">
-              {recordEntry.readOnly
-                ? '唱标值由加密承诺验证生成，不可修改；主持人仅补充保证金判定与自定义字段。'
-                : `据解密后的投标内容填写，提交后${recordEntry.reentry ? '覆盖原开标记录，供应商尚未确认' : '生成开标记录，待供应商确认'}。`}
-            </p>
+          <div className="bid-dialog flex max-h-[85vh] w-[480px] flex-col p-6" onClick={e => e.stopPropagation()}>
+            <div className="shrink-0">
+              <h3 className="text-base font-black text-[color:var(--foreground)]">
+                {recordEntry.readOnly ? '查看唱标信息' : recordEntry.reentry ? '重录唱标信息' : '录入唱标信息'} — {recordEntry.supplierName}
+              </h3>
+              <p className="mt-1 text-xs text-[color:var(--muted-foreground)]">
+                {recordEntry.readOnly
+                  ? (sealedCustomReadOnly || dynamicEntryFields.length === 0
+                    ? '唱标值由加密承诺验证生成，不可修改；主持人仅补充保证金判定。'
+                    : '唱标值由加密承诺验证生成，不可修改；主持人仅补充保证金判定与自定义字段。')
+                  : `据解密后的投标内容填写，提交后${recordEntry.reentry ? '覆盖原开标记录，供应商尚未确认' : '生成开标记录，待供应商确认'}。`}
+              </p>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            {recordEntry.readOnly && recordDraftLoadFailed && (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-[oklch(0.66_0.175_27_/_0.10)] px-3 py-2 text-xs text-[var(--danger)]">
+                <span>唱标信息加载失败，暂不可保存</span>
+                <button
+                  type="button"
+                  onClick={() => void openRecordEntry({ id: recordEntry.bidSupplierId, supplierName: recordEntry.supplierName, envelopeVersion: 'dual-v3' }, Boolean(recordEntry.reentry))}
+                  className="neu-btn-xs is-danger shrink-0"
+                >
+                  刷新
+                </button>
+              </div>
+            )}
+            {recordEntry.readOnly && recordEntryLoading && (
+              <div className="mt-3 flex items-center gap-2 text-xs text-[color:var(--muted-foreground)]">
+                <LoaderCircle size={14} className="animate-spin" />
+                <span>正在加载唱标信息…</span>
+              </div>
+            )}
             {recordEntry.readOnly && (
               <>
-                {/* 裁定③（2026-11-12，bug#60）：顶部只读摘要区——法定唱标值以只读值块呈现
-                    （裁定①：查看态不再复用录入表单控件渲染法定字段），主持人下方仅补充可编辑项 */}
+                {/* 裁定③（2026-11-12，bug#60）：顶部只读摘要区——法定唱标值及（新提交）加密承诺附加唱标项以只读值块呈现
+                    （裁定①：查看态不再复用录入表单控件渲染已密封字段），主持人下方仅补充可编辑项 */}
                 <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-[oklch(0.71_0.11_164_/_0.10)] px-3 py-2 text-[11px] font-semibold text-[var(--success)]">
                   <ShieldCheck size={13} strokeWidth={1.75} />
                   来自加密承诺 · 自动公布
@@ -1516,6 +1566,21 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                       </div>
                     );
                   })}
+                  {sealedCustomReadOnly && dynamicEntryFields.map(f => {
+                    const v = recordDraft.customFields[f.key] ?? '';
+                    return (
+                      <div key={f.key} className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--muted-foreground)]">
+                          {f.label}
+                        </div>
+                        <div
+                          title={v.trim() ? v : undefined}
+                          className={`mt-1 truncate text-sm font-bold text-[color:var(--foreground)] ${f.type === 'number' ? 'font-mono tabular-nums' : ''}`}>
+                          {v.trim() || '—'}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </>
             )}
@@ -1529,6 +1594,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
             <div className={recordEntry.readOnly ? 'mt-2 grid grid-cols-2 gap-3' : 'mt-4 grid grid-cols-2 gap-3'}>
               {entryFields.map(f => {
                 if (recordEntry.readOnly && isStatutoryKey(f.key) && f.key !== 'bondStatus') return null; // 裁定①：法定字段已上移只读摘要区
+                if (sealedCustomReadOnly && !isStatutoryKey(f.key)) return null; // 加密承诺附加唱标项已上移只读摘要区，不可由主持人改写
                 if (isStatutoryKey(f.key)) {
                   // 法定四键：label 用配置（amount 恒为金额，单位后缀随轨道口径——dual-v2 预填为万元，
                   // 旧轨为元；表单标错单位是主持人录入歧义的源头，2026-09-14）
@@ -1565,7 +1631,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                   const statutoryValue = f.key === 'amount' ? recordDraft.amount
                     : f.key === 'period' ? recordDraft.period : recordDraft.qualityTarget;
                   const statutoryPlaceholder = f.key === 'amount' ? (recordDraft.amountUnit === '万元' ? '如 153.95（万元）' : '如 980000')
-                    : f.key === 'period' ? '如 180天' : '如 满足招标文件要求（按投标承诺）';
+                    : f.key === 'period' ? '如 180天' : `如 满足${tenderDocumentLabel(project.procurementMethod)}要求（按投标承诺）`;
                   return (
                     <label key={f.key} className="text-xs font-semibold text-[color:var(--muted-foreground)]">
                       {labelText}
@@ -1596,16 +1662,17 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                       <input value={value} onChange={e => onCustomChange(e.target.value)}
                         inputMode={f.type === 'number' ? 'decimal' : undefined}
                         className={`neu-input mt-1 w-full ${f.type === 'number' ? 'font-mono' : ''}`}
-                        placeholder={f.type === 'number' ? '如 120' : '按招标文件约定填写'} />
+                        placeholder={f.type === 'number' ? '如 120' : `按${tenderDocumentLabel(project.procurementMethod)}约定填写`} />
                     )}
                   </label>
                 );
               })}
             </div>
-            <div className="mt-5 flex justify-end gap-3">
+            </div>
+            <div className="mt-5 flex shrink-0 justify-end gap-3">
               <button type="button" onClick={() => setRecordEntry(null)}
                 className="neu-btn-soft h-[38px] text-xs">取消</button>
-              <button type="button" onClick={() => void handleEnterRecord()}
+              <button type="button" onClick={() => void handleEnterRecord()} disabled={recordEntryLoading || (recordEntry.readOnly && recordDraftLoadFailed)}
                 className="neu-btn-primary is-water !h-[38px] text-xs">{recordEntry.readOnly ? '保存补充信息' : '提交唱标'}</button>
             </div>
           </div>

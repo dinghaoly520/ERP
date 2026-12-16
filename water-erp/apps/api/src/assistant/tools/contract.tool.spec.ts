@@ -11,9 +11,9 @@ function makeTool() {
 
 const LEADER = { user: { sub: 'u-1', role: 'leader', companyId: 'co-1' } };
 
-it('list：状态中文反查枚举键（LLM 传「已签约」）', async () => {
+it('list：状态中文反查枚举键（LLM 传「已签署」）', async () => {
   const { prisma, tool } = makeTool();
-  await tool.execute({ action: 'list', status: '已签约' }, LEADER);
+  await tool.execute({ action: 'list', status: '已签署' }, LEADER);
   expect(prisma.contract.findMany).toHaveBeenCalledWith(
     expect.objectContaining({ where: expect.objectContaining({ status: 'signed' }) }),
   );

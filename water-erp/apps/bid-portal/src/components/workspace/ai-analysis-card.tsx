@@ -21,7 +21,7 @@
  *       ② 同时有失败或卡住的家、或别的异常 → 照旧红字「重新分析」与「重试所选」
  *          （那两条路收尾时会顺带重写报告）。
  *     出哪几个按钮只有 lib/ai-card-actions.ts 一处规则，本组件只管渲染。
- * 分工 v3 下评标管理 tab 为 :3007 现场全操作端（启动评标·专家进度·评分矩阵·排名·3 步生成评标结果向导·专家异议裁决·澄清答疑），本卡片是其中 AI 通道：
+ * 分工 v3 下评标管理 tab 为 :3007 现场全操作端（启动评标·专家进度·评分矩阵·排名·3 步生成评标结果向导·专家异议裁决·评标澄清），本卡片是其中 AI 通道：
  * 写操作（重试/重新分析）非阶段流转；阶段流转按 v3——启动评标在本 tab（:3007），完整归档在 :3005（spec: 2026-08-13-expert-paper-signing-design §2）。
  */
 
@@ -36,6 +36,7 @@ import { aiCardActions, IN_PROGRESS_TASK_STATUSES, STUCK_MS } from '@/lib/ai-car
 import { Ring } from './shared';
 import { failureReasonSuffix } from '@/lib/ai-failure-reason';
 import { userFacingMessage } from '@water-erp/client';
+import { bidDocumentLabel, tenderDocumentLabel } from '@water-erp/shared';
 
 const POLL_MS = 3000;
 /** F13：异常终态降频间隔（用户点重试/重新分析后状态复位，下一 tick 拉到进行中态即回 POLL_MS） */
@@ -46,18 +47,17 @@ const isZeroBidderStalled = (p: AiAnalysisProgress, stage: string): boolean =>
   stage === 'EVALUATING' && p.taskStatus === 'ANALYZING' && p.total === 0
   && !!p.updatedAt && Date.now() - new Date(p.updatedAt).getTime() > STUCK_MS;
 
-/* 任务状态中文文案 */
+/* 任务状态中文文案——TENDER_PROCESSING / FAILED 两态的文案按采购方式取「招标文件/采购文件」
+ * （共享包 tenderDocumentLabel），不进静态表（模块级常量拿不到 props），在默认分支动态拼 */
 const TASK_STATUS_LABEL: Record<string, string> = {
   PENDING: '等待分析启动',
-  TENDER_PROCESSING: '招标文件处理中',
   ANALYZING: '逐家分析中',
   COMPLETED: '分析完成',
   COMPLETED_WITH_ERRORS: '分析完成（部分失败）',
-  FAILED: '招标文件处理失败',
   CANCELLED: '已取消',
 };
 
-export default function AiAnalysisCard({ projectId, stage }: { projectId: string; stage: string }) {
+export default function AiAnalysisCard({ projectId, stage, procurementMethod }: { projectId: string; stage: string; procurementMethod?: string | null }) {
   const [progress, setProgress] = useState<AiAnalysisProgress | null>(null);
   const [busy, setBusy] = useState<'retry' | 'rerun' | 'regenerate' | null>(null);
   const [rerunConfirm, setRerunConfirm] = useState(false);
@@ -209,7 +209,7 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
         <Bot size={16} strokeWidth={1.5} className="shrink-0 text-[color:var(--muted-foreground)]" />
         <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">AI辅助评标</span>
         <span className="min-w-0 flex-1 text-[12px] text-[color:var(--muted-foreground)]">
-          {stage === 'EVALUATING' ? '尚未创建分析任务——点击重新分析即可创建并启动' : '评标启动后自动开始分析'}
+          {stage === 'EVALUATING' ? '尚未创建分析任务——点击重新分析即可创建并启动' : '启动评标后自动开始分析'}
         </span>
         {stage === 'EVALUATING' && (
           <button onClick={doRerun} disabled={busy !== null}
@@ -225,6 +225,7 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
   if (!progress) return null; // 首次加载中不占位（避免跳动）
 
   const { total, completed, failed, anomaly, taskStatus } = progress;
+  const tenderDoc = tenderDocumentLabel(procurementMethod);
   const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
   // 0 家停摆（EVALUATING·ANALYZING·0 家·超阈值）当非进行中——不转圈
   const inProgress = !zeroStalled && IN_PROGRESS_TASK_STATUSES.includes(taskStatus ?? '');
@@ -261,11 +262,11 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
         <div className="min-w-0 flex-1 space-y-1.5 text-[12px] leading-relaxed text-[color:var(--muted-foreground)]">
           <div>
           {anomaly.taskFailed ? (
-            <span className="font-semibold text-[var(--danger)]">招标文件处理失败——需重新分析{failureReasonSuffix([anomaly.taskFailureReason])}</span>
+            <span className="font-semibold text-[var(--danger)]">{tenderDoc}处理失败——需重新分析{failureReasonSuffix([anomaly.taskFailureReason])}</span>
           ) : anomaly.workerIdle ? (
             <span className="font-semibold text-[oklch(0.64_0.16_82)]">分析服务未响应——请联系管理员重启；恢复后点击重试或重新分析</span>
           ) : zeroStalled ? (
-            <span className="font-semibold text-[oklch(0.64_0.16_82)]">招标文件已解析，无投标可分析（0 家）——请确认解密是否完成；确认后可重新分析，无投标则走流标</span>
+            <span className="font-semibold text-[oklch(0.64_0.16_82)]">{tenderDoc}已解析，无投标可分析（0 家）——请确认解密是否完成；确认后可重新分析，无投标则走流标</span>
           ) : anomaly.allPending ? (
             <span className="font-semibold text-[oklch(0.64_0.16_82)]">分析尚未启动——请联系管理员检查分析服务；恢复后点击重新分析</span>
           ) : anomaly.failedNames.length > 0 ? (
@@ -275,7 +276,9 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
           ) : anomaly.reportFailed ? (
             reportFailureLine
           ) : (
-            <span>{TASK_STATUS_LABEL[taskStatus ?? ''] ?? '分析中'}</span>
+            <span>{taskStatus === 'TENDER_PROCESSING' || taskStatus === 'FAILED'
+              ? `${tenderDoc}处理${taskStatus === 'FAILED' ? '失败' : '中'}`
+              : TASK_STATUS_LABEL[taskStatus ?? ''] ?? '分析中'}</span>
           )}
           </div>
           {/* 报告没生成：下一行写明已完成的那些分析结果照常可用（有失败家时不能说成「各投标单位」——2026-12-03 用户提出）；
@@ -389,7 +392,7 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
                 <AlertTriangle size={16} className="mt-0.5 shrink-0 text-[oklch(0.46_0.11_65)]" />
                 <div className="space-y-1 text-[12px] leading-relaxed tracking-tight text-[oklch(0.46_0.11_65)]">
                   <p className="font-bold">将清空全部分析结果，重新分析所有供应商</p>
-                  <p>已生成的评分和报告会被删除，全部标书需重新识别，耗时较长。</p>
+                  <p>已生成的评分和报告会被删除，全部{bidDocumentLabel(procurementMethod)}需重新识别，耗时较长。</p>
                 </div>
               </div>
               <div className="flex justify-end gap-2">

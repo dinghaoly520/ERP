@@ -77,7 +77,7 @@ export function WorkTaskEditorDrawer({
             <button type="button" onClick={onDelete} disabled={saving} className="neu-btn-soft is-danger h-[38px]"><Trash2 size={16} />删除</button>
           ) : null}
           <button type="button" onClick={onClose} disabled={saving} className="neu-btn-soft h-[38px]">取消</button>
-          <button type="button" onClick={onSave} disabled={saving || !editor.title.trim()} className="neu-btn-primary !h-[38px]"><Save size={16} />{saving ? '保存中...' : creating ? '创建工作' : '保存修改'}</button>
+          <button type="button" onClick={onSave} disabled={saving || !editor.title.trim()} className="neu-btn-primary !h-[38px]"><Save size={16} />{saving ? '保存中…' : creating ? '创建工作' : '保存修改'}</button>
         </>
       }
     >
@@ -204,7 +204,7 @@ export function WorkTaskEditorDrawer({
               onChange={(event) =>
                 onChange((current) => ({ ...current, customTags: event.target.value }))
               }
-              placeholder="用逗号分隔，例如：招标文件，今日重点"
+              placeholder="用逗号分隔，例如：采购文件，今日重点"
               className="workbench-input"
             />
           </label>

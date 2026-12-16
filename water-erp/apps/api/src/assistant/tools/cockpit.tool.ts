@@ -28,7 +28,7 @@ export class CockpitTool implements AssistantTool {
         success: true,
         cards: [{
           type: 'table',
-          title: '采购阶段分布（在办）',
+          title: '采购阶段分布（进行中）',
           /* columns 必给（2026-11-04 审查 P0）：:3008/:3005 渲染端裸调 card.columns.filter
            * 无空守卫——cockpit 卡无 columns 即 React 崩溃（:3011 有 ?? [] 兜底独善） */
           columns: [

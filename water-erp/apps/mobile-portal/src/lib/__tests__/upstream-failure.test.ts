@@ -24,7 +24,7 @@ test("连不上（被拒、域名解析不出、连接超时）：如实说明�
     const err = fetchFailed(causeMessage, code);
     assert.equal(isConnectFailure(err), true, code);
     const message = upstreamFailureMessage(err);
-    assert.match(message, /后端服务未启动|不可达/, code);
+    assert.match(message, /服务未启动|不可达/, code);
     assert.doesNotMatch(message, RAW_TEXT, "原始报错与内部地址不得回给页面");
   }
 });

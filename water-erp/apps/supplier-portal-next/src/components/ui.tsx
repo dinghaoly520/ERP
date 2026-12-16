@@ -6,6 +6,7 @@
  * 组件本身不含内联 style（cgzxui 规范）。
  */
 import { useEffect, useId, useRef, useState, type ReactNode, type ComponentType, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { X, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { NeuSelect } from '@/components/neu-select';
@@ -208,8 +209,18 @@ export function SpDialog({
   }, [open, returnFocusRef]);
 
   if (!open) return null;
-  return (
-    <div className="gdlg-ov" onMouseDown={(e) => { if (closeOnOverlay && e.target === e.currentTarget) onClose(); }}>
+  // Portal 挂到 body（2026-12-15 实录）：弹窗此前渲染在调用方卡片（.neu-card）内部，而
+  // .neu-card:hover 带 transform——transform 祖先会接管 fixed 后代的定位基准，鼠标悬停卡片时
+  // 弹窗被吸进卡片区域（角落）、移开又弹回居中、临界处振荡闪烁。挂到 body 后任何祖先的
+  // transform/filter 都劫持不了它。inline 的 top+left+wh100% 是旧内核 inset 简写兜底
+  // （LightningCSS 与 React 19 都会把等值 longhand 合并回简写，这组组合才能送达）。
+  // 无 DOM 环境（renderToStaticMarkup 单测）没有 document.body——退回原地渲染，位置无关断言不受影响。
+  const dialog = (
+    <div
+      className="gdlg-ov"
+      style={{ position: "fixed", top: 0, left: 0, width: "100%", height: "100%" }}
+      onMouseDown={(e) => { if (closeOnOverlay && e.target === e.currentTarget) onClose(); }}
+    >
       <div
         ref={dialogRef}
         className="gdlg-pn max-w-full"
@@ -241,6 +252,7 @@ export function SpDialog({
       </div>
     </div>
   );
+  return typeof document !== "undefined" ? createPortal(dialog, document.body) : dialog;
 }
 
 /* ─── Tabs（neu-tab-bar / neu-tab 来自 web 设计系统）─── */

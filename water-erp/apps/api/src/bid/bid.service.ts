@@ -1,9 +1,9 @@
 import { Injectable, BadRequestException, ConflictException, ForbiddenException, InternalServerErrorException, NotFoundException, Optional, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import * as crypto from 'crypto';
-import { GB_ARCHIVE_CATEGORIES, BID_CONFIRM_TIMEOUT_AFTER_WINDOW_MS, parseAmountToYuan, renderNotificationPayload } from '@water-erp/shared';
+import { GB_ARCHIVE_CATEGORIES, BID_CONFIRM_TIMEOUT_AFTER_WINDOW_MS, BID_SUBMIT_STATUS_LABEL, parseAmountToYuan, renderNotificationPayload, tenderDocumentLabel, bidDocumentLabel } from '@water-erp/shared';
 import { resolveOpeningAmountUnitMap, formatAmountWithUnit, DUAL_V2_AMOUNT_UNIT } from './opening-amount-unit.util';
-import { STATUTORY_OPENING_KEYS } from './opening-field-config.util';
+import { STATUTORY_OPENING_KEYS, resolveOpeningFieldConfig } from './opening-field-config.util';
 import { isNoneEvaluation } from './none-evaluation.util';
 import { buildArchiveTemplate } from './archive-template';
 import { aggregateSupplierScores } from './aggregate-supplier-scores';
@@ -715,7 +715,9 @@ export class BidService {
     }
 
     // N4a：法定最少投标家数随详情下发（直接采购=1，其余=3）——前端流标建议按采购方式取数，不再硬编码 3
-    const enriched = { ...project, minBidders: this.getMinBidders(project.procurementMethod) };
+    // 2026-12-14：submittedBidCount 供前端唱标字段配置展示首投锁定态（与后端首投闸同口径：status='submitted'）
+    const submittedBidCount = dualSubs.filter((s) => s.status === 'submitted').length;
+    const enriched = { ...project, minBidders: this.getMinBidders(project.procurementMethod), submittedBidCount };
     // L6 字段去敏：bid portal 视角移除管理内部字段（minBidders 不在去敏清单）
     if (portal === 'bid') {
       return sanitizeForBidHost(enriched);
@@ -1149,7 +1151,7 @@ export class BidService {
           .some(k => (dto as Record<string, unknown>)[k] != null);
         if (stageLocked && (stageRow.stage === 'OPENING' || stageRow.stage === 'EVALUATING')) {
           throw new ConflictException({
-            error: `开标已启动（${stageRow.stage}），采购方式/资质要求/保证金等定标语义字段已锁定；如需更正请按法定程序办理（更正公告）`,
+            error: `开标已启动（${stageRow.stage}），采购方式/资格要求/保证金等定标语义字段已锁定；如需更正请按法定程序办理（更正公告）`,
             code: 'STAGE_FIELD_LOCKED',
           });
         }
@@ -1222,7 +1224,7 @@ export class BidService {
           projectId: id,
           time: new Date(),
           role: actorId ? '采购人员' : '系统',
-          target: '开标/截标时间调整',
+          target: '开标／投标截止时间调整',
           action: '项目时间调整',
           result: JSON.stringify(detail),
           riskFlag: '中',
@@ -1449,10 +1451,10 @@ export class BidService {
     project: { id: string; projectCode: string; name: string; procurementMethod: string; openTime: Date; deadline: Date; stage: string },
     session: { host: string; supervisor: string | null; decryptWindowStart: Date; decryptWindowEnd: Date; status: string },
   ) {
-    // H9: 查询项目 roundMode，多轮项目包含报价历史
+    // H9: 查询项目 roundMode，多轮项目包含报价历史；同时取 openingFieldConfig 随移交包存证
     const projectDetail = await this.prisma.bidProject.findUnique({
       where: { id: project.id },
-      select: { roundMode: true },
+      select: { roundMode: true, openingFieldConfig: true },
     });
 
     const [suppliers, submissions, records, logs, bidRounds, hallMessagesRaw] = await Promise.all([
@@ -1469,9 +1471,9 @@ export class BidService {
       }),
       this.prisma.bidOpeningRecord.findMany({
         where: { projectId: project.id },
-        // A-114（SHOULD-FIX-1）：开标文件包为带 SHA-256 指纹的证据件——确认电子签名两列完整入包（spec §一.4），
+        // A-114（SHOULD-FIX-1）：开标文件包为带 SHA-256 指纹的证据件——确认电子签名两列与附加唱标项完整入包（spec §一.4），
         // 不做 getProject/listOpeningRecords 式剥壳（主持端视图才剥摘要）。
-        select: { bidSupplierId: true, supplierName: true, amount: true, amountUnit: true, period: true, qualityTarget: true, bondStatus: true, confirmStatus: true, confirmSignature: true, confirmSignedAt: true, objectionReason: true, handleResult: true },
+        select: { bidSupplierId: true, supplierName: true, amount: true, amountUnit: true, period: true, qualityTarget: true, bondStatus: true, confirmStatus: true, confirmSignature: true, confirmSignedAt: true, customFields: true, objectionReason: true, handleResult: true },
       }),
       this.prisma.bidSupervisionLog.findMany({
         where: { projectId: project.id },
@@ -1579,6 +1581,7 @@ export class BidService {
         decryptWindowEnd: session.decryptWindowEnd.toISOString(),
       },
       suppliers: orderedSuppliers,
+      openingFieldConfig: resolveOpeningFieldConfig(projectDetail),
       openingRecords: recordsWithUnit,
       supervisionLogs: logs,
       bidRounds: bidRounds.length > 0 ? bidRounds.map(r => ({
@@ -1616,7 +1619,7 @@ export class BidService {
     });
     if (!notice) {
       throw new ConflictException({
-        error: '尚未发布招标公示，供应商无法获取招标文件，请先在信息发布中心发布招标公告',
+        error: `尚未发布采购公告，供应商无法获取${tenderDocumentLabel(project.procurementMethod)}，请先在信息发布中心发布公告`,
         code: 'BID_NOTICE_REQUIRED',
       });
     }
@@ -1691,7 +1694,7 @@ export class BidService {
     const actorLabel = await this.resolveActorLabel(actorId);
     const abortAt = formatNoteTime(new Date());
     const reasonPart = reason ? `，原因：${reason}` : '';
-    const riskNote = `流标（${project.procurementMethod}，投标供应商 ${supplierCount} 家，${abortAt}${actorLabel ? `，操作人 ${actorLabel}` : ''}${reasonPart}）`;
+    const riskNote = `流标（${project.procurementMethod}，投标人 ${supplierCount} 家，${abortAt}${actorLabel ? `，操作人 ${actorLabel}` : ''}${reasonPart}）`;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       await lockAndReassertStage(tx, id, 'ABORTED');
@@ -1721,7 +1724,7 @@ export class BidService {
         await this.notificationService.sendToUser(hostId, ['in_app'], {
           type: 'BID_ABORTED',
           title: `项目${project.name}已流标`,
-          content: `招标方式：${project.procurementMethod}，投标供应商 ${supplierCount} 家`,
+          content: `采购方式：${project.procurementMethod}，投标人 ${supplierCount} 家`,
           link: `/bid/project/${id}`, // :3007 工作区直达（原 /bid?id= 落任务板不定位）
         });
       }
@@ -1831,7 +1834,7 @@ export class BidService {
         companyId: original.companyId ?? null,
         companyName: original.companyName ?? null,
         stage: 'DOWNLOAD',
-        riskNote: `（从流标项目 ${original.name} 重启，原项目编号 ${original.projectCode ?? id}，操作时间 ${formatNoteTime(now)}${restartActorLabel ? `，操作人 ${restartActorLabel}` : ''}；重启默认时间 截标 ${formatNoteTime(fallbackDeadline)} / 开标 ${formatNoteTime(fallbackOpenTime)}（请在项目编辑中重新设定））`,
+        riskNote: `（从流标项目 ${original.name} 重启，原项目编号 ${original.projectCode ?? id}，操作时间 ${formatNoteTime(now)}${restartActorLabel ? `，操作人 ${restartActorLabel}` : ''}；重启默认时间 投标截止 ${formatNoteTime(fallbackDeadline)} / 开标 ${formatNoteTime(fallbackOpenTime)}（请在项目编辑中重新设定））`,
       },
     });
 
@@ -1906,14 +1909,14 @@ export class BidService {
       select: { reportConfirmed: true },
     });
     if (experts.some(e => !e.reportConfirmed)) {
-      throw new BadRequestException({ error: '仍有正选专家未确认评审报告', code: 'EXPERT_REPORTS_NOT_CONFIRMED' });
+      throw new BadRequestException({ error: '仍有正选专家未确认评标报告', code: 'EXPERT_REPORTS_NOT_CONFIRMED' });
     }
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
       select: { leaderCoSigned: true },
     });
     if (!project?.leaderCoSigned) {
-      throw new BadRequestException({ error: '评审报告尚未经组长末签', code: 'LEADER_NOT_COSIGNED' });
+      throw new BadRequestException({ error: '评标报告尚未经组长末签', code: 'LEADER_NOT_COSIGNED' });
     }
     const openDisputes = await this.prisma.expertDispute.count({ where: { projectId, status: 'open' } });
     if (openDisputes > 0) {
@@ -1986,7 +1989,7 @@ export class BidService {
       const hardBlocking: string[] = [];
       const softBlocking: string[] = [];
       if (supplierCount < this.getMinBidders(project.procurementMethod)) {
-        hardBlocking.push(`有效投标（已提交）仅 ${supplierCount} 家(法定最少 ${this.getMinBidders(project.procurementMethod)} 家，${project.procurementMethod ?? '未知方式'})`);
+        hardBlocking.push(`有效投标（已提交）仅 ${supplierCount} 家（法定最少 ${this.getMinBidders(project.procurementMethod)} 家，${project.procurementMethod ?? '未知方式'}）`);
       }
       if (expertCount === 0) softBlocking.push('尚有专家未分配');
       if (dto?.force && hardBlocking.length > 0) {
@@ -2358,11 +2361,15 @@ export class BidService {
    *   行 4（双闸失败）由 decrypt-upload 落库时即时归因（T13），不在此重判。
    * 幂等：已有 dangerAttribution（含 UNKNOWN）的家不重算；BIDDER 终局经 updateMany 原子抢占防并发双写。
    */
-  async attributePendingDualSuppliers(projectId: string): Promise<void> { /* F1d：BidDecryptService（adjudicateDecryptFault 惰性归因）跨域调用 */
+  async attributePendingDualSuppliers(projectId: string, procurementMethod?: string | null): Promise<void> { /* F1d：BidDecryptService（adjudicateDecryptFault 惰性归因）跨域调用 */
     const session = await this.prisma.bidOpeningSession.findUnique({
       where: { projectId },
       select: { decryptWindowEnd: true },
     });
+    // 文件称谓按采购方式取词（2026-12-16）：由已加载项目的调用方传入；没传（缺失或为空）按招标口径，这里不另查库——
+    // 既有用例的 bidProject.findUnique 是 Once 链，多查一次会把后面的桩错位
+    const bidLabel = procurementMethod ? bidDocumentLabel(procurementMethod) : '投标文件';
+    const tenderLabel = procurementMethod ? tenderDocumentLabel(procurementMethod) : '招标文件';
     if (!session?.decryptWindowEnd) return;                            // 无窗口概念 → 旧流程，不动
     if (session.decryptWindowEnd.getTime() >= Date.now()) return;      // 窗口未过 → 供应商仍可自行解密
 
@@ -2417,11 +2424,11 @@ export class BidService {
       await this.prisma.bidSupervisionLog.create({
         data: {
           projectId, time: new Date(), role: '系统', target: s.supplierName,
-          action: '解密失败归因', result: `归因判定：BIDDER——${reason}，视为撤销投标文件，保证金依招标文件规定处理`, riskFlag: '高风险',
+          action: '解密失败归因', result: `归因判定：BIDDER——${reason}，视为撤销${bidLabel}，保证金依${tenderLabel}规定处理`, riskFlag: '高风险',
         },
       }).catch(() => {});
       this.gateway?.notifyDecryptStatus(projectId, s.id, s.supplierName, 'DANGER');
-      notifySupplierDecryptAttribution(this.prisma, this.notificationService, s.supplierId, s.supplierName, projectId, 'BIDDER');
+      notifySupplierDecryptAttribution(this.prisma, this.notificationService, s.supplierId, s.supplierName, projectId, 'BIDDER', procurementMethod);
     }
   }
 
@@ -2521,7 +2528,7 @@ export class BidService {
       where: { projectId: id, invitationStatus: 'confirmed', expertRole: '正选' },
     });
     if (confirmedExperts === 0) {
-      throw new BadRequestException({ error: '项目未分配已确认的评审专家，无法启动评标', code: 'NO_EXPERTS_ASSIGNED' });
+      throw new BadRequestException({ error: '项目未分配已确认的评标专家，无法启动评标', code: 'NO_EXPERTS_ASSIGNED' });
     }
     const repCount = await this.prisma.bidExpert.count({
       where: { projectId: id, invitationStatus: 'confirmed', expertRole: '正选', isPurchaserRepresentative: true },
@@ -2548,7 +2555,7 @@ export class BidService {
       });
       if (nonDeclinedMain > project.committeeSeats) {
         throw new ConflictException({
-          error: `正选在册 ${nonDeclinedMain} 人，超过核定席位数 ${project.committeeSeats} 席——请先在专家确认中代为婉拒多余专家`,
+          error: `正选在册 ${nonDeclinedMain} 人，超过核定席位数 ${project.committeeSeats} 席——请先在专家确认中代为拒绝多余专家`,
           code: 'SEAT_OVERBOOKED',
         });
       }
@@ -2595,7 +2602,7 @@ export class BidService {
       const ceiling = project.ceilingPrice ? Number(project.ceilingPrice) : null;
       if ((config?.formulaType === 'benchmark_deviation' || config?.formulaType === 'ratio') && !(ceiling && ceiling > 0)) {
         throw new BadRequestException({
-          error: '价格分公式为基准价偏离法/比例法，但项目未设置最高限价——启动评标前请先在采购管理工作台（:3005）项目设置中补设最高限价，或将价格分公式改为最低评标价法',
+          error: '价格分公式为基准价偏离法/比例法，但项目未设置最高限价——启动评标前请先在采购管理工作台项目设置中补设最高限价，或将价格分公式改为最低评标价法',
           code: 'CEILING_PRICE_REQUIRED',
         });
       }
@@ -2830,7 +2837,7 @@ export class BidService {
     ]);
     if (reviewCount > 0 || scoreCount > 0 || decisionCount > 0) {
       throw new ConflictException({
-        error: '专家已开始评标（存在条款标注/评分记录），禁止全量重跑 AI 分析；如仅个别供应商分析异常，请改用单家重试（未产生评标记录的供应商不受影响）',
+        error: '专家已开始评分（存在条款标注/评分记录），禁止全量重跑 AI 分析；如仅个别供应商分析异常，请改用单家重试（未产生评标记录的供应商不受影响）',
         code: 'EVALUATION_IN_PROGRESS',
       });
     }
@@ -3341,7 +3348,7 @@ export class BidService {
     if (priceItems.length > 0 && project.priceFormulaConfig) {
       const config = project.priceFormulaConfig as any;
       if ((config.formulaType === 'benchmark_deviation' || config.formulaType === 'ratio') && !(ceilingPrice && ceilingPrice > 0)) {
-        priceFormulaError = '价格分公式为基准价偏离法/比例法，但项目未设置最高限价——价格分无法计算。请先在采购管理工作台（:3005）设置最高限价，或将价格分公式改为最低评标价法';
+        priceFormulaError = '价格分公式为基准价偏离法/比例法，但项目未设置最高限价——价格分无法计算。请先在采购管理工作台设置最高限价，或将价格分公式改为最低评标价法';
       } else {
         const priceMaxTotal = priceItems.reduce((s, i) => s + Number(i.maxScore), 0);
         formulaPriceScores = this.priceFormula.calculate(config, bidPrices, ceilingPrice, priceMaxTotal);
@@ -3517,7 +3524,7 @@ export class BidService {
       if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
       if (['DOWNLOAD', 'SUBMIT', 'OPENING'].includes(project.stage)) {
         throw new ForbiddenException({
-          error: '评标启动前评委名单保密，启动评标后可查看',
+          error: '启动评标前评标专家名单保密，启动评标后可查看',
           code: 'EXPERTS_CONFIDENTIAL',
         });
       }
@@ -3570,7 +3577,7 @@ export class BidService {
               time: new Date(),
               role: '系统',
               target: supplierName,
-              action: '异常低价告警（评标启动）',
+              action: '异常低价告警（启动评标）',
               result: `报价 ¥${price} 显著低于有效报价均值 ¥${avgPrice.toFixed(2)}（偏离 ${((1 - price / avgPrice) * 100).toFixed(1)}%），请评标委员会要求该供应商作出书面说明`,
               riskFlag: '高风险',
             },
@@ -3944,7 +3951,7 @@ export class BidService {
     });
     await this.prisma.bidSupervisionLog.create({
       data: {
-        projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+        projectId, time: new Date(), role: '评标专家', target: expert.expertName,
         action: '身份核验降级',
         result: `主持人手动确认签到（理由：${dto.reason}；确认人：${actorName}${dto.docType ? `；证件：${dto.docType}` : ''}）`,
         riskFlag: '关注',
@@ -4080,7 +4087,7 @@ export class BidService {
       || actor.username;
     await this.prisma.bidSupervisionLog.create({
       data: {
-        projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+        projectId, time: new Date(), role: '评标专家', target: expert.expertName,
         action: '核验异常',
         result: `${dto.type}${dto.note ? `：${dto.note}` : ''}（登记人：${actorName}）`,
         riskFlag: '高风险',
@@ -4114,7 +4121,7 @@ export class BidService {
       || actor.username;
     await this.prisma.bidSupervisionLog.create({
       data: {
-        projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+        projectId, time: new Date(), role: '评标专家', target: expert.expertName,
         action: '核验异常撤销',
         result: `撤销异常登记（原因：${dto.reason}；操作人：${actorName}）`,
         riskFlag: '关注',
@@ -4159,7 +4166,7 @@ export class BidService {
     });
     await this.prisma.bidSupervisionLog.create({
       data: {
-        projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+        projectId, time: new Date(), role: '评标专家', target: expert.expertName,
         action: '身份核验登记',
         result: `主持人核验登记（证件：${dto.docType}${dto.note ? `；备注：${dto.note}` : ''}；核验人：${actorName}）`,
         riskFlag: '无',
@@ -4212,7 +4219,7 @@ export class BidService {
     });
     await this.prisma.bidSupervisionLog.create({
       data: {
-        projectId, time: new Date(), role: '评审专家', target: expert.expertName,
+        projectId, time: new Date(), role: '评标专家', target: expert.expertName,
         action: '身份核验撤销',
         result: `撤销核验登记（原因：${dto.reason}；操作人：${actorName}）`,
         riskFlag: '关注',
@@ -4324,9 +4331,9 @@ export class BidService {
       ...(dualV2Submissions.length > 0 ? [{ name: '解密后投标文件', ownerRole: '供应商' }] : []),
       // 开标归档（scope=opening）不生成评分/评标两项材料
       ...(opts?.skipEvaluation ? [] : [
-        { name: '专家评分明细', ownerRole: '评审专家' },
-        { name: '评标结果汇总', ownerRole: '评审委员会' },
-        { name: '评标签字包', ownerRole: '评审委员会' }, // 新增：签字包 PDF+签字页+各专家扫描+状态表
+        { name: '专家评分明细', ownerRole: '评标专家' },
+        { name: '评标结果汇总', ownerRole: '评标委员会' },
+        { name: '评标签字包', ownerRole: '评标委员会' }, // 新增：签字包 PDF+签字页+各专家扫描+状态表
       ]),
       { name: '监督日志', ownerRole: '监督人' },
     ];
@@ -5111,7 +5118,7 @@ export class BidService {
     if (!publicity.canIssueAward) {
       throw new ConflictException({
         error: publicity.hasPublicity
-          ? `中标候选人公示期未满（公示截止 ${new Date(publicity.publicityEnd!).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}），不得发出中标通知书`
+          ? `中标候选人公示期未满（公示期至 ${new Date(publicity.publicityEnd!).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}），不得发出中标通知书`
           : '中标候选人公示未发布，不得发出中标通知书',
         code: 'PUBLICITY_NOT_ENDED',
       });
@@ -5327,8 +5334,8 @@ export class BidService {
                 type: 'BOND_REFUND_DUE',
                 // 标题与日调度扫描通道（scheduler scanBondReturns）统一为「响应担保待退还提醒」
                 // ——2026-10-29 文案治理：双通道（定标即时+每日兜底）此前标题各一词、已漂移
-                title: '响应担保待退还提醒',
-                content: `${project.name}已发出中标通知书，尚有 ${pending.length} 家未中标供应商的响应担保未登记退还（实施条例第57条：合同签订后5日内退还）：${names}${pending.length > 5 ? '…' : ''}。请在项目管理-合同面板逐家登记退还。`,
+                title: '投标保证金待退还提醒',
+                content: `${project.name}已发出中标通知书，尚有 ${pending.length} 家未中标人的投标保证金未登记退还（实施条例第57条：合同签订后5日内退还）：${names}${pending.length > 5 ? '…' : ''}。请在项目管理-合同面板逐家登记退还。`,
                 // 深链 ID 空间修正（2026-10-09 复核）：/projects?projectId= 按 PMI id 匹配，
                 // 原传 BidProject id 面板永不定位（旧广播同病，现唯一收件人恰是点击人，必须修）
                 link: project.projectManagementItemId ? `/projects?projectId=${project.projectManagementItemId}` : '/projects',
@@ -5376,7 +5383,7 @@ export class BidService {
             await this.notificationService.sendToUser(uid, ['in_app'], {
               type: 'BID_AWARD_RESULT',
               title: `定标结果通知：${project.name}`,
-              content: `项目 ${project.projectCode}（${project.name}）已完成定标，中标供应商：${supplierName}。感谢贵公司参与本项目投标。响应担保退还事宜将按《招标投标法实施条例》第57条另行通知安排。`,
+              content: `项目 ${project.projectCode}（${project.name}）已完成定标，中标人：${supplierName}。感谢贵公司参与本项目投标。投标保证金退还事宜将按《招标投标法实施条例》第57条另行通知安排。`,
               link: `/my-bids/${projectId}/opening-hall`,
             }).catch(() => {});
           }
@@ -5788,7 +5795,7 @@ export class BidService {
       where: { projectId, reportConfirmed: true },
     });
     if (anyConfirmed) {
-      throw new BadRequestException({ error: '已有专家确认评审报告，废标不可撤销', code: 'LOCKED' });
+      throw new BadRequestException({ error: '已有专家确认评标报告，废标不可撤销', code: 'LOCKED' });
     }
 
     const supplier = await this.prisma.bidSupplier.findFirst({ where: { id: supplierId, projectId } });
@@ -6249,13 +6256,15 @@ export class BidService {
         return `"${/^[=+\-@\t\r]/.test(s) ? `'${s}` : s}"`;
       };
       const lines: string[] = [];
-      lines.push('=== 招标项目基础信息 ===');
-      lines.push(['项目编号', '项目名称', '采购方式', '预算', '招标范围', '资质要求', '联系人', '阶段'].map(esc).join(','));
+      lines.push('=== 投标项目基础信息 ===');
+      lines.push(['项目编号', '项目名称', '采购方式', '预算', '招标范围', '资格要求', '联系人', '阶段'].map(esc).join(','));
       lines.push([project.projectCode, project.name, project.procurementMethod, project.budget, project.scope, project.qualification, project.contact, project.stage].map(esc).join(','));
       lines.push('');
-      lines.push('=== 投标供应商名单 ===');
-      lines.push(['供应商名称', '下载状态', '提交状态', '加密状态', '解密状态', '确认状态'].map(esc).join(','));
-      project.suppliers.forEach(s => lines.push([s.supplierName, s.downloadStatus, s.submitStatus, s.encryptStatus, s.decryptStatus, s.confirmStatus].map(esc).join(',')));
+      lines.push('=== 投标人名单 ===');
+      // 投递状态经共享包 BID_SUBMIT_STATUS_LABEL 出字（术语基线 3.5：库里原值「待提交／已提交／已撤回」
+      // 只用于显示，判断仍比原值）；没登记的值回落原值
+      lines.push(['供应商名称', '下载状态', '投递状态', '加密状态', '解密状态', '确认状态'].map(esc).join(','));
+      project.suppliers.forEach(s => lines.push([s.supplierName, s.downloadStatus, BID_SUBMIT_STATUS_LABEL[s.submitStatus] ?? s.submitStatus, s.encryptStatus, s.decryptStatus, s.confirmStatus].map(esc).join(',')));
       lines.push('');
       lines.push('=== 开标记录表 ===');
       // 唱标金额单位：dual-v2 万元值——CSV 证据金额自含单位（双分支同口径）
@@ -6331,7 +6340,7 @@ export class BidService {
       lines.push(['时间', '角色', '对象', '操作', '结果', '风险标识'].map(esc).join(','));
       project.supervisionLogs.forEach(l => lines.push([String(l.time), l.role, l.target, l.action, l.result, l.riskFlag].map(esc).join(',')));
       lines.push('');
-      lines.push('=== 澄清答疑记录 ===');
+      lines.push('=== 评标澄清记录 ===');
       lines.push(['类型', '发起人', '供应商', '问题', '状态', '回复'].map(esc).join(','));
       project.clarifications.forEach(c => lines.push([c.type, c.issuer, c.supplierName, c.question, c.status, c.reply || ''].map(esc).join(',')));
       lines.push('');
@@ -6359,7 +6368,7 @@ export class BidService {
       // S2：存证 sections 摘要（与 JSON 导出 hashChain.sectionDigests/sectionsRoot 同源）
       lines.push(['存证摘要-开标大厅消息', sectionDigests.hallMessages].join(','));
       lines.push(['存证摘要-监督日志', sectionDigests.supervisionLogs].join(','));
-      lines.push(['存证摘要-澄清答疑', sectionDigests.clarifications].join(','));
+      lines.push(['存证摘要-评标澄清', sectionDigests.clarifications].join(','));
       if (submissionReceipts.length > 0) {
         lines.push('', '=== 投标回执 SM2 签名 ===');
         lines.push(['提交ID', '供应商', '签署时间', '算法'].map(esc).join(','));
@@ -6995,7 +7004,7 @@ export class BidService {
     let expertNotFound = 0;
     if (dto.notifyExperts !== false) {
       const channels = dto.expertChannels?.length ? dto.expertChannels : ['sms'];
-      const title = dto.expertTitle?.trim() || `评审出席提醒：${project.name}`;
+      const title = dto.expertTitle?.trim() || `评标出席提醒：${project.name}`;
       const content = dto.expertContent?.trim() || `项目${project.projectCode}开标时间：${fmt}，请准时出席。`;
       // 专家侧占位符 {专家姓名} 逐人替换（同专家通知设计的 [[专家姓名]] 概念）
       const named = experts.map((e) => ({
@@ -7136,7 +7145,7 @@ export class BidService {
       where: { projectId, reportConfirmed: true },
     });
     if (anyConfirmed) {
-      throw new BadRequestException({ error: '已有专家确认评审报告，废标不可撤销', code: 'LOCKED' });
+      throw new BadRequestException({ error: '已有专家确认评标报告，废标不可撤销', code: 'LOCKED' });
     }
 
     // #1: 旧 unique 约束已移除 → findFirst 替代 findUnique
@@ -7146,21 +7155,45 @@ export class BidService {
     if (!rec || rec.status === 'revoked') {
       throw new BadRequestException({ error: '无有效废标记录', code: 'NOT_FOUND' });
     }
+    // 失效联动的监督日志以投标人名称为对象（与另三条调用点同参数）；查不到名称时回退编号
+    const supplier = await this.prisma.bidSupplier.findFirst({ where: { id: supplierId, projectId }, select: { supplierName: true } });
+    const supplierName = supplier?.supplierName ?? supplierId;
 
-    await this.prisma.bidInvalidBid.update({
-      where: { id: rec.id },
-      data: { status: 'revoked', revokedAt: new Date(), revokedBy: actorId },
-    });
-    // 仅当该供应商已无任何有效废标记录时才恢复为 valid（多 item 场景：另一 item 仍 invalid）
-    const stillInvalid = await this.prisma.bidInvalidBid.findFirst({
-      where: { projectId, supplierId, status: 'invalid' },
-    });
-    if (!stillInvalid) {
-      await this.prisma.bidSupplier.update({
-        where: { id: supplierId },
-        data: { bidValidity: 'valid' },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.bidInvalidBid.update({
+        where: { id: rec.id },
+        data: { status: 'revoked', revokedAt: new Date(), revokedBy: actorId },
       });
-    }
+      // 仅当该供应商已无任何有效废标记录时才恢复为 valid（多 item 场景：另一 item 仍 invalid）
+      const stillInvalid = await tx.bidInvalidBid.findFirst({
+        where: { projectId, supplierId, status: 'invalid' },
+      });
+      if (!stillInvalid) {
+        await tx.bidSupplier.update({
+          where: { id: supplierId },
+          data: { bidValidity: 'valid' },
+        });
+      }
+      // 终审修复（2026-12-16）：撤销否决后同步清除已有评标结果——与异议裁决废标、手动废标、复议推翻
+      // 三条失效联动路径同口径（invalidateEvaluationResultsAndPacket）。不清理时残留的 disqualified
+      // 结果行会让该家带着旧原因留在评标签字包第五节、被第四节排除。已有结果才会触碰；未闭环签字包
+      // 随结果失效，闭环包 409 回滚（撤销不生效）。「重开确认→撤销」窗口不受影响：reopenExpertScoring
+      // 只解锁报告确认、不重建结果，此时库内是改分前的旧结果，清掉后照旧由专家重新确认再生成。
+      await this.invalidateEvaluationResultsAndPacket(tx, projectId, supplierName);
+
+      // 监督日志：复核撤销废标（与撤销同事务：失效联动被闭环包 409 拦下时不留「已撤销」的记录）
+      await tx.bidSupervisionLog.create({
+        data: {
+          projectId,
+          time: new Date(),
+          role: '管理员',
+          target: supplierId,
+          action: '复核撤销废标',
+          result: '恢复有效',
+          riskFlag: '中',
+        },
+      });
+    });
 
     // WS 广播：供应商废标状态恢复（专家端取消置灰）
     this.gateway?.notifyBidValidity?.(projectId, {
@@ -7171,19 +7204,6 @@ export class BidService {
     });
     // 终审补（P1-6）：恢复有效后口径扩回——专家分母回收该家，progress 重算
     await this.recomputeExpertsAfterValidityChange(projectId);
-
-    // 监督日志：复核撤销废标
-    await this.prisma.bidSupervisionLog.create({
-      data: {
-        projectId,
-        time: new Date(),
-        role: '管理员',
-        target: supplierId,
-        action: '复核撤销废标',
-        result: '恢复有效',
-        riskFlag: '中',
-      },
-    });
 
     return { revoked: true };
   }
@@ -7219,7 +7239,7 @@ export class BidService {
     }
     // 2026-09-23 方案 A：婉拒候补不可递补（此前前端候选列表未过滤，可换入 declined 行卡死启动评标）
     if (e2.invitationStatus === 'declined') {
-      throw new ConflictException({ error: `候补专家【${e2.expertName}】已婉拒邀请，不可递补`, code: 'ALTERNATE_DECLINED' });
+      throw new ConflictException({ error: `候补专家【${e2.expertName}】已拒绝邀请，不可递补`, code: 'ALTERNATE_DECLINED' });
     }
     // 2026-12-04 用户口径：替换换出者=无法到场，不可再被换入（末次 SWAP_* 动作判定；换回则 SWAP_IN 在后放行）
     const lastSwap = await this.prisma.expertInvitationLog.findFirst({
@@ -7229,14 +7249,14 @@ export class BidService {
     });
     if (lastSwap?.action === 'SWAP_OUT') {
       throw new ConflictException({
-        error: `候补专家【${e2.expertName}】系替换换出（无法到场），不可再被递补`,
+        error: `候补专家【${e2.expertName}】系替换换出（已拒绝），不可再被递补`,
         code: 'ALTERNATE_SWAPPED_OUT',
       });
     }
     // 2026-09-23 方案 A：换出组长时递补者须接任组长（否则委员会失去组长，末签/异议/表决全链死锁）。
     // P1-7（#47）：采购人代表不得担任评审组长——此类情形须先走 PATCH /expert-admin/extract/leader 换组长再替换。
     if (e1.isLead && e2.isPurchaserRepresentative) {
-      throw new BadRequestException({ error: '递补候补为采购人代表，不可接任组长——请先更换评审组长再替换', code: 'ALTERNATE_CANNOT_LEAD' });
+      throw new BadRequestException({ error: '递补候补为需求方代表，不可接任组长——请先更换评标组长再替换', code: 'ALTERNATE_CANNOT_LEAD' });
     }
     // P2-4（2026-09-21）：进场（候补→正选）专家跨项目窗口复查——与抽取硬闸（闸1）同口径。
     // 派单在开标前、开窗可能在派单后——防止开窗专家经候补递补通道进场（signIn 硬闸的提前兜底）。
@@ -7261,7 +7281,7 @@ export class BidService {
         throw new ConflictException({ error: `正选专家【${e1.expertName}】已签到进场，不可替换`, code: 'EXPERT_ALREADY_SIGNED_IN' });
       }
       if (r2.invitationStatus === 'declined') {
-        throw new ConflictException({ error: `候补专家【${e2.expertName}】已婉拒邀请，不可递补`, code: 'ALTERNATE_DECLINED' });
+        throw new ConflictException({ error: `候补专家【${e2.expertName}】已拒绝邀请，不可递补`, code: 'ALTERNATE_DECLINED' });
       }
       // 换出组长时同步摘除其 isLead，防止组长标记残留在候补行。
       // F3（2026-12-03 用户裁定「候补专家无需回复状态」）：换出转候补时状态归一——
@@ -7376,7 +7396,7 @@ export class BidService {
     // P3（2026-09-21 审查）：委员会组成变更必须留痕——此前零日志（与延期/核验/解锁/签字留痕口径不一）
     await this.prisma.bidSupervisionLog.create({
       data: {
-        projectId, time: new Date(), role: '采购管理端', target: '评标委员会组成',
+        projectId, time: new Date(), role: '采购管理工作台', target: '评标委员会组成',
         action: '正选候补互换',
         result: `正选【${e1.expertName}】⇄ 候补【${e2.expertName}】（${e2.expertName} 递补为正选${e1.isLead ? '并接任组长' : ''}）`,
         riskFlag: '中',
@@ -7388,7 +7408,7 @@ export class BidService {
       await this.notificationService.sendToUser(e2.userId, ['in_app'], {
         type: 'EXPERT_SWAP_PROMOTED',
         title: `您已递补为项目【${project.name}】的正选评标专家`,
-        content: `因原正选专家临时变故，您已递补为正选评审专家${e1.isLead ? '并接任评审组长' : ''}，请按时到场完成签到并参与评审。`,
+        content: `因原正选专家临时变故，您已递补为正选评标专家${e1.isLead ? '并接任评标组长' : ''}，请按时到场完成签到并参与评标。`,
       });
     } catch { /* 通知失败不阻塞 */ }
     // FE-3（2026-09-24 全链审计）：角色变更广播——互换是委员会组成变更，:3005 已开面板
@@ -7401,7 +7421,7 @@ export class BidService {
       await this.notificationService.sendToUser(e1.userId, ['in_app'], {
         type: 'EXPERT_SWAP_RELEASED',
         title: `项目【${project.name}】评标邀请变更`,
-        content: `您已被调整为项目【${project.name}】的候补专家，原正选席位由【${e2.expertName}】递补${e1.isLead ? '并接任评审组长' : ''}。如需帮助请联系采购管理端。`,
+        content: `您已被调整为项目【${project.name}】的候补专家，原正选席位由【${e2.expertName}】递补${e1.isLead ? '并接任评标组长' : ''}。如需帮助请联系采购管理工作台。`,
       });
     } catch { /* 通知失败不阻塞互换 */ }
     return { success: true };
@@ -7431,9 +7451,9 @@ export class BidService {
       data: {
         projectId,
         time: new Date(),
-        role: '采购管理',
+        role: '采购管理工作台',
         target: project.name,
-        action: `评标延期 ${extendHours}h`,
+        action: `延长评标时限 ${extendHours}h`,
         result: reason,
         riskFlag: '中风险',
       },
@@ -7468,7 +7488,7 @@ export class BidService {
   async reopenExpertScoring(projectId: string, reason: string, expertId: string | undefined, actorId: string) {
     const trimmed = (reason ?? '').trim();
     if (!trimmed) {
-      throw new BadRequestException({ error: '重开评审确认须书面说明数据更正理由（入监督日志留痕）', code: 'REOPEN_REASON_REQUIRED' });
+      throw new BadRequestException({ error: '重开评标报告确认须书面说明数据更正理由（入监督日志留痕）', code: 'REOPEN_REASON_REQUIRED' });
     }
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
@@ -7476,13 +7496,13 @@ export class BidService {
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
     if (project.stage !== 'EVALUATING') {
-      throw new ConflictException({ error: '仅评标阶段可重开评审确认（已归档项目的评审记录是归档证据，不可再改动）', code: 'REOPEN_STAGE_REQUIRED' });
+      throw new ConflictException({ error: '仅评标阶段可重开评标报告确认（已归档项目的评标记录是归档证据，不可再改动）', code: 'REOPEN_STAGE_REQUIRED' });
     }
     // 签字包已闭环=签字证据锁死：改分后重生成结果会被 SIGN_PACKET_CLOSED 拒收，
     // 须先由 admin 重开签字包（全员回 PENDING），避免签字与分数脱节。
     const packet = await this.prisma.bidSignPacket.findUnique({ where: { projectId }, select: { closedAt: true } });
     if (packet?.closedAt) {
-      throw new ConflictException({ error: '签字包已闭环，重开评审确认前须先由系统管理员重开签字包（签字登记将全部回「待签」）', code: 'REOPEN_SIGN_PACKET_CLOSED' });
+      throw new ConflictException({ error: '签字包已闭环，重开评标报告确认前须先由系统管理员重开签字包（签字登记将全部回「待签」）', code: 'REOPEN_SIGN_PACKET_CLOSED' });
     }
     // 目标专家解析：指定=该专家须为正选且已确认；缺省=全部已确认正选
     let targets: { id: string; userId: string | null; expertName: string }[];
@@ -7492,8 +7512,8 @@ export class BidService {
         select: { id: true, userId: true, expertName: true, expertRole: true, reportConfirmed: true },
       });
       if (!expert) throw new BadRequestException({ error: '专家不属于此项目', code: 'EXPERT_NOT_IN_PROJECT' });
-      if (expert.expertRole !== '正选') throw new BadRequestException({ error: '候补专家不参与评审确认，无需重开', code: 'SIGN_EXPERT_NOT_FORMAL' });
-      if (!expert.reportConfirmed) throw new ConflictException({ error: '该专家尚未确认评审报告，无需重开', code: 'EXPERT_NOT_CONFIRMED' });
+      if (expert.expertRole !== '正选') throw new BadRequestException({ error: '候补专家不参与评标报告确认，无需重开', code: 'SIGN_EXPERT_NOT_FORMAL' });
+      if (!expert.reportConfirmed) throw new ConflictException({ error: '该专家尚未确认评标报告，无需重开', code: 'EXPERT_NOT_CONFIRMED' });
       targets = [expert];
     } else {
       targets = await this.prisma.bidExpert.findMany({
@@ -7527,8 +7547,8 @@ export class BidService {
       }).catch(() => {});
       await tx.bidSupervisionLog.create({
         data: {
-          projectId, time: new Date(), role: '采购管理', target: project.name,
-          action: '重开评审确认（数据更正）',
+          projectId, time: new Date(), role: '采购管理工作台', target: project.name,
+          action: '重开评标报告确认（数据更正）',
           result: `理由：${trimmed}；${names} 的报告确认已解锁，可修改评分后重新确认（已提交评分完整保留，改分留痕）`,
           riskFlag: '高风险',
           operatorId: actorId, operatorRole: actorRole?.role ?? 'bid_host',
@@ -7541,7 +7561,7 @@ export class BidService {
       const tpl = renderNotificationPayload('EVALUATION_REOPEN', {
         projectId,
         projectName: project.name,
-        content: `项目【${project.name}】的评审报告确认已被采购管理端重开。您的评分记录已保留，可登录专家门户修改评分并重新确认报告。重开理由：${trimmed}`,
+        content: `项目【${project.name}】的评标报告确认已被开评标管理端重开。您的评分记录已保留，可登录专家门户修改评分并重新确认报告。重开理由：${trimmed}`,
       })!;
       await this.notifyParticipants(
         targets.map(t => t.userId).filter((u): u is string => !!u),

@@ -43,12 +43,12 @@ export const ANNOUNCEMENT_TYPE_META: Record<string, MetaField[]> = {
     { key: 'changes', label: '澄清/修改内容', area: true },
     // 开标时间恒展示（2026-12-08 用户裁定：补遗公告无论是否调整都带开标时间——未调整=当前值，调整=新值）
     { key: 'openTime', label: '开标时间', date: true },
-    { key: 'deadline', label: '递交截止', date: true },
+    { key: 'deadline', label: '投标截止时间', date: true },
   ],
   BID_NOTICE: [
-    { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '招标方式' }, { key: 'budget', label: '预算金额' },
+    { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '采购方式' }, { key: 'budget', label: '预算金额' },
     { key: 'downloadDeadline', label: '采购文件下载截止', date: true },
-    { key: 'deadline', label: '报名/投标截止', date: true }, { key: 'openTime', label: '开标时间', date: true }, { key: 'contact', label: '联系方式' },
+    { key: 'deadline', label: '投标截止时间', date: true }, { key: 'openTime', label: '开标时间', date: true }, { key: 'contact', label: '联系方式' },
     { key: 'downloadMode', label: '采购文件下载方式' },
     // 采购内容/范围、投标人资格要求不在顶部平铺（正文已载同文，2026-11-23 用户裁定；与 :3005 一致）
   ],
@@ -61,15 +61,15 @@ export const ANNOUNCEMENT_TYPE_META: Record<string, MetaField[]> = {
     { key: 'title', label: '预审名称' },
   ],
   PRE_WIN_NOTICE: [
-    { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '预成交供应商' }, { key: 'amount', label: '预成交价格' },
+    { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '中标人' }, { key: 'amount', label: '中标金额' },
     { key: 'period', label: '工期/交货期/服务期限' }, { key: 'publicityPeriod', label: '公示期' }, { key: 'objection', label: '异议渠道', area: true },
   ],
   WIN_BID_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '采购方式' }, { key: 'budget', label: '最高限价' },
-    { key: 'openTime', label: '开标时间', date: true }, { key: 'bidder1Name', label: '中标供应商' }, { key: 'bidder1Price', label: '中标价格' },
+    { key: 'openTime', label: '开标时间', date: true }, { key: 'bidder1Name', label: '中标人' }, { key: 'bidder1Price', label: '中标金额' },
     { key: 'remark', label: '备注' },
     // 2026-11-06：公示期限起止选择落地——详情页公示期芯片（期限内显示内容，期满转标题壳）
-    { key: 'publicityPeriod', label: '公示期限', date: true }, // 值为格式化文本，渲染直出（见 publicityPeriod 特判）
+    { key: 'publicityPeriod', label: '公示期', date: true }, // 值为格式化文本，渲染直出（见 publicityPeriod 特判）
   ],
   // 2026-11-26 用户裁定：三门户关键信息对齐——合同/履约/变更/澄清四类补齐（与 :3005 同表）
   CONTRACT_NOTICE: [
@@ -92,11 +92,11 @@ export const ANNOUNCEMENT_TYPE_META: Record<string, MetaField[]> = {
     // 2026-11-26 用户裁定：流标公告关键信息展示 采购方式/最高限价/开标时间/公示期限
     { key: 'method', label: '采购方式' }, { key: 'budget', label: '最高限价' },
     { key: 'openTime', label: '开标时间', date: true },
-    { key: 'publicityPeriod', label: '公示期限', date: true },
+    { key: 'publicityPeriod', label: '公示期', date: true },
   ],
   WIN_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '成交供应商' }, { key: 'amount', label: '成交金额' },
-    { key: 'period', label: '工期/交货期' }, { key: 'quality', label: '质量标准' }, { key: 'experts', label: '评审专家' },
+    { key: 'period', label: '工期/交货期' }, { key: 'quality', label: '质量标准' }, { key: 'experts', label: '评标专家' },
     { key: 'publicityPeriod', label: '公示期' }, { key: 'objection', label: '异议渠道', area: true },
   ],
   POLICY: [
@@ -166,7 +166,7 @@ export const ANNOUNCEMENT_TABS = [
 const TYPE_META: Record<string, { tag: string; color: string }> = {
   BID_NOTICE: { tag: '采购公告', color: '#064ea2' },
   ADDENDUM: { tag: '补遗公告', color: '#e08a00' },
-  CLARIFY_NOTICE: { tag: '澄清与修改', color: '#e08a00' },
+  CLARIFY_NOTICE: { tag: '澄清与修改公告', color: '#e08a00' },
   CHANGE_NOTICE: { tag: '变更公告', color: '#e08a00' },
   PREQUAL_NOTICE: { tag: '资格预审公告', color: '#0b63ce' },
   PRE_WIN_NOTICE: { tag: '中标公告', color: '#18a56c' },
@@ -188,7 +188,7 @@ function fmtLocalDate(v: string): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-/* ── 报名/公示截止——发布向导 canonical 键 metadata.deadline（ISO 串）；
+/* ── 投标截止/公示期至——发布向导 canonical 键 metadata.deadline（ISO 串）；
       存量补遗只带 newDeadline 时一并回退；无值返回 ''（featured 卡按 falsy 隐藏该行） ── */
 export function extractDeadline(a: any): string {
   const v = a?.metadata?.deadline || (a?.type === 'ADDENDUM' ? a?.metadata?.newDeadline : undefined);
@@ -218,7 +218,7 @@ function toAnnouncementItem(a: any): AnnouncementItem {
     title: a.title,
     desc: a.aiSummary || a.summary || htmlToPlainText(a.content || '').slice(0, 120),
     code: a.relatedProjectCode || '',
-    deadlineLabel: a.type === 'WIN_NOTICE' || a.type === 'PRE_WIN_NOTICE' || a.type === 'WIN_BID_NOTICE' ? '公示截止' : '报名截止',
+    deadlineLabel: a.type === 'WIN_NOTICE' || a.type === 'PRE_WIN_NOTICE' || a.type === 'WIN_BID_NOTICE' ? '公示期至' : '投标截止',
     deadline: extractDeadline(a),
     companyName: a.companyName ?? '',
     content: a.titleOnly ? '' : (a.content || ''),

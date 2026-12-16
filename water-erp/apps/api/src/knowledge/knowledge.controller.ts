@@ -117,7 +117,7 @@ export class KnowledgeController {
 
   @Post(':id/files/:fileId/retry')
   @HttpCode(HttpStatus.ACCEPTED)
-  @ApiOperation({ summary: '重试失败解析（创建者/admin；FAILED→PARSING 重入队）' })
+  @ApiOperation({ summary: '重试解析失败的文件（创建者与管理员；重新排队解析）' })
   retryFile(
     @Param('id') id: string,
     @Param('fileId') fileId: string,

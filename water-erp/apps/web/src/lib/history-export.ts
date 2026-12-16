@@ -110,7 +110,7 @@ function oneLine(value: unknown): string {
 }
 
 const PORTAL_LABELS: Record<string, string> = {
-  web: '采购管理端', bid: '开评标端', supplier: '供应商门户',
+  web: '采购管理工作台', bid: '开评标管理端', supplier: '供应商门户',
   expert: '专家门户', public: '信息门户', mobile: '移动驾驶舱',
   assistant: '水叮当助手',
 };

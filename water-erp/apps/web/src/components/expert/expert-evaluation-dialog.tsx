@@ -137,7 +137,7 @@ export function ExpertEvaluationDialog({
   };
 
   const submit = async () => {
-    if (!projectId) { toast.error('请选择本次评价对应的评审项目'); return; }
+    if (!projectId) { toast.error('请选择本次评价对应的评标项目'); return; }
     // 三维评价依据：AI 分析或手动填写的文本，随评价一并入库（只收非空维度）
     const evidencePayload = Object.fromEntries(
       DIMENSIONS.map(d => [d.key, (evidence[d.key] || '').trim()]).filter(([, v]) => v !== ''),
@@ -169,7 +169,7 @@ export function ExpertEvaluationDialog({
       footer={
         <>
           <button onClick={onClose} className="neu-btn-soft">取消</button>
-          <button onClick={submit} disabled={saving} className="neu-btn-soft is-success">{saving ? '提交中...' : '提交评价'}</button>
+          <button onClick={submit} disabled={saving} className="neu-btn-soft is-success">{saving ? '提交中…' : '提交评价'}</button>
         </>
       }
     >
@@ -186,11 +186,11 @@ export function ExpertEvaluationDialog({
             <button onClick={() => expert && loadProjects(expert.id)} className="neu-btn-xs">刷新</button>
           </div>
         ) : projects.length === 0 ? (
-          <div className="rounded-xl bg-[color-mix(in_oklch,var(--warning)_8%,transparent)] px-3 py-2 text-xs text-[var(--warning)]">该专家尚未参与任何评审项目，无法发起履职评价</div>
+          <div className="rounded-xl bg-[color-mix(in_oklch,var(--warning)_8%,transparent)] px-3 py-2 text-xs text-[var(--warning)]">该专家尚未参与任何评标项目，无法发起履职评价</div>
         ) : (
           <div className="flex items-center gap-2">
             <NeuSelect value={projectId} onChange={e => setProjectId(e.target.value)} className="flex-1 min-w-0">
-              <option value="">请选择本次评价对应的评审项目（{projects.length} 个真实参评记录）</option>
+              <option value="">请选择本次评价对应的评标项目（{projects.length} 个真实参评记录）</option>
               {projects.map(p => (
                 <option key={p.projectId} value={p.projectId}>
                   {p.project.name}（{STAGE_LABEL[p.project.stage] ?? p.project.stage} · {participationLabel(p)}{p.expertRole === '候补' ? ' · 候补' : ''}{p.resultsGenerated ? ' · 已出评标结果' : ''}）
@@ -284,7 +284,7 @@ export function ExpertEvaluationDialog({
         <span className="text-xs font-semibold text-[var(--muted-foreground)] block mb-1.5">评价说明</span>
         {/* 方案B频次闸（2026-10-21）：7 天内再次评价须填复评事由（leader/admin 免填） */}
         <input value={reviewReason} onChange={e => setReviewReason(e.target.value)} placeholder="复评事由（7 天内再次评价时必填，如：季度复评）" className="neu-input w-full text-sm" />
-        <textarea value={comment} onChange={e => setComment(e.target.value)} placeholder={aiSuggested ? `${aiEngine === 'ai' ? 'AI' : '规则分析'}已填入参考说明，可编辑或补充...` : '评价说明（可选）'} className="neu-input w-full h-20 resize-none text-sm" />
+        <textarea value={comment} onChange={e => setComment(e.target.value)} placeholder={aiSuggested ? `${aiEngine === 'ai' ? 'AI' : '规则分析'}已填入参考说明，可编辑或补充…` : '评价说明（可选）'} className="neu-input w-full h-20 resize-none text-sm" />
       </div>
     </Modal>
   );

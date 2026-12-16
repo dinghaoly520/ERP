@@ -615,6 +615,7 @@ describe('BidOpeningRecordService — getOpeningRecordDraft', () => {
       bondCompliance: { issues: [{ field: 'LEDGER_MISSING', message: '未登记到账台账' }] },
       // A-113：草稿随项目配置下发 fieldConfig（无配置=默认四字段）+ 既有记录 customFields 回读
       customFields: null,
+      customFieldsReadOnly: false,
       fieldConfig: { fields: DEFAULT_OPENING_FIELDS as OpeningFieldDef[] },
     });
   });
@@ -836,6 +837,100 @@ describe('BidOpeningRecordService — A-113 唱标字段动态化', () => {
     expect(prisma.bidOpeningRecord.upsert).toHaveBeenCalledWith(expect.objectContaining({
       create: expect.objectContaining({ customFields: { subcontractRatio: '-12.5' } }),
     }));
+  });
+
+  describe('dual-v3 加密承诺附加唱标项只读保护（2026-12-14）', () => {
+    it('getOpeningRecordDraft：新提交（submission.customFields 非 null，含 {}）→ customFieldsReadOnly=true；存量旧信封（null）→ false', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({
+        id: 'p1', stage: 'OPENING', qualityRequirement: '合格', bondRequired: false,
+        deadline: new Date('2026-12-20T10:00:00+08:00'), openingFieldConfig: CFG,
+      });
+      prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'bs1', supplierId: 's1', supplierName: '甲公司', decryptStatus: 'SUCCESS' });
+
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({
+        envelopeVersion: 'dual-v3', bidPrice: null, decryptedPrice: '100', deliveryPeriod: '90天',
+        qualityCommitment: '合格', bidBondAssetId: null, decryptedAssets: null,
+        customFields: { projectManager: '张三' },
+      });
+      prisma.bidOpeningRecord.findFirst.mockResolvedValue({ bondStatus: '', customFields: { projectManager: '张三' }, amountUnit: '万元' });
+      const d1 = await service.getOpeningRecordDraft('p1', 'bs1');
+      expect((d1 as any).customFieldsReadOnly).toBe(true);
+      expect(d1.customFields).toEqual({ projectManager: '张三' });
+
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({
+        envelopeVersion: 'dual-v3', bidPrice: null, decryptedPrice: '100', deliveryPeriod: '90天',
+        qualityCommitment: '合格', bidBondAssetId: null, decryptedAssets: null,
+        customFields: {},
+      });
+      prisma.bidOpeningRecord.findFirst.mockResolvedValue({ bondStatus: '', customFields: null, amountUnit: '万元' });
+      const d2 = await service.getOpeningRecordDraft('p1', 'bs1');
+      expect((d2 as any).customFieldsReadOnly).toBe(true);
+
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({
+        envelopeVersion: 'dual-v3', bidPrice: null, decryptedPrice: '100', deliveryPeriod: '90天',
+        qualityCommitment: '合格', bidBondAssetId: null, decryptedAssets: null,
+        customFields: null,
+      });
+      const d3 = await service.getOpeningRecordDraft('p1', 'bs1');
+      expect((d3 as any).customFieldsReadOnly).toBe(false);
+    });
+
+    it('enterOpeningRecord：新提交仅传保证金（省略 customFields）放行并保留承诺值；改写则 409 SEALED_CUSTOM_FIELDS_READONLY', async () => {
+      mockEnterOk(CFG);
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({
+        envelopeVersion: 'dual-v3',
+        customFields: { projectManager: '张三', paymentTerms: '月付' },
+      });
+      prisma.bidOpeningRecord.findFirst.mockResolvedValue({
+        id: 'r1', amount: '980000', period: '180天', confirmStatus: '待供应商确认',
+        customFields: { projectManager: '张三', paymentTerms: '月付' },
+      });
+
+      await service.enterOpeningRecord('p1', { ...baseDto } as any);
+      expect(prisma.bidOpeningRecord.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        update: expect.objectContaining({ customFields: { projectManager: '张三', paymentTerms: '月付' } }),
+      }));
+
+      await expect(
+        service.enterOpeningRecord('p1', { ...baseDto, customFields: { projectManager: '李四', paymentTerms: '月付' } } as any),
+      ).rejects.toMatchObject({ response: { code: 'SEALED_CUSTOM_FIELDS_READONLY' } });
+    });
+
+    it('enterOpeningRecord：选填全空新提交（customFields={}）禁止主持人写入新值，但省略 customFields 保存保证金放行', async () => {
+      mockEnterOk(CFG);
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({
+        envelopeVersion: 'dual-v3',
+        customFields: {},
+      });
+      prisma.bidOpeningRecord.findFirst.mockResolvedValue({
+        id: 'r1', amount: '980000', period: '180天', confirmStatus: '待供应商确认', customFields: null,
+      });
+
+      await service.enterOpeningRecord('p1', { ...baseDto } as any);
+      expect(prisma.bidOpeningRecord.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        update: expect.objectContaining({ customFields: Prisma.JsonNull }),
+      }));
+
+      await expect(
+        service.enterOpeningRecord('p1', { ...baseDto, customFields: { projectManager: '主持人代填' } } as any),
+      ).rejects.toMatchObject({ response: { code: 'SEALED_CUSTOM_FIELDS_READONLY' } });
+    });
+
+    it('enterOpeningRecord：存量旧 dual-v3 信封（submission.customFields=null）回退允许主持人手录附加项', async () => {
+      mockEnterOk(CFG);
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({
+        envelopeVersion: 'dual-v3',
+        customFields: null,
+      });
+      prisma.bidOpeningRecord.findFirst.mockResolvedValue({
+        id: 'r1', amount: '980000', period: '180天', confirmStatus: '待供应商确认', customFields: null,
+      });
+
+      await service.enterOpeningRecord('p1', { ...baseDto, customFields: { projectManager: '主持人补录' } } as any);
+      expect(prisma.bidOpeningRecord.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        update: expect.objectContaining({ customFields: { projectManager: '主持人补录' } }),
+      }));
+    });
   });
 
   describe('assertValidOpeningFieldConfig（写入端形状校验，PUT/模板 apply 复用）', () => {

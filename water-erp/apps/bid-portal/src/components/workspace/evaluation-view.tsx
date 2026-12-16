@@ -589,7 +589,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
             <AlertTriangle size={15} />
           </div>
           <h3 className="text-sm font-semibold tracking-[-0.02em] text-[var(--foreground)]">评标管理</h3>
-          <span className="bid-pill bid-pill--danger">已流标</span>
+          <span className="bid-pill bid-pill--danger">流标</span>
         </div>
         <div className="rounded-[14px] bg-[oklch(0.975_0.012_258/0.5)] px-4 py-3.5 text-xs leading-relaxed shadow-[inset_0_1px_0_oklch(1_0_0/0.5)]">
           <p className="font-semibold text-[var(--foreground)]">本项目已流标，评标活动终止，无评标过程可执行。</p>
@@ -723,7 +723,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
 
   async function handleExtendEvaluation() {
     if (!extendReason.trim()) {
-      showToast('请填写延期理由', 'err');
+      showToast('请填写延长理由', 'err');
       return;
     }
     setExtendBusy(true);
@@ -731,10 +731,10 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       const r = await extendEvaluation(projectId, { extendHours, reason: extendReason.trim() });
       setExtendDialogOpen(false);
       setExtendReason('');
-      showToast(`评标延期审批通过：延长 ${extendHours} 小时，新截止 ${new Date(r.evaluationDeadline).toLocaleString('zh-CN')}`);
+      showToast(`评标时限延长 ${extendHours} 小时，新截止 ${new Date(r.evaluationDeadline).toLocaleString('zh-CN')}`);
       onChanged();
     } catch (e) {
-      showToast(userFacingMessage(e, '评标延期审批失败'), 'err');
+      showToast(userFacingMessage(e, '延长评标时限失败'), 'err');
     } finally {
       setExtendBusy(false);
     }
@@ -763,10 +763,10 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       const r = await reopenExpertScoring(projectId, { reason: reopenReason.trim(), expertId: reopenScope === 'all' ? undefined : reopenScope });
       setReopenDialogOpen(false);
       setReopenReason('');
-      showToast(`已重开评审确认：${r.reopenedExpertNames}，评分保留，可改分后重新确认`);
+      showToast(`已重开评标报告确认：${r.reopenedExpertNames}，评分保留，可改分后重新确认`);
       onChanged();
     } catch (e) {
-      showToast(userFacingMessage(e, '重开评审确认失败'), 'err');
+      showToast(userFacingMessage(e, '重开评标报告确认失败'), 'err');
     } finally {
       setReopenBusy(false);
     }
@@ -867,7 +867,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
             </div>
             {canApproveExtend && (
               <button type="button" onClick={() => setExtendDialogOpen(true)} className="neu-btn-soft !h-[30px] !text-[11px] shrink-0">
-                <CalendarClock size={12} /> 评标延期审批
+                <CalendarClock size={12} /> 延长评标时限
               </button>
             )}
           </div>
@@ -878,7 +878,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
 
       {/* AI 辅助评标进度（沿用原只读视图的 AI 卡片：补救操作不改阶段） */}
       <div className="mb-3">
-        <AiAnalysisCard projectId={projectId} stage={stage} />
+        <AiAnalysisCard projectId={projectId} stage={stage} procurementMethod={project.procurementMethod} />
       </div>
 
       {/* 启动评标横幅（OPENING 阶段；N9：仅被指派主持人/admin 可见——canHost 与后端 AssignedHostGuard 同口径） */}
@@ -1028,7 +1028,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                   {row.isLead && (
                     <span
                       className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[oklch(0.94_0.09_83/0.45)] px-1.5 py-0.5 align-middle text-[9px] font-bold text-[var(--warning)]"
-                      title="评审组长"
+                      title="评标组长"
                     >
                       <Crown size={10} strokeWidth={1.7} /> 组长
                     </span>
@@ -1037,7 +1037,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                     <span className="bid-pill bid-pill--muted shrink-0 text-[9px]">候补</span>
                   )}
                   {row.isPurchaserRepresentative && (
-                    <span className="bid-pill bid-pill--accent shrink-0 text-[9px]">业主代表</span>
+                    <span className="bid-pill bid-pill--accent shrink-0 text-[9px]">需求方代表</span>
                   )}
                 </div>
                 <span className={`flex flex-1 items-center justify-center gap-1 text-[10px] font-semibold ${row.signedIn ? 'text-[var(--success)]' : 'text-[var(--muted-foreground)]'}`}>
@@ -1323,7 +1323,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                     title={reportsDone <= 0 ? '尚无已确认报告的专家，无需重开' : '解锁已确认报告的专家评分，须填写书面理由，原评分记录保留'}
                     className="neu-btn-soft !h-[28px] !text-[11px] shrink-0 disabled:opacity-40"
                   >
-                    <RotateCcw size={12} /> 重开评审确认{reportsDone > 0 ? `（${reportsDone}）` : ''}
+                    <RotateCcw size={12} /> 重开评标报告确认{reportsDone > 0 ? `（${reportsDone}）` : ''}
                   </button>
                 )}
               </span>
@@ -1342,10 +1342,10 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                 >
                   <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--foreground)]">
                     {expert.expertName}
-                    {/* 业主代表（含手动录入临时账号）——与库内专家同权参与，现场点名/核验可辨 */}
+                    {/* 需求方代表（含手动录入临时账号）——与库内专家同权参与，现场点名/核验可辨 */}
                     {expert.isPurchaserRepresentative && (
                       <span className="ml-1.5 inline-flex shrink-0 items-center rounded-full bg-[oklch(0.94 0.05 258/0.5)] px-1.5 py-0.5 align-middle text-[9px] font-bold text-[var(--accent)]">
-                        业主代表
+                        需求方代表
                       </span>
                     )}
                     {/* FE-5 组长徽章已迁至上方「身份核验」卡专家实名后（2026-11-18 用户裁定：
@@ -1366,8 +1366,8 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                     </span>
                   )}
                   {expert.invitationStatus === 'declined' && (
-                    <span className="bid-pill shrink-0" data-invite="declined" title="已婉拒邀请；正选缺席时由候补递补">
-                      已婉拒
+                    <span className="bid-pill shrink-0" data-invite="declined" title="已拒绝邀请；正选缺席时由候补递补" /* copy-lint-allow: 徽章有可见文字「已拒绝」，这句只是悬浮补充说明（原行在基线，本次只改术语） */>
+                      已拒绝
                     </span>
                   )}
                   {(!expert.invitationStatus || expert.invitationStatus === 'invited') && (
@@ -1411,8 +1411,8 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
             <p className="mb-1.5 flex items-center gap-1.5 text-[10px] text-[var(--muted-foreground)]">
               {/* U9（2026-11-23）：caption 限定语义——本端是主持人视图（专家实名可见），
                   匿名编号是专家端的呈现规则，原文案与同屏真名自相矛盾。 */}
-              专家端评分明细按匿名编号呈现；本端为主持人视图，显示真实名称
-              <HelpTip text={`专家端评分明细按「专家 1/2/…」稳定编号呈现（互不可见他人分数）；全部专家确认评审报告后恢复实名。本端为主持人/管理员特权视图，专家实名可见。${alternateExperts.length > 0 ? `另有 ${alternateExperts.length} 名候补专家不参与评分，未列入矩阵。` : ''}`} />
+              专家门户评分明细按匿名编号呈现；开评标管理端为主持人视图，显示真实名称
+              <HelpTip text={`专家门户评分明细按「专家 1/2/…」稳定编号呈现（互不可见他人分数）；全部专家确认评标报告后恢复实名。开评标管理端为主持人/管理员特权视图，专家实名可见。${alternateExperts.length > 0 ? `另有 ${alternateExperts.length} 名候补专家不参与评分，未列入矩阵。` : ''}`} />
             </p>
             <div className="overflow-x-auto rounded-[14px] border border-[oklch(0.6_0.04_258/0.14)]">
             <table className="neu-table is-dense w-full min-w-[560px]">
@@ -1579,7 +1579,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
             </div>
           )}
           {rankedSuppliers.length === 0 ? (
-            <div className="px-3.5 py-6 text-center text-xs text-[var(--muted-foreground)]">暂无投标供应商</div>
+            <div className="px-3.5 py-6 text-center text-xs text-[var(--muted-foreground)]">暂无投标人</div>
           ) : (
             <div>
               {rankedSuppliers.map(s => {
@@ -1711,12 +1711,12 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                     {
                       ok: unconfirmed.length === 0,
                       text: unconfirmed.length === 0
-                        ? `${regularExperts.length} 位正选专家已全部确认评审报告（候补不参与）`
-                        : `仍有 ${unconfirmed.length} 位正选专家未确认评审报告`,
+                        ? `${regularExperts.length} 位正选专家已全部确认评标报告（候补不参与）`
+                        : `仍有 ${unconfirmed.length} 位正选专家未确认评标报告`,
                     },
                     {
                       ok: leaderSigned,
-                      text: leaderSigned ? '评审报告已经组长末签' : '评审报告尚未经组长末签，生成前须完成末签',
+                      text: leaderSigned ? '评标报告已经组长末签' : '评标报告尚未经组长末签，生成前须完成末签',
                     },
                     {
                       ok: openDisputeCount === 0,
@@ -1885,7 +1885,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
             <hr className="wb-section-rule mx-6" />
             <div className="px-6 py-5">
               <p className="mb-4 text-xs leading-5 text-[var(--muted-foreground)]">
-                评标时限 = 启动评标时刻 + 时长（小时）。截止后仍可在本页经「评标延期审批」延长。
+                评标时限 = 启动评标时刻 + 时长（小时）。截止后仍可在本页经「延长评标时限」延长。
               </p>
               <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">评标时长（小时）</label>
               <input
@@ -2056,7 +2056,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
             <div className="px-6 py-5">
               <p className="mb-4 flex items-start gap-1.5 text-xs leading-5 text-[var(--muted-foreground)]">
                 <span>专家「{exemptFor.expertName}」签到未留档照，配对平板后<strong className="text-[var(--foreground)]">本应强制补拍</strong>。仅在摄像头确实不可用时，请<span className="font-semibold text-[var(--warning)]">现场核实</span>后豁免。</span>
-                <HelpTip text="豁免操作将记入监督日志（中等风险）并显示在监督时间线；专家平板随后解锁进入评审。" className="mt-px shrink-0" />
+                <HelpTip text="豁免操作将记入监督日志（中等风险）并显示在监督时间线；专家平板随后解锁进入评标。" className="mt-px shrink-0" />
               </p>
               <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">豁免理由（必填）</label>
               <textarea
@@ -2213,7 +2213,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
           <div className="bid-overlay-backdrop" />
           <div className="bid-dialog relative mx-4 w-full max-w-[460px]" role="dialog" aria-modal="true">
             <div className="flex items-center justify-between px-6 pb-4 pt-5">
-              <h2 className="text-sm font-semibold tracking-[-0.02em] text-[var(--foreground)]">评标延期审批</h2>
+              <h2 className="text-sm font-semibold tracking-[-0.02em] text-[var(--foreground)]">延长评标时限</h2>
               <button type="button" onClick={() => setExtendDialogOpen(false)} className="neu-btn-xs" aria-label="关闭"><X size={16} /></button>
             </div>
             <hr className="wb-section-rule mx-6" />
@@ -2232,12 +2232,12 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                 onChange={(e) => setExtendHours(Math.max(EVAL_HOURS_MIN, Math.min(EVAL_HOURS_MAX, Math.floor(Number(e.target.value) || EVAL_HOURS_MIN))))}
                 className="workbench-input w-full font-mono"
               />
-              <label className="mb-1.5 mt-4 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">延期理由</label>
+              <label className="mb-1.5 mt-4 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">延长理由</label>
               <textarea
                 value={extendReason}
                 onChange={(e) => setExtendReason(e.target.value)}
                 rows={3}
-                placeholder="请填写延期理由…"
+                placeholder="请填写延长理由…"
                 className="workbench-input w-full resize-none"
               />
               <p className="mt-3 flex items-center gap-1.5 text-[11px] leading-4 text-[var(--muted-foreground)]">
@@ -2249,7 +2249,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
             <div className="flex justify-end gap-2 px-6 py-4">
               <button type="button" onClick={() => setExtendDialogOpen(false)} className="neu-btn-soft !h-[36px] !text-xs">取消</button>
               <button type="button" onClick={() => void handleExtendEvaluation()} disabled={extendBusy || !extendReason.trim()} className="neu-btn-primary is-water !h-[36px] !text-xs disabled:opacity-40">
-                <CalendarClock size={13} /> {extendBusy ? '审批中…' : '确认延期'}
+                <CalendarClock size={13} /> {extendBusy ? '审批中…' : '确认延长'}
               </button>
             </div>
           </div>
@@ -2262,7 +2262,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
           <div className="bid-overlay-backdrop" />
           <div className="bid-dialog relative mx-4 w-full max-w-[480px]" role="dialog" aria-modal="true">
             <div className="flex items-center justify-between px-6 pb-4 pt-5">
-              <h2 className="text-sm font-semibold tracking-[-0.02em] text-[var(--foreground)]">重开评审确认（数据更正）</h2>
+              <h2 className="text-sm font-semibold tracking-[-0.02em] text-[var(--foreground)]">重开评标报告确认（数据更正）</h2>
               <button type="button" onClick={() => setReopenDialogOpen(false)} className="neu-btn-xs" aria-label="关闭"><X size={16} /></button>
             </div>
             <hr className="wb-section-rule mx-6" />
@@ -2280,7 +2280,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
               </NeuSelect>
               {reopenDeadlineExpired && (
                 <p className="mt-3 flex items-center gap-1.5 text-[11px] font-semibold leading-4 text-[var(--danger)]">
-                  <AlertTriangle size={12} /> 评标已超时——重开后专家无法提交评分，请先办理评标延期审批
+                  <AlertTriangle size={12} /> 评标已超时——重开后专家无法提交评分，请先延长评标时限
                 </p>
               )}
               <label className="mb-1.5 mt-4 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">书面重开理由</label>
@@ -2293,7 +2293,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
               />
               <p className="mt-3 flex items-center gap-1.5 text-[11px] leading-4 text-[var(--muted-foreground)]">
                 重开即时生效并通知受影响专家；签字包已闭环须先由系统管理员重开签字包
-                <HelpTip text="签字包闭环后无法重开评审确认——请先重开签字包，签字登记将全部回到「待签」，然后再重开评审确认。" />
+                <HelpTip text="签字包闭环后无法重开评标报告确认——请先重开签字包，签字登记将全部回到「待签」，然后再重开评标报告确认。" />
               </p>
             </div>
             <hr className="wb-section-rule mx-6" />
@@ -2316,7 +2316,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
             {/* 头部/内容隔离线（2026-11-11 用户裁定）：壳自带 px-6 内边距，线不加 mx 即与内容区对齐 */}
             <div className="my-3 h-px shrink-0 bg-[oklch(0.6_0.04_258_/_0.16)]" />
             <p className="mt-2 text-xs leading-relaxed text-[color:var(--muted-foreground)]">
-              未闭环的评标签字包将随之作废（签字登记全部重置，须重新生成与登记）；已闭环签字包则后端拒绝重生成。
+              未闭环的评标签字包将随之作废（签字登记全部重置，须重新生成与登记）；已闭环签字包不可重新生成。
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" className="neu-btn-soft !h-8 !text-xs" onClick={() => setRegenerateConfirmOpen(false)}>取消</button>

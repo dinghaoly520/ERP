@@ -202,7 +202,8 @@ describe('remindBondReturns — A-105 pending 口径（终审 Critical#2 共享�
     const [p1Call, p2Call] = notification.sendToUser.mock.calls;
     expect(p1Call[0]).toBe('creator-1');
     // 深链直达（2026-11-03 与定标即时通道同款）：有 PMI id → /projects?projectId=…
-    expect(p1Call[2]).toMatchObject({ type: 'BOND_REFUND_DUE', link: '/projects?projectId=pm1' });
+    expect(p1Call[2]).toMatchObject({ type: 'BOND_REFUND_DUE', title: '投标保证金待退还提醒', link: '/projects?projectId=pm1' });
+    expect(p1Call[2].content).toContain('投标保证金未登记逐家退还');
     expect(p1Call[2].content).toContain('项目一（GK-1）尚有 6 家');
     expect(p1Call[2].content).toContain('甲公司、乙公司、丙公司、丁公司、戊公司…。');
     expect(p2Call[0]).toBe('creator-2');
@@ -767,5 +768,40 @@ describe('scanSupplierCertExpiry — 档位幂等推进', () => {
     await scheduler.scanSupplierCertExpiry();
     expect(notification.create).not.toHaveBeenCalled();
     expect(prisma.supplierCert.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('scanClosingDecryptWindows — 按采购方式取文件称谓（2026-12-14 裁定）', () => {
+  it('公开招标写「按招标文件规定处理」，谈判采购写「按采购文件规定处理」', async () => {
+    const soonEnd = new Date(Date.now() + 3 * 60_000);
+    const prisma: any = {
+      bidOpeningSession: {
+        findMany: jest.fn().mockResolvedValue([
+          { projectId: 'p-tender', decryptWindowEnd: soonEnd },
+          { projectId: 'p-neg', decryptWindowEnd: soonEnd },
+        ]),
+      },
+      bidProject: {
+        findUnique: jest.fn().mockImplementation(async ({ where }: any) =>
+          where.id === 'p-tender'
+            ? { id: 'p-tender', name: '公开招标项目', procurementMethod: '公开招标' }
+            : { id: 'p-neg', name: '谈判项目', procurementMethod: '谈判采购' },
+        ),
+      },
+      bidSupplier: {
+        findMany: jest.fn().mockResolvedValue([{ supplier: { userId: 'u-sup-1' } }]),
+      },
+      notification: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+    };
+    const notification: any = { create: jest.fn().mockResolvedValue({}) };
+    const scheduler = new SchedulerService(prisma, notification, {} as any, {} as any, {} as any);
+
+    await scheduler.scanClosingDecryptWindows();
+
+    expect(notification.create).toHaveBeenCalledTimes(2);
+    expect(notification.create.mock.calls[0][0].content).toContain('按招标文件规定处理');
+    expect(notification.create.mock.calls[1][0].content).toContain('按采购文件规定处理');
   });
 });

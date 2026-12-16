@@ -219,7 +219,7 @@ export function OperationLogTab({ active }: { active: boolean }) {
       {/* ═══ 数据表 ═══ */}
       <div className="neu-table-card">
         <div className="neu-table-card-header flex flex-wrap items-center justify-between gap-3">
-          <span className="text-sm font-semibold tracking-wide">操作记录</span>
+          <span className="text-sm font-semibold tracking-wide">操作日志</span>
           <div className="flex items-center gap-3">
             <span className="text-xs text-[var(--muted-foreground)]">按监管要求留存不少于 15 年 · 命中 {total} 条</span>
             <button type="button" className="neu-btn-xs gap-1" onClick={() => void exportLogs()} disabled={exporting || total === 0}>

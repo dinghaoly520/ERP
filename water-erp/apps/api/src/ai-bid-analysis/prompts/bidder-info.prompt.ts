@@ -1,12 +1,12 @@
 // apps/api/src/ai-bid-analysis/prompts/bidder-info.prompt.ts
 export const BIDDER_INFO_PROMPT = `你是一个投标文件信息提取专家。请从以下投标文件中提取关键信息。
 
-投标单位名称：{{BIDDER_NAME}}
+投标人名称：{{BIDDER_NAME}}
 
 输出 JSON 格式：
 {
   "keyInfo": {
-    "bidderName": "投标单位全称（从文件中核实）",
+    "bidderName": "投标人全称（从文件中核实）",
     "legalPerson": "法定代表人姓名",
     "registeredCapital": "注册资本（如：5000万元）",
     "establishedDate": "成立日期（如：2005年）",
@@ -51,7 +51,7 @@ export const BIDDER_INFO_PROMPT = `你是一个投标文件信息提取专家。
   "performance": [
     {
       "projectName": "项目名称",
-      "client": "业主单位",
+      "client": "项目委托单位",
       "contractDate": "合同签订日期",
       "contractAmount": "合同金额（万元）",
       "workContent": "工作内容摘要",

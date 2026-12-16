@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Panel, Group as PanelGroup, Separator as PanelResizeHandle } from 'react-resizable-panels';
 import { Star, ExternalLink, CheckCircle, AlertCircle, HelpCircle, XCircle, FileText, Maximize2, Minimize2, Edit3, ChevronRight, ChevronDown, Sparkles, Gavel, BarChart3 } from 'lucide-react';
 import type { RequirementResponse, BidRequirementReview, BidScoreItem } from '@water-erp/shared';
-import { CATEGORY_COLOR, CATEGORY_LABEL, isPassFailCategory } from '@water-erp/shared';
+import { CATEGORY_COLOR, CATEGORY_LABEL, isPassFailCategory, bidDocumentLabel, tenderDocumentLabel } from '@water-erp/shared';
 import { api } from '@/lib/api';
 import { buildReqToPointIndex } from '@/lib/requirement-dispute-link';
 import { PointChecklistScoring, type PointDecisionValue } from '@/components/evaluate/point-checklist-scoring';
@@ -67,6 +67,8 @@ export function RequirementComparePanel({
   selectedPointId,
   onPointClick,
   onReviewChanged,
+  tenderDocLabel = tenderDocumentLabel(undefined),
+  bidDocLabel = bidDocumentLabel(undefined),
 }: {
   projectId: string;
   supplierId: string;
@@ -95,6 +97,10 @@ export function RequirementComparePanel({
   onPointClick?: (pointId: string, pointName: string) => void;
   /** P3（2026-09-21）：verdict 标注成功后回调——父组件借此即时刷新 disputeCategoriesBySupplier，打分 tab 徽标/软闸门不再滞后 */
   onReviewChanged?: () => void;
+  /** 项目文件称谓（招标文件/采购文件，按方式）——评标页传入；缺省按未知方式取「采购文件」 */
+  tenderDocLabel?: string;
+  /** 投标方提交的文件的称谓（标书/响应文件，按方式）——评标页传入；缺省按未知方式取「响应文件」 */
+  bidDocLabel?: string;
 }) {
   const [local, setLocal] = useState<Record<string, BidRequirementReview>>(
     () => Object.fromEntries(reviews.map((r) => [r.requirementId, r])),
@@ -143,12 +149,12 @@ export function RequirementComparePanel({
         `/expert/projects/${projectId}/documents/${supplierId}`,
       );
       const docs = (data.documents ?? []).filter((d) => !!d.downloadUrl);
-      if (!docs.length) { toast.error('该供应商暂无可预览的投标文件'); return; }
+      if (!docs.length) { toast.error(`该供应商暂无可预览的${bidDocLabel}`); return; }
       setManualDocs(docs);
       const prefer = docs.find((d) => (d.originalName ?? d.name).includes('技术')) ?? docs[0];
       setManualDocUrl(prefer.downloadUrl);
     } catch (e: any) {
-      toast.error(userFacingMessage(e, '投标文件读取失败，请稍后重试'));
+      toast.error(userFacingMessage(e, `${bidDocLabel}读取失败，请稍后重试`));
     } finally {
       setManualLoading(false);
     }
@@ -265,7 +271,7 @@ export function RequirementComparePanel({
   if (!flat.length) {
     return (
       <div className="py-6 text-center text-xs text-[var(--muted-foreground)]">
-        招标条款分析中或暂无条款数据
+        {tenderDocLabel}条款分析中或暂无条款数据
       </div>
     );
   }
@@ -306,7 +312,7 @@ export function RequirementComparePanel({
                   onClick={() => setLeftMode('tender')}
                   className={`neu-tab !px-2.5 !py-1 !text-xs ${leftMode === 'tender' ? 'is-active' : ''}`}
                 >
-                  招标文件
+                  {tenderDocLabel}
                 </button>
               )}
             </div>
@@ -423,7 +429,7 @@ export function RequirementComparePanel({
               <iframe
                 key={`tender-p${tenderPage ?? 1}`}
                 src={tenderPage ? `${tenderDocUrl}#page=${tenderPage}` : tenderDocUrl}
-                title="招标文件原文"
+                title={`${tenderDocLabel}原文`}
                 className="h-full w-full border-0"
                 style={{ minHeight: '500px' }}
               />
@@ -439,7 +445,7 @@ export function RequirementComparePanel({
           <header className="flex items-center justify-between px-3 py-2">
             <div className="flex min-w-0 items-center gap-1.5">
               <FileText size={13} className="shrink-0 text-[var(--accent-strong)]" />
-              <span className="truncate text-sm font-bold text-[var(--foreground)]">投标原文</span>
+              <span className="truncate text-sm font-bold text-[var(--foreground)]">{bidDocLabel}原文</span>
               {selectedResp?.location && (
                 <span className="shrink-0 text-[10px] text-[var(--muted-foreground)]">· 第 {selectedResp.location.page} 页</span>
               )}
@@ -474,14 +480,14 @@ export function RequirementComparePanel({
               <iframe
                 key={iframeSrc} // src 变化即重载，确保 #page=N 跳页生效
                 src={iframeSrc}
-                title="投标文件预览"
+                title={`${bidDocLabel}预览`}
                 className="h-full w-full border-0"
                 style={{ minHeight: '500px' }}
               />
             ) : (
               <div className="flex h-full flex-col items-center justify-center px-6 py-10 text-center">
                 <AlertCircle size={28} className="mb-2 opacity-60" />
-                <p className="text-sm font-medium text-[var(--muted-foreground)]">未定位到投标原文</p>
+                <p className="text-sm font-medium text-[var(--muted-foreground)]">未定位到{bidDocLabel}原文</p>
                 <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">
                   {selectedResp
                     ? 'AI 未能定位本条款对应的投标响应位置，请在原文中手动核对。'
@@ -493,7 +499,7 @@ export function RequirementComparePanel({
                   disabled={manualLoading}
                   className="neu-btn-xs mt-3 !px-3 !py-1.5 text-[11px] disabled:opacity-50"
                 >
-                  {manualLoading ? '正在打开…' : '手动打开投标文件核对'}
+                  {manualLoading ? '正在打开…' : `手动打开${bidDocLabel}核对`}
                 </button>
               </div>
             )}
@@ -540,7 +546,7 @@ export function RequirementComparePanel({
                     value={selectedReview.note ?? ''}
                     onChange={(e) => setNote(selectedItem, e.target.value)}
                     onBlur={() => saveNote(selectedItem)}
-                    placeholder="备注（可选，自动保存）"
+                    placeholder="备注（可选）"
                     rows={3}
                     className="neu-input mt-2 !min-h-[64px] !p-2 !text-[11px]"
                   />
@@ -583,7 +589,7 @@ export function RequirementComparePanel({
                                 </p>
                                 {selectedResp.verified === false && (
                                   <p className="mt-1 flex items-center gap-0.5 text-[10px] text-[oklch(0.52_0.13_70)]">
-                                    <AlertCircle size={10} /> AI 摘录未在标书中复核通过，请手动核对
+                                    <AlertCircle size={10} /> AI 摘录未在{bidDocLabel}中复核通过，请手动核对
                                   </p>
                                 )}
                                 {selectedResp.pageCorrected && (
@@ -591,10 +597,10 @@ export function RequirementComparePanel({
                                 )}
                               </div>
                             ) : (
-                              <p className="mt-2 text-[10px] text-[var(--muted-foreground)]">（条款原文未提取，请核对招标文件）</p>
+                              <p className="mt-2 text-[10px] text-[var(--muted-foreground)]">（条款原文未提取，请核对{tenderDocLabel}）</p>
                             )}
                             {!selectedResp.location && (
-                              <p className="mt-2 text-[10px] text-[var(--muted-foreground)]">（未定位到投标原文页码）</p>
+                              <p className="mt-2 text-[10px] text-[var(--muted-foreground)]">（未定位到{bidDocLabel}原文页码）</p>
                             )}
                           </>
                         );
@@ -780,7 +786,7 @@ export function RequirementComparePanel({
       </PanelGroup>
 
       <p className="text-center text-[10px] text-[var(--muted-foreground)]">
-        标注仅本人可见；异议将在评审报告中披露，并在打分页提示核对。
+        标注仅本人可见；异议将在评标报告中披露，并在打分页提示核对。
       </p>
     </div>
   );

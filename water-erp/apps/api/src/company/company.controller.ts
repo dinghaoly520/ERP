@@ -130,7 +130,7 @@ export class CompanyController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get()
-  @ApiOperation({ summary: '公司列表（含用户数，管理端公司选择器用）' })
+  @ApiOperation({ summary: '公司列表（含用户数，公司选择器用）' })
   async list() {
     // 账号计数拆口径（2026-09-26）：专家库公司隔离后专家账号也挂 companyId，
     // 单一 users 计数会把「办公 6 + 专家 29」误读成 35 个办公人员——按角色分组后合并
@@ -166,7 +166,7 @@ export class CompanyController {
       弹窗（companies-modal.tsx）经组件内局部 helper 拼 `/api/companies${path}` 调
       `api("/management")`，字面 grep 扫不到端点名，生产弹窗 404（ Cannot GET 实录） */
   @Get('management')
-  @ApiOperation({ summary: '单位管理视图（A-205~207）：主数据 + 账号/项目业绩聚合' })
+  @ApiOperation({ summary: '单位管理视图（主数据与账号、项目业绩汇总）' })
   async management() {
     const [companies, roleCounts, pmCounts, awardedAgg, entryCounts] = await Promise.all([
       this.prisma.company.findMany({
@@ -603,7 +603,7 @@ export class CompanyController {
   /** D4：单位主数据维护（改名/改码同步唯一约束校验；仅 admin）——2026-10-10 起同表单可维护公司信息字段 */
   @Patch(':id')
   @Roles('admin')
-  @ApiOperation({ summary: '编辑单位（名称/简称/编码/公司信息；A-205 单位信息维护）' })
+  @ApiOperation({ summary: '编辑单位（名称、简称、编码、公司信息）' })
   async update(@Param('id') id: string, @Body() body: CompanyInfoBody) {
     return this.updateCompany(id, body);
   }

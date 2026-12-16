@@ -48,6 +48,7 @@ const typeTagMap: Record<string, { label: string; type: string }> = {
   PLATFORM: { label: "平台通知", type: "info" },
   FAILED_BID_NOTICE: { label: "流标公告", type: "warning" },
   WIN_BID_NOTICE: { label: "中标公告", type: "success" },
+  CLARIFY_NOTICE: { label: "澄清与修改公告", type: "info" },
 };
 
 // NEW 标记：上次访问之后发布，或 48h 内发布（兜底首次访问 lastVisit=0 也能看到新公告）。
@@ -169,7 +170,7 @@ export default function AnnouncementListPage() {
 
   return (
     <>
-      <SpPageHero icon={Megaphone} title="公告公示" sub="集中查看采购公告、预成交公示、成交公告、政策法规和平台通知。" />
+      <SpPageHero icon={Megaphone} title="公告公示" sub="集中查看采购公告、中标公告、成交公告、政策法规和平台通知。" />
 
       {/* ═══ 工具行：类型分段切换（左）+ 标题搜索（右，固定 280px）═══ */}
       <div className="ann-toolbar">

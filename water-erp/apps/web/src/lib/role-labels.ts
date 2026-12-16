@@ -1,10 +1,5 @@
 import type { AuthRole } from '@/lib/api/auth';
+import { ROLE_LABEL } from '@water-erp/shared';
 
-export const ROLE_LABELS: Record<AuthRole, string> = {
-  admin: '管理员',
-  leader: '领导',
-  staff: '员工',
-  bid_host: '开标主持',
-  bid_expert: '评审专家',
-  supplier: '供应商',
-};
+/** 角色名——共享包单源，与接口日志里叫同一个名字 */
+export const ROLE_LABELS: Record<AuthRole, string> = ROLE_LABEL;

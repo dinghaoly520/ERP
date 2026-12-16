@@ -67,7 +67,7 @@ export default function ClarificationNoticePage() {
             <div>
               <div className="page-hero__title">澄清说明</div>
               <div className="page-hero__sub">
-                维护供应商门户「澄清答疑」栏的说明文字与异议联系方式，保存后立即对全平台生效
+                维护供应商门户「澄清说明」栏的说明文字与异议联系方式，保存后立即对全平台生效
               </div>
             </div>
           </div>
@@ -78,7 +78,7 @@ export default function ClarificationNoticePage() {
             className="neu-btn-soft !h-[38px] !px-5 disabled:opacity-50"
           >
             <Save size={14} />
-            {saving ? '发布中...' : '保存并发布'}
+            {saving ? '发布中…' : '保存并发布'}
           </button>
         </div>
         {/* hairline 下横线（cgzxui 规定：标题行与下方内容之间必有分割线，与其他页面高度一致） */}
@@ -88,8 +88,8 @@ export default function ClarificationNoticePage() {
       {/* ══════ 编辑区 ══════ */}
       <div className="neu-card p-5">
         <p className="mb-3 text-xs leading-5 text-[var(--muted-foreground)]">
-          此文案展示在供应商投标详情页的「澄清答疑」卡片顶部。措辞请按阶段说明渠道：
-          投标期间对招标文件的疑问经「澄清与修改」在线提问（截止前 10 日）；评标阶段经「评标澄清答复」在线答复；线下请按招标文件载明方式提交。勿作「系统不提供/不接收某功能」类断言。
+          此文案展示在供应商投标详情页的「澄清说明」卡片顶部。措辞请按阶段说明渠道：
+          投标期间对采购文件的疑问经「澄清与修改」在线提问（截止前 10 日）；评标阶段经「评标澄清答复」在线答复；线下请按采购文件载明方式提交。勿作「系统不提供/不接收某功能」类断言。
         </p>
         {loading ? (
           <div className="py-10 text-center text-xs text-[var(--muted-foreground)]">加载中…</div>
@@ -97,7 +97,7 @@ export default function ClarificationNoticePage() {
           <RichTextEditor
             value={content}
             onChange={setContent}
-            placeholder="请输入澄清说明文案，例如：投标期间可通过「澄清与修改」在线提问（截止前 10 日）；评标期间经「评标澄清答复」答复；线下请按招标文件载明方式提交…"
+            placeholder="请输入澄清说明文案，例如：投标期间可通过「澄清与修改」在线提问（截止前 10 日）；评标期间经「评标澄清答复」答复；线下请按采购文件载明方式提交…"
             minHeight="240px"
           />
         )}

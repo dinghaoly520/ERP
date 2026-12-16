@@ -14,7 +14,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";;;
-import { serverNowMs, STAGE_LABEL } from "@water-erp/shared";
+import { serverNowMs, STAGE_LABEL, tenderDocumentLabel } from "@water-erp/shared";
 import { bidApi } from "@/lib/api/bid";
 import { BidIntentCancelDialog, BidIntentDialog } from "@/components/bid-intent-dialog";
 import { intentButtonState } from "@/lib/bid-intent-button";
@@ -91,7 +91,7 @@ export default function BidListPage() {
   const [page, setPage] = useState(1);
   const pageSize = 10;
   const [projects, setProjects] = useState<any[]>([]);
-  // 拟参与 / 取消参与 弹窗的目标行（2026-11-12 确认、2026-12-09 确认后 24 小时内可取消）：
+  // 拟参与 / 取消参与 弹窗的目标行（2026-11-12 确认、2026-12-11 起开标前 24 小时前可取消）：
   // 成功后就地改行状态，不整页 reload
   const [intentTarget, setIntentTarget] = useState<any | null>(null);
   const [intentCancelTarget, setIntentCancelTarget] = useState<any | null>(null);
@@ -227,7 +227,7 @@ export default function BidListPage() {
           <SpPageHero
             icon={FileText}
             title="项目机会"
-            sub="发现可参与项目与资格预审，按公告投递响应文件"
+            sub="发现可参与项目与资格预审，按公告投递文件"
             actions={<span className="page-hero__stat page-hero__stat--info">共 {total} 个</span>}
           />
 
@@ -303,7 +303,7 @@ export default function BidListPage() {
                           <div className="row-nego">
                             {acquireText && (
                               <span className="nego-item">
-                                <span className="nego-label">采购文件获取</span>
+                                <span className="nego-label">{tenderDocumentLabel(p.procurementMethod)}获取</span>
                                 <span className="nego-val">{acquireText}</span>
                               </span>
                             )}
@@ -334,7 +334,7 @@ export default function BidListPage() {
                       })()}
                     </div>
                     <div className={`row-deadline ${isSubmitStage(p.stage) ? "submit-deadline" : ""}`}>
-                      <small>投递截止</small>
+                      <small>投标截止</small>
                       <strong className={p.deadline && new Date(p.deadline).getTime() < Date.now() && isSubmitStage(p.stage) ? "line-through opacity-60" : ""}>
                         {dayjs(p.deadline).format("YYYY-MM-DD HH:mm")}
                       </strong>
@@ -342,7 +342,7 @@ export default function BidListPage() {
                     </div>
                     <div className="row-actions">
                       {p.intentApplicable && (() => {
-                        // 拟参与 / 取消参与（确认后 24 小时内）/ 已确认参与——与详情操作条同一判定
+                        // 拟参与 / 取消参与（开标前 24 小时前）/ 已确认参与——与详情操作条同一判定
                         const button = intentButtonState({
                           intentApplicable: true,
                           confirmed: !!p.myIntent,
@@ -386,7 +386,7 @@ export default function BidListPage() {
                   title="暂无可参与的项目"
                   desc={search || filterScope
                     ? "没有符合当前筛选条件的项目，试试调整搜索关键词"
-                    : "当前没有处于投标期内（下载/递交阶段且未截标）的项目"}
+                    : "当前没有处于投标期内（文件下载与投递阶段，且未到投标截止时间）的项目"}
                 >
                   {!search && !filterScope && (
                     <Link href="/my-bids" className="neu-btn-soft">
@@ -417,8 +417,9 @@ export default function BidListPage() {
           open
           projectId={intentTarget.id}
           projectName={intentTarget.name}
+          procurementMethod={intentTarget.procurementMethod}
           onClose={() => setIntentTarget(null)}
-          // 确认后：按钮换成「取消参与」，取消截止时刻取接口返回（确认时刻 + 24 小时）
+          // 确认后：按钮换成「取消参与」，取消截止时刻取接口返回（开标时间 − 24 小时）
           onConfirmed={(state) =>
             setProjects((prev) =>
               prev.map((x) => (x.id === intentTarget.id
@@ -433,6 +434,7 @@ export default function BidListPage() {
           open
           projectId={intentCancelTarget.id}
           projectName={intentCancelTarget.name}
+          procurementMethod={intentCancelTarget.procurementMethod}
           deadlinePassed={!!intentCancelTarget.deadline && new Date(intentCancelTarget.deadline).getTime() <= serverNowMs()}
           onClose={() => setIntentCancelTarget(null)}
           onCancelled={(state) =>

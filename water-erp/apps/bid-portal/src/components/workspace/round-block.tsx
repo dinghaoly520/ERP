@@ -209,7 +209,7 @@ export function RoundBlock({ bidProjectId, detail, onChanged }: Props) {
                       <tr>
                         <th>排名</th>
                         <th>供应商</th>
-                        <th className="text-right">报价(元)</th>
+                        <th className="text-right">报价（元）</th>
                       </tr>
                     </thead>
                     <tbody>

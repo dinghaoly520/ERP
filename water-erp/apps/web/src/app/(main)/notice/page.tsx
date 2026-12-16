@@ -19,12 +19,13 @@ import {
   FileText, Megaphone as MegaphoneIcon, PlusCircle, Search,
   ChevronUp, ChevronDown, ChevronsUpDown,
   Paperclip, Lock, Trash2, Send, X, RefreshCw, History as HistoryIcon,
-  EyeOff,
+  EyeOff, Download,
 } from 'lucide-react';
 import { AnnouncementHistoryModal, AllAnnouncementHistoriesModal } from '@/components/notice/announcement-history-modal';
 import { AnnouncementRecycleModal } from '@/components/notice/announcement-recycle-modal';
 import { ANN_TYPE_LABEL, ANN_TYPE_TONE, ANN_STATUS_LABEL, ANN_STATUS_TONE } from '@/lib/announcement-meta';
 import { collectSharedIps } from '@/lib/participant-shared-ip';
+import { exportParticipantsToExcel } from '@/lib/participants-export';
 import { userFacingMessage } from '@water-erp/client';
 
 /* ── 类型/状态映射 ── */
@@ -621,6 +622,7 @@ function SortTh({ label, sortKey, current, dir, onToggle, align = 'center' }: {
 function ParticipantsModal({ announcement, onClose }: { announcement: AnnouncementListItem; onClose: () => void }) {
   const [result, setResult] = useState<ParticipantsResult | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const loadReqIdRef = useRef(0); // R7 终审：接上守卫（此前声明未用）
   const loadedOnceRef = useRef(false);
   useEffect(() => {
@@ -652,13 +654,36 @@ function ParticipantsModal({ announcement, onClose }: { announcement: Announceme
       onClose={onClose}
       size="3xl"
       title="投标情况"
+      headerExtra={
+        // 导出数据（2026-12-16 用户裁定：仅此列表弹窗加，详情页区块不加；同日二次裁定移至标题栏右侧）：
+        // exceljs 全量导出弹窗所见内容；加载失败与导出中禁用（标题栏动作常驻，不随内容态消失）
+        <button
+          type="button"
+          className="neu-btn-xs"
+          disabled={!result || exporting}
+          onClick={async () => {
+            if (!result) return;
+            setExporting(true);
+            try {
+              const name = await exportParticipantsToExcel(result, { id: announcement.id, title: announcement.title });
+              toast.success(`已导出：${name}`);
+            } catch (err) {
+              toast.error(userFacingMessage(err, '导出失败，请重试'));
+            } finally {
+              setExporting(false);
+            }
+          }}
+        >
+          <Download size={13} /> 导出数据
+        </button>
+      }
     >
       {loading ? (
         <div className="flex flex-col items-center gap-3 py-12">
           <div className="neu-icon-well flex h-12 w-12 items-center justify-center rounded-2xl">
             <RefreshCw size={20} className="animate-spin text-[var(--muted-foreground)]" />
           </div>
-          <p className="text-sm text-[var(--muted-foreground)]">加载中...</p>
+          <p className="text-sm text-[var(--muted-foreground)]">加载中…</p>
         </div>
       ) : !result ? (
         <div className="flex flex-col items-center gap-3 py-12">
@@ -695,16 +720,16 @@ function ParticipantsModal({ announcement, onClose }: { announcement: Announceme
               {result.stats.total > 0 && (
                 <div className="mt-1">
                   <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[var(--foreground)]">投标提交进度</span>
+                    <span className="text-xs font-semibold text-[var(--foreground)]">投递进度</span>
                     <span className="text-xs tabular-nums font-semibold text-[var(--accent)]">
-                      已提交 {result.stats.submitted}/{result.stats.total}
+                      已投递 {result.stats.submitted}/{result.stats.total}
                     </span>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-[var(--muted)]">
                     <div className="h-full rounded-full bg-[var(--success)] transition-all duration-600" style={{ width: `${pct}%` }} />
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-[var(--muted-foreground)]">
-                    <span>已确认意向 <strong className="text-[var(--accent)]">{result.stats.intentConfirmed}</strong></span>
+                    <span>已确认参与 <strong className="text-[var(--accent)]">{result.stats.intentConfirmed}</strong></span>
                     <span className="text-[var(--muted-foreground)]/50">·</span>
                     <span>已下载文件 <strong className="text-[var(--foreground)]">{downloadCount}</strong></span>
                   </div>
@@ -721,8 +746,8 @@ function ParticipantsModal({ announcement, onClose }: { announcement: Announceme
                   <th className="text-left">供应商</th>
                   <th className="text-left">业务标签</th>
                   <th className="text-center">下载</th>
-                  <th className="text-center">意向</th>
-                  <th className="text-center">标书状态</th>
+                  <th className="text-center">拟参与</th>
+                  <th className="text-center">投递状态</th>
                 </tr>
               </thead>
               <tbody>
@@ -733,7 +758,7 @@ function ParticipantsModal({ announcement, onClose }: { announcement: Announceme
                         <FileText size={20} className="text-[var(--muted-foreground)]/50" />
                         <p className="text-sm font-semibold text-[var(--foreground)]">暂无供应商参与</p>
                         <p className="max-w-[280px] text-xs leading-relaxed text-[var(--muted-foreground)]">
-                          发布采购文件后，下载并提交标书的供应商将在此展示
+                          发布采购文件后，下载或投递的供应商将在此展示
                         </p>
                       </div>
                     </td>
@@ -770,7 +795,7 @@ function ParticipantsModal({ announcement, onClose }: { announcement: Announceme
                     <td className="text-center">
                       <div className="flex flex-col items-center gap-0.5">
                         <StatusPill
-                          text={s.withdrawn ? '已撤回' : s.submitted ? '已提交' : '未提交'}
+                          text={s.withdrawn ? '已撤回' : s.submitted ? '已投递' : '未投递'}
                           tone={s.withdrawn ? 'danger' : s.submitted ? 'success' : 'muted'}
                         />
                         <StatusTime iso={s.submittedAt} extra={undefined} ip={s.submittedIp} danger={!!s.submittedIp && sharedIps.has(s.submittedIp)} />

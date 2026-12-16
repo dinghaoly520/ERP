@@ -157,7 +157,7 @@ describe('ProjectChangeService.register', () => {
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
     const cs = (prisma.projectChangeRecord.create.mock.calls[0][0].data as { changeset: Array<{ field: string; from: string; to: string }> }).changeset;
     expect(cs).toEqual([
-      { field: 'announcementStart', label: '公示期限（起）', from: '2026年12月1日 09:00', to: '2026年12月8日 10:30', stageKey: 'PUBLIC_ANNOUNCEMENT' },
+      { field: 'announcementStart', label: '公示期（起）', from: '2026年12月1日 09:00', to: '2026年12月8日 10:30', stageKey: 'PUBLIC_ANNOUNCEMENT' },
       { field: 'contactName', label: '联系人', from: '王五', to: '赵六', stageKey: 'PUBLIC_ANNOUNCEMENT' },
     ]);
   });

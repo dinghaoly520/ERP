@@ -60,7 +60,7 @@ export class NonTenderDealService {
         });
         if (!uploader || !['admin', 'leader', 'staff', 'bid_host'].includes(uploader.role)) {
           throw new ForbiddenException({
-            error: '成交文件须为采购管理端上传的文件，不可引用供应商/专家上传件',
+            error: '成交文件须为采购管理工作台上传的文件，不可引用供应商/专家上传件',
             code: 'FILE_UPLOADER_FORBIDDEN',
           });
         }

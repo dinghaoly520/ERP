@@ -74,21 +74,21 @@ const TYPE_META: Record<AnnouncementType, MetaField[]> = {
     // 开标时间调整（openTimeChanged/newOpenTime）为专用行渲染；newDeadline 为存量键随保存显式带走不展示
   ],
   BID_NOTICE: [
-    { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '招标方式' }, { key: 'budget', label: '预算金额' },
+    { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '采购方式' }, { key: 'budget', label: '预算金额' },
     // 采购内容/范围、投标人资格要求：正文「项目概况」「报名方式及条件」已载同文，顶部不再重复平铺
     // （2026-11-23 用户裁定）——仅从顶部剔除，编辑表单与保存照常维护这两项
     { key: 'scope', label: '采购内容/范围', area: true, noHeader: true }, { key: 'qualification', label: '投标人资格要求', area: true, noHeader: true },
     { key: 'downloadDeadline', label: '采购文件下载截止', date: true }, // 区间数据（downloadPeriod 优先，值直出不走日期解析）
-    { key: 'deadline', label: '报名/投标截止', date: true }, { key: 'openTime', label: '开标时间', date: true }, { key: 'contact', label: '联系方式' },
+    { key: 'deadline', label: '投标截止时间', date: true }, { key: 'openTime', label: '开标时间', date: true }, { key: 'contact', label: '联系方式' },
     { key: 'downloadMode', label: '采购文件下载方式' },
   ],
   PRE_WIN_NOTICE: [
-    { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '预成交供应商' }, { key: 'amount', label: '预成交价格' },
+    { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '中标人' }, { key: 'amount', label: '中标金额' },
     { key: 'period', label: '工期/交货期/服务期限' }, { key: 'publicityPeriod', label: '公示期' }, { key: 'objection', label: '异议渠道', area: true },
   ],
   WIN_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '成交供应商' }, { key: 'amount', label: '成交金额' },
-    { key: 'period', label: '工期/交货期' }, { key: 'quality', label: '质量标准' }, { key: 'experts', label: '评审专家' },
+    { key: 'period', label: '工期/交货期' }, { key: 'quality', label: '质量标准' }, { key: 'experts', label: '评标专家' },
     { key: 'publicityPeriod', label: '公示期' }, { key: 'objection', label: '异议渠道', area: true },
   ],
   CONTRACT_NOTICE: [
@@ -111,14 +111,14 @@ const TYPE_META: Record<AnnouncementType, MetaField[]> = {
   FAILED_BID_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '采购方式' }, { key: 'budget', label: '最高限价' },
     { key: 'openTime', label: '开标时间', date: true },
-    { key: 'publicityPeriod', label: '公示期限', date: true }, // 归时间节点组（2026-11-26 二次裁定）；值为向导格式化文本，渲染直出不走日期解析
+    { key: 'publicityPeriod', label: '公示期', date: true }, // 归时间节点组（2026-11-26 二次裁定）；值为向导格式化文本，渲染直出不走日期解析
     { key: 'resultInfo', label: '流标原因', area: true },
   ],
   WIN_BID_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '采购方式' }, { key: 'budget', label: '最高限价' },
-    { key: 'openTime', label: '开标时间', date: true }, { key: 'bidder1Name', label: '中标供应商' }, { key: 'bidder1Price', label: '中标价格' },
+    { key: 'openTime', label: '开标时间', date: true }, { key: 'bidder1Name', label: '中标人' }, { key: 'bidder1Price', label: '中标金额' },
     { key: 'remark', label: '备注' },
-    { key: 'publicityPeriod', label: '公示期限', date: true }, // 2026-11-26 三门户对齐；值为格式化文本直出（渲染特判）
+    { key: 'publicityPeriod', label: '公示期', date: true }, // 2026-11-26 三门户对齐；值为格式化文本直出（渲染特判）
   ],
   CHANGE_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'changeRound', label: '变更轮次' },
@@ -299,12 +299,12 @@ function renderMeta(ann: AnnouncementListItem) {
   const hasVal = (f: { key: string }) => !!meta[f.key] || (f.key === 'amount' && meta.winner?.price != null);
   // 补遗开标时间调整（2026-11-06）：展示专用键与存量 newDeadline（不在编辑网格 TYPE_META 内）
   const baseFields = TYPE_META[ann.type].slice();
-  // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标价格」随列名
+  // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标金额」随列名
   if (ann.type === 'WIN_BID_NOTICE') {
-    const vl = meta.bidderPriceMode === 'discount' ? '折扣比例' : meta.bidderPriceMode === 'score' ? '综合评分' : '中标价格';
+    const vl = meta.bidderPriceMode === 'discount' ? '折扣比例' : meta.bidderPriceMode === 'score' ? '综合评分' : '中标金额';
     const i = baseFields.findIndex((f) => f.key === 'bidder1Price');
     if (i >= 0) baseFields[i] = { ...baseFields[i], label: vl };
-    // 多家中标（2026-12-08）：中标供应商/价格按中标行聚合（无标记回退第一家，存量单家零变化）
+    // 多家中标（2026-12-08）：中标人/金额按中标行聚合（无标记回退第一家，存量单家零变化）
     const winnerRows = [
       { name: meta.bidder1Name, price: meta.bidder1Price, win: meta.bidder1Winner },
       { name: meta.bidder2Name, price: meta.bidder2Price, win: meta.bidder2Winner },
@@ -320,7 +320,7 @@ function renderMeta(ann: AnnouncementListItem) {
   if (ann.type === 'ADDENDUM') {
     baseFields.push(
       { key: 'newOpenTime', label: '调整后开标时间', date: true },
-      { key: 'newDeadline', label: '调整后递交截止（存量）', date: true },
+      { key: 'newDeadline', label: '调整后投标截止时间（存量）', date: true },
     );
   }
   // projectCode 已上移标题元信息行（2026-11-24），芯片区不再重复平铺；编辑表单照常维护
@@ -541,13 +541,13 @@ function ReadOnlyView({ ann }: { ann: AnnouncementListItem }) {
             <div className="flex items-center gap-2 mb-3">
               <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">投标情况</span>
               {participants && (
-                <span className="neu-tab-count ml-auto">{participants.stats.total} 家参与 · {participants.stats.intentConfirmed} 家已确认意向 · {participants.stats.submitted} 家已递交</span>
+                <span className="neu-tab-count ml-auto">{participants.stats.total} 家参与 · {participants.stats.intentConfirmed} 家已确认参与 · {participants.stats.submitted} 家已投递</span>
               )}
             </div>
             {participants === null ? (
               <p className="text-[0.8rem] text-[var(--muted-foreground)]">加载中…</p>
             ) : participants.suppliers.length === 0 ? (
-              <p className="text-[0.8rem] leading-relaxed text-[var(--muted-foreground)]">暂无供应商参与——供应商下载采购文件或递交投标后显示于此。</p>
+              <p className="text-[0.8rem] leading-relaxed text-[var(--muted-foreground)]">暂无供应商参与——供应商下载采购文件或投递后显示于此。</p>
             ) : (
               <div className="flex flex-col gap-1.5">
                 {participants.suppliers.map((s) => (
@@ -561,17 +561,17 @@ function ReadOnlyView({ ann }: { ann: AnnouncementListItem }) {
                         {s.lastDownloadAt
                           ? <>最近下载 {new Date(s.lastDownloadAt).toLocaleString('zh-CN')}{ipTag(s.lastDownloadIp)}</>
                           : '未下载过采购文件'}
-                        {s.intentConfirmedAt && <> · 意向确认于 {new Date(s.intentConfirmedAt).toLocaleString('zh-CN')}{ipTag(s.confirmedIp)}</>}
+                        {s.intentConfirmedAt && <> · 确认参与于 {new Date(s.intentConfirmedAt).toLocaleString('zh-CN')}{ipTag(s.confirmedIp)}</>}
                         {s.downloadCount > 0 && ` · ${s.downloadCount} 次`}
-                        {s.submittedAt && <> · 递交于 {new Date(s.submittedAt).toLocaleString('zh-CN')}{ipTag(s.submittedIp)}</>}
+                        {s.submittedAt && <> · 投递于 {new Date(s.submittedAt).toLocaleString('zh-CN')}{ipTag(s.submittedIp)}</>}
                       </p>
                     </div>
                     {s.withdrawn ? (
                       <span className="shrink-0 rounded-[6px] bg-[var(--muted)]/60 px-2 py-0.5 text-[11px] font-semibold text-[var(--muted-foreground)]">已撤回</span>
                     ) : s.submitted ? (
-                      <span className="shrink-0 rounded-[6px] bg-[rgba(92,181,150,0.12)] px-2 py-0.5 text-[11px] font-semibold text-[rgba(78,150,124,1)]">已递交</span>
+                      <span className="shrink-0 rounded-[6px] bg-[rgba(92,181,150,0.12)] px-2 py-0.5 text-[11px] font-semibold text-[rgba(78,150,124,1)]">已投递</span>
                     ) : (
-                      <span className="shrink-0 rounded-[6px] bg-[var(--muted)]/60 px-2 py-0.5 text-[11px] font-semibold text-[var(--muted-foreground)]">未递交</span>
+                      <span className="shrink-0 rounded-[6px] bg-[var(--muted)]/60 px-2 py-0.5 text-[11px] font-semibold text-[var(--muted-foreground)]">未投递</span>
                     )}
                   </div>
                 ))}
@@ -884,7 +884,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
         <div className="wb-alert wb-alert--info flex items-start gap-2 !p-3">
           <Info size={13} className="mt-0.5 shrink-0" />
           <span className="text-xs leading-5">
-            本页维护标题、正文、项目编号与公示期限等信息；中标候选行、中标标记（多家并列中标）与公示列（投标人报价／折扣比例）由项目「定标」步骤的发布向导生成——如需调整这些结构化内容，请从项目管理重新发布。
+            本页维护标题、正文、项目编号与公示期等信息；中标候选行、中标标记（多家并列中标）与公示列（投标人报价／折扣比例）由项目「定标」步骤的发布向导生成——如需调整这些结构化内容，请从项目管理重新发布。
           </span>
         </div>
       )}
@@ -907,13 +907,13 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
             <span className="neu-input inline-flex items-center px-3 text-sm !text-[var(--muted-foreground)]">{ANN_STATUS_LABEL[status] ?? status}</span>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[var(--muted-foreground)] mb-1.5">发布日期</label>
+            <label className="block text-xs font-semibold text-[var(--muted-foreground)] mb-1.5">发布时间</label>
             <input type="date" value={publishDate} onChange={e => setPublishDate(e.target.value)} className="neu-input" />
           </div>
         </div>
         <div>
           <label className="block text-xs font-semibold text-[var(--muted-foreground)] mb-1.5">标题</label>
-          <input value={title} onChange={e => setTitle(e.target.value)} className="neu-input" placeholder="信息标题..." />
+          <input value={title} onChange={e => setTitle(e.target.value)} className="neu-input" placeholder="信息标题…" />
         </div>
         <label className="flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
           <input type="checkbox" checked={isTop} onChange={e => setIsTop(e.target.checked)} className="accent-[var(--accent)]" />置顶
@@ -929,7 +929,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {(type === 'WIN_BID_NOTICE'
               ? TYPE_META[type].map((f) => f.key === 'bidder1Price'
-                ? { ...f, label: (metadata.bidderPriceMode === 'discount' ? '折扣比例' : metadata.bidderPriceMode === 'score' ? '综合评分' : '中标价格') }
+                ? { ...f, label: (metadata.bidderPriceMode === 'discount' ? '折扣比例' : metadata.bidderPriceMode === 'score' ? '综合评分' : '中标金额') }
                 : f)
               : TYPE_META[type]).map(f => (
               <div key={f.key} className={f.area ? 'sm:col-span-2' : ''}>
@@ -971,7 +971,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
                 <span className="text-[11px] text-[var(--muted-foreground)]">沿用所关联公告/项目的开标时间</span>
               )}
               {metadata.openTimeChanged === '1' && metadata.newOpenTime && new Date(metadata.newOpenTime).getTime() - Date.now() < 3 * 86400000 && (
-                <p className="w-full text-[11px] font-medium text-[var(--warning)]">新开标时间距现在不足 3 日——请保证供应商有足够时间编制响应文件（GB/T 43711 7.2.6.2）</p>
+                <p className="w-full text-[11px] font-medium text-[var(--warning)]">新开标时间距现在不足 3 日——请保证供应商有足够时间编制投递文件（GB/T 43711 7.2.6.2）</p>
               )}
             </div>
           )}
@@ -991,7 +991,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
               </button>
             </span>
           </div>
-          <RichTextEditor value={content} onChange={setContent} placeholder="开始输入正文内容..." contentClassName="notice-doc-content" />
+          <RichTextEditor value={content} onChange={setContent} placeholder="开始输入正文内容…" contentClassName="notice-doc-content" />
         </div>
 
         <div>
@@ -1006,7 +1006,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
               {aiFieldBusy === 'summary' ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
             </button>
           </div>
-          <textarea ref={summaryRef} value={summary} onChange={e => setSummary(e.target.value)} placeholder="简要概述..."
+          <textarea ref={summaryRef} value={summary} onChange={e => setSummary(e.target.value)} placeholder="简要概述…"
             className="neu-input resize-none overflow-hidden leading-relaxed" style={{ padding: '10px 14px' }} />
         </div>
 
@@ -1036,11 +1036,11 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
           {/* 采购公告（2026-12-07 用户裁定）：删「保存草稿」、「设定时发布/发布」改「立即更新」——
               按本次编辑原位更新内容；发布与定时收口到发布向导。其他类型维持发布工作流 */}
           {type === 'BID_NOTICE' ? (
-            <button onClick={updateNow} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "更新中..." : "立即更新"}</button>
+            <button onClick={updateNow} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "更新中…" : "立即更新"}</button>
           ) : (
             <>
-              <button onClick={saveDraft} disabled={busy} className="neu-btn-soft w-full justify-center disabled:opacity-50">{busy ? "保存中..." : "保存草稿"}</button>
-              <button onClick={startPublish} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "处理中..." : publishConfig.scheduleMode === 'scheduled' ? "设定时发布" : "发布"}</button>
+              <button onClick={saveDraft} disabled={busy} className="neu-btn-soft w-full justify-center disabled:opacity-50">{busy ? "保存中…" : "保存草稿"}</button>
+              <button onClick={startPublish} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "处理中…" : publishConfig.scheduleMode === 'scheduled' ? "设定时发布" : "发布"}</button>
             </>
           )}
         </div>

@@ -81,16 +81,16 @@ describe('assembleStageSources（步骤分析过程数据装配）', () => {
 
     // 名册：组长第一、正选在前、候补在后；含公司/专业/职称/角色/回执/签到/补抽
     expect(data.roster ?? data.facts.join('\n')).toContain('张三（地质部/岩土工程/高级工程师/正选·组长/已确认/已签到）');
-    expect(data.facts.join('\n')).toContain('李四（四川水发建设/园林/工程师/正选/已婉拒）');
+    expect(data.facts.join('\n')).toContain('李四（四川水发建设/园林/工程师/正选/已拒绝）');
     expect(data.facts.join('\n')).toContain('王五（设计院/造价/候补/待回复/补抽）');
     // 结论素材：组成 + 回执 + 签到
-    expect(data.conclusions.join('\n')).toContain('最终评委会 3 人：组长 1 人、正选 2 人、候补 1 人、需求方代表 0 人');
-    expect(data.conclusions.join('\n')).toContain('确认 1 人、婉拒 1 人、待回复 1 人（尚有待回复成员，组建未完毕）');
+    expect(data.conclusions.join('\n')).toContain('最终评标委员会 3 人：组长 1 人、正选 2 人、候补 1 人、需求方代表 0 人');
+    expect(data.conclusions.join('\n')).toContain('确认 1 人、拒绝 1 人、待回复 1 人（尚有待回复成员，组建未完毕）');
     expect(data.conclusions.join('\n')).toContain('评标签到 1/3');
     // 时间线：抽取确认带人名与方式 + 递补/代变更轨迹
     expect(data.timeline.join('\n')).toContain('2026-11-22 09:00 抽取确认：张三、李四 等 2 人（随机抽取，候选池 4 人）');
     expect(data.timeline.join('\n')).toContain('赵六 递补转正（候补→正选）');
-    expect(data.timeline.join('\n')).toContain('钱七 经办代变更：已确认→已婉拒（经办：经办甲），理由：专家临时有事');
+    expect(data.timeline.join('\n')).toContain('钱七 经办代变更：已确认→已拒绝（经办：经办甲），理由：专家临时有事');
     // 跨公司白名单外留痕入事实
     expect(data.facts.join('\n')).toContain('跨公司白名单外抽中 1 人（告警留痕放行）');
   });
@@ -98,7 +98,7 @@ describe('assembleStageSources（步骤分析过程数据装配）', () => {
   it('专家抽取：无链路数据时回落基本信息快照，并显式标注非实时', async () => {
     const prisma = mkPrisma();
     const data = await assembleStageSources(prisma as never, ctx({ project: { ...PROJECT, expertInfo: '张三|地质部|岩土|高工|组长' } }));
-    expect(data.facts[0]).toContain('评委名册（基本信息快照，非实时）：张三（地质部/岩土/高工/组长）');
+    expect(data.facts[0]).toContain('评标专家名册（基本信息快照，非实时）：张三（地质部/岩土/高工/组长）');
     expect(data.conclusions[0]).toContain('名册取自基本信息快照');
   });
 
@@ -123,14 +123,14 @@ describe('assembleStageSources（步骤分析过程数据装配）', () => {
     });
     const data = await assembleStageSources(prisma as never, ctx({ stageKey: 'BID_EVALUATION' }));
 
-    expect(data.facts.join('\n')).toContain('投标项目状态：已流标'); // ABORTED 不再裸枚举
+    expect(data.facts.join('\n')).toContain('投标项目状态：流标'); // ABORTED 不再裸枚举
     expect(data.facts.join('\n')).toContain('评标办法：最低价法'); // 评标办法枚举映射法定名，不裸枚举
     expect(data.facts.join('\n')).toContain('流标记录：已流标（重新采购）（流标时间 2026-11-23 23:40）');
     expect(data.facts.join('\n')).toContain('最高限价：410,000 元');
     expect(data.facts.join('\n')).toContain('报价轮次第1轮（谈判/已关闭）：成都泓憬园林 420,000元');
     expect(data.facts.join('\n')).toContain('报价轮次第2轮（最终报价/未开始）：（无已开封报价）');
     expect(data.facts.join('\n')).toContain('废标标记：成都龙慧园林（资格性审查不通过）');
-    expect(data.conclusions.join('\n')).toContain('本轮流标（已流标（重新采购）），评审未产生成交结果');
+    expect(data.conclusions.join('\n')).toContain('本轮流标（已流标（重新采购）），评标未产生成交结果');
     expect(data.conclusions.join('\n')).toContain('报价共进行 2 轮');
     expect(data.conclusions.join('\n')).toContain('评标专家 3 人、签到 2 人');
     expect(data.timeline.join('\n')).toContain('开标会话：主持人 陈源远、监督 监督甲');
@@ -183,7 +183,7 @@ describe('assembleStageSources（步骤分析过程数据装配）', () => {
       ]) },
     });
     const data2 = await assembleStageSources(none as never, ctx({ stageKey: 'BID_EVALUATION' }));
-    expect(data2.conclusions.join('\n')).toContain('评审结果未产生中标人（流标或未定标）');
+    expect(data2.conclusions.join('\n')).toContain('评标结果未产生中标人（流标或未定标）');
   });
 
   it('定标：中标通知书 + 成交公告构成定标链条结论', async () => {
@@ -195,7 +195,7 @@ describe('assembleStageSources（步骤分析过程数据装配）', () => {
     const data = await assembleStageSources(prisma as never, ctx({ stageKey: 'AWARD_DECISION' }));
     expect(data.facts.join('\n')).toContain('中标通知书：成都泓憬园林 已发出（2026-11-25 02:00）、已签收（2026-11-25 06:00）');
     expect(data.facts.join('\n')).toContain('成交公告：《成交公告》（2026-11-26 02:00发布）');
-    expect(data.conclusions.join('\n')).toContain('定标链条：评审结果→中标通知书（已签收）→成交公告');
+    expect(data.conclusions.join('\n')).toContain('定标链条：评标结果→中标通知书（已签收）→成交公告');
   });
 
   it('供应商邀请：确认率结论（邀请招标不足三家点名）+ 通知/回执时间线 + 第2轮只认该轮 BP', async () => {
@@ -234,7 +234,7 @@ describe('assembleStageSources（步骤分析过程数据装配）', () => {
     const data = await assembleStageSources(prisma as never, ctx({ stageKey: 'PUBLIC_ANNOUNCEMENT' }));
     expect(data.facts.join('\n')).toContain('《流标公告》（流标公告/PUBLISHED');
     expect(data.timeline.join('\n')).toContain('2026-11-18 02:00 公告《采购公告》发布（经办甲）');
-    expect(data.conclusions.join('\n')).toContain('本阶段已形成公告 2 条（类型：招标公告、流标公告）');
+    expect(data.conclusions.join('\n')).toContain('本阶段已形成公告 2 条（类型：采购公告、流标公告）');
 
     // 谈判采购无公告 → 口径事实而非缺失结论
     const noAnn = mkPrisma();

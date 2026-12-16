@@ -385,9 +385,10 @@ describe('BidderProcessor — matcher 集成 requirementResponses', () => {
   });
 });
 
-/* ── P0（2026-12-01）：标书侧 token 闸、用量记账、失败原因与阶段 ── */
+/* ── P0（2026-12-01）：标书／响应文件侧 token 闸、用量记账、失败原因与阶段 ── */
 describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
-  const TOO_LARGE = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+  const TOO_LARGE = '响应文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+  const TOO_LARGE_TENDER = '标书过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
   const FALLBACK = 'AI 分析未完成，请重新分析；持续失败请联系系统维护人员';
   const usageOf = (promptTokens: number): LlmUsage => ({
     promptTokens,
@@ -638,7 +639,7 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
       const { processor, job, prisma, extractor, scorer } = await build();
       extractor.extract.mockRejectedValue(new LlmHttpError(429, 'x'));
       await expect(processor.process(job)).rejects.toBeInstanceOf(LlmHttpError);
-      expect(failedWrite(prisma).failureReason).toBe('提取标书关键信息未完成：AI 分析服务繁忙，请稍后重试');
+      expect(failedWrite(prisma).failureReason).toBe('提取响应文件关键信息未完成：AI 分析服务繁忙，请稍后重试');
       expect(scorer.score).not.toHaveBeenCalled();
       expect(completionChecked(prisma)).toBe(true);
       expect(updates(prisma).some((c) => c.data.status === 'COMPLETED')).toBe(false);
@@ -665,13 +666,35 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
       expect(failedWrite(prisma)).not.toHaveProperty('llmUsage');
     });
 
-    it('读取标书文件时识别服务出错 → 原因带「读取标书文件」', async () => {
+    it('读取响应文件时识别服务出错 → 原因带「读取响应文件」', async () => {
       const { processor, job, prisma, extractor } = await build();
       processFileMock.mockReset();
       processFileMock.mockRejectedValue(new ServiceUnavailableException('OCR request failed: 500'));
       await expect(processor.process(job)).rejects.toBeInstanceOf(ServiceUnavailableException);
-      expect(failedWrite(prisma).failureReason).toBe('读取标书文件未完成：服务器内部错误，请稍后重试或联系管理员');
+      expect(failedWrite(prisma).failureReason).toBe('读取响应文件未完成：服务器内部错误，请稍后重试或联系管理员');
       expect(extractor.extract).not.toHaveBeenCalled();
+    });
+
+    it('公开招标项目按采购方式切称谓「标书」（超窗、读取、提取三处）', async () => {
+      const tenderRow = {
+        task: { id: 't-1', projectId: 'p-1', requirements, project: { procurementMethod: '公开招标' } },
+      };
+      // 1) 超窗
+      const overLen = Math.ceil(MAX_INPUT_TOKENS / CHINESE_TOKEN_DENSITY) + 50;
+      const c1 = await build({ techText: '测'.repeat(overLen), row: tenderRow });
+      await c1.processor.process(c1.job);
+      expect(failedWrite(c1.prisma).failureReason).toBe(TOO_LARGE_TENDER);
+      // 2) 读取阶段出错
+      const c2 = await build({ row: tenderRow });
+      processFileMock.mockReset();
+      processFileMock.mockRejectedValue(new ServiceUnavailableException('OCR request failed: 500'));
+      await expect(c2.processor.process(c2.job)).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(failedWrite(c2.prisma).failureReason).toBe('读取标书未完成：服务器内部错误，请稍后重试或联系管理员');
+      // 3) 提取阶段出错
+      const c3 = await build({ row: tenderRow });
+      c3.extractor.extract.mockRejectedValue(new LlmHttpError(429, 'x'));
+      await expect(c3.processor.process(c3.job)).rejects.toBeInstanceOf(LlmHttpError);
+      expect(failedWrite(c3.prisma).failureReason).toBe('提取标书关键信息未完成：AI 分析服务繁忙，请稍后重试');
     });
 
     it('评分阶段出错 → 原因带「评分与报告」，已花的两段用量都落库', async () => {

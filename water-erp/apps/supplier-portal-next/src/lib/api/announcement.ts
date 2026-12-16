@@ -39,7 +39,7 @@ export const announcementApi = {
     const m = disposition.match(/filename="?([^"]+)"?/);
     return {
       blob: await res.blob(),
-      fileName: m ? decodeURIComponent(m[1]) : "招标文件",
+      fileName: m ? decodeURIComponent(m[1]) : "采购文件",
     };
   },
 };

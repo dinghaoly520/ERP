@@ -14,15 +14,15 @@ const STAGES: StageData[] = [
   { no: '02', en: 'INITIATION', title: '采购立项', color: '#a3d9a5', desc: '填报预算金额、采购方式与采购类别，上传采购立项申请表，审批流转全程留痕可追溯。', roles: ['申请部门', '采购中心'] },
   { no: '03', en: 'DOCUMENT', title: '采购文件', color: '#c4b5e3', desc: '在线编制招标/采购文件，AI 辅助生成条款并校验合规，同步编制评分标准与得分点。', roles: ['采购中心'] },
   { no: '04', en: 'INVITATION', title: '供应商邀请', color: '#7dd3d6', desc: 'AI 按业务标签从供应商库智能选取候选供应商，逐家发送邀请通知，供应商 24 小时内回执确认参加。', roles: ['采购中心', 'AI 辅助'] },
-  { no: '05', en: 'ANNOUNCEMENT', title: '采购公告公示', color: '#f9c7a1', desc: '信息发布中心发布招标公告，同步公共门户与供应商门户，供应商在线获取采购商机。', roles: ['采购中心'] },
-  { no: '06', en: 'SELECTION', title: '专家抽取', color: '#f5a3b7', desc: '按专业配额从评标专家库随机抽取正选与候补专家，自动发送通知并确认出席开标。', roles: ['采购中心', '评审专家'] },
-  { no: '07', en: 'EVALUATION', title: '开标评标', color: '#b0c4f0', desc: '开评标管理端在线开标：远程解密、唱标、异议处理；评审专家独立打分，AI 辅助评标与澄清答疑。', roles: ['开标主持', '评审专家'] },
-  { no: '08', en: 'AWARD', title: '定标', color: '#f7d48b', desc: '汇总评分生成评标结果与排名，完成定标审批，推送中标通知书并由中标供应商在线签收。', roles: ['采购中心'] },
+  { no: '05', en: 'ANNOUNCEMENT', title: '采购公告公示', color: '#f9c7a1', desc: '信息发布中心发布采购公告，同步信息门户与供应商门户，供应商在线获取采购商机。', roles: ['采购中心'] },
+  { no: '06', en: 'SELECTION', title: '专家抽取', color: '#f5a3b7', desc: '按专业配额从评标专家库随机抽取正选与候补专家，自动发送通知并确认出席开标。', roles: ['采购中心', '评标专家'] },
+  { no: '07', en: 'EVALUATION', title: '开标评标', color: '#b0c4f0', desc: '开评标管理端在线开标：远程解密、唱标、异议处理；评标专家独立打分，AI 辅助评标与评标澄清。', roles: ['开标主持', '评标专家'] },
+  { no: '08', en: 'AWARD', title: '定标', color: '#f7d48b', desc: '汇总评分生成评标结果与排名，完成定标审批，推送中标通知书并由中标人在线签收。', roles: ['采购中心'] },
   { no: '09', en: 'CONTRACT', title: '合同', color: '#9fd9d3', desc: '签订合同并跟踪履约，全流程资料完整归档，哈希校验与监管追溯保障档案真实可信。', roles: ['采购中心', '申请部门'] },
 ];
 
 export default function ProcurementPortalPage() {
-  // 采购管理端入口：直连 :3005 登录页（与首页「采购管理端」卡片同款口径）。
+  // 采购管理工作台入口：直连 :3005 登录页（与首页「采购管理工作台」卡片同款口径）。
   // portalURL SSR 阶段无 window，须挂载后再取值——否则局域网访问会错指 localhost。
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -60,10 +60,10 @@ export default function ProcurementPortalPage() {
         <div className="flex flex-wrap items-end justify-between gap-8">
           <div>
             <h3>开启阳光采购</h3>
-            <p>登录采购管理平台，发起项目、编制文件、组织开评标。</p>
+            <p>登录采购管理工作台，发起项目、编制文件、组织开评标。</p>
           </div>
           <a href={mounted ? WEB_URL : undefined} className="flow-cta-btn no-underline text-white">
-            登录采购管理平台
+            登录采购管理工作台
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flow-cta-arrow"><path d="M9 18l6-6-6-6"/></svg>
           </a>
         </div>

@@ -20,7 +20,7 @@ export class OpeningSignController {
   constructor(private readonly openingSignService: OpeningSignService) {}
 
   @Get('sign-status')
-  @ApiOperation({ summary: '开标记录签字状态（P1-3）' })
+  @ApiOperation({ summary: '开标记录签字状态' })
   getStatus(@Param('id') id: string) {
     return this.openingSignService.getStatus(id);
   }
@@ -36,7 +36,7 @@ export class OpeningSignController {
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
-  @ApiOperation({ summary: '上传开标签字扫描件（host/supervisor）' })
+  @ApiOperation({ summary: '上传开标签字扫描件（主持人或监督人员）' })
   uploadSignScan(
     @Param('id') id: string,
     @Query('role') role: string,

@@ -105,10 +105,10 @@ model SupplierIntentClauseAck {
   clauses:[{content, sourceExcerpt?, sourcePage?, verified:boolean}],
   provenance:{model, promptVersion, extractedAt} }
 | { status:'no_source' }      // 03 未标记正式盖章版
-| { status:'not_found' }      // AI 明确返回「未识别到资格条件节」（禁止空数组伪装）
+| { status:'not_found' }      // 仅 AI 显式返回 {"none":true}（确无资格条件节；禁止空数组或空文本伪装）
 ```
 
-失败（LLM/解析异常）走 PmiPending 任务失败路径，前端显示原因+「重新提取」。
+失败（有附件但未取到正文、模型返回空 items／无效结构、LLM/解析异常）均走 PmiPending 任务失败路径，前端显示原因+「重新提取」。
 
 ### 5.2 提示词与原文核对
 
@@ -124,7 +124,7 @@ model SupplierIntentClauseAck {
 
 - 未引用正式盖章版（向导已知的 `officialTender` 为空）→ 面板显示说明条（照常发布，无勾选闸）。
 - 进入 Step3 自动触发提取（裁定 6）；**草稿保留在向导 state**，Step 间来回导航不清空；仅以下情形清空重提：向导重开、点「重新提取」（点击时确认提示会覆盖已编辑内容）、`sourceAttachmentId` 与当前 03 指针不一致（03 被他人重新标记，面板提示「采购文件已变化，请重新提取」）。
-- 提取中：进度提示（PmiPending 轮询）；`not_found`：显示「未识别到资格条件」，无勾选闸；失败：原因+「重新提取」。
+- 提取中：进度提示（PmiPending 轮询，上限 20 分钟；2026-12-14 裁定：有正式盖章版且首次提取在途时禁用「确认发布」，超限转失败态后自然放行）；`not_found`：显示「未识别到资格条件」，无勾选闸；失败：原因+「重新提取」。
 - 条款区：逐条卡片（序号+正文多行可编辑+删除；底部「新增条款」origin=manual）；`verified:false` 条带黄色警示。
 - 底部勾选框：「已逐条核对资格条件条款，确认与采购文件一致」——**未勾选时「确认发布/确认定时发布」按钮 disabled**（仅当存在条款草稿时生效；现状 `busy` 禁用叠加）。
 - 样式走 cgzxui；无新弹窗（面板内联）。
@@ -143,9 +143,9 @@ model SupplierIntentClauseAck {
 
 1. `GET /supplier-portal/bid-projects/:id/qualification-clauses`
    → `{ announcementId, clauses:[{id, content, orderIndex}] }`；无条款集 → `{ clauses: [] }`（前端跳过第二窗，直接走现状 confirm-intent）。
-2. `POST /supplier-portal/bid-projects/:id/qualification-clauses/check`（`@Throttle` 3/min，同步）
-   → 正常 `{ degraded:false, results:[{clauseId, status:'符合'|'不符合'|'待核实', note, refs?}] }`；
-   → LLM 失败/超时 `{ degraded:true, reason }`（HTTP 200，前端降级，裁定 4）。
+2. `POST /supplier-portal/bid-projects/:id/qualification-clauses/check`（`@Throttle` 3/min，同步；正常与降级均照常成功响应，Nest POST 默认 201）
+   → 正常 `{ degraded:false, results:[{clauseId, status:'符合'|'不符合'|'待核实', note, refs?}] }`（照常成功响应，Nest POST 默认 201）；
+   → LLM 失败/超时 `{ degraded:true, reason }`（照常成功响应，Nest POST 默认 201，前端降级，裁定 4）。
 3. `POST /supplier-portal/bid-projects/:id/confirm-intent` 载荷扩展 `clauseAcks?: [{clauseId, checked, aiStatus?}]`：
    - 该公告**有条款集时硬闸**（裁定 5）：clauseAcks 必填且逐条全覆盖（缺→400 `CLAUSE_ACK_REQUIRED`；部分/含未勾→400 `CLAUSE_ACK_INCOMPLETE`；clauseId 不属该集→400 `CLAUSE_ACK_MISMATCH`）；通过后才走既有意向闸（阶段/截标/黑名单/公开项目判定等**全部不动**），成功时落 `SupplierIntentClauseAck`（acks 含服务端条款内容快照+客户端上报 aiStatus+勾选时间，confirmedIp 取请求 IP）。
    - **无条款集 → 载荷可空，行为与现状完全一致**（存量公告/邀请制/信息发布中心直发公告不受影响）。

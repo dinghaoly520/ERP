@@ -468,7 +468,7 @@ export default function SigningTab({ projectId, stage, refreshSignal, assignedHo
                   )}
                   <span className="ml-1 text-[11px] text-[var(--muted-foreground)]">{e.major}</span>
                 </td>
-                <td className="text-[var(--muted-foreground)]">{e.role}{e.isPurchaserRepresentative ? '·业主代表' : ''}</td>
+                <td className="text-[var(--muted-foreground)]">{e.role}{e.isPurchaserRepresentative ? '·需求方代表' : ''}</td>
                 <td>
                   <span className="sign-status font-semibold" data-status={e.signStatus}>
                     {STATUS_LABEL[e.signStatus] ?? e.signStatus}
@@ -730,15 +730,16 @@ export default function SigningTab({ projectId, stage, refreshSignal, assignedHo
 
 // A-151：报告附注编辑弹窗（《评标报告》十项法定内容——一~九节末以「附注：」段插入、十节拼入正文；生成签字包取库内最新）
 // 章节序号与后端白名单 REPORT_NOTE_SECTIONS（一~十）对应；label 与签字包 docx 渲染的 h2 逐字一致
+// （四、五、八节 2026-12-16 随评标报告法定表述同步，由 lib/__tests__/report-note-section-titles.test.ts 读两处源码守着）
 const REPORT_NOTE_ROWS: ReadonlyArray<{ section: string; label: string }> = [
   { section: '一', label: '一、基本情况和数据表' },
   { section: '二', label: '二、评标委员会成员名单' },
   { section: '三', label: '三、开标记录' },
-  { section: '四', label: '四、投标一览表' },
-  { section: '五', label: '五、废标情况说明' },
+  { section: '四', label: '四、符合要求的投标一览表' },
+  { section: '五', label: '五、否决投标的情况说明' },
   { section: '六', label: '六、评标标准、评标方法一览表' },
   { section: '七', label: '七、经评审的价格或评分比较一览表' },
-  { section: '八', label: '八、排序结果与推荐中标候选人名单' },
+  { section: '八', label: '八、经评审的投标人排序与推荐的中标候选人名单（含签订合同前要处理的事宜）' },
   { section: '九', label: '九、澄清、说明、补正事项纪要' },
   { section: '十', label: '十、评标过程其他说明' },
 ];

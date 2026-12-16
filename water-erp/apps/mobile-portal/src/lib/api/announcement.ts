@@ -1,21 +1,23 @@
 /** 公告公示（2026-11-20 业务对齐 :3002 公开门户 tab）：真实类型枚举+公司口径 */
+import { ANNOUNCEMENT_TYPE_LABELS } from '@water-erp/shared';
 import { api } from '../api';
 import { formatYuanExact } from '../amount-format';
 
-/** 公告类型标签/色（:3002 TYPE_META 同源） */
+/** 公告类型标签/色（标签引用共享包 ANNOUNCEMENT_TYPE_LABELS 单源） */
 export const ANNOUNCEMENT_TYPES: Record<string, { label: string; color: string }> = {
-  BID_NOTICE:          { label: '采购公告',   color: 'var(--accent)'  },
-  ADDENDUM:            { label: '补遗公告',   color: 'var(--warning)' },
-  CLARIFY_NOTICE:      { label: '澄清与修改', color: 'var(--warning)' },
-  PREQUAL_NOTICE:      { label: '资格预审',   color: 'var(--accent)'  },
-  PRE_WIN_NOTICE:      { label: '预成交公示', color: 'var(--success)' },
-  WIN_BID_NOTICE:      { label: '中标公告',   color: 'var(--success)' },
-  WIN_NOTICE:          { label: '成交公告',   color: 'var(--success)' },
-  FAILED_BID_NOTICE:   { label: '流标公告',   color: 'var(--warning)' },
-  CONTRACT_NOTICE:     { label: '合同公告',   color: 'var(--accent)'  },
-  PERFORMANCE_NOTICE:  { label: '履行结果',   color: 'var(--gold)'    },
-  POLICY:              { label: '政策法规',   color: 'var(--danger)'  },
-  PLATFORM:            { label: '平台通知',   color: 'var(--gold)'    },
+  BID_NOTICE:          { label: ANNOUNCEMENT_TYPE_LABELS.BID_NOTICE,         color: 'var(--accent)'  },
+  ADDENDUM:            { label: ANNOUNCEMENT_TYPE_LABELS.ADDENDUM,           color: 'var(--warning)' },
+  CHANGE_NOTICE:       { label: ANNOUNCEMENT_TYPE_LABELS.CHANGE_NOTICE,      color: 'var(--warning)' },
+  CLARIFY_NOTICE:      { label: ANNOUNCEMENT_TYPE_LABELS.CLARIFY_NOTICE,     color: 'var(--warning)' },
+  PREQUAL_NOTICE:      { label: ANNOUNCEMENT_TYPE_LABELS.PREQUAL_NOTICE,     color: 'var(--accent)'  },
+  PRE_WIN_NOTICE:      { label: ANNOUNCEMENT_TYPE_LABELS.PRE_WIN_NOTICE,     color: 'var(--success)' },
+  WIN_BID_NOTICE:      { label: ANNOUNCEMENT_TYPE_LABELS.WIN_BID_NOTICE,     color: 'var(--success)' },
+  WIN_NOTICE:          { label: ANNOUNCEMENT_TYPE_LABELS.WIN_NOTICE,         color: 'var(--success)' },
+  FAILED_BID_NOTICE:   { label: ANNOUNCEMENT_TYPE_LABELS.FAILED_BID_NOTICE,  color: 'var(--warning)' },
+  CONTRACT_NOTICE:     { label: ANNOUNCEMENT_TYPE_LABELS.CONTRACT_NOTICE,    color: 'var(--accent)'  },
+  PERFORMANCE_NOTICE:  { label: ANNOUNCEMENT_TYPE_LABELS.PERFORMANCE_NOTICE, color: 'var(--gold)'    },
+  POLICY:              { label: ANNOUNCEMENT_TYPE_LABELS.POLICY,             color: 'var(--danger)'  },
+  PLATFORM:            { label: ANNOUNCEMENT_TYPE_LABELS.PLATFORM,           color: 'var(--gold)'    },
 };
 
 /** Chip（:3002 ANNOUNCEMENT_TABS 同构——7 类 + 全部） */
@@ -98,12 +100,12 @@ export const ANNOUNCEMENT_TYPE_META: Record<string, AnnouncementMetaField[]> = {
     { key: 'projectCode', label: '项目编号' }, { key: 'relatedAnnouncementTitle', label: '关联采购公告' },
     { key: 'changes', label: '澄清/修改内容', area: true },
     { key: 'newOpenTime', label: '调整后开标时间', date: true },
-    { key: 'newDeadline', label: '调整后递交截止', date: true },
+    { key: 'newDeadline', label: '投标截止时间（调整后）', date: true },
   ],
   BID_NOTICE: [
-    { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '招标方式' }, { key: 'budget', label: '预算金额' },
+    { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '采购方式' }, { key: 'budget', label: '预算金额' },
     { key: 'downloadDeadline', label: '采购文件下载截止', date: true },
-    { key: 'deadline', label: '报名/投标截止', date: true }, { key: 'openTime', label: '开标时间', date: true }, { key: 'contact', label: '联系方式' },
+    { key: 'deadline', label: '投标截止时间', date: true }, { key: 'openTime', label: '开标时间', date: true }, { key: 'contact', label: '联系方式' },
     { key: 'downloadMode', label: '采购文件下载方式' },
     // 采购内容/范围、投标人资格要求不在顶部平铺（正文已载同文，2026-11-23 用户裁定；与 :3005 一致）
   ],
@@ -116,15 +118,15 @@ export const ANNOUNCEMENT_TYPE_META: Record<string, AnnouncementMetaField[]> = {
     { key: 'title', label: '预审名称' },
   ],
   PRE_WIN_NOTICE: [
-    { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '预成交供应商' }, { key: 'amount', label: '预成交价格' },
+    { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '中标人' }, { key: 'amount', label: '中标金额' },
     { key: 'period', label: '工期/交货期/服务期限' }, { key: 'publicityPeriod', label: '公示期' }, { key: 'objection', label: '异议渠道', area: true },
   ],
   WIN_BID_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '采购方式' }, { key: 'budget', label: '最高限价' },
-    { key: 'openTime', label: '开标时间', date: true }, { key: 'bidder1Name', label: '中标供应商' }, { key: 'bidder1Price', label: '中标价格' },
+    { key: 'openTime', label: '开标时间', date: true }, { key: 'bidder1Name', label: '中标人' }, { key: 'bidder1Price', label: '中标金额' },
     { key: 'remark', label: '备注' },
     // 2026-11-06：公示期限起止选择落地——详情页公示期芯片（期限内显示内容，期满转标题壳）
-    { key: 'publicityPeriod', label: '公示期限', date: true }, // 值为格式化文本，渲染直出（见 publicityPeriod 特判）
+    { key: 'publicityPeriod', label: '公示期', date: true }, // 值为格式化文本，渲染直出（见 publicityPeriod 特判）
   ],
   // 2026-11-26 用户裁定：三门户关键信息对齐——合同/履约/变更/澄清四类补齐（与 :3005 同表）
   CONTRACT_NOTICE: [
@@ -144,14 +146,14 @@ export const ANNOUNCEMENT_TYPE_META: Record<string, AnnouncementMetaField[]> = {
   ],
   FAILED_BID_NOTICE: [
     { key: 'projectCode', label: '项目编号' },
-    // 2026-11-26 用户裁定：流标公告关键信息展示 采购方式/最高限价/开标时间/公示期限
+    // 2026-11-26 用户裁定：流标公告关键信息展示 采购方式/最高限价/开标时间/公示期
     { key: 'method', label: '采购方式' }, { key: 'budget', label: '最高限价' },
     { key: 'openTime', label: '开标时间', date: true },
-    { key: 'publicityPeriod', label: '公示期限', date: true },
+    { key: 'publicityPeriod', label: '公示期', date: true },
   ],
   WIN_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '成交供应商' }, { key: 'amount', label: '成交金额' },
-    { key: 'period', label: '工期/交货期' }, { key: 'quality', label: '质量标准' }, { key: 'experts', label: '评审专家' },
+    { key: 'period', label: '工期/交货期' }, { key: 'quality', label: '质量标准' }, { key: 'experts', label: '评标专家' },
     { key: 'publicityPeriod', label: '公示期' }, { key: 'objection', label: '异议渠道', area: true },
   ],
   POLICY: [

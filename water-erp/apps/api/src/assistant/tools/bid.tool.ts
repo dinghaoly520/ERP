@@ -134,7 +134,7 @@ export class BidTool implements AssistantTool {
               { label: '项目总数', value: String(bidTotal) },
               { label: '开评标进行中', value: String(stageCount('OPENING') + stageCount('EVALUATING')) },
               { label: '已归档', value: String(stageCount('ARCHIVED')) },
-              { label: '已流标', value: String(stageCount('ABORTED')) },
+              { label: '流标', value: String(stageCount('ABORTED')) },
             ],
           },
           {

@@ -71,7 +71,7 @@ export function ProjectOverviewModal({ data, onClose }: { data: ProjectOverviewD
               </span>
             </div>
             <div>
-              <p className="mb-1 text-xs text-[var(--muted-foreground)]">投标单位</p>
+              <p className="mb-1 text-xs text-[var(--muted-foreground)]">投标人</p>
               <p className="font-semibold text-[var(--foreground)]">
                 {project.suppliers == null ? '—' : `${project.suppliers.length} 家`}
               </p>
@@ -92,9 +92,9 @@ export function ProjectOverviewModal({ data, onClose }: { data: ProjectOverviewD
             <div className="exp-alert exp-alert--success flex items-start gap-2.5">
               <ClipboardList size={14} strokeWidth={1.5} className="mt-0.5 shrink-0" />
               <div>
-                <p className="text-[13px] font-bold">该项目已完成全部评审流程并归档</p>
+                <p className="text-[13px] font-bold">该项目已完成全部评标流程并归档</p>
                 <p className="mt-0.5 font-medium opacity-80">
-                  归档期意味着招标及评审环节已经结束，所有评分与报告均已定稿，相关数据只读留存备查。
+                  归档期意味着开标及评标环节已经结束，所有评分与报告均已定稿，相关数据只读留存备查。
                 </p>
               </div>
             </div>
@@ -104,7 +104,7 @@ export function ProjectOverviewModal({ data, onClose }: { data: ProjectOverviewD
               <div>
                 <p className="text-[13px] font-bold">该项目尚未进入开评标阶段</p>
                 <p className="mt-0.5 font-medium opacity-80">
-                  请等待管理端启动开标。开标后，您将可以进入评审向导进行身份核验与专家打分。
+                  请等待采购管理工作台启动开标。开标后，您将可以进入评标向导进行身份核验与专家打分。
                 </p>
               </div>
             </div>

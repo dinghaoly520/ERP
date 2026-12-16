@@ -299,7 +299,7 @@ export class ContractService {
     ]);
     if (evaluationRows.length > 0 && delivery && !evaluationRows.some((r) => r.supplierId === delivery.supplierId)) {
       throw new ConflictException({
-        error: '评审结果与成交通知书中的成交人不一致',
+        error: '评标结果与中标通知书中的中标人不一致',
         code: 'CONTRACT_AWARD_CONFLICT',
       });
     }
@@ -333,7 +333,7 @@ export class ContractService {
     });
     if (!bidSupplier?.supplierId || !bidSupplier.supplier) {
       throw new ConflictException({
-        error: '线上成交人尚未关联供应商门户主体',
+        error: '线上中标人尚未关联供应商门户主体',
         code: 'CONTRACT_SUPPLIER_UNLINKED',
       });
     }
@@ -355,7 +355,7 @@ export class ContractService {
     keyTerms?: Record<string, any>;
   }, stamp: { companyId?: string; companyName?: string }) {
     if (!dto.projectCode?.trim() || !dto.supplierName?.trim()) {
-      throw new BadRequestException({ error: '项目编号与成交供应商必填', code: 'BAD_PARAMS' });
+      throw new BadRequestException({ error: '项目编号与中标人必填', code: 'BAD_PARAMS' });
     }
 
     const project = await this.resolveCreateProject(dto, stamp);

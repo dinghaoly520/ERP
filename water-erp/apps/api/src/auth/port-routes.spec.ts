@@ -31,7 +31,7 @@ describe('checkPortRouteAccess', () => {
         '/api/bid/projects/p1/decrypt/s1',
         '/api/bid/projects/p1/complete-opening',
       ]) {
-        expect(checkPortRouteAccess('POST', path, 'web')).toBe('该操作仅在开评标管理端(:3007)可用');
+        expect(checkPortRouteAccess('POST', path, 'web')).toBe('该操作仅在开评标管理端可用');
       }
     });
 
@@ -43,7 +43,7 @@ describe('checkPortRouteAccess', () => {
         '/api/bid/projects/p1/sign-packet/signature-page/scan',
         '/api/bid/projects/p1/sign-packet/handover',
       ]) {
-        expect(checkPortRouteAccess('POST', path, 'web')).toBe('该操作仅在开评标管理端(:3007)可用');
+        expect(checkPortRouteAccess('POST', path, 'web')).toBe('该操作仅在开评标管理端可用');
       }
     });
 
@@ -54,7 +54,7 @@ describe('checkPortRouteAccess', () => {
     it('放行证据包 zip 下载（#115 B+：:3005 归档横幅同权下载，仅此一条子路径）', () => {
       expect(checkPortRouteAccess('GET', '/api/bid/projects/p1/sign-packet/evidence-zip', 'web')).toBeNull();
       // 其余 sign-packet/ 子路径仍独占 :3007
-      expect(checkPortRouteAccess('GET', '/api/bid/projects/p1/sign-packet/evidence-zip/other', 'web')).toBe('该操作仅在开评标管理端(:3007)可用');
+      expect(checkPortRouteAccess('GET', '/api/bid/projects/p1/sign-packet/evidence-zip/other', 'web')).toBe('该操作仅在开评标管理端可用');
     });
 
     it('放行共享 bid 路径与 :3005 评标前/后操作', () => {
@@ -80,7 +80,7 @@ describe('checkPortRouteAccess', () => {
   describe('bid（:3007）调用 web 独占路径', () => {
     it('拒绝管理类模块', () => {
       for (const path of ['/api/supplier/list', '/api/announcement', '/api/project-management']) {
-        expect(checkPortRouteAccess('GET', path, 'bid')).toBe('该接口仅在采购管理端(:3005)可用');
+        expect(checkPortRouteAccess('GET', path, 'bid')).toBe('该接口仅在采购管理工作台可用');
       }
     });
 
@@ -95,7 +95,7 @@ describe('checkPortRouteAccess', () => {
 
     it('仍拒绝 expert-admin 其余端点（专家库/抽取等）', () => {
       expect(checkPortRouteAccess('GET', '/api/expert-admin/experts', 'bid')).toBe(
-        '该接口仅在采购管理端(:3005)可用',
+        '该接口仅在采购管理工作台可用',
       );
     });
 

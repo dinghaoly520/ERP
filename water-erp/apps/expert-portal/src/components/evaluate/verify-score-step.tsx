@@ -104,7 +104,7 @@ export function VerifyScoreStep({
       </div>
       <p className="mb-6 text-sm text-[var(--muted-foreground)]">
         {noneEvaluation
-          ? '本项目为直接采购（不评分），请审阅该供应商的标书材料，确认审查结论后点击「确认核对」。'
+          ? '本项目为直接采购（不评分），请审阅该供应商的响应文件，确认审查结论后点击「确认核对」。'
           : '请审阅以下评分，确认无误后点击「确认核对」。核对后评分将进入下一环节。'}
       </p>
 
@@ -202,7 +202,7 @@ export function VerifyScoreStep({
       {locked && !verified && (
         <div className="mt-5 flex items-center gap-2 rounded-xl border border-[color:var(--border)] bg-[color:var(--muted)]/40 px-4 py-2.5 text-xs text-[var(--muted-foreground)]">
           <Lock size={13} strokeWidth={1.7} className="shrink-0" />
-          评审报告已确认，评分已锁定——本供应商无需再核对
+          评标报告已确认，评分已锁定——本供应商无需再核对
         </div>
       )}
 

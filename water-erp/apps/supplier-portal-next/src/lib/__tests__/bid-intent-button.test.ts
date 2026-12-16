@@ -3,9 +3,11 @@ import { test } from "node:test";
 import { intentButtonState } from "../bid-intent-button";
 
 /**
- * 意向按钮的形态判定（2026-12-09：确认后 24 小时内可取消）——项目机会列表行与详情操作条共用。
- * 「可取消」由两样一起定：服务端读的时候判定可取消（未开标、未投递、当时还在 24 小时内），
+ * 意向按钮的形态判定（2026-12-11：开标前 24 小时前可取消，窗口只看开标时间）——项目机会列表行与详情操作条共用。
+ * 「可取消」由两样一起定：服务端读的时候判定可取消（未开标、未投递、距开标超 24 小时），
  * 且取消截止时刻还没到（页面开着跨过截止时刻的，按时刻再判一次）。
+ * 截止时刻为 null = 未排开标（2026-12-11 裁定可取消）——凭服务端可取消标记放行，闸门必放行；
+ * 解析不出来的非 ISO 串仍按不可取消处理（不给点了会被拒的按钮）。
  */
 const NOW = Date.parse("2026-12-09T06:00:00Z");
 const HOUR = 3600_000;
@@ -35,9 +37,9 @@ test("服务端判定不可取消（已投递 / 已开标 / 读的时候已超�
   assert.equal(intentButtonState(confirmed({ intentCancellable: false }), NOW), "confirmed");
 });
 
-test("取消截止时刻缺失或读不出 → 已确认参与（不凭「可取消」标记放行）", () => {
-  assert.equal(intentButtonState(confirmed({ intentCancelDeadline: null }), NOW), "confirmed");
-  assert.equal(intentButtonState(confirmed({ intentCancelDeadline: undefined }), NOW), "confirmed");
+test("未排开标（截止时刻 null）且可取消 → 取消参与；读不出/解析不了（非 ISO 串）→ 已确认参与", () => {
+  assert.equal(intentButtonState(confirmed({ intentCancelDeadline: null }), NOW), "cancel");
+  assert.equal(intentButtonState(confirmed({ intentCancelDeadline: undefined }), NOW), "cancel");
   assert.equal(intentButtonState(confirmed({ intentCancelDeadline: "待定" }), NOW), "confirmed");
 });
 

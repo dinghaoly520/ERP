@@ -195,7 +195,7 @@ export function ChatPanel({ variant }: ChatPanelProps) {
           <div className="asst-page-input-row">
             <textarea
               id="asst-page-textarea"
-              placeholder="问水叮当..."
+              placeholder="问水叮当…"
               disabled={isStreaming}
               rows={1}
               className="asst-page-input"

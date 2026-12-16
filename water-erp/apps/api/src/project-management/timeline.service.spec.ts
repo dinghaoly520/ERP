@@ -348,7 +348,7 @@ describe('TimelineService（B3 A-204，按轮分组）', () => {
           detail: ['乙公司 · 2026/11/14 18:00', '甲公司 · 2026/11/13 17:00'] }, // 悬停明细：名称+时刻，时间倒序；北京时刻换算
         { label: '下载采购文件', count: 1, time: new Date('2026-11-15T09:00:00Z').toISOString(),
           detail: ['丙公司 · 2026/11/15 17:00'] },
-        { label: '提交标书', count: 1, time: new Date('2026-11-20T16:00:00Z').toISOString(),
+        { label: '投递响应文件', count: 1, time: new Date('2026-11-20T16:00:00Z').toISOString(),
           detail: ['乙公司 · 2026/11/21 00:00'] },
       ]);
       const notice = nodes.findIndex(n => n.key === 'bidNoticePublish');

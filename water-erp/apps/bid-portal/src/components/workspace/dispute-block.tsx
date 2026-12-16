@@ -131,7 +131,7 @@ export function DisputeBlock({ bidProjectId, detail, onChanged, refreshSignal }:
     try {
       // N4c：结果已生成时后端强制书面理由（ABORT_REASON_REQUIRED），此处同步带上
       await abortBidProject(bidProjectId, resultsGenerated ? `${reasonBase}；已生成的评标结果作废` : reasonBase);
-      showToast('已流标');
+      showToast('流标');
       onChanged();
     } catch (e) {
       showToast(userFacingMessage(e, '流标失败'), 'err');

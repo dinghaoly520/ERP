@@ -131,7 +131,7 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
     finally { setBusy(false); }
   };
   const confirmPay = async (id: string) => { if (!annId) return; try { await confirmBidDocPayment(annId, id); toast.success("已确认"); onChanged(); } catch (e: any) { toast.error(userFacingMessage(e, "失败")); } };
-  const removeDoc = async () => { if (!bidDoc || !annId || !(await confirm({ message: "删除该采购文件？删除后供应商端不再提供下载。", danger: true }))) return; try { await removeBidDocument(annId); toast.success("已删除"); onChanged(); } catch (e: any) { toast.error(userFacingMessage(e, "失败")); } };
+  const removeDoc = async () => { if (!bidDoc || !annId || !(await confirm({ message: "删除该采购文件？删除后供应商门户不再提供下载。", danger: true }))) return; try { await removeBidDocument(annId); toast.success("已删除"); onChanged(); } catch (e: any) { toast.error(userFacingMessage(e, "失败")); } };
 
   return (
     <div className="neu-table-card p-4 text-sm w-full max-w-[640px]">
@@ -181,7 +181,7 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
           )}
           <div className="flex items-center gap-2">
             <button type="button" onClick={closeCfg} className="neu-btn-xs shrink-0">取消</button>
-            <button onClick={saveConfig} disabled={busy} className="neu-btn-soft flex-1 justify-center disabled:opacity-50">{busy ? "保存中..." : "保存配置"}</button>
+            <button onClick={saveConfig} disabled={busy} className="neu-btn-soft flex-1 justify-center disabled:opacity-50">{busy ? "保存中…" : "保存配置"}</button>
           </div>
             </>
           )}
@@ -294,7 +294,7 @@ export function AddendumRefDocSection({ annId, bidDoc, onChanged, ensureAnnId }:
             <button type="button" onClick={removeDoc} className="neu-btn-xs is-danger shrink-0">删除</button>
           </div>
           <DownloadModePicker mode={dlMode} password={dlPassword} onMode={setDlMode} onPassword={setDlPassword} />
-          <button type="button" onClick={saveConfig} disabled={busy} className="neu-btn-soft w-full justify-center disabled:opacity-50">{busy ? '保存中...' : '保存配置'}</button>
+          <button type="button" onClick={saveConfig} disabled={busy} className="neu-btn-soft w-full justify-center disabled:opacity-50">{busy ? '保存中…' : '保存配置'}</button>
         </>
       ) : (
         <>

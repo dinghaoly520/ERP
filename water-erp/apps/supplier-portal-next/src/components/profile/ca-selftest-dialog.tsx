@@ -93,9 +93,9 @@ export function CaSelftestDialog({ trigger, onRefresh }: {
       const wrapped = await scca.wrapSccaKey(selected.enc.pem, WRAP_JSON);
       const unwrapped = await scca.unwrapSccaKey(selected.container, wrapped);
       if (actionId !== actionIdRef.current) return;
-      // unwrap 返回 base64 明文——与 WRAP_JSON 的 base64 比对
-      const expected = (await import('@/utils/scca-ukey')).b64Of(WRAP_JSON);
-      if (unwrapped === expected) {
+      // unwrapKey 自 2026-10-15 起在适配器内部解码、返回明文（base64 与已解码两种中间件
+      // 形态都归一成明文）——与原文直接比对；旧的「与 base64 比对」写法永远不相等
+      if (unwrapped === WRAP_JSON) {
         setItem('wrap', { status: 'pass', detail: '加解密正常' });
       } else {
         setItem('wrap', { status: 'fail', detail: '解密结果与原文不一致' });
@@ -162,7 +162,7 @@ export function CaSelftestDialog({ trigger, onRefresh }: {
 
         <div className="mt-4 flex items-start gap-2 rounded-[10px] bg-[var(--warning-soft)] px-3 py-2.5 text-xs text-[var(--warning-text)]">
           <TriangleAlert size={13} className="mt-0.5 shrink-0" strokeWidth={1.9} />
-          <span>自检只检查这台电脑上的 U盾能不能连接、读证书、签名和加解密。证书是否有效由平台在登录或绑定时核验：自检通过，不等于一定能通过平台验证。</span>
+          <span>U盾 工作正常；证书是否有效，以四川CA平台核验为准。</span>
         </div>
 
         <div className="mt-4 flex justify-end">

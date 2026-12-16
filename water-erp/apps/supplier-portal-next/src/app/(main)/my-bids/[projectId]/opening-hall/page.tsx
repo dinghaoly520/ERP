@@ -27,6 +27,7 @@ import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useBidWebSocket } from "@/hooks/use-bid-websocket";
 import { ChatPanel } from "@/components/chat-panel";
+import { DECRYPT_LABEL } from "@water-erp/shared";
 import { EmptyState, SpButton, SpDialog, SpTextarea, LoadingBlock } from "@/components/ui";
 import "@/styles/pages/opening.css";
 import "@/styles/pages/bid-components.css"; // ChatPanel（chat-panel / cp-*）样式
@@ -45,13 +46,8 @@ const OPENING_CONFIRM_LABELS: Record<string, string> = {
   缺席视为确认: "缺席确认",
 };
 
-/** 解密状态枚举→中文标签（bidSupplier.decryptStatus：PENDING/RUNNING/SUCCESS/DANGER——显示层用，逻辑判定保留英文） */
-const DECRYPT_STATUS_LABEL: Record<string, string> = {
-  PENDING: "待解密",
-  RUNNING: "解密中",
-  SUCCESS: "解密成功",
-  DANGER: "解密异常",
-};
+/** 解密状态枚举→中文标签：单源引用共享包 DECRYPT_LABEL（基线 3.5） */
+const DECRYPT_STATUS_LABEL: Record<string, string> = DECRYPT_LABEL;
 
 export default function OpeningHallPage() {
   const params = useParams<{ projectId: string }>();
@@ -502,6 +498,7 @@ export default function OpeningHallPage() {
                 && String(decryptStatus).toUpperCase() !== 'DANGER' && (
                 <CaOpeningDecryptCard
                   projectId={projectId}
+                  procurementMethod={project?.procurementMethod}
                   onDecrypted={() => refresh()}
                   done={String(decryptStatus).toUpperCase() === 'SUCCESS' || record?.decryptResult === '解密成功'}
                 />
@@ -534,7 +531,7 @@ export default function OpeningHallPage() {
         <section className="hall-card records-card">
           <header className="hall-card__header">
             <div className="records-head">
-              <span className="records-title">唱标记录（全部投标人）</span>
+              <span className="records-title">开标记录（全部投标人）</span>
               <span className="records-count">{records.length} 条</span>
             </div>
           </header>
@@ -575,7 +572,7 @@ export default function OpeningHallPage() {
                 ))}
               </tbody>
             </table>
-            {records.length === 0 && <div className="hall-table-empty">暂无唱标记录（开标后实时展示）</div>}
+            {records.length === 0 && <div className="hall-table-empty">暂无开标记录（开标后实时展示）</div>}
           </div>
         </section>
       </div>

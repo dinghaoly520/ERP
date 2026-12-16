@@ -35,7 +35,7 @@ export function ChatInput({
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="问水叮当..."
+          placeholder="问水叮当…"
           disabled={disabled}
           rows={1}
           className="asst-input"

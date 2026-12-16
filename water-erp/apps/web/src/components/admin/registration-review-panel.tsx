@@ -227,7 +227,7 @@ export function RegistrationReviewPanel({
       <div className="flex min-h-[360px] items-center justify-center">
         <div className="inline-flex items-center gap-3 text-sm text-[var(--muted-foreground)]">
           <Loader2 size={18} className="animate-spin" />
-          正在加载审核数据...
+          正在加载审核数据…
         </div>
       </div>
     );

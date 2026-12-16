@@ -1,25 +1,13 @@
+import { ROLE_LABEL } from '@water-erp/shared';
 import { MOBILE_PORTAL_SOURCE } from '../common/portal-source.util';
 
-/**
- * 角色的中文标签（设计稿附录 A）。前六项与 :3005 的 `ROLE_LABELS` 逐字一致——同一个角色
- * 在页面上和日志里叫同一个名字；`anonymous` 不是登录角色，是日志里「没有身份」的叫法。
- */
-export const ROLE_LABEL_ZH: Record<string, string> = {
-  admin: '管理员',
-  leader: '领导',
-  staff: '员工',
-  bid_host: '开标主持',
-  bid_expert: '评审专家',
-  supplier: '供应商',
-  anonymous: '匿名',
-};
+export const ROLE_LABEL_ZH: Record<string, string> = { ...ROLE_LABEL, anonymous: '匿名' };
 
-/** 门户的中文标签（设计稿附录 A）。键是各门户自报的 `X-Portal` 值。 */
 export const PORTAL_LABEL_ZH: Record<string, string> = {
-  web: '采购管理端',
+  web: '采购管理工作台',
   supplier: '供应商门户',
   expert: '专家门户',
-  bid: '开评标端',
+  bid: '开评标管理端',
   public: '信息门户',
   assistant: '水叮当助手',
 };

@@ -82,7 +82,7 @@ export class GlobalOverviewTool implements AssistantTool {
     });
 
     /* 阶段分布数据源改为 PMI 采购流程（2026-11-03 用户裁定「以采购的步骤为准」）：
-     * 在办项目按 currentStage 聚合，与 ProgressService.getProgressStats/cockpit stages 同口径 */
+     * 进行中项目按 currentStage 聚合，与 ProgressService.getProgressStats/cockpit stages 同口径 */
     const pmStageByStage = await this.prisma.projectManagementItem.groupBy({
       by: ['currentStage'],
       where: { status: 'ACTIVE', ...companyWhere },
@@ -115,12 +115,12 @@ export class GlobalOverviewTool implements AssistantTool {
             { key: 'note', label: '备注' },
           ],
           rows: [
-            { item: '采购项目', value: procurementCount, note: `其中 ${procurementActive} 个在办` },
-            { item: '招标项目（公开招标）', value: publicCount, note: `其中 ${publicActive} 个在办` },
-            { item: '招标项目（邀请招标）', value: invitedCount, note: `其中 ${invitedActive} 个在办` },
+            { item: '采购项目', value: procurementCount, note: `其中 ${procurementActive} 个进行中` },
+            { item: '招标项目（公开招标）', value: publicCount, note: `其中 ${publicActive} 个进行中` },
+            { item: '招标项目（邀请招标）', value: invitedCount, note: `其中 ${invitedActive} 个进行中` },
             { item: '投标项目', value: bidCount, note: `其中 ${activeBids} 个进行中` },
             { item: '在库供应商', value: supplierCount, note: `其中 ${pendingSuppliers} 家待审核` },
-            { item: '评审专家', value: expertCount, note: '全专业方向' },
+            { item: '评标专家', value: expertCount, note: '全专业方向' },
             { item: '已发布公告', value: announcementCount, note: '当前在线' },
           ],
         },
@@ -157,7 +157,7 @@ export class GlobalOverviewTool implements AssistantTool {
         {
           type: 'table',
           /* 与 cockpit stages 卡同名——pushCardsWithCharts 按标题去重，两工具同轮执行时自然收敛 */
-          title: '采购阶段分布（在办）',
+          title: '采购阶段分布（进行中）',
           columns: [
             { key: '阶段', label: '阶段' },
             { key: '项目数', label: '项目数' },

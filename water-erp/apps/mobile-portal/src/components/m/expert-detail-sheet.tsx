@@ -32,7 +32,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "info", label: "基本信息" },
   { key: "timeline", label: "关键节点" },
   { key: "evaluations", label: "评价历史" },
-  { key: "projects", label: "评审项目" },
+  { key: "projects", label: "评标项目" },
 ];
 
 /** 库况六态 → tone（与 :3005 stateBadgeOf 同映射） */
@@ -169,7 +169,7 @@ export function ExpertDetailSheet({
               </span>
               {lifecycle ? <Badge tone={lifecycle.tone}>{lifecycle.label}</Badge> : null}
               <Badge tone={detail.isActive ? "green" : "gray"}>{detail.isActive ? "账户正常" : "账户已停用"}</Badge>
-              {(detail.statistics?.totalProjects ?? 0) > 0 ? <Badge tone="blue">{detail.statistics.totalProjects} 个评审项目</Badge> : null}
+              {(detail.statistics?.totalProjects ?? 0) > 0 ? <Badge tone="blue">{detail.statistics.totalProjects} 个评标项目</Badge> : null}
             </div>
           </div>
 
@@ -285,14 +285,14 @@ export function ExpertDetailSheet({
                   <Group title="邀请信用">
                     {(inv.consecutiveDeclined ?? 0) >= 3 ? (
                       <div className="mb-2 rounded-[10px] bg-[color-mix(in_oklch,var(--danger)_7%,transparent)] px-3 py-2 text-[12px] leading-relaxed text-[var(--foreground)]">
-                        已连续 {inv.consecutiveDeclined} 次婉拒评审邀请（阈值 3 次），请复核参评意愿
+                        已连续 {inv.consecutiveDeclined} 次拒绝评标邀请（阈值 3 次），请复核参评意愿
                       </div>
                     ) : null}
                     <div className="grid grid-cols-5 gap-1.5 text-center">
                       {([
                         ["累计受邀", inv.invited, false],
                         ["确认参加", inv.confirmed, false],
-                        ["婉拒/弃权", inv.declined, false],
+                        ["拒绝/弃权", inv.declined, false],
                         ["中途毁约", inv.overrideAfterConfirm, inv.overrideAfterConfirm > 0],
                         ["连续拒绝", inv.consecutiveDeclined, inv.consecutiveDeclined >= 3],
                       ] as [string, number, boolean][]).map(([label, value, alert]) => (
@@ -355,7 +355,7 @@ export function ExpertDetailSheet({
                 })}
               </div>
             ) : (
-              <EmptyState text="暂无评审项目记录" />
+              <EmptyState text="暂无评标项目记录" />
             )
           ) : null}
         </div>

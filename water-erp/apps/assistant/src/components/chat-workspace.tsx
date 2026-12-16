@@ -148,8 +148,8 @@ export function ChatWorkspace({
                 className={styles.aiInput}
                 placeholder={
                   dataMode
-                    ? '基于数据画布追问...'
-                    : '输入问题 / 生成分析 / 操作业务...'
+                    ? '基于数据画布追问…'
+                    : '输入问题 / 生成分析 / 操作业务…'
                 }
                 rows={1}
                 onKeyDown={handleInputKeyDown}

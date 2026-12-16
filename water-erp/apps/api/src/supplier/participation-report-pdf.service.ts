@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import pdfMake = require('pdfmake');
 import { PrismaService } from '../prisma/prisma.service';
+import { bidDocumentLabel, tenderDocumentLabel } from '@water-erp/shared';
 
 /* ═══════════════════════════════════════════════════════════════
    供应商参标情况 PDF 证明材料（2026-11-18，开标确认面板导出）
@@ -194,7 +195,7 @@ export class ParticipationReportPdfService {
           }
         }
       } else {
-        pickSections.push({ text: '选取设置条件未在服务端留痕（向导草稿未保存或由其他账号操作）——邀请与回执留痕见下节。', fontSize: 9.5, color: '#666666' });
+        pickSections.push({ text: '选取设置条件未有保存记录（向导草稿未保存或由其他账号操作）——邀请与回执留痕见下节。', fontSize: 9.5, color: '#666666' });
       }
       sections.push(...pickSections);
 
@@ -221,7 +222,7 @@ export class ParticipationReportPdfService {
         arr.push(r);
         batches.set(r.invitationId, arr);
       }
-      const rsvpCn = (s: string) => (s === 'ACCEPTED' ? '已确认参加' : s === 'DECLINED' ? '无法参加' : '待回执');
+      const rsvpCn = (s: string) => (s === 'ACCEPTED' ? '已确认参加' : s === 'DECLINED' ? '已拒绝' : '待回执');
       const respondentCn = (t: string | null) => (t === 'SUPPLIER' ? '供应商链接自答' : t === 'STAFF' ? `工作人员代回应${''}` : t === 'SYSTEM' ? '系统（超时弃权）' : '—');
 
       sections.push({ text: '三、邀请批次与回执情况', style: 'h1' });
@@ -306,8 +307,8 @@ export class ParticipationReportPdfService {
       sections.push({ text: '二、公告与投递窗口', style: 'h1' });
       sections.push(labeled([
         ['公告发布时间：', fmt(ann?.publishDate ?? null)],
-        ['投递截止时间：', fmt(bp.deadline)],
-        ['参标路径：', '采购公告自行响应（确认意向 → 获取采购文件 → 投递标书）'],
+        ['投标截止时间：', fmt(bp.deadline)],
+        ['参标路径：', `采购公告自行响应（拟参与 → 获取${tenderDocumentLabel(method)} → 投递${bidDocumentLabel(method)}）`],
       ]));
 
       /* ══ 公告类：三、供应商参标情况 ══ */
@@ -348,7 +349,7 @@ export class ParticipationReportPdfService {
             widths: ['*', 110, 62, 62, 90], // fixed 324 + 星列 + 40 ≤ 515 ✓
             body: [
               // 获取文件列在意向确认列前（2026-11-24 用户裁定，与 :3005 弹窗/开标确认面板同序；两列等宽交换不动 widths）
-              [th('供应商'), th('业务标签'), th('获取文件'), th('意向确认'), th('投递状态/时间')],
+              [th('供应商'), th('业务标签'), th('获取文件'), th('拟参与'), th('投递状态/时间')],
               ...rows.map(r => {
                 const st = submitLabel(r.supplierId);
                 return [
@@ -385,7 +386,7 @@ export class ParticipationReportPdfService {
         { text: '说明', bold: true, fontSize: 10.5, margin: [0, 16, 0, 4] },
         { text: '1. 本材料由蜀水云采·智慧水发系统根据供应商邀请回执留痕与投递记录自动生成。', fontSize: 9, color: '#666666' },
         { text: '2. 邀请制项目的回执状态含供应商链接自答、工作人员代回应（附理由留痕）与系统超时弃权三类。', fontSize: 9, color: '#666666' },
-        { text: '3. 标书报价为密封信息，开标解密前不在本材料中体现。', fontSize: 9, color: '#666666' },
+        { text: `3. ${bidDocumentLabel(method)}报价为密封信息，开标解密前不在本材料中体现。`, fontSize: 9, color: '#666666' },
       ],
       styles: {
         docTitle: { fontSize: 18, bold: true, alignment: 'center', margin: [0, 0, 0, 4] },

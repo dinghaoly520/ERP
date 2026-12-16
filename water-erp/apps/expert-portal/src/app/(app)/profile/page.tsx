@@ -63,7 +63,7 @@ export default function ExpertProfilePage() {
     setSaving(true);
     try {
       await api.patch('/expert/profile', form);
-      toast.success('资料已更新，采购管理端专家信息已同步');
+      toast.success('资料已更新，采购管理工作台专家信息已同步');
       // Refresh profile from server, then exit editing mode
       const data = await api.get<ExpertProfile>('/expert/profile');
       setProfile(data);
@@ -84,7 +84,7 @@ export default function ExpertProfilePage() {
     if (profile) fillForm(profile);
   };
 
-  if (loading) return <div className="py-20 text-center text-sm text-[var(--muted-foreground)]">加载中...</div>;
+  if (loading) return <div className="py-20 text-center text-sm text-[var(--muted-foreground)]">加载中…</div>;
   if (!profile) return <div className="py-20 text-center text-sm text-[var(--danger)]">未找到专家信息</div>;
 
   // KPI 四瓷片已删（2026-11-06 用户裁定）——派生量收编进标题副标题行（:3005 口径：
@@ -118,7 +118,7 @@ export default function ExpertProfilePage() {
             <div className="page-hero__icon"><UserCircle size={18} strokeWidth={1.5} /></div>
             <div>
               <div className="page-hero__title">个人信息</div>
-              <div className="page-hero__sub">基本资料维护与评审记录总览</div>
+              <div className="page-hero__sub">基本资料维护与评标记录总览</div>
             </div>
           </div>
           <div className="page-hero__right">
@@ -232,7 +232,7 @@ export default function ExpertProfilePage() {
           {editing && (
             <div className="mt-5 flex gap-3">
               <button onClick={handleSave} disabled={saving || !canSave} className="neu-btn-primary !h-[38px]">
-                {saving ? '保存中...' : '保存'}
+                {saving ? '保存中…' : '保存'}
               </button>
               <button onClick={cancelEdit} className="neu-btn-soft !h-[38px]">取消</button>
             </div>
@@ -243,14 +243,14 @@ export default function ExpertProfilePage() {
         <div className="neu-card-static h-fit p-5">
           <h3 className="mb-2 flex items-center gap-2 text-[0.95rem] font-bold text-[var(--foreground)]">
             <ScrollText size={16} strokeWidth={1.6} className="text-[var(--accent-strong)]" />
-            评审须知
+            评标须知
           </h3>
           <ul className="space-y-0.5 text-sm text-[var(--muted-foreground)]">
             {[
-              '评审前需完成身份核验与回避确认',
+              '评标前需完成身份核验与回避确认',
               '独立评审，不得与其他专家商议',
               '所有评分需给出客观理由',
-              '评审全程留痕，受监督审计',
+              '评标全程留痕，受监督审计',
             ].map(t => (
               <li key={t} className="exp-list-item">
                 <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-strong)]" />
@@ -266,7 +266,7 @@ export default function ExpertProfilePage() {
         <div className="neu-table-card-header flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-[0.95rem] font-bold text-[var(--foreground)]">
             <ClipboardList size={16} strokeWidth={1.6} className="text-[var(--accent-strong)]" />
-            评审记录
+            评标记录
           </h2>
           <button onClick={() => router.push('/projects')} className="neu-btn-xs is-info">
             查看全部 <ChevronRight size={13} strokeWidth={1.8} />
@@ -289,7 +289,7 @@ export default function ExpertProfilePage() {
                   <td colSpan={5}>
                     <div className="py-10 text-center">
                       <ClipboardList size={40} strokeWidth={1} className="mx-auto mb-3 text-[oklch(0.75_0.02_258)]" />
-                      <p className="text-sm text-[var(--muted-foreground)]">暂无评审记录</p>
+                      <p className="text-sm text-[var(--muted-foreground)]">暂无评标记录</p>
                     </div>
                   </td>
                 </tr>
@@ -310,7 +310,7 @@ export default function ExpertProfilePage() {
                         <p className="max-w-[280px] truncate font-bold text-[var(--foreground)]">{a.project.name}</p>
                         <p className="mt-0.5 font-mono text-xs text-[var(--muted-foreground)]">{a.project.projectCode}</p>
                       </td>
-                      <td className="text-sm text-[var(--muted-foreground)]">评审专家 · {a.major || '综合评审'}</td>
+                      <td className="text-sm text-[var(--muted-foreground)]">评标专家 · {a.major || '综合评审'}</td>
                       <td>
                         <span className="exp-pill" style={{ '--c': sc } as React.CSSProperties}>
                           {done ? '已完成' : STAGE_LABEL[a.project.stage] || a.project.stage}

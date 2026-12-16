@@ -273,7 +273,7 @@ export default function AnnouncementsPage() {
   return (
     <Suspense fallback={
       <div className="flow-page flex items-center justify-center">
-        <div className="text-[#5a6d8a] font-semibold">加载中...</div>
+        <div className="text-[#5a6d8a] font-semibold">加载中…</div>
       </div>
     }>
       <AnnouncementsContent />

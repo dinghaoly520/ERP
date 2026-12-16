@@ -43,7 +43,7 @@ it('stats：三卡——概览 metric/类型分布/发布趋势（单查询内�
   expect(cards[2].viz).toEqual({ kind: 'trend', value: '篇数', timeField: '月份' });
 });
 
-it('list：出卡（标题/类型中文标签/发布日期本地格式）', async () => {
+it('list：出卡（标题/类型中文标签/发布时间本地格式）', async () => {
   const { prisma, tool } = makeTool();
   prisma.announcement.findMany.mockResolvedValue([
     { id: 'a1', title: '某项目采购公告', type: 'BID_NOTICE', status: 'PUBLISHED', publishDate: new Date(2026, 9, 3), viewCount: 5, isTop: false, dataClass: null, metadata: null },

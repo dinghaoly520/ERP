@@ -1,7 +1,17 @@
-import { IsString, IsNotEmpty, IsOptional, IsEnum, IsBoolean, IsDateString, IsObject, IsArray } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsEnum, IsBoolean, IsDateString, IsObject, IsArray, ValidateNested, IsIn, IsInt } from 'class-validator';
 import { EmptyAsUndefined } from '../../common/decorators/empty-as-undefined.decorator';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { sanitizeHtmlContent, sanitizeAnnouncementMetadata } from '../../common/html-sanitize.util';
+
+/** 资格条件条款确认稿单条（2026-12-11 资格条款流）：origin 标识条款来自 AI 提取还是人工补充 */
+export class QualificationClauseInputDto {
+  @IsString() @IsNotEmpty() content: string;
+  @IsIn(['ai', 'manual']) origin: string;
+  @IsBoolean() @IsOptional() isEdited?: boolean;
+  @IsString() @IsOptional() aiOriginalContent?: string;
+  @IsString() @IsOptional() sourceExcerpt?: string;
+  @IsInt() @IsOptional() sourcePage?: number;
+}
 
 export class CreateAnnouncementDto {
   @IsString() @IsNotEmpty()
@@ -62,6 +72,13 @@ export class CreateAnnouncementDto {
    *  公司不存在 400 PUBLISHER_COMPANY_NOT_FOUND。与 platformWide 互斥（前者优先）。 */
   @IsString() @IsOptional()
   publisherCompanyId?: string;
+
+  /** 资格条件条款确认稿（2026-12-11 资格条款流）：仅 BID_NOTICE；发布落库后不可变 */
+  @IsArray() @ValidateNested({ each: true }) @Type(() => QualificationClauseInputDto) @IsOptional()
+  qualificationClauses?: QualificationClauseInputDto[];
+
+  @IsObject() @IsOptional()
+  qualificationClauseProvenance?: Record<string, any>;
 }
 
 export class UpdateAnnouncementDto {

@@ -3330,10 +3330,12 @@ describe('BidService — revokeInvalidBid (废标复核撤销)', () => {
 
   beforeEach(async () => {
     prisma = {
-      bidExpert: { findFirst: jest.fn() },
+      bidExpert: { findFirst: jest.fn(), updateMany: jest.fn() },
       bidInvalidBid: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
-      bidSupplier: { update: jest.fn() },
-      bidSupervisionLog: { create: jest.fn() },
+      bidSupplier: { findFirst: jest.fn(), update: jest.fn() },
+      bidEvaluationResult: { count: jest.fn().mockResolvedValue(0), deleteMany: jest.fn() },
+      bidSignPacket: { findUnique: jest.fn().mockResolvedValue(null), delete: jest.fn() },
+      bidSupervisionLog: { create: jest.fn().mockResolvedValue({}) },
       $queryRaw: jest.fn().mockResolvedValue([]),
       $transaction: jest.fn(async (cb: any) => cb(prisma)),
     };
@@ -3354,7 +3356,10 @@ describe('BidService — revokeInvalidBid (废标复核撤销)', () => {
     service = module.get(BidService);
   });
 
-  it('invalid → revoked + bidValidity=valid + WS', async () => {
+  const openPacket = { fileAssetId: 'fa1', sha256: 'a'.repeat(64), signPageScanFileId: null, closedAt: null, handoverFileAssetId: null };
+
+  /** 未锁定 + 找到有效记录 + 撤销后无剩余 invalid 记录（bidValidity 恢复 valid） */
+  const arrangeRevocable = () => {
     // #1 fix: findUnique → findFirst（旧 unique 约束已移除）
     // 两次 findFirst 调用：① 找记录 ② 查是否还有剩余 invalid
     prisma.bidInvalidBid.findFirst
@@ -3362,6 +3367,11 @@ describe('BidService — revokeInvalidBid (废标复核撤销)', () => {
       .mockResolvedValueOnce(null); // 撤销后无剩余 invalid 记录
     prisma.bidInvalidBid.update.mockResolvedValue({ id: 'ib1', status: 'revoked' });
     prisma.bidExpert.findFirst.mockResolvedValue(null); // 未锁定
+    prisma.bidSupplier.findFirst.mockResolvedValue({ supplierName: '丙公司' });
+  };
+
+  it('invalid → revoked + bidValidity=valid + WS', async () => {
+    arrangeRevocable();
     await service.revokeInvalidBid('p1', 'sup1', 'si1', 'admin1');
     expect(prisma.bidInvalidBid.update).toHaveBeenCalledWith(expect.objectContaining({
       data: { status: 'revoked', revokedAt: expect.any(Date), revokedBy: 'admin1' },
@@ -3369,7 +3379,10 @@ describe('BidService — revokeInvalidBid (废标复核撤销)', () => {
     expect(prisma.bidSupplier.update).toHaveBeenCalledWith(expect.objectContaining({
       data: { bidValidity: 'valid' },
     }));
-    expect(prisma.bidSupervisionLog.create).toHaveBeenCalled();
+    expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ action: '复核撤销废标' }),
+    }));
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
   it('reportConfirmed 后 → 不可撤销（LOCKED）', async () => {
@@ -3378,6 +3391,51 @@ describe('BidService — revokeInvalidBid (废标复核撤销)', () => {
     await expect(service.revokeInvalidBid('p1', 'sup1', 'si1', 'admin1'))
       .rejects.toMatchObject({ response: { code: 'LOCKED' } });
     expect(prisma.bidInvalidBid.update).not.toHaveBeenCalled();
+  });
+
+  /* ── 终审修复（2026-12-16）：撤销否决后清除已有评标结果——与异议裁决/手动废标/复议推翻三条失效联动路径同口径 ── */
+
+  it('已有评标结果（重开确认后的窗口：reopenExpertScoring 不重建结果，库内是旧结果）→ 撤销成功且结果清除、未闭环签字包失效；联动日志以投标人名称为对象', async () => {
+    arrangeRevocable();
+    prisma.bidEvaluationResult.count.mockResolvedValue(3);
+    prisma.bidSignPacket.findUnique.mockResolvedValue(openPacket);
+    const r = await service.revokeInvalidBid('p1', 'sup1', 'si1', 'admin1');
+    expect(r).toEqual({ revoked: true });
+    // 撤销写入与失效联动同一事务
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.bidInvalidBid.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'revoked' }) }));
+    expect(prisma.bidEvaluationResult.count).toHaveBeenCalledWith({ where: { projectId: 'p1' } });
+    expect(prisma.bidEvaluationResult.deleteMany).toHaveBeenCalledWith({ where: { projectId: 'p1' } });
+    expect(prisma.bidSignPacket.delete).toHaveBeenCalledWith({ where: { projectId: 'p1' } });
+    expect(prisma.bidExpert.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { projectId: 'p1', expertRole: '正选' }, data: expect.objectContaining({ signStatus: 'PENDING' }) }),
+    );
+    // 联动的两条监督日志（对象=投标人名称）+ 撤销本身的一条（沿用既有写法）
+    const logged = prisma.bidSupervisionLog.create.mock.calls.map((c: any[]) => c[0].data);
+    expect(logged.map((d: any) => d.action)).toEqual(['废标联动·评标结果已清除', '废标联动·签字包已失效', '复核撤销废标']);
+    expect(logged[0]).toMatchObject({ role: '系统', target: '丙公司', result: '请重新生成评标结果' });
+    expect(logged[1]).toMatchObject({ role: '系统', target: '丙公司' });
+    expect(logged[2]).toMatchObject({ action: '复核撤销废标', result: '恢复有效' });
+  });
+
+  it('无评标结果 → 不触碰结果/签字包（回归）', async () => {
+    arrangeRevocable();
+    prisma.bidEvaluationResult.count.mockResolvedValue(0);
+    await service.revokeInvalidBid('p1', 'sup1', 'si1', 'admin1');
+    expect(prisma.bidEvaluationResult.count).toHaveBeenCalledWith({ where: { projectId: 'p1' } });
+    expect(prisma.bidEvaluationResult.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.bidSignPacket.delete).not.toHaveBeenCalled();
+    expect(prisma.bidSupervisionLog.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('已闭环签字包 → 409 SIGN_PACKET_CLOSED（事务回滚，撤销不生效——闭环后不可更正，与另三条路径同口径）', async () => {
+    arrangeRevocable();
+    prisma.bidEvaluationResult.count.mockResolvedValue(2);
+    prisma.bidSignPacket.findUnique.mockResolvedValue({ ...openPacket, closedAt: new Date() });
+    await expect(service.revokeInvalidBid('p1', 'sup1', 'si1', 'admin1'))
+      .rejects.toMatchObject({ response: { code: 'SIGN_PACKET_CLOSED' } });
+    expect(prisma.bidEvaluationResult.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.bidSupervisionLog.create).not.toHaveBeenCalled();
   });
 });
 
@@ -3968,7 +4026,7 @@ describe('BidService — getAiAnalysisProgress', () => {
   /* ── P0（2026-12-01）：失败原因随进度聚合带出（评标管理进度卡显示） ── */
   it('进度聚合带出任务级与供应商级失败原因（没留下原因的失败家不占位）', async () => {
     const TASK_REASON = '提取招标条款未完成：文档过大，超出 AI 模型单次处理上限，本次未做 AI 分析';
-    const BIDDER_REASON = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+    const BIDDER_REASON = '响应文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
     prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
       status: 'FAILED', failureReason: TASK_REASON, bidderResults: [
         mkBidder({ id: 'br1', status: 'FAILED', bidSupplier: { supplierName: '甲公司' }, failureReason: BIDDER_REASON }),
@@ -4271,7 +4329,7 @@ describe('BidService — retryAiBidders', () => {
   });
 
   it('入队失败（Redis 异常）→ ENQUEUE_FAILED + 回滚本次 PENDING/ANALYZING 重置（不留假成功停摆）', async () => {
-    const ORIGINAL_REASON = '提取标书关键信息未完成：AI 分析服务繁忙，请稍后重试';
+    const ORIGINAL_REASON = '提取响应文件关键信息未完成：AI 分析服务繁忙，请稍后重试';
     prisma.aiBidAnalysisTask.findUnique.mockResolvedValue({ id: 't1', projectId: 'p1', status: 'COMPLETED_WITH_ERRORS', completedAt: new Date(NOW - 60_000), bidderResults: [mkBidder({ id: 'br1', status: 'FAILED', bidSupplier: { supplierName: '甲公司' }, failureReason: ORIGINAL_REASON })] });
     bidderQueue.add.mockRejectedValueOnce(new Error('ECONNREFUSED'));
     await expect(service.retryAiBidders('p1', undefined, 'u1')).rejects.toMatchObject({ message: expect.stringContaining('入队失败') });
@@ -4370,8 +4428,8 @@ describe('BidService — retryAiBidders', () => {
   });
 
   it('单家重试入队失败 → 回滚还原原状态与原失败原因（原因不同的家分组还原）', async () => {
-    const A = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
-    const B = '提取标书关键信息未完成：AI 分析服务繁忙，请稍后重试';
+    const A = '响应文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+    const B = '提取响应文件关键信息未完成：AI 分析服务繁忙，请稍后重试';
     prisma.aiBidAnalysisTask.findUnique.mockResolvedValue({ id: 't1', projectId: 'p1', status: 'COMPLETED_WITH_ERRORS', bidderResults: [
       mkBidder({ id: 'br1', status: 'FAILED', bidSupplierId: 'bs1', bidSupplier: { supplierName: '甲公司' }, failureReason: A }),
       mkBidder({ id: 'br2', status: 'FAILED', bidSupplierId: 'bs2', bidSupplier: { supplierName: '乙公司' }, failureReason: B }),
@@ -6611,8 +6669,8 @@ describe('backlog C — swapExpertRole 阶段闸门（EXPERT_SWAP_LOCKED）', ()
     expect(e2Update?.data).toMatchObject({ expertRole: '正选', invitationStatus: 'confirmed', isLead: true });
     // 复审 F4：递补者收到站内信（含组长接任文案）
     expect(svc.notificationService.sendToUser).toHaveBeenCalledWith('u2', ['in_app'], expect.objectContaining({ type: 'EXPERT_SWAP_PROMOTED' }));
-    // M7：被换出组长同样收站内信（含「并接任评审组长」知情文案）
-    expect(svc.notificationService.sendToUser).toHaveBeenCalledWith('u1', ['in_app'], expect.objectContaining({ type: 'EXPERT_SWAP_RELEASED', content: expect.stringContaining('接任评审组长') }));
+    // M7：被换出组长同样收站内信（含「并接任评标组长」知情文案）
+    expect(svc.notificationService.sendToUser).toHaveBeenCalledWith('u1', ['in_app'], expect.objectContaining({ type: 'EXPERT_SWAP_RELEASED', content: expect.stringContaining('接任评标组长') }));
   });
 
   it('M7（2026-09-24 全链审计）：被换出正选同样收站内信——e1 EXPERT_SWAP_RELEASED + e2 EXPERT_SWAP_PROMOTED', async () => {
@@ -6832,6 +6890,9 @@ describe('BidService — extendEvaluationDeadline 上限校验', () => {
     const r = await service.extendEvaluationDeadline('p1', 720, '理由', 'u1');
     expect(r.evaluationDeadline).toBeTruthy();
     expect(prisma.bidProject.update).toHaveBeenCalled();
+    expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ role: '采购管理工作台' }),
+    });
   });
 
   it('P2-9（中断审查）：延期成功 → WS 广播 evaluation:extended（专家端「已截止/已锁定」陈旧态自动解锁）', async () => {
@@ -7335,7 +7396,7 @@ describe('BidService — reopenExpertScoring', () => {
     );
   });
 
-  it('非评标阶段（已归档项目的评审记录是归档证据，不可再改动）→ 409 REOPEN_STAGE_REQUIRED', async () => {
+  it('非评标阶段（已归档项目的评标记录是归档证据，不可再改动）→ 409 REOPEN_STAGE_REQUIRED', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '测试项目', stage: 'ARCHIVED', projectCode: 'GK-TEST' });
     await expect(service.reopenExpertScoring('p1', '评分复核', undefined, 'actor-1'))
       .rejects.toMatchObject({ response: { code: 'REOPEN_STAGE_REQUIRED' } });
@@ -7355,7 +7416,7 @@ describe('BidService — reopenExpertScoring', () => {
       .rejects.toMatchObject({ response: { code: 'EXPERT_NOT_IN_PROJECT' } });
   });
 
-  it('指定专家为候补 → 400 SIGN_EXPERT_NOT_FORMAL（候补不参与评审确认）', async () => {
+  it('指定专家为候补 → 400 SIGN_EXPERT_NOT_FORMAL（候补不参与评标报告确认）', async () => {
     prisma.bidExpert.findFirst.mockResolvedValue({ id: 'e3', userId: 'u3', expertName: '候补丙', expertRole: '候补', reportConfirmed: true });
     await expect(service.reopenExpertScoring('p1', '评分复核', 'e3', 'actor-1'))
       .rejects.toMatchObject({ response: { code: 'SIGN_EXPERT_NOT_FORMAL' } });
@@ -7387,7 +7448,8 @@ describe('BidService — reopenExpertScoring', () => {
     expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         projectId: 'p1',
-        action: '重开评审确认（数据更正）',
+        role: '采购管理工作台',
+        action: '重开评标报告确认（数据更正）',
         riskFlag: '高风险',
         operatorId: 'actor-1',
         operatorRole: 'bid_host',
@@ -7403,7 +7465,11 @@ describe('BidService — reopenExpertScoring', () => {
       }),
     });
     expect(notificationSvc.create).toHaveBeenCalledTimes(2);
-    expect(notificationSvc.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', type: 'EVALUATION_REOPEN' }));
+    expect(notificationSvc.create).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 'u1',
+      type: 'EVALUATION_REOPEN',
+      content: expect.stringContaining('已被开评标管理端重开'),
+    }));
     expect(r).toEqual({ reopenedExpertIds: ['e1', 'e2'], reopenedExpertNames: '专家甲、专家乙' });
   });
 

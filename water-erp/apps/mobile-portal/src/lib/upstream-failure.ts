@@ -35,8 +35,8 @@ export function isConnectFailure(err: unknown): boolean {
 /** 回给页面的文案：连不上时说明原因，其余形态中性一句 */
 export function upstreamFailureMessage(err: unknown): string {
   return isConnectFailure(err)
-    ? "后端连接失败：后端服务未启动或不可达，请稍后重试或联系管理员"
-    : "后端请求失败，请稍后重试";
+    ? "服务连接失败：服务未启动或不可达，请稍后重试或联系管理员"
+    : "请求失败，请稍后重试";
 }
 
 /** 只进服务端日志的原始报错：主消息加底层原因 */

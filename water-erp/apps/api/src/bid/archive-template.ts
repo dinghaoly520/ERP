@@ -1,4 +1,4 @@
-import { GB_ARCHIVE_CATEGORIES, applicableArchiveCategories } from '@water-erp/shared';
+import { GB_ARCHIVE_CATEGORIES, applicableArchiveCategories, bidDocumentLabel } from '@water-erp/shared';
 import type { Prisma } from '@prisma/client';
 
 type Tx = Prisma.TransactionClient | PrismaServiceLike;
@@ -65,7 +65,7 @@ export async function buildArchiveTemplate(
     notice: { ok: !!notice, detail: notice ? '采购公告已发布' : undefined },
     prequal: { ok: gbMarked.has('prequal') },
     document: { ok: !!bidDoc, detail: bidDoc?.title },
-    response: { ok: submissions.length > 0, detail: submissions.length > 0 ? '响应文件已递交' : undefined },
+    response: { ok: submissions.length > 0, detail: submissions.length > 0 ? `${bidDocumentLabel(project.procurementMethod)}已投递` : undefined },
     opening: { ok: itemNames.has('开标记录表') },
     evaluation: { ok: itemNames.has('评标结果汇总') || itemNames.has('评标签字包') },
     pre_win: { ok: !!win || !!preWin, detail: win ? '公示/成交公告已发布' : preWin ? '存量预成交公示' : undefined },

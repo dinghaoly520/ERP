@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ShieldCheck, ClipboardCheck, ShieldAlert, CheckCircle, XCircle, Star, ChevronDown } from 'lucide-react';
 import type { AssistData, RequirementResponse } from '@water-erp/shared';
 import { deriveAssistGate, showSystemInvalidMark } from '@/lib/assist-gate';
+import { tenderDocumentLabel } from '@water-erp/shared';
 
 const RISK_BADGE: Record<string, { label: string; c: string }> = {
   high: { label: '高风险', c: 'var(--danger)' },
@@ -15,10 +16,13 @@ const UNMET_PREVIEW = 4;
 export function GateLayer({
   assistData,
   systemMarkedInvalid,
+  tenderDocLabel = tenderDocumentLabel(undefined),
 }: {
   assistData: AssistData;
   /** 系统已把这家标记为废标（评标页实时维护的废标名单）；显示与否还要看 AI 自己的结论 */
   systemMarkedInvalid: boolean;
+  /** 项目文件称谓（招标文件/采购文件，按方式）——assist-panel 传入；缺省按未知方式取「采购文件」 */
+  tenderDocLabel?: string;
 }) {
   const [showAllQual, setShowAllQual] = useState(false);
   const [showAllStarred, setShowAllStarred] = useState(false);
@@ -97,7 +101,7 @@ export function GateLayer({
             {shownUnmetQual.map((r,i) => (
               <li key={i} className="flex items-start gap-1 text-[11px] text-[var(--danger)]">
                 <XCircle size={11} className="mt-0.5 shrink-0" />
-                <span className="truncate" title={r.excerpt}>{r.excerpt || '（条款原文未提取，请核对招标文件）'}{r.location ? `（第${r.location.page}页）` : ''}</span>
+                <span className="truncate" title={r.excerpt}>{r.excerpt || `（条款原文未提取，请核对${tenderDocLabel}）`}{r.location ? `（第${r.location.page}页）` : ''}</span>
               </li>
             ))}
           </ul>

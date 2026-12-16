@@ -33,6 +33,7 @@ import {
   ChevronLeft, ChevronRight, Download, Search, X,
 } from 'lucide-react';
 import { downloadHistoryTxt } from '@/lib/history-export';
+import { ROLE_LABELS } from '@/lib/role-labels';
 import { userFacingMessage } from '@water-erp/client';
 
 /* ════════════════════════════════════════════════════════════════
@@ -112,7 +113,7 @@ const ACTION_LABEL: Record<string, string> = {
   BID_NUDGE_SUPPLIERS: '催促供应商投标',
   BID_NUDGE_EXPERTS: '催促专家评审',
   BID_INVITE_SUPPLIERS: '邀请供应商',
-  BID_DECRYPT: '标书解密',
+  BID_DECRYPT: '投递文件解密',
   BID_DECRYPT_ADJUDGE: '解密异常裁决',
   EVALUATION_EXTEND: '延长评标时限',
   // ── 专家 ──
@@ -164,7 +165,7 @@ const ACTION_LABEL: Record<string, string> = {
   //    ADDENDUM_OPEN_TIME_SYNC 一个，但下列动作码一旦发生同样会把英文裸进标签位）──
   ADDENDUM_OPEN_TIME_SYNC: '补遗联动调整开标时间',
   BID_ACCEPT_DANGER: '确认接受解密失败',
-  BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',
+  BID_AI_RETRY_BIDDERS: '重试 AI 投标分析',
   BID_AI_REGENERATE_REPORT: '重新生成 AI 分析报告',
   BID_DECRYPT_OUTER: '解密投标外层信封',
   BID_DECRYPT_OUTER_V3: '解密投标外层信封',
@@ -172,15 +173,15 @@ const ACTION_LABEL: Record<string, string> = {
   BID_OPENING_FIELD_CONFIG_SET: '配置唱标字段',
   BID_OPENING_PAUSED: '暂停开标',
   BID_OPENING_RESUMED: '恢复开标',
-  BID_PROJECT_REOPEN: '流标项目重新招标',
-  BID_PROJECT_TIME_UPDATED: '调整开标/截标时间',
+  BID_PROJECT_REOPEN: '流标项目再次采购',
+  BID_PROJECT_TIME_UPDATED: '调整开标／投标截止时间',
   CA_LOGIN: 'CA 证书登录',
   CUSTOM_EXTRACTION_PROJECT_CREATED: '手工创建抽取项目',
   EVALUATION_REOPEN: '重开评标',
-  EXPERT_REPORT_UNCONFIRMED: '撤销评审报告确认',
+  EXPERT_REPORT_UNCONFIRMED: '撤销评标报告确认',
   EXPERT_ROSTER_CLEARED: '清空专家库名单',
-  EXPERT_VIEW_DOCUMENT: '专家查阅投标文件',
-  EXPERT_VIEW_DOCUMENTS_SUMMARY: '专家查阅投标文件清单',
+  EXPERT_VIEW_DOCUMENT: '专家查阅投递文件',
+  EXPERT_VIEW_DOCUMENTS_SUMMARY: '专家查阅投递文件清单',
   PLATFORM_PUSH: '平台推送',
   SUPERVISION_PUSH: '监督数据推送',
   SUPPLIER_LINK_DISABLED: '停用公司归属',
@@ -302,7 +303,6 @@ const DETAIL_LABEL: Record<string, string> = {
 };
 const STAGE_CN: Record<string, string> = { STAFF: '初审', LEADER: '复审', ADMIN: '终审' };
 const EXTRACT_MODE_CN: Record<string, string> = { random: '随机抽取', rule: '规则引擎', ai: '智能抽取', custom: '自定义' };
-const ROLE_CN: Record<string, string> = { admin: '管理员', leader: '领导', staff: '员工', supplier: '供应商', bid_expert: '评标专家', bid_host: '开标主持人' };
 /** 资料变更字段英文名 → 中文（PROFILE_CHANGE payload 白名单同集） */
 const FIELD_CN: Record<string, string> = {
   displayName: '姓名', email: '邮箱', phone: '手机号', officeLocation: '办公地点',
@@ -330,7 +330,7 @@ function activityDetailLine(a: AuditActivity): string | null {
     if (!sv || sv.length > 40 || /^c[a-z0-9]{20,}$/.test(sv)) continue;
     const cn = k === 'stage' ? STAGE_CN[sv] ?? sv
       : k === 'extractMode' ? EXTRACT_MODE_CN[sv] ?? sv
-      : k === 'role' ? ROLE_CN[sv] ?? sv : sv;
+      : k === 'role' ? (ROLE_LABELS as Record<string, string>)[sv] ?? sv : sv;
     parts.push(`${label}：${cn}`);
     if (parts.length >= 4) break;
   }
@@ -463,7 +463,7 @@ export default function NotificationsPage() {
       }
       const entries = all.filter(a => !NOISE_ACTIONS.has(a.action)).map(a => ({
         at: a.createdAt,
-        operator: a.operator ? `${a.operator.name}${a.operator.role ? `（${ROLE_CN[a.operator.role] ?? a.operator.role}）` : ''}` : undefined,
+        operator: a.operator ? `${a.operator.name}${a.operator.role ? `（${(ROLE_LABELS as Record<string, string>)[a.operator.role] ?? a.operator.role}）` : ''}` : undefined,
         action: ACTION_LABEL[a.action] ?? a.action,
         subject: activityResourceLine(a) ?? undefined,
         detail: activityDetailLine(a) ?? undefined,
@@ -770,7 +770,7 @@ export default function NotificationsPage() {
                       <p className="flex flex-wrap items-center gap-2">
                         {a.operator && (
                           <span className="text-[11px] font-semibold text-[var(--foreground)]">
-                            {a.operator.name}{a.operator.role ? `（${ROLE_CN[a.operator.role] ?? a.operator.role}）` : ''}
+                            {a.operator.name}{a.operator.role ? `（${(ROLE_LABELS as Record<string, string>)[a.operator.role] ?? a.operator.role}）` : ''}
                           </span>
                         )}
                         <span className={`inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 text-[11px] font-bold ${
@@ -926,7 +926,7 @@ function HandleModal({ item, roleState, onClose, onDone, onReloadRole }: { item:
       fetchPendingRegistrations().then(rs => setter((rs as any[]).map(r => ({
         id: r.id,
         title: `${r.displayName ?? r.username}${r.company ? `（${r.company}）` : ''}`,
-        sub: '申请管理端账号',
+        sub: '申请采购管理工作台账号',
       })))).catch(() => setter([]));
     } else if (item.type === 'SUPPLIER_PENDING') {
       // 无直达 id（新政 link=/supplier/approval 或旧 link=/supplier）→ 在审供应商列表

@@ -250,7 +250,7 @@ export class AuthController {
   @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: Number(process.env.THROTTLE_LOGIN_LIMIT ?? 10), ttl: Number(process.env.THROTTLE_TTL_MS ?? 60000) } })
-  @ApiOperation({ summary: ':3011 发送移动驾驶舱登录短信验证码（仅白名单手机号）' })
+  @ApiOperation({ summary: '发送移动驾驶舱登录短信验证码（仅白名单手机号）' })
   async mobileSendCode(@Body() dto: MobileSendCodeDto, @Req() req: Request) {
     return this.authService.sendMobileLoginCode(dto.phone.trim(), getClientIp(req) ?? '');
   }
@@ -280,7 +280,7 @@ export class AuthController {
   @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: Number(process.env.THROTTLE_LOGIN_LIMIT ?? 10), ttl: Number(process.env.THROTTLE_TTL_MS ?? 60000) } })
-  @ApiOperation({ summary: ':3011 手机号+短信验证码登录（白名单）' })
+  @ApiOperation({ summary: '移动驾驶舱手机号+短信验证码登录（白名单）' })
   async mobileLogin(@Body() dto: MobileLoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const result = await this.authService.mobileSmsLogin(dto.phone.trim(), dto.code.trim());
     return this.finishMobileLogin(req, res, result, 'mobile_sms');
@@ -290,7 +290,7 @@ export class AuthController {
   @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: Number(process.env.THROTTLE_LOGIN_LIMIT ?? 10), ttl: Number(process.env.THROTTLE_TTL_MS ?? 60000) } })
-  @ApiOperation({ summary: ':3011 白名单手机号+固定密码登录（13368360619）' })
+  @ApiOperation({ summary: '移动驾驶舱白名单手机号+固定密码登录' })
   async mobilePasswordLogin(@Body() dto: MobilePasswordLoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const result = await this.authService.mobilePasswordLogin(dto.phone.trim(), dto.password.trim());
     return this.finishMobileLogin(req, res, result, 'mobile_password');
@@ -392,7 +392,7 @@ export class AuthController {
             data: {
               projectId: revoked.projectId,
               time: new Date(),
-              role: '评审专家',
+              role: '评标专家',
               target: claims.username ?? '平板端',
               action: '平板解除配对',
               result: '平板端登出解除配对；桌面会话不受影响',
@@ -504,7 +504,7 @@ export class AuthController {
 
   @Post('departments')
   @AnyRole()
-  @ApiOperation({ summary: '按名找/建本公司部门（个人资料手输部门时用，幂等）' })
+  @ApiOperation({ summary: '按名称查找或新建本公司部门（个人资料手输部门时用）' })
   async findOrCreateDepartment(@Body() dto: { name: string }, @Req() req: any) {
     const name = dto?.name?.trim();
     if (!name) throw new BadRequestException({ error: '部门名称不能为空', code: 'NAME_REQUIRED' });

@@ -106,7 +106,7 @@ export function ExpertExtractModal({ isOpen, onClose, project }: Props) {
             </div>
           ) : (
             <Suspense fallback={
-              <div className="flex min-h-[300px] items-center justify-center text-sm text-[var(--muted-foreground)]">加载专家抽取配置...</div>
+              <div className="flex min-h-[300px] items-center justify-center text-sm text-[var(--muted-foreground)]">加载专家抽取配置…</div>
             }>
               <ExpertExtractPage
                 hideHeader

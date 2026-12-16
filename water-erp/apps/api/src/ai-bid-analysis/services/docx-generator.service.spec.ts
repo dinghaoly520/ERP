@@ -108,7 +108,7 @@ describe('DocxGeneratorService — 待核对、计算依据、资格列、★需
       scoreItemsDetail: [{ bidderId: 'br-1', bidderName: 'A公司', totalScore: 80, starredResponse: { allMet: true, unmet: [] }, categoryGroups: [{ category: 'TECHNICAL', categoryName: '技术', score: 80, maxScore: 80, items: [{ name: '技术方案', score: 80, maxScore: 80 }] }] }],
       conclusion: '测试结论',
     } as any));
-    expect(legacyText).toContain('排名投标单位总分技术分商务分报价分资格');
+    expect(legacyText).toContain('排名投标人总分技术分商务分报价分资格');
     expect(legacyText).toContain('不通过');
     expect(legacyText).toContain('★ 实质性条款：全部响应满足');
     expect(legacyText).not.toContain('计算依据');
@@ -358,5 +358,55 @@ describe('DocxGeneratorService — 九、识别说明（2026-12-04 难页识别�
   it('没有标记页时不输出「九、识别说明」', async () => {
     const text = await extractText(await service.generate(minReport, null));
     expect(text).not.toContain('九、识别说明');
+  });
+});
+
+// 2026-12-16 终审（术语基线第 3.1 节、第 6 节）：关键信息对比表头「报价（万元）」「法定代表人」
+// （旧「报价(万元)」「法人」）、串通投标证据行「涉及投标人」（旧「涉及单位」）。只改这四处字面——
+// 报告标题与正文口径维持现状（2026-12-14 裁定「AI 分析报告维持现状」）。
+describe('DocxGeneratorService — 关键信息表头与串通证据行的用词（2026-12-16）', () => {
+  const service = new DocxGeneratorService();
+  const minReport: any = {
+    summary: { taskName: 'T', projectName: 'P', totalBidders: 2, completedBidders: 2 },
+    ranking: [],
+    conclusion: '综合结论',
+  };
+
+  async function extractText(buf: Buffer): Promise<string> {
+    const zip = await JSZip.loadAsync(buf);
+    const xml = await zip.file('word/document.xml')!.async('string');
+    return xml.replace(/<[^>]+>/g, '');
+  }
+
+  it('表头「报价（万元）」「法定代表人」，缺项备注「法定代表人未提取」；旧写法不得残留', async () => {
+    const text = await extractText(await service.generate({
+      ...minReport,
+      keyInfoComparison: [
+        { bidderName: '甲公司', quotePrice: 98.5, legalPerson: '', qualificationLevel: '一级', projectManager: '张三', constructionPeriod: '90日', warrantyPeriod: '1年' },
+      ],
+    } as any));
+    expect(text).toContain('投标人报价（万元）法定代表人资质等级业绩数项目经理工期质保期');
+    expect(text).toContain('甲公司：法定代表人未提取');
+    expect(text).not.toContain('报价(万元)');
+    expect(text).not.toContain('法人未提取');
+  });
+
+  it('串通投标证据行写「涉及投标人」，不写「涉及单位」', async () => {
+    const text = await extractText(await service.generate({
+      ...minReport,
+      riskStats: { lowCount: 2, mediumCount: 0, highCount: 0, fraudRiskLevel: 'high' },
+      fraudIndicators: {
+        indicators: [
+          {
+            description: '联系方式重合',
+            ruleCode: 'F01',
+            confidence: 0.95,
+            evidenceItems: [{ label: '联系电话', value: '138****0000', bidders: ['甲公司', '乙公司'], explanation: '两家投标人联系电话相同' }],
+          },
+        ],
+      },
+    } as any));
+    expect(text).toContain('证据：联系电话 = 138****0000；涉及投标人：甲公司、乙公司；说明：两家投标人联系电话相同');
+    expect(text).not.toContain('涉及单位');
   });
 });

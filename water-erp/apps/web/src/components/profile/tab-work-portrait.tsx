@@ -25,7 +25,7 @@ export function TabWorkPortrait() {
     return (
       <div className="wb-panel flex h-[430px] items-center justify-center gap-2.5 text-sm text-[color:var(--muted-foreground)]">
         <Sparkles size={18} className="animate-pulse text-[color:var(--accent)]" />
-        正在读取工作画像...
+        正在读取工作画像…
       </div>
     );
   }

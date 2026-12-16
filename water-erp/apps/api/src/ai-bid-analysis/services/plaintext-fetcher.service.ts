@@ -11,6 +11,7 @@ import { readAttachmentBuffer } from '../../common/attachment-object-store';
 import { decryptBuffer, streamToBuffer, verifyIntegrity } from '../../bid/bid-submission.crypto';
 import { unwrapKey, isWrappedKey } from '../../common/crypto/envelope-crypto';
 import { resolveEnvelopeVersion } from '../../supplier-portal/envelope-version.util';
+import { tenderIntegrityFailure } from '../utils/tender-document-wording';
 
 export type BidderFileType = 'technical' | 'business' | 'coverLetter';
 
@@ -43,7 +44,7 @@ export class PlaintextFetcherService {
     if (!bs) {
       // 这条 404 会带到专家端取标书的人面前：说人话，记录编号只进日志
       this.logger.warn(`投标供应商记录不存在或已被删除（bidSupplierId=${bidSupplierId}）`);
-      throw new NotFoundException('投标供应商记录不存在或已被删除');
+      throw new NotFoundException('投标人记录不存在或已被删除');
     }
     if (!bs.supplierId) {
       throw new Error('供应商未关联系统账户，无法查询投标提交');
@@ -57,7 +58,7 @@ export class PlaintextFetcherService {
         },
       },
     });
-    if (!submission) throw new Error('供应商未提交投标文件');
+    if (!submission) throw new Error('供应商未投递，没有可读取的文件');
 
     // 双信封新轨（dual-v2/v3，阶段2 Task13 读端分派）：开标解密后 decryptedAssets[role] 存明文 FileAsset id，直接读明文——
     // 旧轨 sealedKey（iv:tag:data AES 包）与新轨 kself（SM2 密文 hex）格式不同，
@@ -133,7 +134,8 @@ export class PlaintextFetcherService {
     // 1. BidProject → 内部编号 + PMI 业务编号（公告 relatedProjectCode 的两个候选值）
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
-      select: { projectCode: true, projectManagementItemId: true },
+      // procurementMethod：完整性校验失败的提示按方式说「招标文件／采购文件」（与条款提取的阶段名同源）
+      select: { projectCode: true, projectManagementItemId: true, procurementMethod: true },
     });
     if (!project?.projectCode) return null;
     const codes = new Set<string>([project.projectCode]);
@@ -155,7 +157,7 @@ export class PlaintextFetcherService {
       where: { bidProjectId: projectId },
       orderBy: { createdAt: 'desc' },
     }));
-    if (bidDocument) return this.readBidDocumentFile(bidDocument);
+    if (bidDocument) return this.readBidDocumentFile(bidDocument, project);
 
     // 3. 公告链兜底：双编号并查 Announcement（BID_NOTICE 已发布）→ BidDocument(announcementId)
     const announcement = await this.prisma.announcement.findFirst({
@@ -171,12 +173,14 @@ export class PlaintextFetcherService {
       where: { announcementId: announcement.id },
     });
     if (!doc) return null;
-    return this.readBidDocumentFile(doc);
+    return this.readBidDocumentFile(doc, project);
   }
 
-  /** BidDocument → FileAsset 下载 + decryptKey 解密 + 完整性校验（公告轨共用读端） */
+  /** BidDocument → FileAsset 下载 + decryptKey 解密 + 完整性校验（公告轨共用读端）。
+   *  完整性校验失败的报错会经 failureReasonFor 原样落到任务行、显示在评标端，称谓随项目的采购方式。 */
   private async readBidDocumentFile(
     bidDocument: { fileAssetId: string | null; decryptKey: string | null },
+    project: { procurementMethod: string | null },
   ): Promise<{ buffer: Buffer; fileName: string } | null> {
     if (!bidDocument.fileAssetId) return null;
     const asset = await this.prisma.fileAsset.findUnique({
@@ -197,7 +201,7 @@ export class PlaintextFetcherService {
     }
 
     if (verifyIntegrity(buffer, asset.sha256) === false) {
-      throw new Error('招标文件完整性校验失败：SHA-256 不匹配');
+      throw tenderIntegrityFailure(project);
     }
 
     return { buffer, fileName: asset.originalName };

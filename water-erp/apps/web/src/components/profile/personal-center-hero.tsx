@@ -147,7 +147,7 @@ export function PersonalCenterHero({ user, onOpenBasicInfo, onOpenPreferences, o
             {loadingHistory ? (
               <div className="flex flex-col items-center justify-center gap-3 py-10">
                 <Loader2 size={20} className="animate-spin text-[var(--accent)]" />
-                <span className="text-[13px] text-[var(--muted-foreground)]">正在加载登录记录...</span>
+                <span className="text-[13px] text-[var(--muted-foreground)]">正在加载登录记录…</span>
               </div>
             ) : !loginHistory || loginHistory.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-3 py-10">

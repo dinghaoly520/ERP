@@ -14,24 +14,35 @@ const NOT_FIXABLE_REASON: Record<string, string> = {
   供应商资质: '供应商资质未通过审核',
 };
 
+export interface PreflightFailItem {
+  label: string;
+  /** true = 靠重新填写/重选本页表单即可修复；false = 客观条件不满足（如截标、未过审） */
+  fixable: boolean;
+}
+
 export interface PreflightFailInput {
   /** 没通过的必填项（检查表里的叫法，按表里的顺序） */
-  failedLabels: readonly string[];
+  failedLabels?: readonly string[];
   /** 靠重新填写能解决的必填项；没在名单里的一律算不可修复 */
-  fixableLabels: ReadonlySet<string>;
+  fixableLabels?: ReadonlySet<string>;
+  /** 2026-12-14：带逐项 fixable 标记的未通过必填项列表（优先于 failedLabels+fixableLabels，避免动态附加项与法定项同名冲突） */
+  failedItems?: readonly PreflightFailItem[];
   /** 有没通过的选填项（检查表里的橙色行） */
   hasOptionalFailed: boolean;
 }
 
-export function preflightFailTitle({ failedLabels, fixableLabels, hasOptionalFailed }: PreflightFailInput): string {
-  const parts = [`以下必填项未通过：${failedLabels.join('、')}`];
+export function preflightFailTitle({ failedLabels, fixableLabels, failedItems, hasOptionalFailed }: PreflightFailInput): string {
+  const items: readonly PreflightFailItem[] = failedItems
+    ?? (failedLabels ?? []).map((label) => ({ label, fixable: fixableLabels?.has(label) ?? false }));
+  const labels = items.map((i) => i.label);
+  const parts = [`以下必填项未通过：${labels.join('、')}`];
   const reasons: string[] = [];
-  for (const label of failedLabels) {
-    if (fixableLabels.has(label)) continue;
-    const reason = NOT_FIXABLE_REASON[label];
+  for (const item of items) {
+    if (item.fixable) continue;
+    const reason = NOT_FIXABLE_REASON[item.label];
     // 名单外的新必填项没有现成的说法，照实说它是哪一项
     if (reason) reasons.push(reason);
-    else parts.push(`「${label}」无法通过重新填写解决`);
+    else parts.push(`「${item.label}」无法通过重新填写解决`);
   }
   if (reasons.length > 0) parts.push(`${reasons.join('、')}，重新填写无法解决`);
   if (hasOptionalFailed) parts.push('橙色行为选填项，不拦截提交');

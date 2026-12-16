@@ -26,7 +26,7 @@ export function ScoringAiPreviewDialog({
       icon={<Sparkles size={14} />}
       title={
         <span className="flex items-center gap-1.5">
-          AI 生成的评审标准预览 · <span className="font-mono">{snapshot.items.length}</span> 项
+          AI 生成的评标标准预览 · <span className="font-mono">{snapshot.items.length}</span> 项
         </span>
       }
       description="确认后写入当前评分标准；与现有评分项同名的项将跳过，其余照单新增。写入后可在编辑器中继续调整细节。"

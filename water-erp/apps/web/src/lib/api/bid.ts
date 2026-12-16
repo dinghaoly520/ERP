@@ -1,4 +1,5 @@
 import { api } from '../api';
+import { STAGE_LABEL } from '@water-erp/shared';
 import type { ScorePointSuggestion, ScorePointSuggestionGroup } from '@water-erp/shared';
 
 export type { ScorePointSuggestion, ScorePointSuggestionGroup };
@@ -10,14 +11,8 @@ export type { ScorePointSuggestion, ScorePointSuggestionGroup };
 export type BidStage = 'DOWNLOAD' | 'SUBMIT' | 'OPENING' | 'EVALUATING' | 'ARCHIVED' | 'ABORTED';
 export type ScoreCategory = 'QUALIFICATION' | 'RESPONSIVE' | 'BUSINESS' | 'TECHNICAL' | 'PRICE';
 
-export const BID_STAGE_LABELS: Record<BidStage, string> = {
-  DOWNLOAD: '待开放投标',
-  SUBMIT: '投标中',
-  OPENING: '开标中',
-  EVALUATING: '评标中',
-  ARCHIVED: '已归档',
-  ABORTED: '已流标',
-};
+/** 投标项目阶段名——共享包单源（2026-12-11 裁定用共享包六名，原「待开放投标／投标中…」一套废弃） */
+export const BID_STAGE_LABELS: Record<BidStage, string> = STAGE_LABEL;
 
 export interface BidProjectRef {
   id: string;
@@ -705,6 +700,8 @@ export interface BidProjectDetail {
   scoreTrimEnabled?: boolean;
   /** A-113：唱标字段动态配置（null = 内置默认四字段；OPENING 起锁定不可改） */
   openingFieldConfig?: { fields?: OpeningFieldDef[] } | null;
+  /** 2026-12-14：已提交有效投标家数（status='submitted'；>0 即锁定唱标字段配置） */
+  submittedBidCount?: number;
   suppliers: BidProjectSupplierInfo[];
   openingSession: BidOpeningSessionInfo | null;
   openingRecords: Array<{

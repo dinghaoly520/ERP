@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * 澄清答疑区块——:3007 项目工作区「评标管理」tab（分工 v3 自 :3005 迁回现场）。
- * 澄清/答疑记录表、发起澄清、AI 摘要、书面来函（question 类型在此答复并展示答复全文——L1）。
+ * 评标澄清区块——:3007 项目工作区「评标管理」tab（分工 v3 自 :3005 迁回现场）。
+ * 澄清记录表、发起澄清、AI 摘要、书面来函（question 类型在此答复并展示答复全文——L1）。
  * 实时性由父组件的 socket 刷新驱动（远程事件经 refreshSignal 触发重拉）。
  */
 
@@ -178,7 +178,7 @@ export function ClarificationsBlock({ bidProjectId, detail, onChanged, refreshSi
     }
   }
 
-  // type=question 记录（答疑/书面往来）——主持端表单「答疑（回复供应商提问）」创建
+  // type=question 记录（书面来函）——主持端表单「书面来函（回复供应商提问）」创建
   // （F19-C 查证：供应商端无创建入口，原「供应商经书面交流渠道提交」文案名不副实；
   // 主表格已排除此类记录防双显）
   const letters = items.filter(c => c.type === 'question');
@@ -190,7 +190,7 @@ export function ClarificationsBlock({ bidProjectId, detail, onChanged, refreshSi
           <div className="bid-icon-well bid-icon-well--warning flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px]">
             <MessageSquare size={15} />
           </div>
-          <h3 className="text-sm font-semibold tracking-[-0.02em] text-[var(--foreground)]">澄清答疑</h3>
+          <h3 className="text-sm font-semibold tracking-[-0.02em] text-[var(--foreground)]">评标澄清</h3>
         </div>
         {!archived && (
           <button type="button" onClick={() => setShowForm(true)} className="neu-btn-primary is-water !h-[32px] !text-xs">
@@ -215,7 +215,7 @@ export function ClarificationsBlock({ bidProjectId, detail, onChanged, refreshSi
           <div className="rounded-[14px] border border-[oklch(0.6_0.04_258/0.14)]">
             <div className="border-b border-[oklch(0.6_0.04_258/0.1)] bg-[oklch(0.975_0.012_258/0.5)] px-3.5 py-2.5">
               <span className="text-[11px] font-bold text-[var(--foreground)]">书面来函</span>
-              <span className="ml-2 text-[10px] text-[var(--muted-foreground)]">供应商提问由主持端在此登记并答复，答复全文随函展示（含受保护附件）</span>
+              <span className="ml-2 text-[10px] text-[var(--muted-foreground)]">供应商提问由主持人在此登记并答复，答复全文随函展示（含受保护附件）</span>
             </div>
             {letters.length === 0 ? (
               <div className="px-3.5 py-6 text-center text-xs text-[var(--muted-foreground)]">暂无书面来函</div>
@@ -308,7 +308,7 @@ export function ClarificationsBlock({ bidProjectId, detail, onChanged, refreshSi
                         <tr className={`align-top ${isReplied ? '' : 'bg-[color-mix(in_oklch,var(--warning)_4%,transparent)]'}`}>
                           <td className="py-2.5">
                             <span className={`bid-pill ${c.type === 'question' ? 'bid-pill--accent' : 'bid-pill--warning'}`}>
-                              {c.type === 'question' ? '答疑' : '澄清'}
+                              {c.type === 'question' ? '书面来函' : '澄清'}
                             </span>
                           </td>
                           <td className="font-medium text-[var(--accent-strong)]">{c.issuer === c.supplierName ? '供应商自发' : c.issuer}</td>
@@ -415,8 +415,8 @@ export function ClarificationsBlock({ bidProjectId, detail, onChanged, refreshSi
               <div>
                 <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">类型</label>
                 <NeuSelect value={clarType} onChange={e => setClarType(e.target.value)} className="w-full">
-                  <option value="clarification">澄清（招标人发起）</option>
-                  <option value="question">答疑（回复供应商提问）</option>
+                  <option value="clarification">澄清（评标委员会或主持人发起）</option>
+                  <option value="question">书面来函（回复供应商提问）</option>
                 </NeuSelect>
               </div>
               <div>

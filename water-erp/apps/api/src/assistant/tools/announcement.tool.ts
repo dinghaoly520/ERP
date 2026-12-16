@@ -150,7 +150,7 @@ export class AnnouncementTool implements AssistantTool {
         columns: [
           { key: 'title', label: '标题' },
           { key: 'type', label: '类型' },
-          { key: 'publishDate', label: '发布日期' },
+          { key: 'publishDate', label: '发布时间' },
         ],
         rows: announcements.map((a) => ({
           title: a.title,

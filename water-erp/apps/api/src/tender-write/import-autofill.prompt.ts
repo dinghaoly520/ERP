@@ -85,8 +85,8 @@ export function buildAnnouncementMappingGuidance(category: string): string {
 - 项目概况和采购内容 ← 采购邀请/项目概况/采购需求章节的项目介绍与采购范围
 - 最高限价（小写） ← 最高限价/采购预算/预算金额（纯数值）
 - 工期及进度要求 / 其内容 ← 工期/服务期/交付（完成）期限/进度要求
-- 报名方式及条件 ← 供应商资格条件/报名方式/文件获取方式与要求
-- 公示期限（起始日） ← 公告公示期/异议期起算表述；资料无公示期概念则 not_found
+- 供应商资格条件及采购文件获取（原「报名方式及条件」） ← 供应商资格条件/参与（报名）方式/文件获取方式与要求
+- 公示期（起始日） ← 公告公示期/异议期起算表述；资料无公示期概念则 not_found
 - 开标时间 ← 开标时间/响应文件递交截止时间/报价截止时间
 - 联系人/联系电话/联系邮箱 ← 采购人/采购代理机构联系方式（纯号码/纯邮箱）
 - 落款日期 ← 资料落款日期或公告拟定发布日；无则 not_found
@@ -105,7 +105,7 @@ export function buildAnnouncementMappingGuidance(category: string): string {
 - 开标时间 ← 开标时间/递交截止时间
 - 备注 / 备注内容 ← 评审说明/成交说明（无则 not_found）
 - 异议受理 ← 公示期与异议受理表述（无则 not_found）。
-  公示期限本身不导入：2026-11-06 改为起止选择（与采购公告同款），由经办在公告制作中选定`,
+  公示期本身不导入：2026-11-06 改为起止选择（与采购公告同款），由经办在公告制作中选定`,
   };
   return generic + (perCategory[category] ?? '');
 }
@@ -342,10 +342,10 @@ const INQUIRY_PURCHASE_SECTIONS: TenderSectionDef[] = [
       { key: 'procurementContent', label: '采购内容' },
       { key: 'maxPrice', label: '最高限价' },
       { key: 'submissionRequirements', label: '提交成果要求' },
-      { key: 'qualificationRequirements', label: '特定资质要求' },
+      { key: 'qualificationRequirements', label: '特定资格要求' },
       { key: 'consortiumForm', label: '联合体形式' },
       { key: 'documentPrice', label: '文件售价' },
-      { key: 'responseSubmissionTime', label: '响应文件递交时间' },
+      { key: 'responseSubmissionTime', label: '响应文件投递时间' },
       { key: 'contactName', label: '联系人' },
       { key: 'contactPhone', label: '联系电话' },
       { key: 'contactEmail', label: '联系邮箱' },
@@ -406,7 +406,7 @@ const INTERNAL_BIDDING_SECTIONS: TenderSectionDef[] = [
       { key: 'qualificationRequirements', label: '特定资格要求' },
       { key: 'consortiumForm', label: '联合体形式' },
       { key: 'documentPrice', label: '文件售价' },
-      { key: 'responseSubmissionTime', label: '响应文件递交时间' },
+      { key: 'responseSubmissionTime', label: '响应文件投递时间' },
       { key: 'contactName', label: '联系人' },
       { key: 'contactPhone', label: '联系电话' },
       { key: 'contactEmail', label: '联系邮箱' },
@@ -417,8 +417,8 @@ const INTERNAL_BIDDING_SECTIONS: TenderSectionDef[] = [
       { key: 'performanceDepositType', label: '履约保证金类型' },
       { key: 'performanceDepositAmount', label: '履约保证金金额' },
       { key: 'performanceDepositForm', label: '履约保证金形式' },
-      { key: 'evaluationMethod', label: '评审方法' },
-      { key: 'evaluationCommitteeCount', label: '评审委员会人数' },
+      { key: 'evaluationMethod', label: '评标方法' },
+      { key: 'evaluationCommitteeCount', label: '评标委员会人数' },
       { key: 'contractSubcontracting', label: '合同分包' },
       { key: 'siteSurvey', label: '是否组织现场踏勘' },
       { key: 'copyCount', label: '响应文件份数' },
@@ -431,7 +431,7 @@ const INTERNAL_BIDDING_SECTIONS: TenderSectionDef[] = [
   },
   {
     key: 'evaluation',
-    title: '评审',
+    title: '评标',
     fields: [],
   },
   {
@@ -494,8 +494,8 @@ const PROCUREMENT_BIDDING_ANNOUNCEMENT_SECTIONS: TenderSectionDef[] = [
       { key: 'maxPriceNumeric', label: '最高限价（小写）' },
       { key: 'scheduleRequirementsType', label: '工期及进度要求' },
       { key: 'scheduleRequirements', label: '工期及进度要求内容' },
-      { key: 'registrationMethod', label: '报名方式及条件' },
-      { key: 'announcementStart', label: '公示期限（起始日）' },
+      { key: 'registrationMethod', label: '供应商资格条件及采购文件获取' },
+      { key: 'announcementStart', label: '公示期（起始日）' },
       { key: 'bidOpeningTime', label: '开标时间' },
       { key: 'contactName', label: '联系人' },
       { key: 'contactPhone', label: '联系电话' },
@@ -509,7 +509,7 @@ const PROCUREMENT_BIDDING_ANNOUNCEMENT_SECTIONS: TenderSectionDef[] = [
   },
 ];
 
-// 公开招标公告（2026-11-20 模板适配）：法定口吻三字段替「报名方式及条件」——
+// 公开招标公告（2026-11-20 模板适配）：法定口吻三字段替「供应商资格条件及采购文件获取」（原「报名方式及条件」）——
 // key/label 与 web 端 PUBLIC_BIDDING_ANNOUNCEMENT_FIELDS 逐一对应
 const PROCUREMENT_PUBLIC_BIDDING_ANNOUNCEMENT_SECTIONS: TenderSectionDef[] = [
   {
@@ -524,7 +524,7 @@ const PROCUREMENT_PUBLIC_BIDDING_ANNOUNCEMENT_SECTIONS: TenderSectionDef[] = [
       { key: 'scheduleRequirements', label: '工期及进度要求内容' },
       { key: 'qualificationConditions', label: '资格条件' },
       { key: 'documentAcquisition', label: '招标文件获取' },
-      { key: 'announcementStart', label: '公示期限（起始日）' },
+      { key: 'announcementStart', label: '公示期（起始日）' },
       { key: 'bidOpeningTime', label: '开标时间' },
       { key: 'openingLocation', label: '开标地点' },
       { key: 'contactName', label: '联系人' },
@@ -550,8 +550,8 @@ const PROCUREMENT_SINGLE_SOURCE_ANNOUNCEMENT_SECTIONS: TenderSectionDef[] = [
       { key: 'argumentOpinion', label: '论证意见' },
       { key: 'supplierName', label: '拟定供应商名称' },
       { key: 'supplierAddress', label: '拟定供应商地址' },
-      { key: 'announcementStart', label: '公示期限（起始日）' },
-      { key: 'announcementDays', label: '公示期限（天数）' },
+      { key: 'announcementStart', label: '公示期（起始日）' },
+      { key: 'announcementDays', label: '公示期（天数）' },
       { key: 'procurementTime', label: '采购时间' },
             { key: 'supervisionContact', label: '监督人' },
       { key: 'supervisionDepartment', label: '监督部门' },

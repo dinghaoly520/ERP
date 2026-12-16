@@ -19,7 +19,7 @@ export function assistFallbackCopy(failureReason: string | null | undefined): As
     };
   }
   return {
-    summary: "这家投标单位本次没有 AI 深度分析结果，请独立评审；需要恢复请告知主持人",
+    summary: "这家投标人本次没有 AI 深度分析结果，请独立评审；需要恢复请告知主持人",
     hint: `原因：${reason}`,
   };
 }

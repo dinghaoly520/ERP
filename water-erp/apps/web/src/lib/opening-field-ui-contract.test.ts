@@ -128,3 +128,95 @@ test('OpeningFieldEditor 紧凑化布局：「系统固定，不可删除」收�
   const between = editor.slice(presetIdx, addBtnIdx);
   assert.equal(between.includes('<div'), false, '「添加自定义项」应直接紧跟在预设胶囊后面，不得另起 <div> 换行');
 });
+
+test('OpeningFieldEditor：附加唱标项旁提供 ？ 悬浮提示说明供应商加密填报与开标自动唱标', () => {
+  const editor = readComponent('opening-field-editor.tsx');
+  assert.match(
+    editor,
+    /附加唱标项[\s\S]{0,260}pm-help-dot[\s\S]{0,200}pm-help-tip[\s\S]{0,160}供应商投递时填写并加密提交，开标解密后自动唱标/,
+    '「附加唱标项」旁应使用 .pm-help-dot + .pm-help-tip 提示「供应商投递时填写并加密提交，开标解密后自动唱标」',
+  );
+});
+
+test('OpeningFieldConfigCard：锁定态与提示条出字收口到 resolveOpeningFieldLock（首投锁定、开标锁定、旧轮只读同源）', () => {
+  const card = readComponent('opening-field-config-card.tsx');
+
+  assert.ok(
+    /resolveOpeningFieldLock\(\{[\s\S]{0,240}?stage: bidProject\.stage[\s\S]{0,160}?submittedBidCount: bidProject\.submittedBidCount[\s\S]{0,120}?readOnly,[\s\S]{0,120}?readOnlyMessage,?[\s\S]{0,40}?\}\)/.test(
+      card,
+    ),
+    '须把阶段、已提交家数、readOnly、readOnlyMessage 一并交给 resolveOpeningFieldLock',
+  );
+  assert.ok(card.includes('editLocked'), '应以 editLocked 驱动编辑器与写按钮禁用态');
+  assert.ok(card.includes('{banner && ('), '提示条按 resolveOpeningFieldLock 给出的 banner 出字，卡片里不另拼');
+  for (const copy of ['唱标字段配置已锁定', '只读——']) {
+    assert.equal(card.includes(copy), false, `锁定/只读提示条文案只在 opening-field-lock.ts 一处，卡片不应出现「${copy}」`);
+  }
+});
+
+test('03 采购文件前移唱标字段入口：时间轴与项目详情面板支持可编/只读分流及 ensureBidProject 浮层', () => {
+  const timeline = readComponent('project-stage-timeline.tsx');
+  const panel = readComponent('project-detail-panel.tsx');
+
+  assert.ok(timeline.includes('onOpenOpeningFields'), '时间轴应声明 onOpenOpeningFields 回调');
+  assert.ok(timeline.includes('isOpeningFieldsEditable'), '时间轴应声明 isOpeningFieldsEditable 判定回调');
+  assert.ok(timeline.includes('唱标字段') && timeline.includes('查看唱标字段'), '03 卡应区分「唱标字段」与「查看唱标字段」文案');
+
+  assert.ok(panel.includes('openingFieldsPanelRound'), '项目详情面板应维护 openingFieldsPanelRound 浮层状态');
+  assert.ok(panel.includes('<OpeningFieldConfigCard'), '项目详情面板应挂载 OpeningFieldConfigCard');
+  assert.ok(panel.includes('ensureBidProject('), '03 浮层未关联开评标项目时应支持 ensureBidProject 自动建链');
+});
+
+test('OpeningFieldStageWrapper：detail 未就绪或拉取失败时不以默认 4 项可编辑态挂载卡片，而是自拉并展示加载/刷新态', () => {
+  const panel = readComponent('project-detail-panel.tsx');
+  const start = panel.indexOf('function OpeningFieldStageWrapper(');
+  const end = panel.indexOf('type ArchiveStepState =', start);
+  assert.ok(start > 0 && end > start, '未定位到 OpeningFieldStageWrapper');
+  const wrapper = panel.slice(start, end);
+
+  assert.equal(
+    wrapper.includes('openingFieldConfig: detail?.openingFieldConfig ?? null'),
+    false,
+    '不得在 detail 为空时用 null 配置直接挂载可编辑卡片（存在静默覆盖已有字段风险）',
+  );
+  assert.ok(wrapper.includes('getBidProjectDetail('), 'detail 缺失时应主动拉取开评标项目详情');
+  assert.ok(wrapper.includes('effectiveDetail'), '须在 effectiveDetail 就绪后再挂载 OpeningFieldConfigCard');
+  assert.ok(wrapper.includes('正在加载唱标字段配置'), '加载中应展示明确等待状态');
+  assert.ok(wrapper.includes('刷新'), '详情拉取失败应提供「刷新」恢复按钮');
+});
+
+test('OpeningFieldConfigCard 与项目详情面板：非创建人查看当前轮传查看者提示、历史轮次不传；未传时的默认文案在 resolveOpeningFieldLock', () => {
+  const card = readComponent('opening-field-config-card.tsx');
+  const panel = readComponent('project-detail-panel.tsx');
+
+  assert.match(card, /readOnlyMessage\?\s*:\s*string/, 'OpeningFieldConfigCard 应声明可选 readOnlyMessage');
+  assert.ok(card.includes('readOnlyMessage,'), '卡片须把 readOnlyMessage 原样交给 resolveOpeningFieldLock——未传即旧轮回看的判定在那边');
+  assert.ok(
+    panel.includes('当前为只读视图——唱标字段配置仅供查看。'),
+    '项目详情面板对当前轮只读视图应传入准确文案而非「历史轮次只读」',
+  );
+  assert.ok(
+    panel.includes('readOnlyMessage={isPastRound ? undefined :'),
+    '历史轮次回看不得传查看者提示（否则会盖掉历史轮次只读文案）',
+  );
+});
+
+test('阶段卡标题行放不下时换行：标题列按内容宽度占位，03 卡加了唱标字段入口后标题不被按钮列挤成竖排', () => {
+  const timeline = readComponent('project-stage-timeline.tsx');
+  const titleIdx = timeline.indexOf('pm-stage-card__title');
+  assert.ok(titleIdx > 0, '未找到阶段卡标题');
+  const titleColOpen = timeline.lastIndexOf('<div className="', titleIdx);
+  const rowOpen = timeline.lastIndexOf('<div className="', titleColOpen - 1);
+  assert.ok(rowOpen > 0 && titleColOpen > rowOpen, '未定位到标题列与所在行');
+  const classOf = (open: number, end: number): string => timeline.slice(open, end).match(/className="([^"]*)"/)?.[1] ?? '';
+  const has = (cls: string, name: string): boolean => new RegExp(`(^|\\s)${name}($|\\s)`).test(cls);
+  const titleCol = classOf(titleColOpen, titleIdx);
+  const row = classOf(rowOpen, titleColOpen);
+
+  assert.ok(has(row, 'flex-wrap'), `标题与操作按钮所在行须允许换行（flex-wrap），放不下时按钮整列落到标题下方：实际「${row}」`);
+  assert.ok(
+    has(titleCol, 'basis-max') && has(titleCol, 'grow'),
+    `标题列须以内容宽度为换行基准并可增长（basis-max + grow）：实际「${titleCol}」`,
+  );
+  assert.equal(has(titleCol, 'flex-1'), false, `标题列不得用 flex-1（基准宽 0，min-w-0 下会被按钮列挤到竖排）：实际「${titleCol}」`);
+});

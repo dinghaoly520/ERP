@@ -147,7 +147,7 @@ export function PurchaserPickerDialog({
           {entries === null && !error ? (
             <div className="flex items-center justify-center gap-2 py-10 text-sm text-[color:var(--muted-foreground)]">
               <Loader2 size={16} className="animate-spin" />
-              正在加载...
+              正在加载…
             </div>
           ) : error ? (
             <div className="rounded-[12px] border border-[color-mix(in_oklch,var(--danger)_20%,transparent)] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-4 py-3 text-sm text-[color:var(--danger)]">

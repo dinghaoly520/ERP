@@ -52,7 +52,7 @@ import { BusinessTagField, type BusinessTagOption } from "@/components/registrat
 import { authApi } from "@/lib/api/auth";
 import "@/styles/pages/register2.css";
 import { ContactPanel, ContactsTab } from "@/components/profile/contacts";
-import { INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, ENTERPRISE_TYPES } from "@/constants/supplier";
+import { INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, COMPANY_PROFILE_MIN, ENTERPRISE_TYPES } from "@/constants/supplier";
 import { summarizeChangeValue } from "@/lib/change-value";
 import "@/styles/pages/register2.css";
 import "@/styles/pages/profile.css";
@@ -61,7 +61,7 @@ import "@/styles/pages/shared.css"; // 分段切换 .neu-segment（与「我的�
 
 /* 常量 */
 const STATUS_TEXT: Record<string, string> = {
-  PENDING: "待审核", APPROVED: "已入库", REJECTED: "不通过", RETURNED: "退回补正", DISABLED: "已停用", BLACKLIST: "黑名单",
+  PENDING: "待审核", APPROVED: "已入库", REJECTED: "审核不通过", RETURNED: "已退回补正", DISABLED: "已停用", BLACKLIST: "黑名单", WITHDRAWN: "已撤回",
 };
 const CR_FIELDS = [
   // 2026-11-10 放开：统一社会信用代码可变更（后端四闸+审批落库联动登录名，见 supplier-change-fields.ts）
@@ -530,6 +530,9 @@ export default function ProfilePage() {
       }
       if (crFieldChanged.includes("socialInsuranceHeadcount") && crForm.socialInsuranceHeadcount.trim() && !/^[1-9]\d*$/.test(crForm.socialInsuranceHeadcount.trim())) {
         toast.warning("社保参保人数须为正整数"); return;
+      }
+      if (crFieldChanged.includes("companyProfile") && crForm.companyProfile.trim().length < COMPANY_PROFILE_MIN) {
+        toast.warning(`企业简介不能少于 ${COMPANY_PROFILE_MIN} 字`); return;
       }
       // B2-4：身份证号格式守卫（18 位；仅在有值/有变更时拦截，存量空值走补填）
       if (crForm.legalPersonIdCard && !/^\d{17}[\dXx]$/.test(crForm.legalPersonIdCard.trim())) {

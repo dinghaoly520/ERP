@@ -82,7 +82,7 @@ test("公告详情的状态、专家抽取的暂无项目提示：灰字带 !（
   const status = lineOf(noticeDetail, "ANN_STATUS_LABEL[status] ?? status");
   assert.ok(TOKEN("!text-[var(--muted-foreground)]").test(status), `灰字工具类应带 !：${status.trim()}`);
   assert.ok(!TOKEN("text-[var(--muted-foreground)]").test(status), `不带 ! 的灰字工具类不会生效：${status.trim()}`);
-  const empty = lineOf(extract, "暂无采购项目，请先在开评标管理端创建");
+  const empty = lineOf(extract, "暂无采购项目，请先在采购管理工作台创建");
   assert.ok(TOKEN("!text-[var(--muted-foreground)]").test(empty), `灰字工具类应带 !：${empty.trim()}`);
   assert.ok(!TOKEN("text-[var(--muted-foreground)]").test(empty), `不带 ! 的灰字工具类不会生效：${empty.trim()}`);
 });

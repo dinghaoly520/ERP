@@ -396,7 +396,7 @@ export function ProjectManagementPage() {
             <div className="wb-panel p-6 flex items-center justify-center">
               <div className="flex flex-col items-center gap-3">
                 <div className="h-8 w-8 animate-spin rounded-full border-2 border-[rgba(96,139,239,0.3)] border-t-[rgba(96,139,239,1)]" />
-                <span className="text-sm text-[color:var(--muted-foreground)]">正在加载项目...</span>
+                <span className="text-sm text-[color:var(--muted-foreground)]">正在加载项目…</span>
               </div>
             </div>
           ) : activeTab === 'terminated' ? (
@@ -448,7 +448,7 @@ export function ProjectManagementPage() {
                             className="neu-btn-soft is-danger !h-7 !px-2.5 !text-[11px]"
                           >
                             {removingId === item.id ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
-                            {removingId === item.id ? '移除中...' : '移除'}
+                            {removingId === item.id ? '移除中…' : '移除'}
                           </button>
                         ) : undefined
                       }

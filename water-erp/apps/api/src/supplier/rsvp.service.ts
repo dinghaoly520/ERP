@@ -622,8 +622,8 @@ export class RsvpService {
       if (streak === DECLINE_STREAK_ALERT_THRESHOLD) {
         const payload = {
           type: 'SUPPLIER_DECLINE_STREAK',
-          title: '供应商连续婉拒预警',
-          content: `供应商「${supplierName}」已连续 ${streak} 次拒绝采购邀请（含婉拒/超时弃权/代婉拒），请复核其合作意愿与库内资格。`,
+          title: '供应商连续拒绝预警',
+          content: `供应商「${supplierName}」已连续 ${streak} 次拒绝采购邀请（含拒绝/超时弃权/代拒绝），请复核其合作意愿与库内资格。`,
           // 直达该供应商详情页（2026-11-03 用户裁定：点通知落在对应事实页，而非供应商库首页）
           link: `/supplier/${supplierId}`,
         };
@@ -655,7 +655,7 @@ export class RsvpService {
         userId: supplierUser.userId,
         type: 'RSVP_OVERRIDDEN',
         title: '回执状态变更通知',
-        content: `您对「${row.title}」的参加回执已被采购方变更：确认参加 → 无法参加。理由：${reason}（操作人：${actorName}）。如有疑问请联系采购中心。`,
+        content: `您对「${row.title}」的参加回执已被采购方变更：确认参加 → 拒绝参加。理由：${reason}（操作人：${actorName}）。如有疑问请联系采购中心。`,
         // 直达投标项目列表（2026-11-03 通知链接针对性：此前空链接不可点）
         link: '/my-bids',
       });

@@ -600,7 +600,7 @@ export function DirectTalkReportDialog(props: Props) {
               <span className="tb-icon tb-anim-bob">
                 {busy ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
               </span>
-              {busy ? '生成中...' : '生成并上传'}
+              {busy ? '生成中…' : '生成并上传'}
             </button>
           </>
         }

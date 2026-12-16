@@ -96,7 +96,7 @@ const STAGE_FIELD_GROUPS: Record<string, FieldDef[]> = {
     { key: 'projectReason', label: '立项事由', kind: 'textarea' },
   ],
   TENDER_DOCUMENT: [
-    { key: 'evaluationMethod', label: '评审办法', kind: 'text' },
+    { key: 'evaluationMethod', label: '评标办法', kind: 'text' },
     // 开标时间（2026-11-30 用户要求）：招标文件载明，确认 03 时即可填写——与开标评标步
     // 共用同一字段（写 PMI 行 bidOpeningTime），两处编辑同值；时间选择器同项目管理
     { key: 'bidOpeningTime', label: '开标时间', kind: 'datetime' },
@@ -112,13 +112,13 @@ const STAGE_FIELD_GROUPS: Record<string, FieldDef[]> = {
     { key: 'invitedSuppliers', label: '受邀供应商', kind: 'supplierList' },
   ],
   EXPERT_SELECTION: [
-    { key: 'expertInfo', label: '评审专家名单', kind: 'expertList' },
+    { key: 'expertInfo', label: '评标专家名单', kind: 'expertList' },
   ],
   BID_EVALUATION: [
     { key: 'bidOpeningTime', label: '开标时间', kind: 'datetime' },
   ],
   AWARD_DECISION: [
-    { key: 'awardedSupplier', label: '中标供应商', kind: 'text' },
+    { key: 'awardedSupplier', label: '中标人', kind: 'text' },
     { key: 'procurementDate', label: '成交日期', kind: 'date' },
   ],
   CONTRACT: [

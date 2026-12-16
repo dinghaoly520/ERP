@@ -273,7 +273,7 @@ export function ChatDialog({ peerId, onClose, onBack }: ChatDialogProps) {
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
               <span className="text-[15px] font-bold tracking-[-0.02em] text-[color:var(--foreground)] truncate">
-                {isSelfMode ? '资料备份' : (peer?.displayName ?? '加载中...')}
+                {isSelfMode ? '资料备份' : (peer?.displayName ?? '加载中…')}
               </span>
               {isSelfMode ? (
                 <span
@@ -310,7 +310,7 @@ export function ChatDialog({ peerId, onClose, onBack }: ChatDialogProps) {
           {loading ? (
             <div className="chat-empty">
               <Loader2 size={20} className="animate-spin" />
-              正在加载消息...
+              正在加载消息…
             </div>
           ) : error ? (
             <div className="chat-empty">{error}</div>

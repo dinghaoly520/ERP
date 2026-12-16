@@ -95,7 +95,7 @@ function PairFlow() {
           <div>
             <p className="text-sm font-semibold">配对成功{expertName ? ` · ${expertName}` : ''}</p>
             <p className="text-xs opacity-80">已与桌面配对，桌面会话不受影响</p>
-            <p className="text-xs opacity-80">{photoRequired && !photoExempted ? '请拍摄配对留档照；摄像头不可用需主持人现场豁免' : '请拍摄配对留档照后进入评审'}</p>
+            <p className="text-xs opacity-80">{photoRequired && !photoExempted ? '请拍摄配对留档照；摄像头不可用需主持人现场豁免' : '请拍摄配对留档照后进入评标'}</p>
           </div>
         </div>
         <div className="neu-card-static p-4">
@@ -107,7 +107,7 @@ function PairFlow() {
               disabled={photoBusy}
               className="mt-4 inline-flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] underline-offset-2 hover:underline"
             >
-              {photoExempted ? '主持人已豁免留档照，进入评审' : '暂不拍摄，直接进入评审'} <ArrowRight size={13} strokeWidth={1.7} />
+              {photoExempted ? '主持人已豁免留档照，进入评标' : '暂不拍摄，直接进入评标'} <ArrowRight size={13} strokeWidth={1.7} />
             </button>
           ) : (
             <p className="mt-4 text-xs leading-relaxed text-[var(--warning)]">

@@ -48,7 +48,7 @@ export function PointChecklistScoring({ points, value, onChange, readOnly, compa
         const disputeList = disputes.filter(d => d.verdict === 'dispute');
         const doubtList = disputes.filter(d => d.verdict === 'doubt');
         const disputeTitle = (list: LinkedDispute[]) => list
-          .map(d => `【${d.verdict === 'dispute' ? '异议' : '存疑'}】${d.content?.trim() ? d.content.slice(0, 40) : '(原文缺失)'}${d.note ? `｜备注：${d.note.slice(0, 30)}` : ''}`)
+          .map(d => `【${d.verdict === 'dispute' ? '异议' : '存疑'}】${d.content?.trim() ? d.content.slice(0, 40) : '（原文缺失）'}${d.note ? `｜备注：${d.note.slice(0, 30)}` : ''}`)
           .join('\n');
         return (
           <div key={p.id}

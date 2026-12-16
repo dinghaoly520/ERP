@@ -48,6 +48,25 @@ describe('dual-v3（阶段2 Task1）', () => {
       const c2 = await computeV3FieldsCommit(TEST_FIELDS, 'b'.repeat(32));
       expect(c1).not.toBe(c2);
     });
+
+    test('携带 customFields 时对嵌套键顺序不敏感，改任一值立即变哈希', async () => {
+      const f1: V3Fields = { ...TEST_FIELDS, customFields: { projectManager: '张三', warrantyPeriod: '24个月' } };
+      const f2: V3Fields = { ...TEST_FIELDS, customFields: { warrantyPeriod: '24个月', projectManager: '张三' } };
+      const f3: V3Fields = { ...TEST_FIELDS, customFields: { projectManager: '李四', warrantyPeriod: '24个月' } };
+      const c1 = await computeV3FieldsCommit(f1, TEST_NONCE);
+      const c2 = await computeV3FieldsCommit(f2, TEST_NONCE);
+      const c3 = await computeV3FieldsCommit(f3, TEST_NONCE);
+      expect(c1).toBe(c2);
+      expect(c1).not.toBe(c3);
+    });
+
+    test('省略 customFields（存量/无附加项）与 customFields:{}（新提交选填全空）产出不同哈希，且省略时与无键向量逐字节一致', async () => {
+      const baseCommit = await computeV3FieldsCommit(TEST_FIELDS, TEST_NONCE);
+      const undefinedKey: V3Fields = { ...TEST_FIELDS, customFields: undefined };
+      const emptyObj: V3Fields = { ...TEST_FIELDS, customFields: {} };
+      expect(await computeV3FieldsCommit(undefinedKey, TEST_NONCE)).toBe(baseCommit);
+      expect(await computeV3FieldsCommit(emptyObj, TEST_NONCE)).not.toBe(baseCommit);
+    });
   });
 
   describe('keyWrapJson', () => {

@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import {
   Document, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType,
 } from 'docx';
+import { CATEGORY_LABEL } from '@water-erp/shared';
+import { formatBeijingDateTime } from '../common/local-date-format.util';
 
 export interface OperationTrace {
   identityVerified: { ip: string | null; meta: unknown; at: string | null;
@@ -32,9 +34,11 @@ export interface SignPacketSnapshot {
   reportNotes?: Array<{ section: string; content: string }>;
   openingRecords: Array<{ supplierName: string; amount: string; amountUnit?: string | null; period: string; qualityTarget: string; bondStatus: string; confirmStatus: string; objectionReason?: string | null; handleResult?: string | null }>;
   bids: Array<{ supplierName: string; amount: string; period: string; submittedAt: string | null }>;
+  /** 五、否决投标的情况说明：每家一行（buildSnapshot 已按供应商归并，多条原因以「；」拼接），原因取结果行落列文案、无结果行的取否决记录 */
   invalidBids: Array<{ supplierName: string; reason: string | null }>;
   scoreStandard: Array<{ category: string; name: string; maxScore: number; points: string[] }>;
-  results: Array<{ supplierName: string; totalScore: number; averageScore: number; rank: number; recommended: boolean; disqualified: boolean; bidPrice: number | null }>;
+  /** disqualifiedReason：结果行落列的否决原因（与监督日志「废标决议」同源同文）——第五节兜底合并时取用 */
+  results: Array<{ supplierName: string; totalScore: number; averageScore: number; rank: number; recommended: boolean; disqualified: boolean; disqualifiedReason?: string | null; bidPrice: number | null }>;
   expertSheets: Array<{
     expertId: string; name: string; major: string; role: string;
     /** 2026-10-19 none 直接采购：评分确认表渲染「直接采购·不评分」占位页，不渲染空评分表（spec §4.6） */
@@ -57,7 +61,7 @@ const DECLARATION_LINES = [
   '3. 本人已如实申报与投标人的利害关系，无应回避而未回避情形；',
   '4. 本人已履行评标保密义务，未向无关人员泄露评标信息；',
   '5. 本人对本人评分及评审意见承担相应责任；',
-  '6. 对评标结论的不同意见以本人签字栏备注或另附书面材料为准。',
+  '6. 对评标结果的不同意见和理由以本人签字栏备注或另附书面材料为准。',
 ];
 
 const TRACE_LABELS: Array<[keyof OperationTrace, string]> = [
@@ -68,8 +72,62 @@ const TRACE_LABELS: Array<[keyof OperationTrace, string]> = [
   ['scoreSubmittedAt', '评分提交'],
   ['scoreVerifiedAt', '评分核对'],
   ['reportConfirmedAt', '报告确认'],
-  ['leaderCoSignedAt', '组长末签'],
+  ['leaderCoSignedAt', '评标委员会负责人末签'],
 ];
+
+/** 纸质文书展示用枚举映射（仅用于渲染进签字包正文，不改变库内枚举键与读侧比对键） */
+const CONFIRM_STATUS_LABELS: Record<string, string> = {
+  CONFIRMED: '已确认',
+  PENDING: '待确认',
+  DISPUTED: '有异议',
+  EXCEPTION: '异常',
+};
+const DISPUTE_STATUS_LABELS: Record<string, string> = {
+  open: '待答复',
+  resolved: '已采纳',
+  rejected: '已驳回',
+};
+const MOTION_TYPE_LABELS: Record<string, string> = {
+  invalid_bid: '否决投标表决',
+  dispute_resolution: '异议处理表决',
+  other: '其他事项表决',
+};
+const MOTION_STATUS_LABELS: Record<string, string> = {
+  open: '发起中',
+  voting: '表决中',
+  closed: '已结束',
+};
+const MOTION_RESULT_LABELS: Record<string, string> = {
+  approved: '通过',
+  rejected: '未通过',
+  tie_broken: '平票（由负责人决定）',
+  tie_deadlock: '平票未决',
+};
+const VOTE_LABELS: Record<string, string> = {
+  approve: '赞成',
+  reject: '反对',
+  abstain: '弃权',
+};
+
+const confirmStatusLabel = (status: string): string => CONFIRM_STATUS_LABELS[status] ?? status;
+const disputeStatusLabel = (status: string): string => DISPUTE_STATUS_LABELS[status] ?? status;
+const motionTypeLabel = (type: string): string => MOTION_TYPE_LABELS[type] ?? type;
+const motionStatusLabel = (status: string): string => MOTION_STATUS_LABELS[status] ?? status;
+const motionResultLabel = (result: string | null): string =>
+  result ? (MOTION_RESULT_LABELS[result] ?? result) : '未决';
+const voteLabel = (vote: string): string => VOTE_LABELS[vote] ?? vote;
+
+/** 第五节出字：平台内部词换法定词（基线 §4——对外文书用「否决投标」，异议的处理不写「裁决」）。
+ *  系统自产的固定说法逐条对应（结果行 disqualifiedReason 的「予以废标」、异议否决记录的
+ *  「异议裁决废标：」前缀）；其余来源（主持人手填原因）里出现的「废标」同样换词，事实内容不改写。 */
+const REJECTION_WORDING: Array<[RegExp, string]> = [
+  [/异议裁决废标/g, '经异议处理否决投标'],
+  [/予以废标/g, '予以否决投标'],
+  [/按废标处理/g, '作否决投标处理'],
+];
+const toRejectionWording = (reason: string): string =>
+  REJECTION_WORDING.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), reason)
+    .replace(/废标/g, '否决投标');
 
 @Injectable()
 export class BidSignPacketDocxService {
@@ -106,49 +164,79 @@ export class BidSignPacketDocxService {
       let value = '—';
       if (key === 'identityVerified') {
         const iv = trace.identityVerified;
-        if (iv.at) {
+        if (iv?.at) {
           // 2026-09-18 身份核验 §4.5：留档照 + 遮挡检测结论随留痕表披露（纸面证据自含）
           const meta = (iv.meta ?? {}) as { occlusion?: string; photoAssetId?: string; method?: string };
           // §五.1（2026-11-18）：签到无照时回退配对补拍留档照（含拍摄时间）；遮挡取该照片同源结论
           const pairing = iv.pairingPhoto ?? null;
+          const pairingAtText = pairing?.at ? formatBeijingDateTime(pairing.at, 'monthDayMinute') : null;
           const photo = meta.photoAssetId
             ? '留档照 ✓'
             : pairing
-              ? `配对补拍留档照 ✓${pairing.at ? `（${pairing.at.slice(5, 16).replace('T', ' ')}）` : ''}`
+              ? `配对补拍留档照 ✓${pairingAtText ? `（${pairingAtText}）` : ''}`
               : meta.method === 'manual_confirm' ? '无留档照（主持人现场确认）' : '无留档照（应急）';
           // 配对照真被展示时才改取配对侧；双无照（off 态应急签到 signInMeta 自带检测结论）回退签到 meta——
           // 评审追修（2026-11-18）：旧版恒取 meta.occlusion，此处不得吞掉应急签到的「遮挡检测未运行」披露
           const ocSource = meta.photoAssetId ? meta.occlusion : pairing ? pairing.occlusion : meta.occlusion;
           const oc = ocSource === 'passed' ? '遮挡检测通过' : ocSource === 'unchecked' ? '遮挡检测未运行' : '';
-          value = `${label}：${iv.at.replace('T', ' ').slice(0, 16)} · ${photo}${oc ? ` · ${oc}` : ''}（IP ${iv.ip ?? '未知'}）`;
+          const atText = formatBeijingDateTime(iv.at) ?? iv.at;
+          value = `${label}：${atText} · ${photo}${oc ? ` · ${oc}` : ''}（IP ${iv.ip ?? '未知'}）`;
         } else {
-          value = iv.at ? `${label}：${iv.at}（IP ${iv.ip ?? '未知'}）` : '—';
+          value = '—';
         }
         return new TableRow({ children: [new TableCell({ children: [this.para(value)] })] });
       }
       const v = trace[key] as string | null;
-      return new TableRow({ children: [new TableCell({ children: [this.para(`${label}：${v ?? '—'}`)] })] });
+      return new TableRow({ children: [new TableCell({ children: [this.para(`${label}：${formatBeijingDateTime(v) ?? '—'}`)] })] });
     });
     return new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [this.headerRow(['在线操作留痕（系统记录）']), ...rows] });
+  }
+
+  /** 五、否决投标的情况说明——每家一行，被否决必有说明。来源一：快照 invalidBids（buildSnapshot 已并入
+   *  只有结果行否决标记的家，如超限价判废）；来源二：渲染层按 results.disqualified 再兜底补一次，
+   *  不依赖上游口径；原因出字换法定词。
+   *  终审修复（2026-12-16）：按投标人归并——快照里同一家的多条否决记录去重后以「；」拼接成一行
+   *  （家序按首次出现）；结果行落在已列出的家里时，只在记录原因全空时才用结果行落列原因补上，
+   *  快照里已有该家原因的不叠加重复；结果行自己没有原因时沿用记录里的原因（存量无原因的结果行
+   *  不再显示「—」）。 */
+  private rejectedBidRows(s: SignPacketSnapshot): Array<[string, string]> {
+    const reasonsOf = new Map<string, string[]>();
+    const add = (name: string, reason: string | null | undefined): void => {
+      const list = reasonsOf.get(name) ?? [];
+      if (reason && !list.includes(reason)) list.push(reason);
+      reasonsOf.set(name, list);
+    };
+    for (const b of s.invalidBids) add(b.supplierName, b.reason);
+    for (const r of s.results) {
+      if (!r.disqualified) continue;
+      if (!reasonsOf.has(r.supplierName)) add(r.supplierName, r.disqualifiedReason);
+      else if (reasonsOf.get(r.supplierName)!.length === 0) add(r.supplierName, r.disqualifiedReason);
+    }
+    return Array.from(reasonsOf, ([name, reasons]) => [name, toRejectionWording(reasons.join('；') || '—')]);
   }
 
   /** 主报告：《暂行规定》第四十二条十项内容 */
   private buildMainReport(s: SignPacketSnapshot): (Paragraph | Table)[] {
     const p = s.project;
+    // QP-07（2026-12-14）：四、符合要求的投标一览表只列未被否决的投标人（与 buildSnapshot 双重兜底）
+    const rejectedBidRows = this.rejectedBidRows(s);
+    const rejectedSuppliers = new Set(rejectedBidRows.map(([name]) => name));
+    const qualifiedBids = s.bids.filter(b => !rejectedSuppliers.has(b.supplierName));
+    const recommendedResults = s.results.filter(r => r.recommended && !r.disqualified);
     const out: (Paragraph | Table)[] = [
       this.h1('评标报告'),
       this.h2('一、基本情况和数据表'),
       this.kvTable([
         ['项目名称', p.name], ['项目编号', p.projectCode], ['采购方式', p.procurementMethod],
-        ['开标时间', p.openTime ?? '—'], ['投标截止时间', p.deadline ?? '—'],
-        ['项目范围', p.scope ?? '—'], ['资质要求', p.qualification ?? '—'], ['预算金额', p.budget != null ? `¥${p.budget}` : '—'],
+        ['开标时间', formatBeijingDateTime(p.openTime) ?? '—'], ['投标截止时间', formatBeijingDateTime(p.deadline) ?? '—'],
+        ['项目范围', p.scope ?? '—'], ['资格要求', p.qualification ?? '—'], ['预算金额', p.budget != null ? `¥${p.budget}` : '—'],
       ]),
       ...this.noteParas(s, '一'),
       this.h2('二、评标委员会成员名单'),
       new Table({
         width: { size: 100, type: WidthType.PERCENTAGE },
         rows: [
-          this.headerRow(['姓名', '专业', '角色', '分组', '职责', '组长', '采购人代表']),
+          this.headerRow(['姓名', '专业', '角色', '分组', '职责', '评标委员会负责人', '招标人代表']),
           ...s.committee.map(e => new TableRow({
             children: [
               new TableCell({ children: [this.para(e.name)] }),
@@ -167,38 +255,41 @@ export class BidSignPacketDocxService {
       new Table({
         width: { size: 100, type: WidthType.PERCENTAGE },
         rows: [
-          this.headerRow(['供应商', '投标报价', '工期', '质量目标', '保证金', '开标确认', '开标异议']),
+          this.headerRow(['投标人', '投标报价', '工期', '质量目标', '保证金', '开标确认', '开标异议']),
           ...s.openingRecords.map(r => new TableRow({
             // N17（2026-11-20b 复核轮）：增「开标异议」列——异议终态入纸质法定件。
-            // F5（递延收口）：三态全覆盖——处置中显事由；裁决后（异议已处理-确认/退回）仍显
-            // 事由+裁决说明（handleResult），不再回落 '—'（事由从纸面消失=证据不自含）。
-            children: [r.supplierName, r.amount, r.period, r.qualityTarget, r.bondStatus, r.confirmStatus,
+            // F5（递延收口）：三态全覆盖——处置中显事由；答复后（异议已处理-确认/退回）仍显
+            // 事由+异议答复说明（handleResult），不再回落 '—'（事由从纸面消失=证据不自含）。
+            // 注意：下方分支判定仍比对库内原始 confirmStatus 键，仅开标确认列显示文案做英文枚举映射。
+            children: [r.supplierName, r.amount, r.period, r.qualityTarget, r.bondStatus, confirmStatusLabel(r.confirmStatus),
               r.confirmStatus === '供应商提出异议'
                 ? (r.objectionReason ? `异议处置中：${r.objectionReason}` : '异议处置中')
                 : (r.confirmStatus === '异议已处理-确认' || r.confirmStatus === '异议已处理-退回')
-                  ? `曾有异议（${r.confirmStatus}）：${r.objectionReason ?? '—'}${r.handleResult ? ` · 裁决：${r.handleResult}` : ''}`
+                  ? `曾有异议（${r.confirmStatus}）：${r.objectionReason ?? '—'}${r.handleResult ? ` · 异议答复：${r.handleResult}` : ''}`
                   : '—']
               .map(v => new TableCell({ children: [this.para(v)] })),
           })),
         ],
       }),
       ...this.noteParas(s, '三'),
-      this.h2('四、投标一览表'),
-      new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        rows: [
-          this.headerRow(['供应商', '投标报价', '工期', '提交时间']),
-          ...s.bids.map(b => new TableRow({
-            children: [b.supplierName, b.amount, b.period, b.submittedAt ?? '—'].map(v => new TableCell({ children: [this.para(v)] })),
-          })),
-        ],
-      }),
-      ...this.noteParas(s, '四'),
-      this.h2('五、废标情况说明'),
-      ...(s.invalidBids.length
+      this.h2('四、符合要求的投标一览表'),
+      ...(qualifiedBids.length
         ? [new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
-            rows: [this.headerRow(['供应商', '原因']), ...s.invalidBids.map(b => new TableRow({ children: [b.supplierName, b.reason ?? '—'].map(v => new TableCell({ children: [this.para(v)] })) }))],
+            rows: [
+              this.headerRow(['投标人', '投标报价', '工期', '提交时间']),
+              ...qualifiedBids.map(b => new TableRow({
+                children: [b.supplierName, b.amount, b.period, formatBeijingDateTime(b.submittedAt) ?? '—'].map(v => new TableCell({ children: [this.para(v)] })),
+              })),
+            ],
+          })]
+        : [this.para('无。')]),
+      ...this.noteParas(s, '四'),
+      this.h2('五、否决投标的情况说明'),
+      ...(rejectedBidRows.length
+        ? [new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            rows: [this.headerRow(['投标人', '否决原因']), ...rejectedBidRows.map(([name, reason]) => new TableRow({ children: [name, reason].map(v => new TableCell({ children: [this.para(v)] })) }))],
           })]
         : [this.para('无。')]),
       ...this.noteParas(s, '五'),
@@ -211,30 +302,36 @@ export class BidSignPacketDocxService {
             rows: [
               this.headerRow(['类别', '评分项', '满分', '得分点']),
               ...s.scoreStandard.map(it => new TableRow({
-                children: [it.category, it.name, String(it.maxScore), it.points.join('；')].map(v => new TableCell({ children: [this.para(v)] })),
+                children: [CATEGORY_LABEL[it.category] ?? it.category, it.name, String(it.maxScore), it.points.join('；')].map(v => new TableCell({ children: [this.para(v)] })),
               })),
             ],
           })]),
       ...this.noteParas(s, '六'),
       this.h2('七、经评审的价格或评分比较一览表'),
+      // 被否决的家照常列出（排序全貌），末列带否决标注——否则在表里与合格家无异
       new Table({
         width: { size: 100, type: WidthType.PERCENTAGE },
         rows: [
-          this.headerRow(['排名', '供应商', '总分', '平均分', '报价', '推荐']),
+          this.headerRow(['排名', '投标人', '总分', '平均分', '投标报价', '推荐', '否决投标']),
           ...s.results.map(r => new TableRow({
-            children: [String(r.rank), r.supplierName, String(r.totalScore), String(r.averageScore), r.bidPrice != null ? `¥${r.bidPrice}` : '—', r.recommended ? '推荐中标候选人' : '—'].map(v => new TableCell({ children: [this.para(v)] })),
+            children: [String(r.rank), r.supplierName, String(r.totalScore), String(r.averageScore), r.bidPrice != null ? `¥${r.bidPrice}` : '—', r.recommended ? '推荐中标候选人' : '—', r.disqualified || rejectedSuppliers.has(r.supplierName) ? '是' : '—'].map(v => new TableCell({ children: [this.para(v)] })),
           })),
         ],
       }),
       ...this.noteParas(s, '七'),
-      this.h2('八、排序结果与推荐中标候选人名单'),
+      this.h2('八、经评审的投标人排序与推荐的中标候选人名单（含签订合同前要处理的事宜）'),
       // none：结果行 totalScore=0（0 记录聚合的设计态）——推荐行不以「总分 0」回显，按不评分口径
-      ...s.results.filter(r => r.recommended && !r.disqualified).map(r => this.para(
+      ...recommendedResults.map(r => this.para(
         s.noneEvaluation
           ? `第 ${r.rank} 名：${r.supplierName}（直接采购·不评分）`
           : `第 ${r.rank} 名：${r.supplierName}（总分 ${r.totalScore}）`,
       )),
-      ...(s.results.filter(r => r.recommended).length === 0 ? [this.para('无。')] : []),
+      ...(recommendedResults.length === 0 ? [this.para('无。')] : []),
+      // 标题载明「签订合同前要处理的事宜」而系统没有对应字段：本节附注留空时写明「无」，
+      // 主持人可在报告附注（八）里记入事宜，届时以「附注：」段呈现在此、不再另写「无」
+      ...((s.reportNotes ?? []).some(n => n.section === '八' && n.content)
+        ? []
+        : [this.para('签订合同前要处理的事宜：无。')]),
       ...this.noteParas(s, '八'),
       this.h2('九、澄清、说明、补正事项纪要'),
       ...(s.clarifications.length
@@ -242,22 +339,22 @@ export class BidSignPacketDocxService {
         : [this.para('无。')]),
       ...this.noteParas(s, '九'),
       this.h2('十、评标过程其他说明'),
-      // A-151：十节附注正文续写——默认首句保留，用户句接续，签字生效句+组长末签不动；无附注时即原硬编码全句
+      // A-151：十节附注正文续写——默认首句保留，用户句接续，签字生效句+评标委员会负责人末签不动；无附注时即原硬编码全句
       this.para(
         '本报告由系统根据评标过程数据自动生成；'
         + ((s.reportNotes ?? []).find(n => n.section === '十')?.content ?? '')
-        + '全体评标委员会成员在本报告签字页签字后生效。组长末签：' + (s.leaderCoSignedAt ?? '—')),
+        + '全体评标委员会成员在本报告签字页签字后生效。评标委员会负责人末签：' + (formatBeijingDateTime(s.leaderCoSignedAt) ?? '—')),
     ];
     return out;
   }
 
-  /** 签字页：专家声明 + 全员签字栏（每专家栏含在线操作留痕小表） */
+  /** 签字页：评标委员会成员声明 + 全员签字栏（每成员栏含在线操作留痕小表） */
   private buildSignaturePage(s: SignPacketSnapshot): (Paragraph | Table)[] {
     const out: (Paragraph | Table)[] = [
       new Paragraph({ pageBreakBefore: true, children: [new TextRun({ text: '签字页', bold: true, size: 32 })] }),
-      this.h2('评标专家声明'),
+      this.h2('评标委员会成员声明'),
       ...DECLARATION_LINES.map(l => this.para(l)),
-      this.h2('专家签字栏'),
+      this.h2('评标委员会成员签字栏'),
     ];
     for (const e of s.committee) {
       const sheet = s.expertSheets.find(x => x.expertId === e.expertId);
@@ -289,9 +386,9 @@ export class BidSignPacketDocxService {
         out.push(new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
-            this.headerRow(['供应商', '评分项', '类别', '得分', '通过', '备注']),
+            this.headerRow(['投标人', '评分项', '类别', '得分', '通过', '备注']),
             ...sheet.rows.map(r => new TableRow({
-              children: [r.supplierName, r.scoreItemName, r.category, String(r.score), r.passed == null ? '—' : r.passed ? '通过' : '不通过', r.reason ?? ''].map(v => new TableCell({ children: [this.para(v)] })),
+              children: [r.supplierName, r.scoreItemName, CATEGORY_LABEL[r.category] ?? r.category, String(r.score), r.passed == null ? '—' : r.passed ? '通过' : '不通过', r.reason ?? ''].map(v => new TableCell({ children: [this.para(v)] })),
             })),
           ],
         }));
@@ -299,7 +396,7 @@ export class BidSignPacketDocxService {
         out.push(new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
-            this.headerRow(['得分点', '供应商', '裁定', '得分']),
+            this.headerRow(['得分点', '投标人', '裁定', '得分']),
             ...sheet.pointDecisions.map(d => new TableRow({
               children: [d.pointName, d.supplierName, d.checked ? '符合' : '不符合', String(d.awardedScore)].map(v => new TableCell({ children: [this.para(v)] })),
             })),
@@ -315,26 +412,26 @@ export class BidSignPacketDocxService {
 
   private buildDisputesAndMotions(s: SignPacketSnapshot): (Paragraph | Table)[] {
     const out: (Paragraph | Table)[] = [
-      new Paragraph({ pageBreakBefore: true, children: [new TextRun({ text: '附：异议工单、澄清纪要、动议决议', bold: true, size: 28 })] }),
-      this.h2('异议工单'),
+      new Paragraph({ pageBreakBefore: true, children: [new TextRun({ text: '附：异议答复记录、澄清纪要、评标委员会表决结论', bold: true, size: 28 })] }),
+      this.h2('异议答复记录'),
       ...(s.disputes.length
-        // N17：裁决段补裁决人/时间（原仅回流包有——纸质法定件证据自含）
-        ? s.disputes.map(d => this.para(`[${d.status}] ${d.expertName}：${d.title} — ${d.content}${d.response ? `\n裁决：${d.response}${d.resolvedBy ? `（${d.resolvedBy} · ${d.resolvedAt ?? '—'}）` : ''}` : ''}`))
+        // N17：异议答复段补答复人/时间（原仅回流包有——纸质法定件证据自含）
+        ? s.disputes.map(d => this.para(`[${disputeStatusLabel(d.status)}] ${d.expertName}：${d.title} — ${d.content}${d.response ? `\n异议答复：${d.response}${d.resolvedBy ? `（${d.resolvedBy} · ${formatBeijingDateTime(d.resolvedAt) ?? '—'}）` : ''}` : ''}`))
         : [this.para('无。')]),
       this.h2('澄清纪要'),
       ...(s.clarifications.length
-        ? s.clarifications.map(c => this.para(`${c.createdAt} ${c.supplierName} 问：${c.question}${c.reply ? `\n答：${c.reply}` : '（待回复）'}`))
+        ? s.clarifications.map(c => this.para(`${formatBeijingDateTime(c.createdAt) ?? c.createdAt} ${c.supplierName} 问：${c.question}${c.reply ? `\n答：${c.reply}` : '（待回复）'}`))
         : [this.para('无。')]),
-      this.h2('动议决议'),
+      this.h2('评标委员会表决结论'),
       ...(s.motions.length
-        // N15：动议类型前缀 + 逐票表决理由（记名理由入法定件）
-        ? s.motions.map(m => this.para(`[${m.type ? `${m.type}/` : ''}${m.status}/${m.result ?? '未决'}] ${m.title}${m.description ? ` — ${m.description}` : ''}；表决：${m.votes.map(v => `${v.expertName}=${v.vote}${v.reason ? `（${v.reason}）` : ''}`).join('，') || '无'}`))
+        // N15：表决类型前缀 + 逐票表决理由（记名理由入法定件；枚举转法定中文）
+        ? s.motions.map(m => this.para(`[${m.type ? `${motionTypeLabel(m.type)}/` : ''}${motionStatusLabel(m.status)}/${motionResultLabel(m.result)}] ${m.title}${m.description ? ` — ${m.description}` : ''}；表决：${m.votes.map(v => `${v.expertName}：${voteLabel(v.vote)}${v.reason ? `（${v.reason}）` : ''}`).join('，') || '无'}`))
         : [this.para('无。')]),
     ];
     return out;
   }
 
-  /** 《不同意见书》模板页（办法第43条：拒绝签字须书面陈述不同意见，拒绝且不陈述视为同意）——随签字包打印，拒签专家当场手写签名，扫描经「回传签字扫描件」归档 */
+  /** 《不同意见书》模板页（条例第五十三条第二款：拒绝签字须书面说明不同意见和理由，否则视为同意）——随签字包打印，拒签成员当场手写签名，扫描经「回传签字扫描件」归档 */
   private buildDissentTemplate(s: SignPacketSnapshot): (Paragraph | Table)[] {
     const handwritingArea = new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
@@ -349,13 +446,13 @@ export class BidSignPacketDocxService {
       new Paragraph({ pageBreakBefore: true, children: [new TextRun({ text: '不同意见书（模板）', bold: true, size: 30 })] }),
       this.kvTable([
         ['项目名称', s.project.name], ['项目编号', s.project.projectCode],
-        ['专家姓名', '　　　　'], ['专业／角色', '　　　　'],
+        ['成员姓名', '　　　　'], ['专业／角色', '　　　　'],
       ]),
-      this.para('依据《评标委员会和评标方法暂行规定》第四十三条：对评标结论持有异议的评标专家，应当以书面方式阐述其不同意见并签名；拒绝签字又不陈述书面不同意见的，视为同意评标结论。'),
-      this.h2('不同意见（由专家本人书写）'),
+      this.para('依据《中华人民共和国招标投标法实施条例》第五十三条第二款：对评标结果有不同意见的评标委员会成员应当以书面形式说明其不同意见和理由，评标报告应当注明该不同意见。评标委员会成员拒绝在评标报告上签字又不书面说明其不同意见和理由的，视为同意评标结果。'),
+      this.h2('不同意见和理由（由评标委员会成员本人书写）'),
       handwritingArea,
-      this.kvTable([['专家签名', '　　　　　　'], ['日期', '　　　　年　　月　　日']]),
-      this.para('注：本页随签字包打印。如有专家拒绝签字，请其当场手写不同意见并签名；扫描件经「回传签字扫描件」上传归档（文件名含专家姓名）。'),
+      this.kvTable([['成员签名', '　　　　　　'], ['日期', '　　　　年　　月　　日']]),
+      this.para('注：本页随签字包打印。如有评标委员会成员拒绝签字，请其当场手写不同意见和理由并签名；扫描件经「回传签字扫描件」上传归档（文件名含成员姓名）。'),
     ];
   }
 
@@ -372,7 +469,7 @@ export class BidSignPacketDocxService {
       // §五.1（2026-11-18）配对留档照：签到照 > 配对照 > 无照（槽位制，与 :3007 矩阵同口径，无 assetId 比较）；
       // 配对侧检测结论内嵌留档照格（纸面无 hover——矩阵缩略图 title 的纸面等价物），遮挡检测列恒签到侧
       const pairing = e.transferPhotoAssetId ? { at: e.transferPhotoAt ?? null, occlusion: e.transferPhotoOcclusion ?? null } : null;
-      const pairingTime = pairing?.at ? pairing.at.slice(5, 16).replace('T', ' ') : '';
+      const pairingTime = pairing?.at ? formatBeijingDateTime(pairing.at, 'monthDayMinute') ?? '' : '';
       const pairingOc = pairing?.occlusion === 'passed' ? ' · 检测通过' : pairing?.occlusion === 'unchecked' ? ' · 检测未运行' : '';
       const photoCell = meta.photoAssetId
         ? pairing ? '有（签到+配对补拍）' : '有（存档）'
@@ -386,7 +483,7 @@ export class BidSignPacketDocxService {
             case 0: text = e.name; break;
             case 1: text = e.role; break;
             case 2: text = e.signedIn ? '已签到' : '未签到'; break;
-            case 3: text = meta.timestamp ? meta.timestamp.replace('T', ' ').slice(0, 16) : '—'; break;
+            case 3: text = formatBeijingDateTime(meta.timestamp) ?? '—'; break;
             case 4: text = methodLabel(meta.method, meta.reason); break;
             case 5: text = oc; break;
             case 6: text = photoCell; break;
@@ -398,17 +495,17 @@ export class BidSignPacketDocxService {
     });
     return [
       new Paragraph({ pageBreakBefore: true, children: [new TextRun({ text: '评标专家身份核验记录表', bold: true, size: 30 })] }),
-      this.para('本表为签到证据汇总：留档照原图以 FileAsset（expert_signin_photo）存档并随评标档案归档；「遮挡检测」为拍摄时的画面完整性判定（检测非识别，不进行人脸比对）。'),
+      this.para('本表为签到证据汇总：留档照原图由系统存档并随评标档案归档；「遮挡检测」为拍摄时的画面完整性判定（检测非识别，不进行人脸比对）。'),
       // §五.1（2026-11-18）：配对补拍脚注条件渲染——无配对数据的旧快照渲染与现状一致
       ...(s.committee.some(e => e.transferPhotoAssetId)
-        ? [this.para('「配对补拍」留档照为专家平板配对时拍摄，与签到留档照同库（expert_signin_photo）同规则存档。')]
+        ? [this.para('「配对补拍」留档照为专家平板配对时拍摄，与签到留档照按同一规则存档。')]
         : []),
       new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [this.headerRow(header), ...rows] }),
       ...(s.verifyEvents && s.verifyEvents.length > 0
         ? [
           this.h2('核验事件（异常/转人工核验/替换留痕）'),
           ...s.verifyEvents.map(ev =>
-            this.para(`${ev.time.replace('T', ' ').slice(0, 16)} · ${ev.action} · ${ev.target} · ${ev.result}`)),
+            this.para(`${formatBeijingDateTime(ev.time) ?? ev.time} · ${ev.action} · ${ev.target} · ${ev.result}`)),
         ]
         : []),
     ];

@@ -201,7 +201,7 @@ function WorkspaceInner() {
     onEvaluationStarted: () => {
       loadProject();
       bumpSign();
-      toast.success('评标已启动，专家端进入评分');
+      toast.success('评标已启动，专家门户进入评分');
     },
     // 澄清答疑：远程发起/供应商回复 → 列表重拉 + 提醒（project 房广播）
     onClarificationCreated: (d) => {

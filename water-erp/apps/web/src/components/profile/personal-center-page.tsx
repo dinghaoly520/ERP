@@ -66,7 +66,7 @@ export function PersonalCenterPage() {
         </div>
         <div className="text-center">
           <div className="text-sm font-medium text-[color:var(--foreground)]">正在加载个人中心</div>
-          <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">请稍候...</div>
+          <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">请稍候…</div>
         </div>
       </div>
     );

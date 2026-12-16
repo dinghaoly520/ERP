@@ -25,32 +25,33 @@ const submit = flatOf(read(SUBMIT_PAGE));
 const detail = flatOf(read(DETAIL_PAGE));
 const quote = flatOf(read(QUOTE_PAGE));
 
-/** 检查表里靠重新填写能解决的必填项（与提交页里那份名单一致，下面有断言） */
-const FIXABLE = new Set(['投标报价', '交货工期', '完整标书文件', '拆分标书文件', '投标保证金凭证']);
-
-/** 源码里一份写死的名单：取 `open` 到 `close` 之间所有的双引号串 */
-const readStringList = (src: string, open: string, close: string) => {
-  const at = src.indexOf(open);
-  assert.ok(at >= 0, `源码里找不到：${open}`);
-  return [...src.slice(at + open.length, src.indexOf(close, at)).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-};
+/** 检查表里靠重新填写能解决的必填项（与提交页检查表静态项一致，下面有断言）——文件名按方式取词：招标=标书、其余=响应文件 */
+const FIXABLE = new Set(['投标报价', '交货工期', '完整标书文件', '拆分标书文件', '完整响应文件', '拆分响应文件', '投标保证金凭证']);
 
 /**
- * 从提交页源码里读出检查表：每一项的名字、是不是必填。
- * 名字多半是一个字符串；「完整/拆分标书文件」那一项是二选一的表达式——比较的对象（"full"）不是名字，先去掉再取。
+ * 从提交页源码里读出静态检查表项：每一项的名字、是不是必填、是不是可修复。
+ * 动态附加唱标项（label: f.label）运行时展开且统一 fixable: true，不计入静态字面量集合。
  */
 const readChecklist = (raw: string) => {
   const body = raw.slice(raw.indexOf('const preflightItems = (() => {'), raw.indexOf('const canConfirm = '));
   const required = new Set<string>();
   const optional = new Set<string>();
+  const fixableRequired = new Set<string>();
   for (const chunk of body.split('label:').slice(1)) {
     const expr = chunk.slice(0, chunk.indexOf(', detail:')).replace(/===\s*"[^"]*"/g, '');
     const flagAt = chunk.indexOf('required:');
     assert.ok(flagAt >= 0, `检查表这一项没写是不是必填：${chunk.slice(0, 40)}`);
-    const target = /required:\s*true/.test(chunk.slice(flagAt, flagAt + 'required: true'.length)) ? required : optional;
-    for (const m of expr.matchAll(/"([^"]+)"/g)) target.add(m[1]);
+    const isReq = /required:\s*true/.test(chunk.slice(flagAt, flagAt + 'required: true'.length));
+    const fixAt = chunk.indexOf('fixable:');
+    assert.ok(fixAt >= 0, `检查表这一项没写 fixable：${chunk.slice(0, 60)}`);
+    const isFixable = /fixable:\s*true/.test(chunk.slice(fixAt, fixAt + 'fixable: true'.length));
+    const target = isReq ? required : optional;
+    for (const m of expr.matchAll(/"([^"]+)"/g)) {
+      target.add(m[1]);
+      if (isReq && isFixable) fixableRequired.add(m[1]);
+    }
   }
-  return { required, optional };
+  return { required, optional, fixableRequired };
 };
 
 // ── 提交前检查未通过的提示：有分支，按行为测 ──
@@ -101,6 +102,29 @@ test('提交前检查未通过：名单外的项与有现成原因的项同时�
   );
 });
 
+test('提交前检查未通过：按 failedItems 逐项 fixable 判定，动态附加项（即使与法定项同名）不误报不可修复', () => {
+  assert.equal(
+    preflightFailTitle({
+      failedItems: [
+        { label: '项目经理', fixable: true },
+        { label: '投标截止', fixable: true },
+      ],
+      hasOptionalFailed: false,
+    }),
+    '以下必填项未通过：项目经理、投标截止。',
+  );
+  assert.equal(
+    preflightFailTitle({
+      failedItems: [
+        { label: '项目经理', fixable: true },
+        { label: '投标截止', fixable: false },
+      ],
+      hasOptionalFailed: true,
+    }),
+    '以下必填项未通过：项目经理、投标截止；投标截止时间已过，重新填写无法解决；橙色行为选填项，不拦截提交。',
+  );
+});
+
 // ── 页面接线：读源码、按代码行断言 ──
 
 test('提交页·提交前检查：没通过出红条（取自纯函数、入参接线固定），通过出绿条；两条的说法与顺序按代码行断言', () => {
@@ -109,11 +133,11 @@ test('提交页·提交前检查：没通过出红条（取自纯函数、入参
   assert.ok(
     submit.includes(
       '</div> {!canConfirm'
-      + ' ? <BAlert type="error" className="mt-4" title={preflightFailTitle({ failedLabels: failedRequiredLabels, fixableLabels: PREFLIGHT_FIXABLE, hasOptionalFailed: preflightItems.some((i) => !i.ok && !i.required) })} />'
+      + ' ? <BAlert type="error" className="mt-4" title={preflightFailTitle({ failedItems: failedRequiredItems, hasOptionalFailed: preflightItems.some((i) => !i.ok && !i.required) })} />'
       + ' : <BAlert type="success" className="mt-4" title="检查通过。确认后需输入 U盾 PIN，期间请勿关闭页面" /> }'
       + ' </SpDialog>',
     ),
-    '红条取自 preflightFailTitle（没通过的必填项、能修复的名单、有没有没通过的选填项都如实传入）；绿条去掉了「随后开始双层加密与盾签名」',
+    '红条取自 preflightFailTitle（没通过的必填项逐项带 fixable 标记、有没有没通过的选填项都如实传入）；绿条去掉了「随后开始双层加密与盾签名」',
   );
   // 绿条那一行行尾有一条 copy-lint-allow 注释（提示条的 title 是页面上看得见的正文，被当成悬浮提示是误报）——
   // 上面钉串里「/> }」中间那个空格就是它被剥掉以后留下的；注释没了，那条规则会重新报这一行。
@@ -124,50 +148,35 @@ test('提交页·提交前检查：没通过出红条（取自纯函数、入参
     ),
     '绿条那一行带着文案闸的豁免注释，理由写的是它为什么不算悬浮提示',
   );
-  // 红条点名的是哪几项：只取「必填、且没通过」的行，取名字——选填的橙色行不会被点成必填；
-  // 传过去的得是名字，原因表与能修复的名单都按名字查
+  // 红条点名的是哪几项：只取「必填、且没通过」的行，保留 label 与 fixable——选填的橙色行不会被点成必填
   assert.ok(
-    submit.includes('const failedRequiredLabels = preflightItems.filter((i) => i.required && !i.ok).map((i) => i.label);'),
+    submit.includes('const failedRequiredItems = preflightItems .filter((i) => i.required && !i.ok) .map(({ label, fixable }) => ({ label, fixable }));'),
     '没通过的必填项怎么算出来的，按代码行断言',
   );
-  // 「能修复」的名单：截止与资质不在里面，所以会被当作不可修复点名
-  assert.ok(
-    submit.includes('const PREFLIGHT_FIXABLE = new Set(["投标报价", "交货工期", "完整标书文件", "拆分标书文件", "投标保证金凭证"]);'),
-    '能修复的名单按代码行断言',
-  );
+
   for (const old of ['存在未通过的必填项', '请完善后重新提交', '请检查以上必填项', '随后开始双层加密与盾签名']) {
     assert.ok(!submit.includes(old), `旧说法不得回来：${old}`);
   }
 });
 
 test('提交页·检查表与两张名单对得上：必填项要么靠重新填写能解决、要么有现成的原因；选填项不进能修复的名单', () => {
-  // 三份名单分处三地（检查表、能修复的名单、纯函数里的原因表），谁改了别处不会跟着变——
-  // 漏了的话红条会把能重填的项说成「无法通过重新填写解决」，或者把不可修复的项说成「请完善」那一类（bug#134 就是这么来的）
+  // 检查表自带 fixable 标记，静态必填项中 fixable=true 的集合须与 FIXABLE 一致，fixable=false 的项在原因表里都有现成原因
   const raw = read(SUBMIT_PAGE);
-  const { required, optional } = readChecklist(raw);
+  const { required, optional, fixableRequired } = readChecklist(raw);
   // 解析读空了，下面每一条都会空过——先钉住它确实读到了检查表
   assert.ok(
     required.has('供应商资质') && required.has('投标截止') && optional.has('质量承诺'),
     '检查表读得出来',
   );
-  const fixableInPage = new Set(readStringList(raw, 'const PREFLIGHT_FIXABLE = new Set([', ']);'));
-  assert.deepEqual(fixableInPage, FIXABLE, '用例里的名单与页面里那份一致');
-  assert.deepEqual(
-    [...fixableInPage].filter((label) => !required.has(label)),
-    [],
-    '能修复的名单里每一项都是检查表上的必填项',
-  );
-  for (const label of optional) {
-    assert.ok(!fixableInPage.has(label), `选填项不该进能修复的名单：${label}`);
-  }
+  assert.deepEqual(fixableRequired, FIXABLE, '页面检查表里标为 fixable 的静态必填项与 FIXABLE 一致');
   for (const label of required) {
-    if (fixableInPage.has(label)) continue; // 能靠重新填写解决的，单独在下面查
+    if (fixableRequired.has(label)) continue;
     // 有现成原因的项不会落到「照实说是哪一项」那一句
-    const title = preflightFailTitle({ failedLabels: [label], fixableLabels: fixableInPage, hasOptionalFailed: false });
+    const title = preflightFailTitle({ failedItems: [{ label, fixable: false }], hasOptionalFailed: false });
     assert.ok(!title.includes(`「${label}」`), `必填项「${label}」靠重新填写解决不了，就得有现成的原因——没有的话红条只会干巴巴地说它「无法通过重新填写解决」`);
   }
-  for (const label of fixableInPage) {
-    const title = preflightFailTitle({ failedLabels: [label], fixableLabels: fixableInPage, hasOptionalFailed: false });
+  for (const label of fixableRequired) {
+    const title = preflightFailTitle({ failedItems: [{ label, fixable: true }], hasOptionalFailed: false });
     assert.ok(!title.includes('重新填写无法解决'), `「${label}」靠重新填写能解决，不该再给它配一条「重新填写无法解决」的原因`);
   }
 });

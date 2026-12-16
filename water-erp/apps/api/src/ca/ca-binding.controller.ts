@@ -168,7 +168,7 @@ export class CaBindingController {
     if (!dnIdNumber || (supplier.creditCode && dnIdNumber !== supplier.creditCode)) {
       throw new BadRequestException({
         error: dnIdNumber
-          ? `证书主体识别号(${dnIdNumber})与账号统一社会信用代码(${supplier.creditCode})不一致`
+          ? `证书主体识别号（${dnIdNumber}）与账号统一社会信用代码（${supplier.creditCode}）不一致`
           : '证书主体缺少机构识别号（SN/OU=NO.1），无法绑定企业账号',
         code: 'CA_IDENTITY_MISMATCH',
       });

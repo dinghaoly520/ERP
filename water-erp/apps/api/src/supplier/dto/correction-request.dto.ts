@@ -1,5 +1,5 @@
-import { IsString, IsNotEmpty, Matches, Length, MaxLength, IsOptional, IsArray, ValidateNested, ArrayMinSize, ArrayMaxSize, IsEmail, IsDateString, IsUUID, IsInt, Min } from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsString, IsNotEmpty, Matches, Length, MaxLength, MinLength, IsOptional, IsArray, ValidateNested, ArrayMinSize, ArrayMaxSize, IsEmail, IsDateString, IsUUID, IsInt, Min } from 'class-validator';
+import { Type, Transform } from 'class-transformer';
 import { RegisterContactDto } from './register-contact.dto';
 import { CreateQualificationDto } from './create-qualification.dto';
 import { RegisterBankAccountDto } from './register-bank-account.dto';
@@ -37,7 +37,9 @@ export class CorrectionSubmitDto {
   @IsString() @IsOptional() @MaxLength(50) registeredCapital?: string;
   @IsString() @IsOptional() @MaxLength(100) industry?: string;
   @IsDateString() @IsOptional() establishedDate?: string;
-  @IsString() @IsOptional() @MaxLength(1000) companyProfile?: string;
+  /** 企业简介（2026-12-14 全链同尺）：可选，提供了就须 trim 后 ≥50 字、≤1000 字 */
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString() @IsOptional() @MinLength(50, { message: '企业简介不能少于 50 字' }) @MaxLength(1000) companyProfile?: string;
   /** 社保参保人数（2026-12-10 企业信用步；补正由前端必填，DTO 可选防旧壳无值） */
   @IsInt() @Min(1) @IsOptional()
   socialInsuranceHeadcount?: number;

@@ -536,10 +536,11 @@ function CompetitiveNegotiationPreview({
           </div>
           <div className="tender-preview-subsection">
             <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--muted-foreground)]">
-              四、响应文件提交、开标
+              四、提交及开启响应文件
             </div>
             <div className="mt-3 pl-1 text-sm leading-7 text-[color:var(--foreground)]">
-              <p>开标时间：<PreviewValue value={draft.responseDeadline} placeholder="{{开标时间}}" fieldKey="responseDeadline" onValueChange={onValueChange} />。</p>
+              {/* 时间行随模板改「开启时间：」（2026-12-16 最终版，填的仍是开标时间）；地点行模板仍是「地　　点：」 */}
+              <p>开启时间：<PreviewValue value={draft.responseDeadline} placeholder="{{开标时间}}" fieldKey="responseDeadline" onValueChange={onValueChange} />。</p>
               <p className="mt-2">地　　点：<PreviewValue value={draft.bidOpeningPlace} placeholder="{{开标地点}}" fieldKey="bidOpeningPlace" onValueChange={onValueChange} />。</p>
             </div>
           </div>
@@ -617,9 +618,9 @@ function CompetitiveNegotiationPreview({
                   </tr>
                   <tr>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">15</td>
-                    <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">确定中标人</td>
+                    <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">确定成交供应商</td>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-sm">
-                      经多轮报价，最低价中标，成交候选人并列的，按照以下方式确定成交供应商：再次报价，直到确定最低报价的供应商为止。
+                      经多轮报价，最低价成交，成交候选人并列的，按照以下方式确定成交供应商：再次报价，直到确定最低报价的供应商为止。
                     </td>
                   </tr>
                   <tr>
@@ -689,7 +690,7 @@ function CompetitiveNegotiationPreview({
         >
           <div className="tender-preview-subsection">
             <div className="text-sm leading-7 text-[color:var(--foreground)]">
-              <p>5.1 谈判小组将按照综合评分法评审标准，对质量和服务均能满足谈判文件实质性响应要求的供应商进行评审，按评审后得分由高到低的顺序推荐成交候选人；得分相同的，按最后报价由低到高的顺序排列；得分且报价相同的，由谈判小组投票确定排序。评分标准见本章节《综合评分法评审标准》，采购文件中没有规定的评审标准不得作为评审的依据。</p>
+              <p>5.1 谈判小组将按照综合评分法评审标准，对质量和服务均能满足谈判采购文件实质性响应要求的供应商进行评审，按评审后得分由高到低的顺序推荐成交候选人；得分相同的，按最后报价由低到高的顺序排列；得分且报价相同的，由谈判小组投票确定排序。评分标准见本章节《综合评分法评审标准》，采购文件中没有规定的评审标准不得作为评审的依据。</p>
               <p className="mt-4 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--muted-foreground)]">综合评分法评审标准</p>
             </div>
             {(() => {
@@ -876,11 +877,11 @@ function SingleSourcePreview({
           </div>
         </PreviewSection>
 
-        {/* 第一部分 直接采购邀请函 */}
+        {/* 第一部分 直接采购邀请书（2026-12-16 随模板改词 ZJ-06：原「直接采购邀请函」） */}
         <PreviewSection
           sectionKey="invitation"
           chapterLabel="第一部分"
-          title="直接采购邀请函"
+          title="直接采购邀请书"
           activeSectionKey={activeSectionKey}
           onSectionClick={onSectionClick}
         >
@@ -963,14 +964,14 @@ function SingleSourcePreview({
           </div>
           <div className="tender-preview-subsection">
             <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--muted-foreground)]">
-              二、响应文件递交、开标的时间及地点
+              二、响应文件递交及商谈的时间及地点：
             </div>
             <div className="mt-3 space-y-2 pl-1 text-sm leading-7 text-[color:var(--foreground)]">
               <p>
-                1．开标时间：<PreviewValue value={draft.submissionAndNegotiationTime} placeholder="{{开标时间}}" fieldKey="submissionAndNegotiationTime" onValueChange={onValueChange} />。
+                1．商谈时间：<PreviewValue value={draft.submissionAndNegotiationTime} placeholder="{{开标时间}}" fieldKey="submissionAndNegotiationTime" onValueChange={onValueChange} />。
               </p>
               <p>
-                2．递交和谈判地点：<PreviewValue value={draft.bidOpeningPlace} placeholder="{{开标地点}}" fieldKey="bidOpeningPlace" onValueChange={onValueChange} />。响应文件必须在开标时间前送达谈判地点。逾期送达的响应文件不予接收。
+                2．递交和商谈地点： <PreviewValue value={draft.bidOpeningPlace} placeholder="{{开标地点}}" fieldKey="bidOpeningPlace" onValueChange={onValueChange} />。响应文件必须在递交截止时间前送达商谈地点。逾期送达的响应文件不予接收。
               </p>
               <p>3．届时请参加报价的法定代表人或授权代表出席。</p>
             </div>
@@ -1053,14 +1054,14 @@ function SingleSourcePreview({
                   </tr>
                   <tr>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">6</td>
-                    <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">开标时间</td>
+                    <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">商谈时间</td>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-sm">
                       <PreviewValue value={draft.submissionAndNegotiationTime} placeholder="{{开标时间}}" fieldKey="submissionAndNegotiationTime" onValueChange={onValueChange} />
                     </td>
                   </tr>
                   <tr>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">7</td>
-                    <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">谈判地点</td>
+                    <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">商谈地点</td>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-sm">
                       <PreviewValue value={draft.bidOpeningPlace} placeholder="{{开标地点}}" fieldKey="bidOpeningPlace" onValueChange={onValueChange} />。
                     </td>
@@ -1196,8 +1197,10 @@ function InquiryPurchasePreview({
   /** 项目编号：封面名称下方裸编号（透传自主组件） */
   projectCode?: string;
 }) {
-  // 询比 v2（2026-10-29 模板）：与竞价预览同构的五章制；术语恒为询比口径
-  const T = { docTitle: '询比采购文件', party: '供应商', file: '响应文件', chapter: '采购邀请', buyer: '采购人' };
+  // 询比 v2（2026-10-29 模板）：与竞价预览同构的五章制；术语恒为询比口径。
+  // 2026-12-16 随模板改词同步（文书落地-采购文件.md XB-23／XB-22／XB-02）：第四节「提交及开启响应文件」、
+  // 时间行「开启时间」（模板最终版；地点行模板仍是「地　　点：」）、16.1「确定成交供应商」与「评审小组」。
+  const T = { docTitle: '询比采购文件', party: '供应商', file: '响应文件', chapter: '采购邀请', buyer: '采购人', section4: '四、提交及开启响应文件', openTime: '开启时间' };
   // 评分标准预览与导出 docx 评分表同口径（一体化 spec §3.4）：草稿归一为 v2 快照后渲染四列
   const scoringSnapshot = ensureScoringSnapshotV2(draft.scoringItems).snapshot;
   const validScoringRows = scoringSnapshotToDocxRows(scoringSnapshot);
@@ -1292,10 +1295,10 @@ function InquiryPurchasePreview({
           </div>
           <div className="tender-preview-subsection">
             <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--muted-foreground)]">
-              四、{T.file}提交、开标
+              {T.section4}
             </div>
             <div className="mt-3 pl-1 text-sm leading-7 text-[color:var(--foreground)]">
-              <p>开标时间：<PreviewValue value={draft.responseSubmissionTime} placeholder="{{开标时间}}" fieldKey="responseSubmissionTime" onValueChange={onValueChange} />。</p>
+              <p>{T.openTime}：<PreviewValue value={draft.responseSubmissionTime} placeholder="{{开标时间}}" fieldKey="responseSubmissionTime" onValueChange={onValueChange} />。</p>
               <p className="mt-2">地　　点：<PreviewValue value={draft.bidOpeningPlace} placeholder="{{开标地点}}" fieldKey="bidOpeningPlace" onValueChange={onValueChange} />。</p>
             </div>
           </div>
@@ -1426,9 +1429,9 @@ function InquiryPurchasePreview({
                   </tr>
                   <tr>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">16.1</td>
-                    <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">确定成交人</td>
+                    <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">确定成交供应商</td>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-sm">
-                      按评审得分由高到低顺序确定；得分相同的，按报价由低到高顺序确定；得分且报价相同的，由询比小组推荐成交候选人。
+                      按评审得分由高到低顺序确定；得分相同的，按报价由低到高顺序确定；得分且报价相同的，由评审小组推荐成交候选人。
                     </td>
                   </tr>
                   <tr>
@@ -1513,7 +1516,7 @@ function InquiryPurchasePreview({
         >
           <div className="tender-preview-subsection">
             <div className="text-sm leading-7 text-[color:var(--foreground)]">
-              <p>8.1 本项目采用的评审办法为：</p>
+              <p>8.1本项目采用的评审办法为：</p>
               <p className="ml-4 mt-2">☑综合评分法，见《综合评分法评审标准》，采购文件中没有规定的评审标准不得作为评审的依据。</p>
               <p className="mt-4 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--muted-foreground)]">六、综合评分法评审标准</p>
             </div>
@@ -1667,12 +1670,18 @@ function InternalBiddingPreview({
   /** 项目编号：封面名称下方裸编号（透传自主组件） */
   projectCode?: string;
 }) {
-  // 术语映射：竞价采购 / 邀请招标 / 公开招标（法定口吻——与 docx 模板同步）
+  // 术语映射：竞价采购 / 邀请招标 / 公开招标（法定口吻——与 docx 模板同步）。
+  // 2026-12-16 随六份采购文件模板改词同步（文书落地-采购文件.md 与最终版 0dfad316d）：邀请招标
+  // 第一章名改「投标邀请书」（YQ-35）、第五节改「五、邀请方式」；招标两份限价用「最高投标限价」
+  // （YQ-37／GK-32）；竞价第三章是「评审」口径（JJ-05）；时间行按方式取词——竞价「开启时间」、
+  // 招标两份「开标时间」（地点行模板三份都仍是「地　　点：」，不切换）。
+  // 2026-12-16 终审：一、2 项目概况行按方式取词——招标两份模板 #58 是「项目概况和招标内容」，
+  // 竞价模板是「项目概况和采购内容」（占位符 {{项目概况和采购内容}} 名不动）。
   const T = variant === 'invited'
-    ? { docTitle: '邀请招标文件', party: '投标人', file: '投标文件', chapter: '招标邀请', buyer: '招标人' }
+    ? { docTitle: '邀请招标文件', party: '投标人', file: '投标文件', chapter: '投标邀请书', buyer: '招标人', priceLabel: '最高投标限价', chapter3: '评标程序和评标标准', mediaTitle: '五、邀请方式', openTime: '开标时间', section4: '四、投标文件提交、开标', overviewLabel: '招标内容' }
     : variant === 'public'
-      ? { docTitle: '招标文件', party: '投标人', file: '投标文件', chapter: '招标公告', buyer: '招标人' }
-      : { docTitle: '竞价采购文件', party: '供应商', file: '响应文件', chapter: '采购邀请', buyer: '采购人' };
+      ? { docTitle: '招标文件', party: '投标人', file: '投标文件', chapter: '招标公告', buyer: '招标人', priceLabel: '最高投标限价', chapter3: '评标程序和评标标准', mediaTitle: '五、发布公告的媒介', openTime: '开标时间', section4: '四、投标文件提交、开标', overviewLabel: '招标内容' }
+      : { docTitle: '竞价采购文件', party: '供应商', file: '响应文件', chapter: '采购邀请', buyer: '采购人', priceLabel: '最高限价', chapter3: '评审程序和评定成交的标准', mediaTitle: '五、发布公告的媒介', openTime: '开启时间', section4: '四、提交及开启响应文件', overviewLabel: '采购内容' };
   // 评分标准预览与导出 docx 评分表同口径（一体化 spec §3.4）：草稿归一为 v2 快照后渲染四列；
   // 竞价（internal）不评分、评分表不渲染，快照恒空无碍
   const scoringSnapshot = ensureScoringSnapshotV2(draft.scoringItems).snapshot;
@@ -1725,8 +1734,8 @@ function InternalBiddingPreview({
             </div>
             <div className="mt-3 space-y-2 pl-1 text-sm leading-7 text-[color:var(--foreground)]">
               <p>1.项目名称：<PreviewValue value={draft.projectName} placeholder="{{项目名称}}" fieldKey="projectName" onValueChange={onValueChange} /></p>
-              <p>2.项目概况和采购内容：<PreviewValue value={draft.projectOverview} placeholder="{{项目概况和采购内容}}" fieldKey="projectOverview" onValueChange={onValueChange} /></p>
-              <p>3.项目最高限价（含税）：最高限价<PreviewValue value={draft.maxPrice} placeholder="{{最高限价}}" fieldKey="maxPrice" onValueChange={onValueChange} />元。</p>
+              <p>2.项目概况和{T.overviewLabel}：<PreviewValue value={draft.projectOverview} placeholder="{{项目概况和采购内容}}" fieldKey="projectOverview" onValueChange={onValueChange} /></p>
+              <p>3.项目最高限价（含税）：{T.priceLabel}<PreviewValue value={draft.maxPrice} placeholder="{{最高限价}}" fieldKey="maxPrice" onValueChange={onValueChange} />元。</p>
               <p>4.合同履行期限：双方履行完合同约定的义务后，本合同终止。</p>
               {draft.submissionRequirementsType !== 'none' && (
                 <PreviewValue value={normalizeSubmissionRequirements(draft.submissionRequirements)} placeholder="{{提交成果要求}}" multiline fieldKey="submissionRequirements" onValueChange={onValueChange} />
@@ -1762,25 +1771,27 @@ function InternalBiddingPreview({
             <div className="mt-3 space-y-2 pl-1 text-sm leading-7 text-[color:var(--foreground)]">
               {/* 「时　　间」条目已删（2026-11-20 用户裁定）：不再填写文件获取时间，其余条目重排号 */}
               <p>1.地　　点：<PreviewValue value={draft.contactAddress} placeholder="{{联系人地址}}" fieldKey="contactAddress" onValueChange={onValueChange} /></p>
-              <p>2.方　　式：访问https://ssyc.scsfjt.com四川水发集团“蜀水云采·智慧水发”的供应商门户进行注册、查询项目并{variant === 'public' ? '在招标公告公示期间下载招标文件' : '在公示期间下载采购文件'}。</p>
+              <p>2.方　　式：访问https://ssyc.scsfjt.com四川水发集团“蜀水云采·智慧水发”的供应商门户进行注册、查询项目并{variant === 'public' ? '在招标公告公示期间下载招标文件' : variant === 'invited' ? '在招标文件获取期间下载招标文件' : '在公示期间下载采购文件'}。</p>
               <p>3.售　　价：<PreviewValue value={draft.documentPrice} placeholder="{{采购文件售价}}" fieldKey="documentPrice" onValueChange={onValueChange} />元/份</p>
             </div>
           </div>
           <div className="tender-preview-subsection">
             <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--muted-foreground)]">
-              四、{T.file}提交、开标
+              {T.section4}
             </div>
             <div className="mt-3 pl-1 text-sm leading-7 text-[color:var(--foreground)]">
-              <p>开标时间：<PreviewValue value={draft.responseSubmissionTime} placeholder="{{开标时间}}" fieldKey="responseSubmissionTime" onValueChange={onValueChange} />。</p>
+              <p>{T.openTime}：<PreviewValue value={draft.responseSubmissionTime} placeholder="{{开标时间}}" fieldKey="responseSubmissionTime" onValueChange={onValueChange} />。</p>
               <p className="mt-2">地　　点：<PreviewValue value={draft.bidOpeningPlace} placeholder="{{开标地点}}" fieldKey="bidOpeningPlace" onValueChange={onValueChange} />。</p>
             </div>
           </div>
           <div className="tender-preview-subsection">
             <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--muted-foreground)]">
-              五、发布公告的媒介
+              {T.mediaTitle}
             </div>
             <div className="mt-3 pl-1 text-sm leading-7 text-[color:var(--foreground)]">
-              <OwnerCompanyName />官网(https://www.scswhi.com.cn/)。
+              {variant === 'invited'
+                ? <>本项目采用邀请招标方式，由<OwnerCompanyName />以投标邀请书方式定向邀请特定投标人参加投标，不对外公开发布招标公告。</>
+                : <><OwnerCompanyName />官网(https://www.scswhi.com.cn/)。</>}
             </div>
           </div>
           <div className="tender-preview-subsection">
@@ -1838,7 +1849,7 @@ function InternalBiddingPreview({
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">7.2</td>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">报价</td>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-sm">
-                      最高限价：<PreviewValue value={draft.maxPrice} placeholder="{{最高限价}}" fieldKey="maxPrice" onValueChange={onValueChange} />元（含税）。超过最高限价的报价为无效报价。
+                      {T.priceLabel}：<PreviewValue value={draft.maxPrice} placeholder="{{最高限价}}" fieldKey="maxPrice" onValueChange={onValueChange} />元（含税）。超过{T.priceLabel}的报价为无效报价。
                     </td>
                   </tr>
                   <tr>
@@ -1907,9 +1918,11 @@ function InternalBiddingPreview({
                   </tr>
                   <tr>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">16.1</td>
-                    <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">确定中标人</td>
+                    <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-center text-sm">{variant === 'internal' ? '确定成交供应商' : '确定中标人'}</td>
                     <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-3 py-2 text-sm">
-                      最低价中标，如果两家{T.party}报价相同，且为最低价，则业绩数量丰富者中标，若业绩数量亦相同的，则由评标委员会推荐中标候选人。
+                      {variant === 'internal'
+                        ? '最低价成交；如果两家供应商报价相同且为最低价，则业绩数量丰富者成交；若业绩数量亦相同的，则由价格和业绩相同的供应商启动二次报价，但其第二次报价不得高于第一次报价。'
+                        : '最低价中标，如果两家投标人报价相同，且为最低价，则业绩数量多者中标，若业绩数量亦相同的，则由价格和业绩相同投标人启动二次报价。'}
                     </td>
                   </tr>
                   <tr>
@@ -1985,17 +1998,17 @@ function InternalBiddingPreview({
           </div>
         </PreviewSection>
 
-        {/* 第三章 评标程序和评定成交的标准 */}
+        {/* 第三章 评标程序和评标标准（招标）／评审程序和评定成交的标准（竞价） */}
         <PreviewSection
           sectionKey="evaluation"
           chapterLabel="第三章"
-          title="评标程序和评定成交的标准"
+          title={T.chapter3}
           activeSectionKey={activeSectionKey}
           onSectionClick={onSectionClick}
         >
           <div className="tender-preview-subsection">
             <div className="text-sm leading-7 text-[color:var(--foreground)]">
-              <p>1. 本项目采用的评标方法：</p>
+              <p>{variant === 'internal' ? '8.1本项目采用的评审办法为：' : '8.1 本项目采用的评标办法为：'}</p>
               {variant === 'internal' ? (
                 !draft.evaluationMethod ? (
                   <p className="ml-4 mt-2">
@@ -2007,7 +2020,7 @@ function InternalBiddingPreview({
                       {draft.evaluationMethod === '综合评分法' ? '☑' : '☐'}综合评分法
                     </p>
                     <p className="ml-4 mt-1">
-                      {draft.evaluationMethod === '最低评标价法' ? '☑' : '☐'}最低评标价法
+                      {draft.evaluationMethod === '最低评标价法' ? '☑' : '☐'}经评审的最低价法
                     </p>
                   </>
                 )
@@ -2025,7 +2038,7 @@ function InternalBiddingPreview({
                 if (scoringRows.length === 0) {
                   return (
                     <p className="mt-3 ml-4">
-                      <span className="rounded-[10px] bg-[rgba(234,188,110,0.12)] px-2 py-1 text-[rgba(178,124,42,1)]">评分标准待填写（在左侧「评标程序和评定成交的标准」中填写）</span>
+                      <span className="rounded-[10px] bg-[rgba(234,188,110,0.12)] px-2 py-1 text-[rgba(178,124,42,1)]">评分标准待填写（在左侧「{T.chapter3}」中填写）</span>
                     </p>
                   );
                 }

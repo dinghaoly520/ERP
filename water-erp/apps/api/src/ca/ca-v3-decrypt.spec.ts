@@ -3,9 +3,11 @@
  * mock Prisma/MinIO/CaVerificationService——v3 取包字段 / P7 证明 / 无证明兼容 / 锚点交叉 / 万元单位
  */
 import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
 import { canonicalJson, computeV3FieldsCommit } from '@water-erp/ukey';
 import type { DualV3Envelope } from '@water-erp/ukey';
+import { DEFAULT_OPENING_FIELDS } from '../bid/opening-field-config.util';
 
 jest.mock('../upload/minio.client', () => ({
   minioClient: { putObject: jest.fn(), getObject: jest.fn(), removeObject: jest.fn() },
@@ -194,5 +196,186 @@ describe('opening-package v3 + 解密上传 P7 证明（Task9）', () => {
     expect(prisma.tx.bidSupplier.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ decryptStatus: 'DANGER', dangerAttribution: 'UNKNOWN' }),
     }));
+  });
+
+  describe('附加唱标项解密回填与异常留痕（2026-12-14）', () => {
+    const CONFIG_WITH_DYN = {
+      fields: [
+        ...DEFAULT_OPENING_FIELDS,
+        { key: 'projectManager', label: '项目经理', type: 'text' as const, required: true },
+        { key: 'warrantyMonths', label: '质保月数', type: 'number' as const, required: false },
+      ],
+    };
+
+    const mkServiceWithGateway = (p: any, gw: any) => new SupplierPortalService(
+      p, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
+      { resolveActionableForUser: jest.fn().mockResolvedValue({}), sendToUser: jest.fn().mockResolvedValue({}) } as any,
+      { autoHandoverIfDone: jest.fn() } as any, gw, undefined, mockCaVerify,
+    );
+
+    const setupEnvelopeWithFields = async (fieldsObj: Record<string, any>) => {
+      const commit = await computeV3FieldsCommit(fieldsObj as any, NONCE);
+      const env: DualV3Envelope = { ...ENVELOPE, fieldsCommit: commit };
+      prisma.bidProject.findUnique.mockResolvedValue({
+        id: 'proj-1', stage: 'OPENING', procurementMethod: '询比采购', openingFieldConfig: CONFIG_WITH_DYN,
+      });
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({
+        ...SUBMISSION_BASE(),
+        envelope: env,
+      });
+      prisma.submissionVersion.findUnique.mockResolvedValue({ envelopeHash: 'd'.repeat(64), envelope: env });
+      return env;
+    };
+
+    test('带 customFields 的新提交过 fieldsCommit → 双表回填、监督无风险、WS 广播携带 customFields', async () => {
+      const fieldsWithCustom = { ...FIELDS, customFields: { projectManager: ' 张三 ', warrantyMonths: '24' } };
+      await setupEnvelopeWithFields(fieldsWithCustom);
+      prisma.bidOpeningRecord.findFirst.mockResolvedValue({
+        id: 'rec-ws',
+        customFields: { projectManager: '张三', warrantyMonths: '24' },
+      });
+      const gw = {
+        notifyDecryptStatus: jest.fn(),
+        notifyOpeningRecordUpdated: jest.fn(),
+        notifySupervisionLog: jest.fn(),
+        notifyAnomaly: jest.fn(),
+      };
+      const svc = mkServiceWithGateway(prisma, gw);
+
+      const res = await svc.decryptUpload('sup-1', 'proj-1', { technical: PLAIN }, JSON.stringify(fieldsWithCustom), NONCE);
+      expect(res).toEqual({ confirmStatus: 'PENDING' });
+      expect(prisma.tx.supplierBidSubmission.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ customFields: { projectManager: '张三', warrantyMonths: '24' } }),
+      }));
+      expect(prisma.tx.bidOpeningRecord.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        create: expect.objectContaining({ customFields: { projectManager: '张三', warrantyMonths: '24' } }),
+        update: expect.objectContaining({ customFields: { projectManager: '张三', warrantyMonths: '24' } }),
+      }));
+      expect(prisma.tx.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ action: '标书解密', riskFlag: '无' }),
+      }));
+      expect(gw.notifyOpeningRecordUpdated).toHaveBeenCalledWith('proj-1', expect.objectContaining({
+        recordId: 'rec-ws',
+        customFields: { projectManager: '张三', warrantyMonths: '24' },
+      }));
+      expect(gw.notifySupervisionLog).toHaveBeenCalledWith('proj-1', expect.objectContaining({
+        action: '标书解密',
+        riskFlag: '无',
+      }));
+    });
+
+    test('选填全空的新提交（customFields: {}）→ submission 落 {}（标记只读），openingRecord 落 Prisma.JsonNull', async () => {
+      const optionalConfig = {
+        fields: [
+          ...DEFAULT_OPENING_FIELDS,
+          { key: 'warrantyMonths', label: '质保月数', type: 'number' as const, required: false },
+        ],
+      };
+      const fieldsEmptyCustom = { ...FIELDS, customFields: {} };
+      await setupEnvelopeWithFields(fieldsEmptyCustom);
+      prisma.bidProject.findUnique.mockResolvedValue({
+        id: 'proj-1', stage: 'OPENING', procurementMethod: '询比采购', openingFieldConfig: optionalConfig,
+      });
+      const svc = mkService(prisma);
+
+      const res = await svc.decryptUpload('sup-1', 'proj-1', { technical: PLAIN }, JSON.stringify(fieldsEmptyCustom), NONCE);
+      expect(res).toEqual({ confirmStatus: 'PENDING' });
+      expect(prisma.tx.supplierBidSubmission.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ customFields: {} }),
+      }));
+      expect(prisma.tx.bidOpeningRecord.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        create: expect.objectContaining({ customFields: Prisma.JsonNull }),
+        update: expect.objectContaining({ customFields: Prisma.JsonNull }),
+      }));
+    });
+
+    test('存量旧信封（fields 无 customFields 键）→ submission 不写非空 customFields，保持兼容', async () => {
+      const svc = mkService(prisma);
+      await svc.decryptUpload('sup-1', 'proj-1', { technical: PLAIN }, JSON.stringify(FIELDS), NONCE);
+      const subData = prisma.tx.supplierBidSubmission.update.mock.calls[0][0].data;
+      expect(subData.customFields).toBeUndefined();
+      const recCreate = prisma.tx.bidOpeningRecord.upsert.mock.calls[0][0].create;
+      expect(recCreate.customFields).toBeUndefined();
+    });
+
+    test('异常客户端带未知键/超长/缺失必填 → 解密仍 SUCCESS（不误判 DANGER），DB 与 WS 监督日志均记 riskFlag=中', async () => {
+      const badFields = {
+        ...FIELDS,
+        customFields: {
+          rogueKey: '非法键',
+          warrantyMonths: '非数字',
+        },
+      };
+      await setupEnvelopeWithFields(badFields);
+      const gw = {
+        notifyDecryptStatus: jest.fn(),
+        notifyOpeningRecordUpdated: jest.fn(),
+        notifySupervisionLog: jest.fn(),
+        notifyAnomaly: jest.fn(),
+      };
+      const svc = mkServiceWithGateway(prisma, gw);
+
+      const res = await svc.decryptUpload('sup-1', 'proj-1', { technical: PLAIN }, JSON.stringify(badFields), NONCE);
+      expect(res).toEqual({ confirmStatus: 'PENDING' });
+      expect(prisma.tx.bidSupplier.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ decryptStatus: 'SUCCESS' }),
+      }));
+      expect(prisma.tx.supplierBidSubmission.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ customFields: { warrantyMonths: '非数字' } }),
+      }));
+      expect(prisma.tx.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          action: '标书解密',
+          riskFlag: '中',
+          result: expect.stringContaining('项目经理'),
+        }),
+      }));
+      expect(gw.notifySupervisionLog).toHaveBeenCalledWith('proj-1', expect.objectContaining({
+        action: '标书解密',
+        riskFlag: '中',
+        result: expect.stringContaining('rogueKey'),
+      }));
+    });
+
+    test.each([
+      ['数组', []],
+      ['null', null],
+      ['字符串', 'invalid'],
+    ])('异常客户端提交非对象 customFields（%s）→ 仍保持只读锁（写 {}），DB 与 WS 监督日志均记格式无效异常', async (_label, malformed) => {
+      const badFields = { ...FIELDS, customFields: malformed } as any;
+      await setupEnvelopeWithFields(badFields);
+      const gw = {
+        notifyDecryptStatus: jest.fn(),
+        notifyOpeningRecordUpdated: jest.fn(),
+        notifySupervisionLog: jest.fn(),
+        notifyAnomaly: jest.fn(),
+      };
+      const svc = mkServiceWithGateway(prisma, gw);
+
+      const res = await svc.decryptUpload('sup-1', 'proj-1', { technical: PLAIN }, JSON.stringify(badFields), NONCE);
+      expect(res).toEqual({ confirmStatus: 'PENDING' });
+      expect(prisma.tx.bidSupplier.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ decryptStatus: 'SUCCESS' }),
+      }));
+      expect(prisma.tx.supplierBidSubmission.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ customFields: {} }),
+      }));
+      expect(prisma.tx.bidOpeningRecord.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        create: expect.objectContaining({ customFields: Prisma.JsonNull }),
+        update: expect.objectContaining({ customFields: Prisma.JsonNull }),
+      }));
+      expect(prisma.tx.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          action: '标书解密',
+          riskFlag: '中',
+          result: expect.stringContaining('附加唱标项数据格式无效'),
+        }),
+      }));
+      expect(gw.notifySupervisionLog).toHaveBeenCalledWith('proj-1', expect.objectContaining({
+        action: '标书解密',
+        riskFlag: '中',
+        result: expect.stringContaining('附加唱标项数据格式无效'),
+      }));
+    });
   });
 });

@@ -36,6 +36,11 @@ function makeBidText(seed: number, length: number): string {
   return sentences.join('').slice(0, length);
 }
 
+// 耗时时限分两档：这一组在开发机上三五秒跑完，CI 的共享 runner 慢好几倍——同一份代码实测 14 秒上下（2026-12-14）、
+// 17–18 秒（2026-12-15，连续两轮），15 秒在 CI 上贴着线，机器稍慢就红。CI 上放到 60 秒，本机仍是 15 秒。
+// 这条时限拦的是退回旧的同步写法（开发机上就要 86–108 秒），两档都离它很远。
+const ELAPSED_BUDGET_MS = process.env.CI ? 60_000 : 15_000;
+
 describe('FraudDetectorService — 文档相似度串通检测', () => {
   let service: FraudDetectorService;
 
@@ -102,10 +107,11 @@ describe('FraudDetectorService — 文档相似度串通检测', () => {
     expect(simIndicators).toHaveLength(1);
     expect(simIndicators[0].involvedBidders.map((b) => b.id)).toEqual(['b-1', 'b-20']);
     // 此前 190 对同步 LCS 耗时 86–108s 且事件循环完全卡死（ticks=0）；优化后应快速完成且不冻结事件循环
-    expect(elapsedMs).toBeLessThan(15_000);
+    expect(elapsedMs).toBeLessThan(ELAPSED_BUDGET_MS);
     if (elapsedMs > 80) {
       expect(ticks).toBeGreaterThan(0);
       expect(maxLagMs).toBeLessThan(1000);
     }
-  }, 20_000);
+    // 用例超时比时限宽出一半：慢过时限时要红在上一行那句看得懂的断言上，不是「超时」
+  }, ELAPSED_BUDGET_MS * 1.5);
 });

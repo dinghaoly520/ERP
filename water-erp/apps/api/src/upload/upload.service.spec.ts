@@ -559,7 +559,28 @@ describe('UploadService — download permission', () => {
     expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          projectId: 'p1', role: '专家', target: '测试供应商', action: '文件访问',
+          projectId: 'p1', role: '评标专家', target: '测试供应商', action: '文件访问',
+          result: '专家预览/下载响应文件 (asset: fa-1)',
+        }),
+      }),
+    );
+  });
+
+  it('专家访问公开招标项目文件时，监督日志按采购方式记「标书」', async () => {
+    prisma.fileAsset.findUnique.mockResolvedValue(asset);
+    prisma.supplierBidSubmission.findFirst.mockImplementation(({ where }) =>
+      isDualOuterQuery(where) ? null : { supplierId: 's1', projectId: 'p1' });
+    prisma.bidExpert.findFirst.mockResolvedValue({ projectId: 'p1' });
+    prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'bs1', supplierName: '测试供应商' });
+    prisma.bidProject.findUnique.mockResolvedValue({ stage: 'EVALUATING', procurementMethod: '公开招标' });
+
+    await service.streamFile('fa-1', { sub: 'u-exp', role: 'bid_expert' }, res);
+
+    expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          projectId: 'p1', role: '评标专家', target: '测试供应商', action: '文件访问',
+          result: '专家预览/下载标书 (asset: fa-1)',
         }),
       }),
     );
@@ -658,8 +679,23 @@ describe('UploadService — download permission', () => {
       jest.spyOn(minioClient, 'removeObject').mockClear().mockResolvedValue(undefined as any);
 
       await expect(service.delete('uploads/x.pdf', { sub: 'u-supplier', role: 'supplier' }))
-        .rejects.toMatchObject({ response: { code: 'FILE_REFERENCED' } });
+        .rejects.toMatchObject({ response: { code: 'FILE_REFERENCED', error: '该文件已被投递文件引用，不可删除' } });
       expect(prisma.fileAsset.delete).not.toHaveBeenCalled();
+    });
+
+    it('FILE_REFERENCED 按项目采购方式切换称谓（公开招标→标书，谈判采购→响应文件）', async () => {
+      prisma.fileAsset.findUnique.mockResolvedValue({ ...asset, category: 'general' });
+      prisma.supplierBidSubmission.findFirst.mockResolvedValue(null);
+      prisma.bidFileBackup.findFirst.mockResolvedValue({ id: 'bk-1', projectId: 'p1' });
+      jest.spyOn(minioClient, 'removeObject').mockClear().mockResolvedValue(undefined as any);
+
+      prisma.bidProject.findUnique.mockResolvedValue({ procurementMethod: '公开招标' });
+      await expect(service.delete('uploads/x.pdf', { sub: 'u-supplier', role: 'supplier' }))
+        .rejects.toMatchObject({ response: { code: 'FILE_REFERENCED', error: '该文件已被标书引用，不可删除' } });
+
+      prisma.bidProject.findUnique.mockResolvedValue({ procurementMethod: '谈判采购' });
+      await expect(service.delete('uploads/x.pdf', { sub: 'u-supplier', role: 'supplier' }))
+        .rejects.toMatchObject({ response: { code: 'FILE_REFERENCED', error: '该文件已被响应文件引用，不可删除' } });
     });
   });
 
@@ -947,7 +983,11 @@ describe('UploadService — download permission', () => {
       await service.streamFile('fa-dec', { sub: 'u-exp', role: 'bid_expert' }, res);
       expect(minioClient.getObject).toHaveBeenCalled();
       expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ projectId: 'p1', role: '专家' }) }),
+        expect.objectContaining({
+          data: expect.objectContaining({
+            projectId: 'p1', role: '评标专家', result: '专家预览/下载响应文件 (asset: fa-dec)',
+          }),
+        }),
       );
     });
 

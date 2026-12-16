@@ -314,7 +314,7 @@ export function AccountManagementPanel() {
       <div className="flex min-h-[360px] items-center justify-center">
         <div className="inline-flex items-center gap-3 text-sm text-[color:var(--muted-foreground)]">
           <Loader2 size={18} className="animate-spin" />
-          正在加载账号列表...
+          正在加载账号列表…
         </div>
       </div>
     );
@@ -456,7 +456,7 @@ export function AccountManagementPanel() {
               className="neu-segment-btn"
             >
               <UserCog size={13} strokeWidth={1.9} />
-              工作人员账号
+              内部人员账号
               <span className="neu-segment-count">{accounts.length}</span>
             </button>
             <button
@@ -541,7 +541,7 @@ export function AccountManagementPanel() {
                       <div className="truncate font-medium text-[color:var(--foreground)]" title={account.username}>
                         {account.username}
                         {self ? (
-                          <span className="ml-1.5 text-[10px] text-[color:var(--muted-foreground)]">(我)</span>
+                          <span className="ml-1.5 text-[10px] text-[color:var(--muted-foreground)]">（我）</span>
                         ) : null}
                       </div>
                       <div className="truncate text-xs text-[color:var(--muted-foreground)]" title={account.phone ?? ''}>{account.phone ?? "—"}</div>

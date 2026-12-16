@@ -683,7 +683,7 @@ export function SunshinePlatformDialog({
                       <button type="button" className="neu-btn-xs is-danger shrink-0" onClick={() => setConfig((prev) => prev ? { ...prev, candidates: prev.candidates.filter((_, j) => j !== i) } : prev)}><X size={13} /></button>
                     </div>
                   ))}
-                  {config.candidates.length === 0 && <p className="py-2 text-center text-[11px] text-[var(--muted-foreground)]">公告草稿中暂无投标单位，可点击「添加」手动录入候选单位</p>}
+                  {config.candidates.length === 0 && <p className="py-2 text-center text-[11px] text-[var(--muted-foreground)]">公告草稿中暂无投标人，可点击「添加」手动录入候选单位</p>}
                 </div>
               </div>
               <Field label="公示内容" hint="文档标注限长 100 字">

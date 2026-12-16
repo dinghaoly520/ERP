@@ -73,7 +73,7 @@ export function GlobalSearch() {
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="搜索供应商、项目、专家、采购..."
+            placeholder="搜索供应商、项目、专家、采购…"
             className="flex-1 bg-transparent text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/60 outline-none"
             autoFocus
           />

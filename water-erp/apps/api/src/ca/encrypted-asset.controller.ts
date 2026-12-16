@@ -52,13 +52,8 @@ export class EncryptedAssetController {
   @Roles('supplier')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
-  @UseInterceptors(
-    FileInterceptor('file', {
-      storage: createDiskUploadStorage(),
-      limits: { fileSize: MAX_OUTER_BYTES, files: 1 },
-    }),
-  )
-  @ApiOperation({ summary: 'dual-v3 密文暂存——服务端实算哈希+24h 过期' })
+  @UseInterceptors(FileInterceptor('file', { storage: createDiskUploadStorage(), limits: { fileSize: MAX_OUTER_BYTES, files: 1 } }))
+  @ApiOperation({ summary: '双信封密文暂存（登记指纹，24 小时后过期）' })
   async uploadEncryptedAsset(
     @Param('projectId') projectId: string,
     @Req() req: Request,

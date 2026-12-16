@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  submissionStatusLabel, showSaveDraft, WITHDRAWN_BID_HINT,
+  submissionStatusLabel, showSaveDraft, withdrawnBidHint,
 } from '../bid-submission-status';
 import { stripComments } from './helpers/strip-comments';
 
@@ -39,11 +39,15 @@ test('「保存草稿」只对已撤回的投递不出——草稿、没投过�
   }
 });
 
-test('已撤回的说明（整句钉住）：状态、下一步、文件提醒一句说完，不超过 30 字', () => {
+test('已撤回的说明（整句钉住）：状态、下一步、文件提醒一句说完，按采购方式取词且不超过 30 字', () => {
   // 整句相等：只查「含不含某个词」的话，语义反转照样能过。字数上限是用户要求（初稿 49 字，嫌长）。
   // 「重新填写」不是「修改」（2026-12-02 用户裁定）：撤回后表单是空的，上一版的内容不回填，谈不上修改
-  assert.equal(WITHDRAWN_BID_HINT, '标书已撤回，请重新填写并直接提交（标书文件需重新选择）。');
-  assert.ok(WITHDRAWN_BID_HINT.length <= 30, `说明不超过 30 字（现 ${WITHDRAWN_BID_HINT.length} 字）`);
+  const tenderHint = withdrawnBidHint('公开招标');
+  const negoHint = withdrawnBidHint('谈判采购');
+  assert.equal(tenderHint, '标书已撤回，请重新填写并直接投递（标书文件需重新选择）。');
+  assert.equal(negoHint, '响应文件已撤回，请重新填写并直接投递（文件需重新选择）。');
+  assert.ok(tenderHint.length <= 30, `招标方式说明不超过 30 字（现 ${tenderHint.length} 字）`);
+  assert.ok(negoHint.length <= 30, `非招标方式说明不超过 30 字（现 ${negoHint.length} 字）`);
 });
 
 test('页面接线：标签文字取自状态，绿色只给已提交', () => {
@@ -54,20 +58,20 @@ test('页面接线：标签文字取自状态，绿色只给已提交', () => {
   assert.ok(!flat.includes('existingSubmission.status === "draft" ? "草稿" : "已提交"'), '旧的二分写法已移除');
 });
 
-test('页面接线：已撤回且还能投递时，标题卡与「标书信息」卡片之间出一条信息提示，内容就是那句说明', () => {
-  // 「还能投递」是条件的一部分：已截止、不可投时「直接重新提交」做不到，页面上另有不可投标的提示
+test('页面接线：已撤回且还能投递时，标题卡与「标书/响应文件信息」卡片之间出一条信息提示，内容就是那句说明', () => {
+  // 「还能投递」是条件的一部分：已截止、不可投时「直接重新投递」做不到，页面上另有不可投标的提示
   const banner = '{canSubmit && existingSubmission?.status === "withdrawn" && ('
-    + ' <BAlert type="info" className="mt-5" title={WITHDRAWN_BID_HINT} /> )}';
+    + ' <BAlert type="info" className="mt-5" title={withdrawnBidHint(project.procurementMethod)} /> )}';
   // 三者紧挨着：提示条是标题卡与卡片之间独立的一块，不嵌在别的容器里——
   // 套一层隐藏的容器，按行看还在，实际上不显示
   assert.ok(
     flat.includes('<SpPageHero title={project.name} /> ' + banner + ' <div className="neu-card detail-card">'),
-    `标题卡、提示条、「标书信息」卡片三者紧挨着，提示条不嵌在别的容器里：${banner}`,
+    `标题卡、提示条、「标书/响应文件信息」卡片三者紧挨着，提示条不嵌在别的容器里：${banner}`,
   );
   // 说明全页只渲染这一处：引入一行、渲染一行（别处再渲染一份就是第三处）
-  assert.equal((submitCode.match(/WITHDRAWN_BID_HINT/g) ?? []).length, 2, '说明只引入一次、渲染一次');
-  // 这句话的字面文字不写进页面，只从常量取——否则页面上那份不受上一条整句断言约束
-  assert.ok(!submitCode.includes('标书已撤回'), '说明的字面文字不写进页面');
+  assert.equal((submitCode.match(/withdrawnBidHint/g) ?? []).length, 2, '说明只引入一次、渲染一次');
+  // 这句话的字面文字不写进页面，只从函数取——否则页面上那份不受上一条整句断言约束
+  assert.ok(!submitCode.includes('标书已撤回') && !submitCode.includes('响应文件已撤回'), '说明的字面文字不写进页面');
 });
 
 test('提示条组件：只传短标题也要出文字——短标题的渲染只看有没有传，不看有没有子节点', () => {

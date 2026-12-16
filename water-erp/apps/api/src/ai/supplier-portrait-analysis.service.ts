@@ -1,5 +1,6 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import type Redis from 'ioredis';
+import { BID_SUBMIT_STATUS_LABEL } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { LlmService } from '../local-ai/llm.service';
 
@@ -130,7 +131,9 @@ export class SupplierPortraitAnalysisService {
       近期项目: supplier.bidSuppliers.slice(0, 10).map(bs => ({
         项目名称: bs.project.name,
         项目编号: bs.project.projectCode,
-        投标状态: bs.submitStatus,
+        // 投递状态经共享包 BID_SUBMIT_STATUS_LABEL 出字（术语基线 3.5；原值「已提交」对用户按「已投递」），
+        // 没登记的值回落原值——给模型的是显示口径，与工作台名册一致
+        投标状态: BID_SUBMIT_STATUS_LABEL[bs.submitStatus] ?? bs.submitStatus,
         参与时间: new Date(bs.createdAt).toLocaleDateString('zh-CN'),
       })),
     };

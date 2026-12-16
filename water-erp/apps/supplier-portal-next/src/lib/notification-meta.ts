@@ -12,7 +12,7 @@ export interface NotificationMeta {
 }
 
 const META: Record<string, NotificationMeta> = {
-  AWARD_LETTER: { label: "成交通知书", group: "todo", tone: "success", actionable: true, actionLabel: "查看并签收" },
+  AWARD_LETTER: { label: "中标通知书", group: "todo", tone: "success", actionable: true, actionLabel: "查看并签收" },
   BID_ROUND_OPEN: { label: "报价轮次", group: "todo", tone: "warning", actionable: true, actionLabel: "立即报价" },
   BID_NUDGE_SUPPLIER: { label: "投标提醒", group: "project", tone: "warning", actionable: true, actionLabel: "查看项目" },
   BID_DEADLINE_NUDGE: { label: "截止提醒", group: "project", tone: "danger", actionable: true, actionLabel: "查看项目" },
@@ -25,7 +25,7 @@ const META: Record<string, NotificationMeta> = {
   BID_OPENING_STARTED: { label: "开标启动", group: "project", tone: "warning", actionable: true, actionLabel: "进入开标大厅" },
   BID_OPENING_CONFIRMED: { label: "开标确认", group: "project", tone: "success" },
   BID_OPENING_HANDED_OVER: { label: "开标移交", group: "project", tone: "info" },
-  BID_EVALUATION_STARTED: { label: "评审启动", group: "project", tone: "accent" },
+  BID_EVALUATION_STARTED: { label: "评标开始", group: "project", tone: "accent" },
   BID_SCHEDULE_CHANGE: { label: "日程变更", group: "project", tone: "warning", actionable: true, actionLabel: "查看新日程" },
   BID_DECRYPT_FAILED: { label: "解密异常", group: "project", tone: "danger", actionable: true, actionLabel: "查看开标状态" },
   BID_DECRYPT_ADJUDGED: { label: "解密裁决", group: "project", tone: "warning" },
@@ -45,7 +45,7 @@ const META: Record<string, NotificationMeta> = {
   BID_ABORTED: { label: "项目终止", group: "project", tone: "danger" },
   BID_AWARD_RESULT: { label: "定标结果", group: "project", tone: "info" }, // P1-6：法45条未中标人定向结果通知
   ANNOUNCEMENT_PUBLISHED: { label: "公告发布", group: "project", tone: "info" },
-  PRE_WIN_NOTICE: { label: "中标公示", group: "project", tone: "accent" },
+  PRE_WIN_NOTICE: { label: "中标公告", group: "project", tone: "accent" },
   WIN_NOTICE: { label: "成交公告", group: "project", tone: "success" },
   CONTRACT_NOTICE: { label: "合同通知", group: "contract", tone: "info", actionable: true, actionLabel: "查看合同" },
   PERFORMANCE_NOTICE: { label: "履约结果", group: "contract", tone: "success" },

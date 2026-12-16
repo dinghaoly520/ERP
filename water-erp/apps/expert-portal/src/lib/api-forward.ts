@@ -65,9 +65,9 @@ const RESPONSE_HEADERS_TO_DROP: ReadonlySet<string> = new Set([
   'upgrade',
 ]);
 
-/** 回给页面的文案（2026-10-30 裁定：按真实原因分型，不把超时、中断说成后端没启动） */
-const CONNECT_MESSAGE = '后端连接失败：后端服务未启动或不可达，请稍后重试或联系管理员';
-const NEUTRAL_MESSAGE = '后端请求失败，请稍后重试';
+/** 回给页面的文案（2026-10-30 裁定：按真实原因分型，不把超时、中断说成服务未启动） */
+const CONNECT_MESSAGE = '服务连接失败：服务未启动或不可达，请稍后重试或联系管理员';
+const NEUTRAL_MESSAGE = '请求失败，请稍后重试';
 
 type ErrorLike = { name?: unknown; message?: unknown; code?: unknown; cause?: unknown };
 
@@ -246,7 +246,7 @@ export async function forwardApiRequest(input: ForwardInput): Promise<Response> 
         accept,
         504,
         'UPSTREAM_TIMEOUT',
-        `后端响应超时：${input.pathname} 超过 ${Math.round(input.idleTimeoutMs / 1000)} 秒仍无响应——耗时操作（文档转换、签字包生成、AI 分析等）后端通常仍在执行，请稍后刷新查看结果，勿立即重试`,
+        `服务响应超时：${input.pathname} 超过 ${Math.round(input.idleTimeoutMs / 1000)} 秒仍无响应——耗时操作（文档转换、签字包生成、AI 分析等）通常仍在执行，请稍后刷新查看结果，勿立即重试`,
       );
     }
     console.error(`[api-forward] 回源失败 ${input.method} ${target}:`, failureDetail(err));

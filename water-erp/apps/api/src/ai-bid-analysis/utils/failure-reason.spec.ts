@@ -3,6 +3,7 @@ import { BadRequestException, ServiceUnavailableException } from '@nestjs/common
 import { LlmHttpError, LlmServiceError, LlmTruncationError } from '../../local-ai/llm.service';
 import { ContextOverflowError } from './token-budget';
 import { failureReasonFor, reportFailureReasonFor } from './failure-reason';
+import { tenderIntegrityFailure, tenderStages } from './tender-document-wording';
 
 describe('failureReasonFor', () => {
   const TOO_LARGE = '文档过大，超出 AI 模型单次处理上限，本次未做 AI 分析';
@@ -56,6 +57,21 @@ describe('failureReasonFor', () => {
   });
   it('带阶段的兜底也是「〈阶段〉未完成：〈原因〉」', () => {
     expect(failureReasonFor(new Error('EISDIR'), '保存分析结果')).toBe(`保存分析结果未完成：${FALLBACK}`);
+  });
+  it('条款提取的阶段名随项目的采购方式：招标项目说「招标」，非招标项目与拿不到项目都不说「招标」', () => {
+    const tender = tenderStages({ procurementMethod: '邀请招标' });
+    const deal = tenderStages({ procurementMethod: '谈判采购' });
+    const noProject = tenderStages(null);
+    expect(failureReasonFor(new LlmHttpError(429, 'x'), tender.read)).toBe('读取招标文件未完成：AI 分析服务繁忙，请稍后重试');
+    expect(failureReasonFor(new LlmHttpError(429, 'x'), tender.extract)).toBe('提取招标条款未完成：AI 分析服务繁忙，请稍后重试');
+    expect(failureReasonFor(new LlmHttpError(429, 'x'), deal.read)).toBe('读取采购文件未完成：AI 分析服务繁忙，请稍后重试');
+    expect(failureReasonFor(new LlmHttpError(429, 'x'), deal.extract)).toBe('提取采购条款未完成：AI 分析服务繁忙，请稍后重试');
+    expect(failureReasonFor(new LlmHttpError(429, 'x'), noProject.read)).toBe('读取项目文件未完成：AI 分析服务繁忙，请稍后重试');
+    expect(failureReasonFor(new LlmHttpError(429, 'x'), noProject.extract)).toBe('提取文件条款未完成：AI 分析服务繁忙，请稍后重试');
+    // 完整性校验失败的报错带中文说明，原样进原因
+    expect(failureReasonFor(tenderIntegrityFailure({ procurementMethod: '询比采购' }), deal.read))
+      .toBe('读取采购文件未完成：采购文件完整性校验失败：SHA-256 不匹配');
+    for (const text of [deal.read, deal.extract, noProject.read, noProject.extract]) expect(text).not.toContain('招标');
   });
   it('截断的是原因本身：200 字之后才加阶段前缀', () => {
     const withStage = failureReasonFor(new Error('因'.repeat(300)), '提取招标条款');

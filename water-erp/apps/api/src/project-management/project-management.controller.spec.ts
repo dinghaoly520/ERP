@@ -16,6 +16,7 @@ import { ProjectChangeService } from './change.service';
 import { PmiOwnershipGuard } from './pmi-ownership.guard';
 import { PmiPendingJobService } from './pmi-pending-job.service';
 import { PmiStageUploadService } from './pmi-stage-upload.service';
+import { QualificationClauseExtractService } from './qualification-clause-extract.service';
 import { ProjectManagementController } from './project-management.controller';
 import { ProjectManagementModule } from './project-management.module';
 import { ProjectManagementService } from './project-management.service';
@@ -45,7 +46,8 @@ describe('ProjectManagementController', () => {
     } as never, { stampFor: jest.fn().mockResolvedValue({}), resolveScope: jest.fn().mockResolvedValue({ all: true }), filter: jest.fn().mockReturnValue({}) } as never, { register: jest.fn(), list: jest.fn(), bindAnnouncement: jest.fn() } as never,
       { getTimeline: jest.fn() } as never,
       {} as never, // TenderDraftService——本 spec 未覆盖草稿端点，占位即可
-      {} as never); // PmiStageUploadService——这几条存量用例用不到，占位即可
+      {} as never, // PmiStageUploadService——这几条存量用例用不到，占位即可
+      {} as never); // QualificationClauseExtractService——资格条款提取端点，占位即可
 
     const file = {
       originalname: '采购立项申请表.pdf',
@@ -86,7 +88,8 @@ describe('ProjectManagementController', () => {
     } as never, { stampFor: jest.fn().mockResolvedValue({}), resolveScope: jest.fn().mockResolvedValue({ all: true }), filter: jest.fn().mockReturnValue({}) } as never, { register: jest.fn(), list: jest.fn(), bindAnnouncement: jest.fn() } as never,
       { getTimeline: jest.fn() } as never,
       {} as never, // TenderDraftService——本 spec 未覆盖草稿端点，占位即可
-      {} as never); // PmiStageUploadService——这几条存量用例用不到，占位即可
+      {} as never, // PmiStageUploadService——这几条存量用例用不到，占位即可
+      {} as never); // QualificationClauseExtractService——资格条款提取端点，占位即可
 
     await expect(controller.deletePermanently('pm-01', undefined)).resolves.toEqual({
       success: true,
@@ -119,7 +122,8 @@ describe('ProjectManagementController', () => {
     } as never, { stampFor: jest.fn().mockResolvedValue({}), resolveScope: jest.fn().mockResolvedValue({ all: true }), filter: jest.fn().mockReturnValue({}) } as never, { register: jest.fn(), list: jest.fn(), bindAnnouncement: jest.fn() } as never,
       { getTimeline: jest.fn() } as never,
       {} as never, // TenderDraftService——本 spec 未覆盖草稿端点，占位即可
-      {} as never); // PmiStageUploadService——这几条存量用例用不到，占位即可
+      {} as never, // PmiStageUploadService——这几条存量用例用不到，占位即可
+      {} as never); // QualificationClauseExtractService——资格条款提取端点，占位即可
 
     await expect(
       controller.analyzeProject('pm-01', 'EXPERT_SELECTION'),
@@ -136,8 +140,8 @@ describe('ProjectManagementController', () => {
 
   it('阶段附件上传交给上传协调服务：项目、步骤、文件、上传人、轮次，以及登录人与请求到达时刻', async () => {
     const upload = jest.fn().mockResolvedValue({ id: 'att-1', fileName: 'tender.pdf', extractedInfo: null, extractedPending: true, pendingJobId: 'job-1' });
-    // 其余五个依赖这条用例用不到，占位即可
-    const controller = new ProjectManagementController({} as never, {} as never, {} as never, {} as never, {} as never, { upload } as never);
+    // 其余六个依赖这条用例用不到，占位即可
+    const controller = new ProjectManagementController({} as never, {} as never, {} as never, {} as never, {} as never, { upload } as never, {} as never);
     const file = { originalname: 'tender.pdf', mimetype: 'application/pdf', size: 1024, buffer: Buffer.from('mock') } as Express.Multer.File;
     const user = { sub: 'u1', username: 'Swhi-CGZX-05', role: 'staff' };
     const req = { arrivedAt: 123 } as unknown as Request;
@@ -151,7 +155,7 @@ describe('ProjectManagementController', () => {
 
   it('附件下载：PDF 与图片内联，其余按附件下发且类型统一为 octet-stream；恒带 nosniff', async () => {
     const getAttachmentFile = jest.fn();
-    const controller = new ProjectManagementController({ getAttachmentFile } as never, { stampFor: jest.fn() } as never, {} as never, {} as never, {} as never, {} as never);
+    const controller = new ProjectManagementController({ getAttachmentFile } as never, { stampFor: jest.fn() } as never, {} as never, {} as never, {} as never, {} as never, {} as never);
     const PDF = Buffer.from('%PDF-1.7\n');
     const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     const cases: Array<[string, string, string, string]> = [
@@ -181,8 +185,8 @@ describe('ProjectManagementController', () => {
 
   it('新建项目：请求体原样、登录人作为第三个参数交给服务（附件认领要核对上传人）', async () => {
     const createFromInitiation = jest.fn().mockResolvedValue({ id: 'pm-1' });
-    // 构造函数共六个参数（服务、公司范围、时间轴、草稿、变更、上传协调），本用例只用前两个，其余占位——少传一个是类型错，ts-jest 会让整套用例跑不起来
-    const controller = new ProjectManagementController({ createFromInitiation } as never, { stampFor: jest.fn().mockResolvedValue({ companyId: 'co-1' }) } as never, {} as never, {} as never, {} as never, {} as never);
+    // 构造函数共七个参数（服务、公司范围、时间轴、草稿、变更、上传协调、资格条款提取），本用例只用前两个，其余占位——少传一个是类型错，ts-jest 会让整套用例跑不起来
+    const controller = new ProjectManagementController({ createFromInitiation } as never, { stampFor: jest.fn().mockResolvedValue({ companyId: 'co-1' }) } as never, {} as never, {} as never, {} as never, {} as never, {} as never);
     const dto = { procurementTitle: 'x', initiationAttachments: [{ attachmentId: 'stg-1' }] };
 
     await controller.create(dto as never, { sub: 'user-01', username: 'Swhi-CGZX-05', role: 'staff' });
@@ -278,6 +282,7 @@ describe('ProjectManagementController 附件上传路由 over HTTP', () => {
         { provide: TimelineService, useValue: {} },
         { provide: TenderDraftService, useValue: {} },
         { provide: ProjectChangeService, useValue: {} },
+        { provide: QualificationClauseExtractService, useValue: {} },
         { provide: OperationLogService, useValue: oplog },
         // 拦截器收尾时查项目名：这份测试应用没有数据库，按「没有可查的参数」处理
         { provide: LogResourceService, useValue: { resolve: () => null } },

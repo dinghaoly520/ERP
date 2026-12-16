@@ -16,12 +16,14 @@ import { userFacingMessage } from '@water-erp/client';
 // B4-4（2026-09-30）：与列表页 typeTagMap 全量对齐——此前缺 PREQUAL_NOTICE（详情徽标渲染
 // 英文枚举）且 ADDENDUM/CONTRACT_NOTICE/PERFORMANCE_NOTICE 无配色（降级 info，与列表不一致）
 const typeLabel: Record<string, string> = {
-  BID_NOTICE: "采购公告", ADDENDUM: "补遗公告", PREQUAL_NOTICE: "资格预审公告", PRE_WIN_NOTICE: "中标公告", WIN_NOTICE: "成交公告",
+  BID_NOTICE: "采购公告", ADDENDUM: "补遗公告", CHANGE_NOTICE: "变更公告", CLARIFY_NOTICE: "澄清与修改公告",
+  PREQUAL_NOTICE: "资格预审公告", PRE_WIN_NOTICE: "中标公告", WIN_NOTICE: "成交公告",
   CONTRACT_NOTICE: "合同公告", PERFORMANCE_NOTICE: "履行结果公告", POLICY: "政策法规", PLATFORM: "平台通知",
   FAILED_BID_NOTICE: "流标公告", WIN_BID_NOTICE: "中标公告",
 };
 const typeTagType: Record<string, string> = {
-  BID_NOTICE: "primary", ADDENDUM: "warning", PREQUAL_NOTICE: "primary", PRE_WIN_NOTICE: "success", WIN_NOTICE: "success",
+  BID_NOTICE: "primary", ADDENDUM: "warning", CHANGE_NOTICE: "warning", CLARIFY_NOTICE: "info",
+  PREQUAL_NOTICE: "primary", PRE_WIN_NOTICE: "success", WIN_NOTICE: "success",
   CONTRACT_NOTICE: "primary", PERFORMANCE_NOTICE: "success", POLICY: "warning", PLATFORM: "info",
   FAILED_BID_NOTICE: "warning", WIN_BID_NOTICE: "success",
 };
@@ -32,7 +34,7 @@ const ANNO_TYPE_META: Record<string, MetaField[]> = {
   BID_NOTICE: [
     { key: "projectCode", label: "项目编号" }, { key: "method", label: "采购方式" }, { key: "budget", label: "预算金额" },
     { key: "downloadDeadline", label: "采购文件下载截止", date: true },
-    { key: "deadline", label: "报名/投标截止", date: true }, { key: "openTime", label: "开标时间", date: true }, { key: "contact", label: "联系方式" },
+    { key: "deadline", label: "投标截止时间", date: true }, { key: "openTime", label: "开标时间", date: true }, { key: "contact", label: "联系方式" },
     { key: "downloadMode", label: "采购文件下载方式" },
     // 采购内容/范围、投标人资格要求不在顶部平铺（正文已载同文，2026-11-23 用户裁定；与采购管理工作台一致）
   ],
@@ -41,7 +43,7 @@ const ANNO_TYPE_META: Record<string, MetaField[]> = {
     { key: "changes", label: "澄清/修改内容", area: true },
     // 开标时间恒展示（2026-12-08 用户裁定：补遗公告无论是否调整都带开标时间——未调整=当前值，调整=新值）
     { key: "openTime", label: "开标时间", date: true },
-    { key: "deadline", label: "递交截止", date: true },
+    { key: "deadline", label: "投标截止时间", date: true },
   ],
   // 资格预审公告：申请供应商是主要受众（2026-11-06 与 :3005 发布字段表对齐补齐——此前整块缺失）
   PREQUAL_NOTICE: [
@@ -53,7 +55,7 @@ const ANNO_TYPE_META: Record<string, MetaField[]> = {
     { key: "title", label: "预审名称" },
   ],
   PRE_WIN_NOTICE: [
-    { key: "projectCode", label: "项目编号" }, { key: "winner", label: "预成交供应商" }, { key: "amount", label: "预成交价格" },
+    { key: "projectCode", label: "项目编号" }, { key: "winner", label: "中标人" }, { key: "amount", label: "中标金额" },
     { key: "period", label: "工期/交货期/服务期限" }, { key: "publicityPeriod", label: "公示期" }, { key: "objection", label: "异议渠道", area: true },
   ],
   // 2026-11-06：公示期限起止选择落地——中标/流标公告公示期芯片（期限内显示内容，期满转标题壳）
@@ -62,9 +64,9 @@ const ANNO_TYPE_META: Record<string, MetaField[]> = {
     // 2026-11-26 用户裁定：三门户关键信息对齐——补 采购方式/最高限价/开标时间/备注
     { key: "method", label: "采购方式" }, { key: "budget", label: "最高限价" },
     { key: "openTime", label: "开标时间", date: true },
-    { key: "bidder1Name", label: "中标供应商" }, { key: "bidder1Price", label: "中标价格" },
+    { key: "bidder1Name", label: "中标人" }, { key: "bidder1Price", label: "中标金额" },
     { key: "remark", label: "备注" },
-    { key: "publicityPeriod", label: "公示期限", date: true }, // 值为格式化文本，渲染直出（见 publicityPeriod 特判）
+    { key: "publicityPeriod", label: "公示期", date: true }, // 值为格式化文本，渲染直出（见 publicityPeriod 特判）
   ],
   // 2026-11-26 用户裁定：三门户关键信息对齐——合同/履约/变更/澄清四类补齐（与 :3005 同表）
   CONTRACT_NOTICE: [
@@ -87,11 +89,11 @@ const ANNO_TYPE_META: Record<string, MetaField[]> = {
     // 2026-11-26 用户裁定：流标公告关键信息展示 采购方式/最高限价/开标时间/公示期限
     { key: "method", label: "采购方式" }, { key: "budget", label: "最高限价" },
     { key: "openTime", label: "开标时间", date: true },
-    { key: "publicityPeriod", label: "公示期限", date: true }, // 归时间节点组；值为格式化文本直出（见下渲染特判）
+    { key: "publicityPeriod", label: "公示期", date: true }, // 归时间节点组；值为格式化文本直出（见下渲染特判）
   ],
   WIN_NOTICE: [
-    { key: "projectCode", label: "项目编号" }, { key: "winner", label: "中标供应商" }, { key: "amount", label: "中标金额" },
-    { key: "period", label: "工期/交货期" }, { key: "quality", label: "质量标准" }, { key: "experts", label: "评审专家" },
+    { key: "projectCode", label: "项目编号" }, { key: "winner", label: "中标人" }, { key: "amount", label: "中标金额" },
+    { key: "period", label: "工期/交货期" }, { key: "quality", label: "质量标准" }, { key: "experts", label: "评标专家" },
     { key: "publicityPeriod", label: "公示期" }, { key: "objection", label: "异议渠道", area: true },
   ],
   POLICY: [
@@ -225,7 +227,7 @@ export default function AnnouncementDetailPage() {
     // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标价格」随列名；
   // 多家中标（同日）：中标供应商/价格按中标行聚合（无标记回退第一家，存量单家零变化）——
   // 聚合值写回 meta 副本，chip 渲染（fmtMeta(metaFields.meta[f.key])）原路径零改动
-  const valueLabel = meta.bidderPriceMode === "discount" ? "折扣比例" : meta.bidderPriceMode === "score" ? "综合评分" : "中标价格";
+  const valueLabel = meta.bidderPriceMode === "discount" ? "折扣比例" : meta.bidderPriceMode === "score" ? "综合评分" : "中标金额";
   const winnerRows = [
     { name: meta.bidder1Name, price: meta.bidder1Price, win: meta.bidder1Winner },
     { name: meta.bidder2Name, price: meta.bidder2Price, win: meta.bidder2Winner },
@@ -351,7 +353,7 @@ export default function AnnouncementDetailPage() {
               </div>
               {isBidNotice && !recycled && (
                 <p className="bid-doc-hint">
-                  公示期满不代表截标/开标时间已到——如需公告原文与采购文件，请前往「项目机会」查看完整信息。
+                  公示期满不代表投标截止时间／开标时间已到——如需公告原文与采购文件，请前往「项目机会」查看完整信息。
                 </p>
               )}
             </div>
@@ -434,7 +436,7 @@ export default function AnnouncementDetailPage() {
                 {!refDoc.eligible ? (
                   <p className="bid-doc-hint">{refDoc.reason || "暂无下载权限"}</p>
                 ) : refDoc.needPayment ? (
-                  <p className="bid-doc-hint">付费下载暂不支持，请线下联系采购单位获取</p>
+                  <p className="bid-doc-hint">付费下载暂不支持，请线下联系采购人获取</p>
                 ) : refDoc.needPassword ? (
                   <div className="bid-doc-actions" style={{ gap: 8 }}>
                     <SpInput

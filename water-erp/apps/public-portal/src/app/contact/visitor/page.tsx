@@ -101,7 +101,7 @@ export default function VisitorPage() {
                   <input type="tel" value={form.phone} onChange={e => update('phone', e.target.value)} placeholder="请输入手机号码" className="neu-input" />
                 </label>
                 <label className={labelCls}>
-                  <span className={labelText}>供应商单位</span>
+                  <span className={labelText}>供应商名称</span>
                   <input type="text" value={form.organization} onChange={e => update('organization', e.target.value)} placeholder="请输入供应商名称" className="neu-input" />
                 </label>
                 <label className={labelCls}>
@@ -149,7 +149,7 @@ export default function VisitorPage() {
               {/* 提交 — 居中定宽主按钮（type=submit，回车同效） */}
               <div className="mt-6 flex justify-center">
                 <button type="submit" disabled={submitting} className="neu-btn-primary w-56">
-                  {submitting ? '提交中...' : '提交登记'}
+                  {submitting ? '提交中…' : '提交登记'}
                 </button>
               </div>
               <p className="text-[12px] text-[var(--fg-3)] text-center mt-3.5">提交后请保持手机畅通，我们会尽快与您联系</p>

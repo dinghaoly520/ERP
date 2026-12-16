@@ -62,7 +62,7 @@ export function assertCommitteeComposition(
   // B-021：评审专家（非采购人代表）≥ 2/3
   if ((confirmed - representatives) * 3 < confirmed * 2) {
     throw new BadRequestException({
-      error: `评审专家（非采购人代表）${confirmed - representatives}/${confirmed} 人，依法不得少于成员总数的三分之二`,
+      error: `评标专家（非需求方代表）${confirmed - representatives}/${confirmed} 人，依法不得少于成员总数的三分之二`,
       code: 'COMMITTEE_RATIO',
     });
   }

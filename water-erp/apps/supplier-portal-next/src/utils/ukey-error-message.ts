@@ -15,7 +15,7 @@ const HAS_CHINESE = /[一-鿿]/;
 
 /** U 盾里一张证书都没有——各个用到 U 盾的界面统一说这一句 */
 // 写明「四川CA」：平台只认这一家签发的 U 盾（接口的 provider 固定 scca），只说「CA 办理的」会让人拿别家的来试
-export const NO_CERT_MESSAGE = 'U盾里没有找到证书——请插入四川CA办理的 U 盾，并打开证书助手后重试';
+export const NO_CERT_MESSAGE = 'U盾里没有找到证书——请插入四川CA办理的 U盾，并打开证书助手后重试';
 
 /** 连不上证书助手、连接断开：原因不同，但要做的事一样 */
 const CONNECTION_LOST_CODES: ReadonlySet<string> = new Set(['UKEY_CONN_LOST', 'UKEY_QUEUE_INVALIDATED']);

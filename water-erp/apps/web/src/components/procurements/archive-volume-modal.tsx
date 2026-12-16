@@ -382,7 +382,7 @@ export function ArchiveVolumeModal({
             <>
               <button onClick={() => setRetentionOpen(false)} className="neu-btn-soft">取消</button>
               <button onClick={() => void saveRetention()} disabled={retentionSaving} className="neu-btn-soft is-success">
-                {retentionSaving ? "保存中..." : "确认划定"}
+                {retentionSaving ? "保存中…" : "确认划定"}
               </button>
             </>
           }

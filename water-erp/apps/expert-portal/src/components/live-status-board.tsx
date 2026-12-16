@@ -87,7 +87,7 @@ export function LiveStatusBoard({ connection, lastEventAt, onReconnect, aggregat
           </span>
           <div className="exp-bar w-16"
             role="progressbar" aria-valuenow={aggregate.averageProgressPercent} aria-valuemin={0} aria-valuemax={100}
-            aria-label={`评审总进度 ${aggregate.averageProgressPercent}%`}>
+            aria-label={`评标总进度 ${aggregate.averageProgressPercent}%`}>
             <i style={{ width: `${aggregate.averageProgressPercent}%` } as React.CSSProperties} />
           </div>
         </>

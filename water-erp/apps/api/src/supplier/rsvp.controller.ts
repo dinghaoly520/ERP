@@ -58,7 +58,7 @@ export class RsvpController {
 
   @Get('list')
   @Roles('admin', 'leader', 'staff')
-  @ApiOperation({ summary: '回执看板（采购端，按项目/批次聚合 接受/拒绝/未回复）' })
+  @ApiOperation({ summary: '回执看板（采购管理工作台，按项目/批次聚合 接受/拒绝/未回复）' })
   async list(@Query('projectId') projectId?: string, @Query('invitationId') invitationId?: string) {
     return this.rsvp.list({ projectId, invitationId });
   }
@@ -66,7 +66,7 @@ export class RsvpController {
   @Post('manual-mark')
   @Roles('admin', 'leader', 'staff')
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
-  @ApiOperation({ summary: '工作人员代回应/代变更（理由必填；确认→拒绝联动通知供应商并计入其邀请经历）' })
+  @ApiOperation({ summary: '代回应/代变更（理由必填；确认参加→拒绝参加联动通知供应商并计入其邀请经历）' })
   async manualMark(
     @Body() body: { projectId?: string; supplierId?: string; status?: 'ACCEPTED' | 'DECLINED'; reason?: string },
     @CurrentUser('sub') userId?: string,

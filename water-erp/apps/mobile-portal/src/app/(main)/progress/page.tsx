@@ -29,8 +29,9 @@ import { PullIndicator } from "@/components/m/pull-indicator";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { readSavedFilters, saveFilters } from "@/lib/filter-store";
 import { userFacingMessage } from '@water-erp/client';
+import { PMI_STAGE_LABEL } from "@water-erp/shared";
 
-/* ── 阶段元数据（移植自 web progress-content STAGE_META——oklch 阶段色令牌）── */
+/* ── 阶段元数据（标签引用共享包 PMI_STAGE_LABEL 单源；颜色移植自 web progress-content STAGE_META）── */
 
 type StageMeta = { label: string; color: string; softColor: string };
 
@@ -41,17 +42,17 @@ function fmtBudget(v: number): string {
 }
 
 const STAGE_META: Record<string, StageMeta> = {
-  PROCUREMENT_DEMAND: { label: "采购需求", color: "var(--stage-demand)", softColor: "var(--stage-demand-soft)" },
-  INITIATION: { label: "采购立项", color: "var(--stage-initiation)", softColor: "var(--stage-initiation-soft)" },
-  TENDER_DOCUMENT: { label: "采购文件", color: "var(--stage-tender)", softColor: "var(--stage-tender-soft)" },
-  SUPPLIER_INVITATION: { label: "供应商邀请", color: "var(--stage-announce)", softColor: "var(--stage-announce-soft)" },
-  PUBLIC_ANNOUNCEMENT: { label: "采购公告公示", color: "var(--stage-announce)", softColor: "var(--stage-announce-soft)" },
-  EXPERT_SELECTION: { label: "专家抽取", color: "var(--stage-expert)", softColor: "var(--stage-expert-soft)" },
-  BID_EVALUATION: { label: "开标评标", color: "var(--stage-evaluation)", softColor: "var(--stage-evaluation-soft)" },
-  AWARD_DECISION: { label: "定标", color: "var(--stage-award)", softColor: "var(--stage-award-soft)" },
-  CONTRACT: { label: "合同", color: "var(--stage-contract)", softColor: "var(--stage-contract-soft)" },
+  PROCUREMENT_DEMAND: { label: PMI_STAGE_LABEL.PROCUREMENT_DEMAND, color: "var(--stage-demand)", softColor: "var(--stage-demand-soft)" },
+  INITIATION: { label: PMI_STAGE_LABEL.INITIATION, color: "var(--stage-initiation)", softColor: "var(--stage-initiation-soft)" },
+  TENDER_DOCUMENT: { label: PMI_STAGE_LABEL.TENDER_DOCUMENT, color: "var(--stage-tender)", softColor: "var(--stage-tender-soft)" },
+  SUPPLIER_INVITATION: { label: PMI_STAGE_LABEL.SUPPLIER_INVITATION, color: "var(--stage-announce)", softColor: "var(--stage-announce-soft)" },
+  PUBLIC_ANNOUNCEMENT: { label: PMI_STAGE_LABEL.PUBLIC_ANNOUNCEMENT, color: "var(--stage-announce)", softColor: "var(--stage-announce-soft)" },
+  EXPERT_SELECTION: { label: PMI_STAGE_LABEL.EXPERT_SELECTION, color: "var(--stage-expert)", softColor: "var(--stage-expert-soft)" },
+  BID_EVALUATION: { label: PMI_STAGE_LABEL.BID_EVALUATION, color: "var(--stage-evaluation)", softColor: "var(--stage-evaluation-soft)" },
+  AWARD_DECISION: { label: PMI_STAGE_LABEL.AWARD_DECISION, color: "var(--stage-award)", softColor: "var(--stage-award-soft)" },
+  CONTRACT: { label: PMI_STAGE_LABEL.CONTRACT, color: "var(--stage-contract)", softColor: "var(--stage-contract-soft)" },
   // 直接采购专属尾段（09 备案表）：getStagesForMethod('直接采购') 会产出，漏配则兜底渲染原始键（与 :3005 同源）
-  DIRECT_PURCHASE_FILING: { label: "直接采购备案表", color: "var(--stage-filing)", softColor: "var(--stage-filing-soft)" },
+  DIRECT_PURCHASE_FILING: { label: PMI_STAGE_LABEL.DIRECT_PURCHASE_FILING, color: "var(--stage-filing)", softColor: "var(--stage-filing-soft)" },
 };
 
 const DEFAULT_STAGE_META: StageMeta = { label: "未设置阶段", color: "var(--stage-default)", softColor: "var(--stage-default-soft)" };
@@ -486,7 +487,7 @@ export default function ProgressPage() {
               })}
             </div>
           ) : (
-            <EmptyState text={searchKeyword || methodIds.length || departmentIds.length || handlerIds.length || rangeKey !== "all" ? "无符合筛选条件的项目" : "暂无在办项目"} />
+            <EmptyState text={searchKeyword || methodIds.length || departmentIds.length || handlerIds.length || rangeKey !== "all" ? "无符合筛选条件的项目" : "暂无进行中项目"} />
           )}
         </>
       ) : null}
@@ -522,7 +523,7 @@ export default function ProgressPage() {
               </div>
               {activeProject.companyName ? (
                 <div className="flex justify-between gap-3 py-1">
-                  <span className="text-[var(--muted-foreground)]">采购单位</span>
+                  <span className="text-[var(--muted-foreground)]">归属公司</span>
                   <span className="font-medium text-[var(--foreground)]">{activeProject.companyName}</span>
                 </div>
               ) : null}

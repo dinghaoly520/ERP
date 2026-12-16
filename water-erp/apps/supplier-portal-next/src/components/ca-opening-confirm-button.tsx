@@ -70,7 +70,7 @@ export function CaOpeningConfirmButton({ projectId, onConfirmed, overrideLabel }
           <>
             <SpButton variant="soft" disabled={busy} onClick={() => setOpen(false)}>取消</SpButton>
             <SpButton variant="primary" disabled={!pin || busy} loading={busy} onClick={doConfirm}>
-              {busy ? (note || '确认中...') : '盾签名确认'}
+              {busy ? (note || '确认中…') : '盾签名确认'}
             </SpButton>
           </>
         }

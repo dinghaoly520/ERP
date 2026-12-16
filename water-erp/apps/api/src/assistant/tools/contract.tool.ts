@@ -23,7 +23,7 @@ function dateLabel(d: Date | null | undefined): string {
 export class ContractTool implements AssistantTool {
   name = 'contract';
   description =
-    '查询合同与履约状态（定标之后：合同编号/供应商/金额/签约与履行状态）。args: { action: "list"|"stats"|"signing_soon", keyword?, status?, limit? }——list 按项目编号/供应商名筛选（status 支持中文：待签约/已签约/履行中/已验收等），stats=状态分布+金额合计，signing_soon=临近签约时限未签的合同。问「合同签了没/履行到哪」用本工具。';
+    '查询合同与履约状态（定标之后：合同编号/供应商/金额/签约与履行状态）。args: { action: "list"|"stats"|"signing_soon", keyword?, status?, limit? }——list 按项目编号/供应商名筛选（status 支持中文：草拟/内审中/内审通过·待签署/已签署/履行中/已验收等），stats=状态分布+金额合计，signing_soon=临近签约时限未签的合同。问「合同签了没/履行到哪」用本工具。';
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -33,7 +33,7 @@ export class ContractTool implements AssistantTool {
     const statusRaw = args.status as string | undefined;
     const limit = Math.min(Math.max(Number(args.limit) || 10, 1), 20);
     const companyWhere = toolCompanyWhere(ctx);
-    // 状态中文反查枚举键（LLM 常传「已签约」）
+    // 状态中文反查枚举键（LLM 常传「已签署」）
     const status = statusRaw ? keyOfLabel(CONTRACT_STATUS_LABEL, statusRaw) : undefined;
     if (statusRaw && !status) {
       return { success: false, error: `未知合同状态「${statusRaw}」，可用：${Object.values(CONTRACT_STATUS_LABEL).join('、')}` };

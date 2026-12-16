@@ -46,7 +46,7 @@ export function SupplierSidebar({
     <aside className="flex w-60 shrink-0 flex-col border-r border-[oklch(0.55_0.03_258/0.1)]">
       <div className="flex items-center justify-between px-4 py-3">
         <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">
-          投标单位
+          投标人
         </span>
         <span className="neu-tab-count">{suppliers.length}</span>
       </div>

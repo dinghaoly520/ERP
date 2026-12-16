@@ -65,7 +65,7 @@ export class VisitorService {
   private renderContent(dto: CreateVisitorRegistrationDto): string {
     return [
       `来访人：${dto.name}（${dto.phone}）`,
-      dto.organization ? `供应商单位：${dto.organization}` : null,
+      dto.organization ? `供应商名称：${dto.organization}` : null,
       `访问单位：${dto.visitUnit}`,
       dto.visitorCount ? `来访人数：${dto.visitorCount} 人` : null,
       `来访日期：${dto.visitDate}`,

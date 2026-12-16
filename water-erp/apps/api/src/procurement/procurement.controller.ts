@@ -52,7 +52,7 @@ export class ProcurementController {
   }
 
   @Post(':id/create-bid')
-  @ApiOperation({ summary: '采购项目转招标（可指定开标/截标时间）' })
+  @ApiOperation({ summary: '采购项目转投标项目（可指定开标与投标截止时间）' })
   createBid(@Param('id') id: string, @Body() dto: CreateBidDto) {
     return this.procurementService.createBid(id, dto);
   }

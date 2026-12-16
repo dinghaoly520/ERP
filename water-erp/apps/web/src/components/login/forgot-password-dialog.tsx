@@ -146,7 +146,7 @@ export function ForgotPasswordDialog({
       footer={<>
         <button type="button" onClick={handleClose} className="neu-btn-soft">取消</button>
         <button type="submit" form="forgot-password-form" disabled={submitting} className="neu-btn-primary">
-          {submitting ? "提交中..." : "提交申请"}
+          {submitting ? "提交中…" : "提交申请"}
         </button>
       </>}>
       <div className="flex items-start gap-3">
@@ -193,7 +193,7 @@ export function ForgotPasswordDialog({
               disabled={codeSending || codeCooldown > 0}
               className="neu-btn-soft shrink-0 text-xs disabled:opacity-50"
             >
-              {codeSending ? "发送中..." : codeCooldown > 0 ? `${codeCooldown}s` : "获取验证码"}
+              {codeSending ? "发送中…" : codeCooldown > 0 ? `${codeCooldown}s` : "获取验证码"}
             </button>
           </div>
         </label>

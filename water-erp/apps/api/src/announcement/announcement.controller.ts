@@ -19,6 +19,7 @@ import { CompanyScopeService } from '../company/company-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { announcementCompanyWhere, mayAccessAnnouncement, resolveCreateCompanyStamp } from './announcement-publisher-scope';
 import { assertAnnouncementEditable } from './announcement-authorship.util';
+import { ANNOUNCEMENT_TYPE_LABELS } from '@water-erp/shared';
 
 @ApiTags('信息公告')
 @Controller('announcements')
@@ -90,7 +91,7 @@ export class AnnouncementController {
 
   @Get()
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '公告列表（管理端，按公司隔离）' })
+  @ApiOperation({ summary: '公告列表（采购管理工作台，按公司隔离）' })
   async list(
     @Query('type') type?: string,
     @Query('status') status?: string,
@@ -135,7 +136,7 @@ export class AnnouncementController {
 
   @Get(':id/participants')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '招标公示投标情况（参与供应商 + 是否已投标）' })
+  @ApiOperation({ summary: '公告公示参与与投标情况' })
   async getParticipants(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user, true);
     return this.announcementService.getParticipants(id);
@@ -189,7 +190,7 @@ export class AnnouncementController {
 
   @Get(':id/bid-document')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '查看招标文件配置（管理端）' })
+  @ApiOperation({ summary: '查看采购文件配置（采购管理工作台）' })
   async getBidDocument(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user, true);
     return this.bidDocumentService.getForManagement(id);
@@ -213,7 +214,7 @@ export class AnnouncementController {
       },
     },
   })
-  @ApiOperation({ summary: '上传加密招标文件' })
+  @ApiOperation({ summary: '上传加密采购文件' })
   async uploadBidDocument(
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File,
@@ -242,7 +243,7 @@ export class AnnouncementController {
 
   @Put(':id/bid-document')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '更新招标文件访问配置' })
+  @ApiOperation({ summary: '更新采购文件访问配置' })
   async updateBidDocument(@Param('id') id: string, @Body() body: UpdateBidDocumentConfigDto, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user);
     await assertAnnouncementEditable(this.prisma, id, user); // 发布人编辑闸（2026-12-08）
@@ -274,7 +275,7 @@ export class AnnouncementController {
 
   @Delete(':id/bid-document')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '删除招标文件' })
+  @ApiOperation({ summary: '删除采购文件' })
   async removeBidDocument(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user);
     await assertAnnouncementEditable(this.prisma, id, user); // 发布人编辑闸（2026-12-08）
@@ -444,14 +445,14 @@ export class AnnouncementController {
 
   @Post('bid-notice-checklist')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '采购公告要素完整性预检（GB/T 43711 7.2.2.5，dry-run，警告不阻断；仅采购公告，流标/中标公告不检）' })
+  @ApiOperation({ summary: '采购公告要素完整性预检（只提示、不拦截发布；仅采购公告，流标公告与中标公告不检）' })
   previewChecklist(@Body() dto: Pick<CreateAnnouncementDto, 'type' | 'title' | 'content' | 'metadata' | 'relatedProjectCode'>) {
     return this.announcementService.previewBidNoticeChecklist(dto);
   }
 
   @Post(':id/confirm-winner')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '预成交公示期满确认 → 发布成交公告（GB/T 43711 7.5.2.5，两段式第二段）' })
+  @ApiOperation({ summary: '预成交公示期满确认后发布成交公告' })
   async confirmWinner(@Param('id') id: string, @Request() req: any) {
     await this.assertAnnouncementScope(id, req.user);
     return this.announcementService.confirmWinnerNotice(id, {
@@ -510,10 +511,9 @@ export class AnnouncementController {
     const ann = await this.announcementService.get(id);
     if (!ann) throw new BadRequestException({ error: '公告不存在', code: 'NOT_FOUND' });
     if (!ann.content) throw new BadRequestException({ error: '公告无正文内容，无法生成摘要', code: 'NO_CONTENT' });
-    const typeMap: Record<string, string> = { BID_NOTICE:'采购公告', PRE_WIN_NOTICE:'预成交公示', WIN_NOTICE:'成交公告', POLICY:'政策法规', PLATFORM:'平台通知' };
     const aiSummary = await this.announcementAiService.summarize({
       title: ann.title,
-      type: typeMap[ann.type] ?? ann.type,
+      type: ANNOUNCEMENT_TYPE_LABELS[ann.type as keyof typeof ANNOUNCEMENT_TYPE_LABELS] ?? ann.type,
       content: ann.content,
     });
     if (!aiSummary) throw new BadRequestException({ error: 'AI 摘要生成失败：模型服务暂时不可用（网络波动或上游限流），请稍后重试', code: 'AI_FAILED' });

@@ -21,22 +21,25 @@ type Session = { supplierId: string; supplierName: string; checkInAt: string | n
 
 /** 主持人常用语：按开标流程阶段分组，点击填入输入框（可再编辑后发送）。
  *  措辞口径：解密由开标主持人统一执行（单条/批量解密 + 解密窗口），投标人只留意结果，
- *  故解密组均为「主持人解密」视角，不得写成「请各家完成解密」。 */
-const HOST_PHRASES: { label: string; items: string[] }[] = [
+ *  故解密组均为「主持人解密」视角，不得写成「请各家完成解密」。
+ *  投标方提交的文件称谓按采购方式取词（bidDocumentLabel：招标方式「标书」、其余「响应文件」），
+ *  随项目的 documentLabel 传入、组内逐条代入。 */
+function hostPhrases(doc: string): { label: string; items: string[] }[] {
+  return [
   {
     label: '开场签到',
     items: [
       '各位投标人，本项目开标会现在开始，请各家确认在线并签到。',
       '请尚未签到的投标人尽快完成签到，开标时间即将到来。',
-      '签到已完成，感谢各家准时参加，现在进入投标文件解密环节。',
+      `签到已完成，感谢各家准时参加，现在进入${doc}解密环节。`,
     ],
   },
   {
     label: '文件解密',
     items: [
-      '现在进入投标文件解密环节，将由主持人对各家的投标文件进行统一解密，请各家留意解密结果。',
-      '正在对各家的投标文件进行解密，请各家耐心等待并留意本公司的解密状态。',
-      '全部投标文件解密完成，现在进入唱标环节。',
+      `现在进入${doc}解密环节，将由主持人对各家的${doc}进行统一解密，请各家留意解密结果。`,
+      `正在对各家的${doc}进行解密，请各家耐心等待并留意本公司的解密状态。`,
+      `全部${doc}解密完成，现在进入唱标环节。`,
       '个别投标人文件解密异常，工作人员正在处理，请相关单位耐心等待。',
       '解密窗口即将关闭，请各家留意解密结果，如有疑问请及时联系工作人员。',
     ],
@@ -45,13 +48,13 @@ const HOST_PHRASES: { label: string; items: string[] }[] = [
     label: '唱标',
     items: [
       '现在开始唱标，请各家投标人仔细核对唱标内容。',
-      '唱标完毕，请各家确认唱标内容与投标文件是否一致。',
+      `唱标完毕，请各家确认唱标内容与${doc}是否一致。`,
     ],
   },
   {
     label: '异议处理',
     items: [
-      '如对唱标内容有异议，请在异议窗口内通过系统提交，我们将依规处理。',
+      '如对唱标内容有异议，请在异议窗口内通过平台提交，我们将依规处理。',
       '异议已收到，工作人员正在核实，请稍候。',
       '异议已处理完毕，感谢各家配合。',
     ],
@@ -67,11 +70,12 @@ const HOST_PHRASES: { label: string; items: string[] }[] = [
     label: '通用',
     items: [
       '请各位投标人保持在线，不要关闭会场。',
-      '如遇系统问题，请及时通过会场交流联系工作人员。',
+      '如遇平台问题，请及时通过会场交流联系工作人员。',
       '会场纪律提醒：请勿在会场内发布与开标无关的内容。',
     ],
   },
-];
+  ];
+}
 
 /** 自定义常用语持久化（浏览器本地）：custom = 用户新增条目；hiddenBuiltin = 被删除的内置语原文。 */
 const PHRASES_STORAGE_KEY = 'bid-portal.host-phrases.v1';
@@ -93,7 +97,7 @@ function UnreadBadge({ n }: { n: number }) {
 /** 内凹按压态分段控件样式（与 supervision-view 共用） */
 export const SEG_ACTIVE = 'rounded-[7px] px-2 py-1 text-xs font-semibold text-[color:var(--foreground)] bg-[oklch(0.92_0.012_258)] shadow-[inset_2px_2px_5px_oklch(0.55_0.03_258_/_0.18),inset_-2px_-2px_5px_oklch(1_0_0_/_0.6)] transition-all';
 
-export function ExchangeDrawer({ projectId, initialStageClosed, sessionActive = true, sessionEnded = false }: { projectId: string; initialStageClosed?: boolean; sessionActive?: boolean; sessionEnded?: boolean }) {
+export function ExchangeDrawer({ projectId, initialStageClosed, sessionActive = true, sessionEnded = false, documentLabel }: { projectId: string; initialStageClosed?: boolean; sessionActive?: boolean; sessionEnded?: boolean; documentLabel?: string }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC');
   const [activeSupplier, setActiveSupplier] = useState<Session | null>(null);
@@ -374,11 +378,13 @@ export function ExchangeDrawer({ projectId, initialStageClosed, sessionActive = 
     }
   }
 
+  // 内置常用语按项目的文件称谓生成（documentLabel 缺省按「响应文件」，与 bidDocumentLabel 默认一致）
+  const builtinPhrases = useMemo(() => hostPhrases(documentLabel ?? '响应文件'), [documentLabel]);
   // 常用语分组渲染源：内置组剔除已删除项后，并入用户自定义条目（同名分组合并追加，新分组排末尾）
   const phraseGroups = useMemo(() => {
     const map = new Map<string, PhraseItem[]>();
     const order: string[] = [];
-    for (const g of HOST_PHRASES) {
+    for (const g of builtinPhrases) {
       const items = g.items.filter(t => !hiddenBuiltin.includes(t)).map(t => ({ text: t, builtin: true }));
       if (items.length) { map.set(g.label, items); order.push(g.label); }
     }
@@ -387,7 +393,7 @@ export function ExchangeDrawer({ projectId, initialStageClosed, sessionActive = 
       map.get(c.label)!.push({ text: c.text, builtin: false });
     }
     return order.map(label => ({ label, items: map.get(label)! }));
-  }, [customPhrases, hiddenBuiltin]);
+  }, [builtinPhrases, customPhrases, hiddenBuiltin]);
   const phraseDirty = customPhrases.length > 0 || hiddenBuiltin.length > 0;
 
   // 私聊 tab 归并公聊里的 SYSTEM 控制提示（交流控制变更落 PUBLIC 房）——按时间插入排序，
@@ -656,7 +662,7 @@ export function ExchangeDrawer({ projectId, initialStageClosed, sessionActive = 
                       <label className="flex-none text-[11px] font-semibold text-[color:var(--muted-foreground)]">分组</label>
                       {/* .neu-input/.neu-btn-primary is-water 的字号高度写在 layer 外（14px/40px），面板内统一 12px 行高须 ! 覆盖 */}
                       <NeuSelect value={newLabel} onChange={e => setNewLabel(e.target.value)} className="min-w-0 flex-1" compact>
-                        {HOST_PHRASES.map(g => <option key={g.label} value={g.label}>{g.label}</option>)}
+                        {builtinPhrases.map(g => <option key={g.label} value={g.label}>{g.label}</option>)}
                         <option value="自定义">自定义</option>
                       </NeuSelect>
                     </div>

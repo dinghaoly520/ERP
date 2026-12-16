@@ -1,6 +1,6 @@
 import { Injectable, BadRequestException, ConflictException, Optional, Logger } from '@nestjs/common';
 import * as crypto from 'crypto';
-import { evaluateBondCompliance, parseAmountToYuan } from '@water-erp/shared';
+import { evaluateBondCompliance, parseAmountToYuan, tenderDocumentLabel } from '@water-erp/shared';
 import { aggregateSupplierScores } from './aggregate-supplier-scores';
 import { getMinBiddersForMethod } from './decrypt-quorum.util';
 import { resolveOpeningAmountUnitMap } from './opening-amount-unit.util';
@@ -143,7 +143,7 @@ export class BidEvaluationResultsService {
     if (!winner) {
       const remaining = await this.prisma.bidEvaluationResult.count({ where: { projectId, winner: true, supplierId: { not: supplierId } } });
       if (remaining === 0) {
-        throw new BadRequestException({ error: '至少保留一家中标单位——多家并列时请先把其他家标记为中标，再取消本家', code: 'WINNER_LAST_ONE' });
+        throw new BadRequestException({ error: '至少保留一家中标人——多家并列时请先把其他家标记为中标，再取消本家', code: 'WINNER_LAST_ONE' });
       }
     }
 
@@ -251,18 +251,18 @@ export class BidEvaluationResultsService {
     // （expert.service.assertEvaluationNotOverdue 同口径）。出口=extendEvaluation 延期审批。
     if (project.evaluationDeadline && new Date(project.evaluationDeadline).getTime() < Date.now()) {
       throw new ConflictException({
-        error: `评标已超时（截止 ${new Date(project.evaluationDeadline).toISOString()}），请联系采购管理端审批延期后再生成结果`,
+        error: `评标已超时（截止 ${new Date(project.evaluationDeadline).toISOString()}），请先延长评标时限后再生成结果`,
         code: 'EVALUATION_OVERDUE',
       });
     }
     // C1（2026-09-24 全链审计）：与 startEvaluation 计数同口径——declined/pending 正选不占席，
     // 否则婉拒/过期残留行永久卡死结果生成（decline 路径只写 invitationStatus 不腾席）。
     if (project.experts.filter(e => e.expertRole === '正选' && e.invitationStatus === 'confirmed').some(e => !e.reportConfirmed)) {
-      throw new BadRequestException({ error: '仍有正选专家未确认评审报告', code: 'EXPERT_REPORTS_NOT_CONFIRMED' });
+      throw new BadRequestException({ error: '仍有正选专家未确认评标报告', code: 'EXPERT_REPORTS_NOT_CONFIRMED' });
     }
     // C2: 组长末签闸门
     if (!project.leaderCoSigned) {
-      throw new BadRequestException({ error: '评审报告尚未经组长末签', code: 'LEADER_NOT_COSIGNED' });
+      throw new BadRequestException({ error: '评标报告尚未经组长末签', code: 'LEADER_NOT_COSIGNED' });
     }
     // #7: 未裁决的专家异议阻塞结果生成
     const openDisputes = await this.prisma.expertDispute.count({ where: { projectId, status: 'open' } });
@@ -288,7 +288,7 @@ export class BidEvaluationResultsService {
     if (project.roundMode && project.roundMode !== 'sealed_auction') {
       const totalRounds = await this.prisma.bidRound.count({ where: { projectId } });
       if (totalRounds === 0) {
-        throw new BadRequestException({ error: '本项目为多轮报价项目，请先在开标端(:3007)完成至少一轮报价后再生成结果', code: 'NO_ROUNDS' });
+        throw new BadRequestException({ error: '本项目为多轮报价项目，请先在开评标管理端完成至少一轮报价后再生成结果', code: 'NO_ROUNDS' });
       }
       const unclosedRounds = await this.prisma.bidRound.count({
         where: { projectId, status: { not: 'closed' } },
@@ -502,7 +502,7 @@ export class BidEvaluationResultsService {
         if ((config.formulaType === 'benchmark_deviation' || config.formulaType === 'ratio')
             && !(ceilingPrice && ceilingPrice > 0)) {
           throw new BadRequestException({
-            error: '价格分公式为基准价偏离法/比例法，但项目未设置最高限价，价格分将无法计算。请先在采购管理工作台（:3005）项目设置中补设最高限价（评标中允许补设此前缺失的限价），或将价格分公式改为最低评标价法',
+            error: '价格分公式为基准价偏离法/比例法，但项目未设置最高限价，价格分将无法计算。请先在采购管理工作台项目设置中补设最高限价（评标中允许补设此前缺失的限价），或将价格分公式改为最低评标价法',
             code: 'CEILING_PRICE_REQUIRED',
           });
         }
@@ -547,10 +547,11 @@ export class BidEvaluationResultsService {
     // 评审 F1：join 前按类别 canon 序排序（资格→响应性→超限价）——DB 返回堆序非确定，
     // 结果重生成（显式支持的数据修正流）时同一输入不得产出换序文本。
     const DISQUALIFY_CATEGORY_ORDER: Record<string, number> = { QUALIFICATION: 0, RESPONSIVE: 1, 超限价: 2 };
+    const tenderDoc = tenderDocumentLabel(project.procurementMethod);
     const composeDisqualifyReason = (f: { category: string; fail: number; total: number }) =>
       f.category === '超限价'
-        ? '最终报价超过最高限价，依据采购文件规定予以废标'
-        : `经评审委员会表决，${f.category === 'QUALIFICATION' ? '资格' : '响应性'}审查不通过（不通过 ${f.fail}/${f.total} 票），依据招标文件规定予以废标`;
+        ? `最终报价超过最高限价，依据${tenderDoc}规定予以废标`
+        : `经评标委员会表决，${f.category === 'QUALIFICATION' ? '资格' : '响应性'}审查不通过（不通过 ${f.fail}/${f.total} 票），依据${tenderDoc}规定予以废标`;
     const disqualifyReasonBySupplier = new Map<string, string>();
     for (const f of [...passFailFailures].sort(
       (a, b) => (DISQUALIFY_CATEGORY_ORDER[a.category] ?? 9) - (DISQUALIFY_CATEGORY_ORDER[b.category] ?? 9),
@@ -613,7 +614,7 @@ export class BidEvaluationResultsService {
     // ensureWinnerNotice 的 #151b 守卫只防废标公示，不防错误归档路径。
     if (qualifiedRanked.length === 0) {
       throw new ConflictException({
-        error: '全部投标经评审被否决，不得生成评标结果——请走评标中流标（:3007 异议裁决/终止）后重新组织采购',
+        error: '全部投标经评审被否决，不得生成评标结果——请走评标中流标（开评标管理端异议裁决/终止）后重新组织采购',
         code: 'ALL_BIDS_REJECTED',
       });
     }
@@ -735,8 +736,8 @@ export class BidEvaluationResultsService {
       if (panelSize < 3) {
         await tx.bidSupervisionLog.create({
           data: { projectId, time: new Date(), role: '系统', target: project.name,
-            action: '评标专家组人数不足',
-            result: `专家组仅 ${panelSize} 人（不足 3 人），统计意义有限`, riskFlag: '中' },
+            action: '评标委员会人数不足',
+            result: `评标委员会仅 ${panelSize} 人（不足 3 人），统计意义有限`, riskFlag: '中' },
         });
       }
       // 通过性评分完整性警告

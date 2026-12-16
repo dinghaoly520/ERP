@@ -356,7 +356,7 @@ export function ArchiveDetailModal({ procurementRoundId, onClose }: ArchiveDetai
               />
             </span>
             <span className="text-[1.15rem] font-bold text-[color:var(--foreground)]">
-              {loading ? '加载中...' : data?.projectTitle || '归档详情'}
+              {loading ? '加载中…' : data?.projectTitle || '归档详情'}
               {!loading && data?.basicInfo?.['项目编号'] && (
                 <span className="ml-2 align-middle font-mono text-[0.8rem] font-semibold text-[color:var(--accent-strong)]">
                   {data.basicInfo['项目编号']}
@@ -398,7 +398,7 @@ export function ArchiveDetailModal({ procurementRoundId, onClose }: ArchiveDetai
         {loading ? (
           <div className="flex items-center justify-center py-20">
             <Loader2 size={32} className="animate-spin text-[color:var(--accent)]" />
-            <span className="ml-4 text-[0.9rem] text-[color:var(--muted-foreground)]">正在加载归档信息...</span>
+            <span className="ml-4 text-[0.9rem] text-[color:var(--muted-foreground)]">正在加载归档信息…</span>
           </div>
         ) : error ? (
           <div className="flex flex-col items-center justify-center py-20">
@@ -477,7 +477,7 @@ export function ArchiveDetailModal({ procurementRoundId, onClose }: ArchiveDetai
                       </div>
                     </div>
                     <div className="rounded-[10px] bg-[color-mix(in_oklch,var(--accent)_8%,transparent)] shadow-[inset_0_1px_0_oklch(1_0_0_/_0.6)] px-3 py-2 text-center">
-                      <div className="text-xs text-[color-mix(in_oklch,var(--accent)_70%,black)]">中标单位</div>
+                      <div className="text-xs text-[color-mix(in_oklch,var(--accent)_70%,black)]">中标人</div>
                       <div className="mt-0.5 truncate text-[0.85rem] font-bold text-[color-mix(in_oklch,var(--accent)_85%,black)]" title={data.extractedInfo['中标单位'] || ''}>
                         {data.extractedInfo['中标单位'] || '-'}
                       </div>

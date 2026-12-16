@@ -143,7 +143,7 @@ function RsvpInner() {
               {(done || view.status !== "PENDING") && (
                 <div className={`rv-done ${done?.status === "DECLINED" || view.status === "DECLINED" ? "is-declined" : "is-accepted"}`}>
                   <div className="rv-done-badge">
-                    {(done?.status || view.status) === "ACCEPTED" ? "✓ 已确认参加" : "✕ 已确认无法参加"}
+                    {(done?.status || view.status) === "ACCEPTED" ? "✓ 已确认参加" : "✕ 已拒绝参加"}
                   </div>
                   <p className="rv-done-meta">
                     {/* 回执号=供应商自答凭证（2026-10-21 用户口径）：采购方代回应/代变更的行不展示；
@@ -164,7 +164,7 @@ function RsvpInner() {
                   {(view.respondentType ?? (done ? "SUPPLIER" : null)) === "STAFF" && view.supplierRespondedAt && (
                     <p className="rv-done-meta">
                       您于 {new Date(view.supplierRespondedAt).toLocaleString("zh-CN")} 回执
-                      「{view.supplierStatus === "ACCEPTED" ? "确认参加" : "无法参加"}」，
+                      「{view.supplierStatus === "ACCEPTED" ? "确认参加" : "拒绝参加"}」，
                       采购方于 {view.respondedAt ? new Date(view.respondedAt).toLocaleString("zh-CN") : "—"} 将其变更为当前状态
                     </p>
                   )}
@@ -176,7 +176,7 @@ function RsvpInner() {
                   <p className="rv-prompt">请确认贵司是否参加本次采购邀请（确认/拒绝仅可提交一次，请谨慎选择）：</p>
                   <div className="rv-btns">
                     <button type="button" className="rv-btn rv-btn--accept" disabled={submitting} onClick={() => submit("ACCEPTED")}>确认参加</button>
-                    <button type="button" className="rv-btn rv-btn--decline" disabled={submitting} onClick={() => submit("DECLINED")}>无法参加</button>
+                    <button type="button" className="rv-btn rv-btn--decline" disabled={submitting} onClick={() => submit("DECLINED")}>拒绝参加</button>
                   </div>
                   <label className="rv-note-label">备注（选填，如档期冲突、资质说明等）</label>
                   <textarea className="rv-note" rows={3} maxLength={500} placeholder="可补充说明，便于采购方了解情况…" value={note} onChange={(e) => setNote(e.target.value)} />

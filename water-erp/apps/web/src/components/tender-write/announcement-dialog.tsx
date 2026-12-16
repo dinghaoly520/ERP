@@ -219,10 +219,10 @@ function BidderEditor({
       {/* 两行布局（2026-12-08 用户裁定）：标题一行；公示列选择器与操作按钮一行 */}
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium text-[color:var(--foreground)]">
-          投标单位（{bidders.length}家）
+          投标人（{bidders.length}家）
         </span>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* 第五点公示列类型（2026-12-08 用户裁定）：投标人报价（元）/折扣比例二选一——
+          {/* 第五点公示列类型（2026-12-08 用户裁定）：投标报价（元）/折扣比例二选一——
               表头/输入占位/预览/导出四处同口径；折扣值形如 13%、1%，第六点不做大写包裹。
               下拉用 NeuSelect（与「备注」处枚举下拉同款，2026-12-08 用户裁定） */}
           <label className="flex shrink-0 items-center gap-1.5 text-xs text-[color:var(--muted-foreground)]">
@@ -234,7 +234,7 @@ function BidderEditor({
               panelMinWidth={160}
               aria-label="公示列"
             >
-              <option value="price">投标人报价（元）</option>
+              <option value="price">投标报价（元）</option>
               <option value="discount">折扣比例</option>
               <option value="score">综合评分</option>
             </NeuSelect>
@@ -249,7 +249,7 @@ function BidderEditor({
             <span className="tb-icon tb-icon--purple tb-anim-bounce">
               <FileSearch size={12} />
             </span>
-            {importing ? "导入中..." : "从审批表导入"}
+            {importing ? "导入中…" : "从审批表导入"}
           </button>
           <button
             type="button"
@@ -273,14 +273,14 @@ function BidderEditor({
               type="text"
               value={bidder.name}
               onChange={(e) => onChange(`bidder${idx + 1}Name`, e.target.value)}
-              placeholder="投标单位名称"
+              placeholder="投标人名称"
               className={commonInputClass}
             />
             <input
               type="text"
               value={bidder.price}
               onChange={(e) => onChange(`bidder${idx + 1}Price`, e.target.value)}
-              placeholder={scoreMode ? "综合评分（如 92.5）" : discountMode ? "折扣比例（如 13%）" : "评审报价（元）"}
+              placeholder={scoreMode ? "综合评分（如 92.5）" : discountMode ? "折扣比例（如 13%）" : "投标报价（元）"}
               className={`${commonInputClass} w-36`}
             />
             {/* 中标标记（2026-12-08 多家中标）：第六点以勾选行集合生成（无勾选回退第一名）。
@@ -305,12 +305,12 @@ function BidderEditor({
         ))}
         {bidders.length > 0 && (
           <p className="text-xs text-[color:var(--muted-foreground)]">
-            勾选「中标」的行即第六点的中标单位（多家并列可勾多行；没有勾选时按第一名）。
+            勾选「中标」的行即第六点的中标人（多家并列可勾多行；没有勾选时按第一名）。
           </p>
         )}
         {bidders.length === 0 && (
           <div className="py-4 text-center text-xs text-[color:var(--muted-foreground)]">
-            暂无投标单位，点击"从审批表导入"或"添加"
+            暂无投标人，点击「从审批表导入」或「添加」
           </div>
         )}
       </div>
@@ -332,10 +332,11 @@ function announcementFieldHasValue(
 }
 
 
-/** 报名方式及条件保底骨架（2026-11-12 用户裁定二轮）：严格分行——报名方式行 +
+/** 供应商资格条件及采购文件获取保底骨架（2026-11-12 用户裁定二轮；2026-12-14 文书裁定去「报名」、
+ * 「确认投标意向」改「确认拟参与」）：严格分行——参与方式行 +
  * 资格条件基本项 1-4 固定；第 5 项项目特定条件与第 6 项联合体立场由 AI 生成补全 */
 const REGISTRATION_METHOD_FIXED = [
-  "报名方式：访问https://ssyc.scsfjt.com四川水发集团“蜀水云采·智慧水发”的供应商门户进行注册、查询项目、确认投标意向和文件投递。",
+  "参与方式：访问https://ssyc.scsfjt.com四川水发集团“蜀水云采·智慧水发”的供应商门户进行注册、查询项目、确认拟参与和文件投递。",
   "资格条件：1.持有有效营业执照或事业单位法人证书；",
   "2.未被“国家企业信用信息公示系统”列入严重违法失信名单；",
   "3.未被“信用中国”网站列入严重失信名单；",
@@ -664,10 +665,10 @@ function AnnouncementFieldEditor({
             const base = /^\d{4}-\d{2}-\d{2}/.test(startVal) ? `${startVal.length <= 10 ? `${startVal}T00:00` : startVal}` : '';
             return (
               <select
-                aria-label="公示期限天数快捷选择"
+                aria-label="公示期天数快捷选择"
                 value=""
                 disabled={!base}
-                title={base ? `按起点推算止点（起点 + N 天）` : '请先填写公示期限（起）'}
+                title={base ? `按起点推算止点（起点 + N 天）` : '请先填写公示期（起）'}
                 onChange={(e) => {
                   const days = Number(e.target.value);
                   if (!days || !base) return;
@@ -830,7 +831,7 @@ export function AnnouncementDialog({
   }, [tenderType, category]);
 
   // ★ 进入公告填写即直接带入（免手动「智能填入」，与采购文件编写的进入预填对齐）：工期及进度
-  // 要求 ← 采购文件商务/提交成果要求 → 项目采购活动时间安排；报名方式及条件 ← 项目供应商资格
+  // 要求 ← 采购文件商务/提交成果要求 → 项目采购活动时间安排；供应商资格条件及采购文件获取 ← 项目供应商资格
   // 要求 + 采购文件需提供资料/特定资格要求。只填空缺不覆盖；无 patch 不再触发，不会循环。
   /* eslint-disable react-hooks/set-state-in-effect -- 进入表单的一次性预填 */
   useEffect(() => {
@@ -858,7 +859,7 @@ export function AnnouncementDialog({
       }
     }
     if (wanted('registrationMethod')) {
-      // 2026-11-12 用户裁定：报名方式固定为供应商门户句（同步保底写入）；资格条件不再直取
+      // 2026-11-12 用户裁定：参与方式固定为供应商门户句（同步保底写入）；资格条件不再直取
       // 字段拼装，由 AI 综合项目基本信息+采购文件生成（见下方自动触发 effect）
       patch.registrationMethod = REGISTRATION_METHOD_FIXED;
     }
@@ -942,7 +943,7 @@ export function AnnouncementDialog({
     }
   }, [draft, category, embedded, onDraftChange]);
 
-  // 报名方式及条件 AI 自动生成（2026-11-12 用户裁定）：预填仅落固定句，条件部分由 AI
+  // 供应商资格条件及采购文件获取 AI 自动生成（2026-11-12 用户裁定）：预填仅落固定句，条件部分由 AI
   // 综合生成——一次性触发（ref 防重入/防循环：AI 写回再渲染不再触发）
   const registrationAiFiredRef = useRef(false);
   // 工期及进度要求 AI 一次性触发（2026-11-16）：源值皆空才触发，防与预填竞态重复生成
@@ -955,7 +956,7 @@ export function AnnouncementDialog({
     registrationAiFiredRef.current = true;
     void handleAiGenerate(
       "registrationMethod",
-      "报名方式及条件",
+      "供应商资格条件及采购文件获取",
       cur,
       registrationField?.aiPrompt,
     );
@@ -1100,7 +1101,7 @@ export function AnnouncementDialog({
         }
       }
 
-      // 项目基本信息（2026-11-12）：报名方式及条件等需综合项目概况/供应商要求/方式/预算
+      // 项目基本信息（2026-11-12）：供应商资格条件及采购文件获取等需综合项目概况/供应商要求/方式/预算
       if (project) {
         const pmEntries: Array<[string, unknown]> = [
           ["项目名称", project.title],
@@ -1497,7 +1498,7 @@ export function AnnouncementDialog({
   };
 
   /** 从评标结果带入（2026-12-08 多家中标）：当前轮评标结果按名次预填候选行（报价为元，
-   *  与「投标人报价（元）」列口径一致；废标行不导），中标行（定标事实 winner 集合）自动勾「中标」——
+   *  与「投标报价（元）」列口径一致；废标行不导），中标行（定标事实 winner 集合）自动勾「中标」——
    *  第六点多家句式随勾选集合生成。无关联投标项目/无评标结果时提示。 */
   const handleImportFromEvaluation = async () => {
     if (!project?.id) { toast.error("本项目尚未关联投标项目，无法带入评标结果"); return; }
@@ -1557,7 +1558,7 @@ export function AnnouncementDialog({
         onProgress: (l, t) => setBiddersUpPct(t > 0 ? Math.round((l / t) * 100) : 0),
       });
       if (bidders.length === 0) {
-        setAiError("未从定标审批表中提取到投标单位信息。");
+        setAiError("未从定标审批表中提取到投标人信息。");
         setTimeout(() => setAiError(null), 5000);
         return;
       }
@@ -1583,7 +1584,7 @@ export function AnnouncementDialog({
         return next as AnnouncementDraft;
       });
 
-      setSuccessMessage(`已导入 ${bidders.length} 家投标单位。`);
+      setSuccessMessage(`已导入 ${bidders.length} 家投标人。`);
       setTimeout(() => setSuccessMessage(null), 2000);
     } catch (error) {
       setAiError(userFacingMessage(error, "导入失败，请稍后重试。"));
@@ -1869,7 +1870,7 @@ export function AnnouncementDialog({
                   className="tender-btn tender-btn--export disabled:cursor-not-allowed"
                 >
                   <span className="tb-icon tb-anim-bob"><FileDown size={13} /></span>
-                  {exporting ? "导出中..." : "导出公告"}
+                  {exporting ? "导出中…" : "导出公告"}
                 </button>
               </>
             ) : undefined

@@ -9,7 +9,7 @@
 
 import { ExternalLink, Gavel, KeyRound, FileCheck, UserCheck, AlertTriangle, Ban } from 'lucide-react';
 import { portalURL } from '@water-erp/config';
-import { deriveOpeningSessionStatus } from '@water-erp/shared';
+import { deriveOpeningSessionStatus, bidDocumentLabel } from '@water-erp/shared';
 import type { BidProjectDetail } from '@/lib/api/bid';
 
 type Props = {
@@ -174,7 +174,7 @@ export function OpeningProgressBlock({ detail, onAbort }: Props) {
 
           {/* 进度四联 */}
           <div className="flex flex-wrap gap-2.5">
-            <ProgressStat icon={<KeyRound size={12} />} label="标书解密" done={decrypted} total={total} tone={decrypted === total && total > 0 ? 'success' : 'accent'} />
+            <ProgressStat icon={<KeyRound size={12} />} label={`${bidDocumentLabel(detail?.procurementMethod)}解密`} done={decrypted} total={total} tone={decrypted === total && total > 0 ? 'success' : 'accent'} />
             <ProgressStat icon={<FileCheck size={12} />} label="唱标录入" done={Math.min(recorded, total)} total={total} tone={recorded >= total && total > 0 ? 'success' : 'accent'} />
             <ProgressStat icon={<UserCheck size={12} />} label="供应商确认" done={confirmed} total={total} tone={confirmed === total && total > 0 ? 'success' : 'accent'} />
             <ProgressStat icon={<AlertTriangle size={12} />} label="开标异议" done={disputed} total={total} plain tone={disputed > 0 ? 'danger' : 'success'} title="统计已提交开标异议、且尚未经主持人裁决的供应商家数；已裁决完毕的异议不计入此数" />

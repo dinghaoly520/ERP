@@ -124,7 +124,7 @@ export class AccountAdminController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: '账号列表（仅 :3005 采购中心人员账号）' })
+  @ApiOperation({ summary: '账号列表（仅采购管理工作台人员账号）' })
   list() {
     return this.prisma.user.findMany({
       where: { role: { in: [...INTERNAL_ROLES] } },

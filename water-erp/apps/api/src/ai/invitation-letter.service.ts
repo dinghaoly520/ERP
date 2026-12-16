@@ -4,13 +4,15 @@ import * as crypto from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { LlmService } from '../local-ai/llm.service';
-import { buildStandardFileName } from '@water-erp/shared';
+import { buildStandardFileName, LEGAL_TENDER_METHODS } from '@water-erp/shared';
 
 /**
  * 采购邀请书（CTS-EBS01 A-53 邀请采购 · 非招标方式）：
  * AI 依据项目已知信息（BidProject + PMI + 附件步骤确认的时间）起草整篇公文体正文
  * （连续段落、无条目编号，八项法定要素织入行文），排版导出 Word；
  * 导出即落 MinIO 建 FileAsset，前端可直接加入附件清单随配置下发。
+ * 文书名按采购方式取（2026-12-16 终审，术语基线第 3.3 节「定向邀请」）：招标项目（邀请招标）
+ * 叫「投标邀请书」（招标投标法第十七条），其余方式仍是「采购邀请书」。
  */
 
 /** 居右落款：统一以采购中心名义发出 */
@@ -88,8 +90,8 @@ export class InvitationLetterService {
       p.qualification
         ? `参加本次采购活动的供应商应当具备下列资格条件：${p.qualification}。`
         : '参加本次采购活动的供应商应当具备承担本项目的能力，具体资格条件以采购文件载明为准。',
-      `采购文件（含资格预审文件，如有）请贵单位登录${MEDIA_DEFAULT.split('（')[0]}，于${p.acquireStart ? fmt(p.acquireStart) : '公告发布后'}至${p.acquireEnd ? fmt(p.acquireEnd) : '截标前'}期间在线获取；逾期未获取的，视为放弃参与资格。`,
-      `响应文件请于${p.openTime ? fmt(p.openTime) : '采购文件载明的截止时间'}前通过上述平台在线递交，逾期递交的不予接收；递交截止时间即开启时间（竞价采购的报价开始时间以采购文件载明为准）。`,
+      `采购文件（含资格预审文件，如有）请贵单位登录${MEDIA_DEFAULT.split('（')[0]}，于${p.acquireStart ? fmt(p.acquireStart) : '公告发布后'}至${p.acquireEnd ? fmt(p.acquireEnd) : '提交响应文件截止时间前'}期间在线获取；逾期未获取的，视为放弃参与资格。`,
+      `响应文件请于${p.openTime ? fmt(p.openTime) : '采购文件载明的提交响应文件截止时间'}前通过上述平台在线投递，逾期投递的不予接收；提交响应文件截止时间即开启时间（竞价采购的报价开始时间以采购文件载明为准）。`,
       `本项目采购公告已同步通过${MEDIA_DEFAULT}发布，邀请书内容与公告不一致的，以采购文件为准。`,
       OBJECTION_DEFAULT,
     ];
@@ -127,7 +129,7 @@ export class InvitationLetterService {
           项目名称: p.name, 项目编码: p.code, 采购方式: p.method, 采购人: ctx.purchaser,
           资格条件原文: p.qualification, 质量要求: p.quality, 预算金额: p.budget,
           联系方式: p.contact, 采购文件获取起止: [p.acquireStart, p.acquireEnd].filter(Boolean).join(' ~ ') || undefined,
-          响应递交或开启时间: p.openTime || undefined, 已邀请供应商: p.invited || undefined,
+          响应提交或开启时间: p.openTime || undefined, 已邀请供应商: p.invited || undefined,
         },
         null, 2,
       );
@@ -138,7 +140,7 @@ export class InvitationLetterService {
         '- 书面公文体，连续段落行文，段与段之间内容自然衔接；',
         '- 严禁使用任何条目编号（一、1.、（1）等）、小标题或列表，每段就是一段完整的叙述；',
         '- 第一段为引言：以「四川省水利发展集团有限公司采购中心现就〈项目名称〉（项目编码：××）以××方式组织采购……现邀请贵单位参加」起笔；',
-        '- 之后 4~6 段依序涵盖：供应商资格条件、采购文件获取方法、响应文件递交方法与截止时间、公告发布媒介、异议渠道；',
+        '- 之后 4~6 段依序涵盖：供应商资格条件、采购文件获取方法、响应文件提交方法与截止时间、公告发布媒介、异议渠道；',
         '- 对受邀方统一称「贵单位」；语气正式庄重；',
         '- 纯文本，禁止任何 HTML 标签或 Markdown 标记；已知信息不足处按行业规范表述补全（不得编造具体人名/电话/金额）。',
         '',
@@ -196,6 +198,22 @@ export class InvitationLetterService {
     return runs.length > 0 ? runs : [new TextRun({ text, size: 24, font: 'SimSun' })];
   }
 
+  /** 文书名按采购方式取（2026-12-16 终审，术语基线第 3.3 节「定向邀请」）：招标项目的定向邀请文书
+   *  叫「投标邀请书」，其余方式叫「采购邀请书」。导出端只拿到 generate 回传的项目编号——先按 BidProject
+   *  编号查（同一项目的多个标包方式相同，取哪条都一样），查不到（供应商邀请早期尚未懒建 BidProject）
+   *  回 PMI 编号；查不到或编号为空一律按「采购邀请书」。 */
+  private async resolveInvitationTitle(project: { code: string }): Promise<string> {
+    const select = { procurementMethod: true } as const;
+    const method =
+      (project.code
+        ? (await this.prisma.bidProject.findFirst({ where: { projectCode: project.code }, select }))?.procurementMethod
+        : undefined)
+      ?? (project.code
+        ? (await this.prisma.projectManagementItem.findFirst({ where: { projectCode: project.code }, select }))?.procurementMethod
+        : undefined);
+    return (LEGAL_TENDER_METHODS as readonly string[]).includes(method ?? '') ? '投标邀请书' : '采购邀请书';
+  }
+
   /** 公文排版（标题/编号/称谓/正文段落/右落款）→ DOCX → 落 MinIO 建 FileAsset（供附件清单直接引用） */
   async exportDocx(input: {
     paragraphs: string[];
@@ -214,9 +232,12 @@ export class InvitationLetterService {
       throw new BadRequestException({ error: '邀请书正文为空', code: 'BAD_INPUT' });
     }
 
+    // 文书名按采购方式取：标题与导出文件名同一处出词
+    const docTitle = await this.resolveInvitationTitle(project);
+
     // 正文自构 Paragraph（不走 HTML 转换管线）：真首行缩进 + 时间节点加粗
     const children = [
-      new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: '采购邀请书', bold: true, size: 44, font: 'SimSun' })] }),
+      new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: docTitle, bold: true, size: 44, font: 'SimSun' })] }),
       new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: `编号：${project.code}`, size: 21, font: 'SimSun' })] }),
       new Paragraph({ children: [new TextRun({ text: SALUTATION, size: 24, font: 'SimSun' })], spacing: { before: 300, after: 360 } }),
       ...paragraphs.map((t) => new Paragraph({
@@ -232,7 +253,7 @@ export class InvitationLetterService {
 
     // ── 落 MinIO + FileAsset（不经过 UploadService：其会把 docx 转 PDF）──
     const now = new Date();
-    const fileName = buildStandardFileName({ code: project.code, name: project.name, docType: '采购邀请书' });
+    const fileName = buildStandardFileName({ code: project.code, name: project.name, docType: docTitle });
     const key = `general/invitation/${project.code}/${now.getTime()}.docx`;
     await this.storage.upload(key, buffer, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     const asset = await this.prisma.fileAsset.create({
@@ -246,7 +267,7 @@ export class InvitationLetterService {
         uploaderId: input.uploaderId,
       },
     });
-    this.logger.log(`采购邀请书已导出: ${fileName} (${buffer.length} bytes, source=${asset.id})`);
+    this.logger.log(`${docTitle}已导出: ${fileName} (${buffer.length} bytes, source=${asset.id})`);
     return { id: asset.id, key: asset.key, url: `/api/upload/files/${asset.id}`, originalName: fileName, size: buffer.length };
   }
 }

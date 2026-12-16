@@ -522,7 +522,7 @@ test('「重试」只剩登记在册的那些：重试的是一个动作的按�
   // 三路怎么找、登记怎么核对，各有用例在前面守着（拿几行样例源码试）；这里拿本门户的真实源码跑一遍，结果都该是空的
   const registered: Array<[file: string, line: string, count: number, why: string]> = [
     ["app/(main)/expert/[id]/page.tsx", "<button onClick={() => retryTab('risk')} className=\"neu-btn-xs is-info\"><RefreshCw size={12} />重试</button>", 1, "风险简报由大模型生成——重试的是「再生成一次」这个动作，不是重新读数据（页面写着「正在生成风险简报」）"],
-    ["app/(main)/notifications/page.tsx", "BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',", 1, "操作日志里的动作名（审计动作码的中文名），不是按钮"],
+    ["app/(main)/notifications/page.tsx", "BID_AI_RETRY_BIDDERS: '重试 AI 投标分析',", 1, "操作日志里的动作名（审计动作码的中文名），不是按钮"],
     ["components/assistant/knowledge-panel.tsx", "<RotateCw size={12} />重试", 1, "重新解析失败的知识库文件（重新入队）——重试的是一个动作"],
     ["components/procurements/history-import-wizard.tsx", "<button type=\"button\" onClick={() => void runApply()} className=\"neu-btn-soft !h-[38px]\">重试归档</button>", 1, "重新执行历史数据归档——重试的是一个动作"],
     ["components/procurements/history-import-wizard.tsx", "<button type=\"button\" onClick={() => void runPrepare()} className=\"neu-btn-soft !h-[38px]\">重试</button>", 1, "重新执行导入准备——重试的是一个动作"],

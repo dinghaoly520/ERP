@@ -13,7 +13,7 @@ describe('一条请求记录的中文说法（慢接口榜、最近错误明细�
   });
 
   it('请求当时记下的动作名（接口摘要）不用——那是写给开发看的，只取所属功能', () => {
-    expect(logRowLabel('GET', '/api/expert/projects/p1/room-code', { action: '评标室口令查询（2026-09-20 spec §4）：:3007 主持人矩阵展示', route: '/expert/projects/:projectId/room-code' })).toBe('专家评审');
+    expect(logRowLabel('GET', '/api/expert/projects/p1/room-code', { action: '评标室口令查询（2026-09-20 spec §4）：:3007 主持人矩阵展示', route: '/expert/projects/:projectId/room-code' })).toBe('专家评标');
     expect(logRowLabel('GET', '/api/auth/admin/accounts/suppliers', { action: '供应商账号列表（只读视图，账号管理按公司分组用；带最近登录 IP）', route: '/auth/admin/accounts/suppliers' })).toBe('登录与账号');
   });
 
@@ -76,6 +76,8 @@ describe('中文动作名三级来源（设计稿 6.6）', () => {
 
   it('纠偏表优先于摘要，其次取摘要，都没有返回 undefined', () => {
     expect(resolveActionLabel('GET', '/api/project-management', 'List projects')).toBe('项目列表');
+    expect(resolveActionLabel('GET', '/api/expert/projects', undefined)).toBe('我的评标项目列表');
+    expect(resolveActionLabel('GET', '/api/expert/projects/:projectId', undefined)).toBe('评标项目详情');
     expect(resolveActionLabel('GET', '/api/thing/:id', '真实摘要')).toBe('真实摘要');
     expect(resolveActionLabel('GET', '/api/time', undefined)).toBe('服务器时间');
     expect(resolveActionLabel('GET', '/api/nope', undefined)).toBeUndefined();
@@ -115,6 +117,8 @@ describe('中文动作名三级来源（设计稿 6.6）', () => {
       'GET /api/work-arrangements/daily-plan',
       'GET /api/work-arrangements/portrait',
       'PATCH /api/user-settings',
+      'POST /api/project-management/:id/qualification-clauses/extract',
+      'POST /api/supplier-portal/bid-projects/:id/qualification-clauses/check', // 2026-12-11 资格条款流：供应商端检验
       'POST /api/tender-sample',
       'POST /api/work-arrangements/daily-plan/refresh',
     ]);
