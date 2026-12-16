@@ -132,7 +132,7 @@ describe('AiReportWriterService — 写分析报告', () => {
 
     const asset = db.fileAssets.get(KEY)!;
     expect(asset).toMatchObject({ id: 'fa-new', size: DOCX.length, sha256: sha256(DOCX), category: 'ai_bid_report', mimeType: DOCX_MIME });
-    expect(asset.originalName).toBe(buildStandardFileName({ code: 'P-1', name: '测试项目', docType: '投标文件分析报告' }));
+    expect(asset.originalName).toBe(buildStandardFileName({ code: 'P-1', name: '测试项目', docType: '投递文件分析报告' }));
     expect(objects.get(KEY)?.equals(DOCX)).toBe(true);
     expect(db.report()).toMatchObject({ ...REPORT_DATA, docxFileId: 'fa-new' });
     expect(res).toEqual({ fileAssetId: 'fa-new' });
@@ -161,7 +161,7 @@ describe('AiReportWriterService — 写分析报告', () => {
       sha256: sha256(DOCX),
       category: 'ai_bid_report',
       mimeType: DOCX_MIME,
-      originalName: buildStandardFileName({ code: 'P-1', name: '测试项目', docType: '投标文件分析报告' }),
+      originalName: buildStandardFileName({ code: 'P-1', name: '测试项目', docType: '投递文件分析报告' }),
     });
     expect(objects.get(KEY)?.equals(DOCX)).toBe(true);
     // 登记上的指纹就是存储里那份文档的指纹（此前登记是旧的、文档已被覆盖，两者对不上）
@@ -334,5 +334,17 @@ describe('AiReportWriterService — 写分析报告', () => {
     releaseFirst.release();
     await expect(first).resolves.toEqual({ fileAssetId: 'fa-new' });
     expect(objects.get(KEY)?.toString()).toBe('第一份文档');
+  });
+});
+
+describe('AiReportWriterService.writeReport — 报告标题按采购方式取词（术语基线 §2）', () => {
+  it('邀请招标→标书分析报告、谈判采购→响应文件分析报告：文档标题传给生成器，文件登记名同一个词', async () => {
+    for (const [method, title] of [['邀请招标', '标书分析报告'], ['谈判采购', '响应文件分析报告']] as const) {
+      const db = fakeDb({ task: { id: 't-1', status: 'COMPLETED', project: { name: '测试项目', projectCode: 'P-1', procurementMethod: method } } });
+      const docx = jest.fn(async () => DOCX);
+      await (await buildWithMocks(db, docx)).writer.writeReport('t-1');
+      expect(docx).toHaveBeenCalledWith(expect.anything(), null, title);
+      expect(db.fileAssets.get(KEY)!.originalName).toBe(buildStandardFileName({ code: 'P-1', name: '测试项目', docType: title }));
+    }
   });
 });

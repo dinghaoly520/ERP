@@ -20,6 +20,7 @@ import {
 } from 'docx';
 import type { AiBidReport } from '@prisma/client';
 import { PRICE_ANALYSIS_LABEL, priceItemText } from '@water-erp/shared';
+import { aiAnalysisReportTitle } from '../utils/report-title';
 import {
   RANKING_COLUMNS,
   RANKING_WIDTHS,
@@ -61,7 +62,9 @@ export class DocxGeneratorService {
 
   async generate(
     report: AiBidReport,
-    ocrAttention?: OcrAttentionSummary | null,
+    ocrAttention: OcrAttentionSummary | null | undefined = null,
+    // 标题由写入端按采购方式取好传进来；单独调用（用例、预览）没传时按通称
+    title: string = aiAnalysisReportTitle(undefined),
   ): Promise<Buffer> {
     this.logger.log('Generating DOCX report...');
 
@@ -70,7 +73,7 @@ export class DocxGeneratorService {
     // 标题
     children.push(
       new Paragraph({
-        text: '投标文件分析报告',
+        text: title,
         heading: HeadingLevel.TITLE,
         alignment: AlignmentType.CENTER,
       }),

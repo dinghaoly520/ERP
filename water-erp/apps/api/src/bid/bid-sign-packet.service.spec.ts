@@ -546,7 +546,7 @@ describe('BidSignPacketService.generateHandover', () => {
         generatedAt: new Date('2026-09-16T18:05:00Z'), docxFileId: 'fa-docx', pdfFileId: null },
     });
     (prisma.fileAsset.findMany as jest.Mock).mockResolvedValue([
-      { id: 'fa-docx', key: 'reports/t1/ai-bid-analysis-report.docx', originalName: '投标文件分析报告.docx', size: 999, sha256: 'docx-sha' },
+      { id: 'fa-docx', key: 'reports/t1/ai-bid-analysis-report.docx', originalName: '投递文件分析报告.docx', size: 999, sha256: 'docx-sha' },
     ]);
     (prisma.bidSupervisionLog.findMany as jest.Mock).mockResolvedValue([
       { time: new Date('2026-09-17T09:05:00Z'), role: '评审专家', action: '签署协议', target: '刘苡池', result: '已签署：保密承诺', riskFlag: '无' },
