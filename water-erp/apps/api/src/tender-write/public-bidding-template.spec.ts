@@ -4,6 +4,7 @@ import * as JSZip from 'jszip';
 import {
   PUBLIC_BIDDING_TEMPLATE_FILE,
   PUBLIC_BIDDING_ANNOUNCEMENT_TEMPLATE_FILE,
+  INVITED_BIDDING_TEMPLATE_FILE,
   buildInternalBiddingReplacementPlan,
   buildInvitedBiddingAnnouncementPlan,
   buildCoverProjectCodeReplacements,
@@ -192,6 +193,19 @@ describe('公开招标模板（克隆邀请招标·招标人口吻）', () => {
     expect(text).toContain('本公开招标系招标人基于内部制度开展的采购活动，不属于《中华人民共和国招标投标法》规定的依法必须进行招标的项目');
     expect(text).not.toContain('并非《招标投标法》层面的');
     expect(text).not.toContain('邀请招标');
+  });
+
+  // 15.2 密封性检查的处理（2026-12-16 终审）：密封不符合要求的法定处理是招标人拒收
+  // （招标投标法实施条例第三十六条），否决投标是评标委员会在评标环节的动作——两份招标文件同句同改
+  it.each([
+    ['邀请招标', INVITED_BIDDING_TEMPLATE_FILE],
+    ['公开招标', PUBLIC_BIDDING_TEMPLATE_FILE],
+  ])('%s文件模板 15.2：密封不符合招标文件要求的招标人予以拒收，不再写「按否决投标处理」', async (_label, file) => {
+    const text = templateText(await loadTemplateXml(file as string));
+    expect(text).toContain('15.2 投标文件密封性检查。由投标人之间交替检查投标文件的密封性。');
+    expect(text).toContain('检查合格的，相关人员在《文件密封情况检查表》上签字确认，密封不符合招标文件要求的，招标人予以拒收。');
+    expect(text).not.toContain('按否决投标处理');
+    expect(text).not.toContain('检查不合格');
   });
 
   it('服务分发：PUBLIC_BIDDING 采购公告导出走公开招标公告模板（不被 INVITED_NO_PROCUREMENT_NOTICE 拦）', async () => {

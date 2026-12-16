@@ -112,22 +112,22 @@ describe('ReportGeneratorService — 排名、评分方法与结论（2026-12-02
     expect((service as any).generateSummary(task, [{ ...withPrice(bidder('br-1', '甲', 80, '通过'), 98.5), scoreItems: [{ category: 'PRICE', maxScore: 0, score: 0 }] }])).toMatchObject({ scoringMethod: '按评分标准逐项评分' });
   });
 
-  it('最低价类办法：结论写「资格审查与响应性审查通过且报价最低的是…（报价）」，在资格通过的单位里取', () => {
+  it('最低价类办法：结论写「资格审查与响应性评审通过且报价最低的是…（报价）」，在资格通过的单位里取', () => {
     const text = (service as any).generateConclusion(task, [withPrice(bidder('br-3', '丙', 100, '不通过'), 98), withPrice(bidder('br-1', '甲', 100, '通过'), 98.5), withPrice(bidder('br-2', '乙', 99.4, '通过'), 99.2)], null);
-    expect(text).toContain('本次分析共 3 家投标人。按最低评标价法，资格审查与响应性审查通过且报价最低的是甲（报价 98.5 万元）。');
-    expect(text).toContain('另有 1 家资格审查或响应性审查未通过，排在最后。');
+    expect(text).toContain('本次分析共 3 家投标人。按最低评标价法，资格审查与响应性评审通过且报价最低的是甲（报价 98.5 万元）。');
+    expect(text).toContain('另有 1 家资格审查或响应性评审未通过，排在最后。');
     expect(text).not.toContain('综合评分最高');
   });
 
   it('其它办法保留「综合评分最高的是…」；有资格不通过的单位时加一句', () => {
     const text = (service as any).generateConclusion(task, [bidder('br-1', '甲', 88, '通过'), bidder('br-2', '乙', 80, '通过'), bidder('br-3', '丙', 95, '不通过')], null);
     expect(text).toContain('综合评分最高的是 甲，得分 88.0 分，高于第二名 乙 8.0 分。');
-    expect(text).toContain('另有 1 家资格审查或响应性审查未通过，排在最后。');
+    expect(text).toContain('另有 1 家资格审查或响应性评审未通过，排在最后。');
   });
 
   it('全部不通过时写明，并沿用复核提示', () => {
     expect((service as any).generateConclusion(task, [bidder('br-1', '甲', 88, '不通过'), bidder('br-2', '乙', 80, '不通过')], null))
-      .toBe('本次分析共 2 家投标人，均未通过资格审查或响应性审查。\n\n复核提示：需核实资格材料后再进行后续评审判断。');
+      .toBe('本次分析共 2 家投标人，均未通过资格审查或响应性评审。\n\n复核提示：需核实资格材料后再进行后续评审判断。');
   });
 
   it('最低价类办法：报价先看计算依据里的本报价（开标记录口径），不看模型读出来的关键信息报价；排序说明不写「综合评分最高」', () => {
@@ -136,8 +136,8 @@ describe('ReportGeneratorService — 排名、评分方法与结论（2026-12-02
       scoreItems: [{ scoreItemId: 'sp', category: 'PRICE', name: '价格评分', score: 100, maxScore: 100, priceBasis: { ...basis, note: '有效报价 2 家，最低 99.05 万元，本报价 99.05 万元' } }] };
     const yi = withPrice(bidder('br-2', '乙', 99.4, '通过'), 150);
     const text = (service as any).generateConclusion(task, [yi, jia], null);
-    expect(text).toContain('资格审查与响应性审查通过且报价最低的是甲（报价 99.05 万元）。');
-    expect(text).toContain('排序说明：甲 资格审查与响应性审查通过、报价最低，风险等级为低。');
+    expect(text).toContain('资格审查与响应性评审通过且报价最低的是甲（报价 99.05 万元）。');
+    expect(text).toContain('排序说明：甲 资格审查与响应性评审通过、报价最低，风险等级为低。');
   });
 
   // 2026-12-02 用户裁定：开标记录认不出报价的可评单位不计价格分
@@ -147,7 +147,7 @@ describe('ReportGeneratorService — 排名、评分方法与结论（2026-12-02
     const yi = { ...bidder('br-2', '乙', 100, '通过'), keyInfo: { quotePrice: 150 },
       scoreItems: [{ scoreItemId: 'sp', category: 'PRICE', name: '价格评分', score: 100, maxScore: 100, priceBasis: { ...basis, note: '有效报价 2 家，最低 98.5 万元，本报价 98.5 万元' } }] };
     const text = (service as any).generateConclusion(task, [notCounted, yi], null);
-    expect(text).toContain('资格审查与响应性审查通过且报价最低的是乙（报价 98.5 万元）。');
+    expect(text).toContain('资格审查与响应性评审通过且报价最低的是乙（报价 98.5 万元）。');
     expect(text).not.toContain('甲（报价');
   });
 
@@ -182,7 +182,7 @@ describe('ReportGeneratorService — 排名、评分方法与结论（2026-12-02
     const jia = priced({ ...bidder('br-1', '甲', 100, '通过'), categoryTotals: { PRICE: { score: 100, max: 100 } } }, '99', 100);
     const yi = priced({ ...bidder('br-2', '乙', 100.5, '通过'), categoryTotals: { PRICE: { score: 100, max: 100 }, TECHNICAL: { score: 0.5, max: 1 } } }, '99.04', 100);
     const text = (service as any).generateConclusion(task, [jia, yi], null);
-    expect(text).toContain('资格审查与响应性审查通过且报价最低的是甲（报价 99 万元）。');
+    expect(text).toContain('资格审查与响应性评审通过且报价最低的是甲（报价 99 万元）。');
     // 都没有报价的那家不参与比较：另一家有报价就是它
     const none = bidder('br-3', '丙', 100, '通过');
     expect((service as any).generateConclusion(task, [none, jia], null)).toContain('报价最低的是甲（报价 99 万元）。');

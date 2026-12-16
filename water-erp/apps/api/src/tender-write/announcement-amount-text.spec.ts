@@ -230,8 +230,12 @@ describe('公告金额文字模式 — 真实模板渲染', () => {
     expect(tenderText).toContain('钻机采购的中标人为甲公司，中标金额为人民币玖万捌仟元（¥98000）（含税价）。');
     expect(tenderText).not.toContain('中标单位为');
     expect(tenderText).toContain('七、公示期：');
-    expect(tenderText).toContain('八、提出异议的渠道和方式及监督举报');
-    expect(tenderText).toContain('应当在公示期内通过本平台或书面形式向招标人（采购人）提出。受理单位：');
+    expect(tenderText).toContain('八、提出异议的渠道、方式及监督举报');
+    expect(tenderText).not.toContain('渠道和方式及');
+    // 第八节异议句按方式取词（2026-12-16 终审：基线第 2 节「响应方／发起方」）：招标→投标人、招标人
+    expect(tenderText).toContain('投标人或者其他利害关系人对公示内容有异议的，应当在公示期内通过本平台或书面形式向招标人提出。受理单位：');
+    expect(tenderText).not.toContain('投标人（供应商）');
+    expect(tenderText).not.toContain('招标人（采购人）');
 
     const nonTenderText = xmlText(
       renderTemplateXml(
@@ -257,6 +261,10 @@ describe('公告金额文字模式 — 真实模板渲染', () => {
     expect(nonTenderText).toContain('供应商名称');
     expect(nonTenderText).toContain('响应报价（元）');
     expect(nonTenderText).not.toContain('投标报价（元）');
+    // 非招标→供应商、采购人
+    expect(nonTenderText).toContain('供应商或者其他利害关系人对公示内容有异议的，应当在公示期内通过本平台或书面形式向采购人提出。受理单位：');
+    expect(nonTenderText).not.toContain('投标人（供应商）');
+    expect(nonTenderText).not.toContain('招标人（采购人）');
   });
 
   // 直接采购（2026-12-16，术语基线第 8 节）：第四节与两行值出「商谈时间／商谈地点」、不出「开启」；
@@ -294,6 +302,10 @@ describe('公告金额文字模式 — 真实模板渲染', () => {
     expect(text).not.toContain('投标人名称');
     expect(text).toContain('三、最高限价：');
     expect(text).not.toContain('最高投标限价');
+    // 第八节异议句沿用非招标分支（2026-12-16 终审）：供应商、采购人
+    expect(text).toContain('供应商或者其他利害关系人对公示内容有异议的，应当在公示期内通过本平台或书面形式向采购人提出。受理单位：');
+    expect(text).not.toContain('投标人（供应商）');
+    expect(text).not.toContain('招标人（采购人）');
   });
 
   it('数字模式回归：谈判公告渲染出完整大写句式', async () => {

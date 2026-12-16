@@ -437,7 +437,7 @@ export class DocxGeneratorService {
               for (const evidence of indicator.evidenceItems) {
                 children.push(
                   new Paragraph({
-                    text: `  证据：${evidence.label} = ${evidence.value}；涉及单位：${(evidence.bidders || []).join('、')}；说明：${evidence.explanation}`,
+                    text: `  证据：${evidence.label} = ${evidence.value}；涉及投标人：${(evidence.bidders || []).join('、')}；说明：${evidence.explanation}`,
                   }),
                 );
               }
@@ -596,8 +596,8 @@ export class DocxGeneratorService {
       this.createTableRow(
         [
           '投标人',
-          '报价(万元)',
-          '法人',
+          '报价（万元）',
+          '法定代表人',
           '资质等级',
           '业绩数',
           '项目经理',
@@ -669,7 +669,7 @@ export class DocxGeneratorService {
 
     for (const item of keyInfo) {
       const missing = [
-        ['legalPerson', '法人'],
+        ['legalPerson', '法定代表人'],
         ['qualificationLevel', '资质等级'],
         ['projectManager', '项目经理'],
         ['constructionPeriod', '工期'],

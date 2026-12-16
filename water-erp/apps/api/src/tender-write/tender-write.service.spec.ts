@@ -10,6 +10,7 @@ import {
 import type { InternalBiddingAnswers } from './tender-write.types';
 import { stripComments } from '../../test/helpers/strip-comments';
 import { buildStandardFileName, beijingMinuteStamp } from '@water-erp/shared';
+import { TenderWriteService } from './tender-write.service';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as JSZip from 'jszip';
@@ -1061,11 +1062,32 @@ describe('导出文件命名（系统导出版+分钟级时间，2026-11-12）',
       buildStandardFileName({
         code: 'SWHI-TP-2026111201',
         name: '便携式钻机采购',
-        docType: '谈判文件',
+        docType: '谈判采购文件',
         tag: '系统导出版',
         dateSuffix: '202611121530',
       }),
-    ).toBe('SWHI-TP-2026111201-便携式钻机采购-谈判文件-系统导出版-202611121530.docx');
+    ).toBe('SWHI-TP-2026111201-便携式钻机采购-谈判采购文件-系统导出版-202611121530.docx');
+  });
+
+  // 文件类型名按术语基线第 3.3 节（2026-12-16 终审）：邀请招标→「邀请招标文件」、谈判→「谈判采购文件」；
+  // 其余四种不变。新名字仍命中 isTenderMainFile 的「招标文件／采购文件」。
+  it('resolveDownloadFileName：邀请招标出「邀请招标文件」、谈判出「谈判采购文件」，旧名不得残留', () => {
+    const svc = new TenderWriteService({} as any, {} as any, {} as any);
+    const resolve = (documentType: string) =>
+      (svc as any).resolveDownloadFileName(documentType, '便携式钻机采购', 'SWHI-TP-2026111201') as string;
+
+    const invited = resolve('INVITED_BIDDING');
+    expect(invited).toContain('-邀请招标文件-系统导出版-');
+    expect(invited).not.toContain('邀请招标采购文件');
+
+    const negotiation = resolve('COMPETITIVE_NEGOTIATION');
+    expect(negotiation).toContain('-谈判采购文件-系统导出版-');
+    expect(negotiation).not.toContain('-谈判文件-');
+
+    expect(resolve('PUBLIC_BIDDING')).toContain('-招标文件-系统导出版-');
+    expect(resolve('INQUIRY_PURCHASE')).toContain('-询比采购文件-系统导出版-');
+    expect(resolve('INTERNAL_BIDDING')).toContain('-竞价采购文件-系统导出版-');
+    expect(resolve('SINGLE_SOURCE')).toContain('-直接采购文件-系统导出版-');
   });
 
   it('beijingMinuteStamp 输出北京时间分钟级 YYYYMMDDHHmm（UTC 输入 +8h）', () => {

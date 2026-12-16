@@ -49,10 +49,25 @@ test("中标公告预览：标题中标公告、五六节去重、第七节公�
   assert.ok(!winningPreview.includes("的中标单位为"), "旧句「中标单位为」不得残留");
   assert.ok(winningPreview.includes("七、公示期："), "第七节「公示期」");
   assert.ok(!winningPreview.includes("中标候选人公示期限"), "旧「中标候选人公示期限」不得残留");
-  assert.ok(winningPreview.includes("八、提出异议的渠道和方式及监督举报"), "第八节补「提出异议的渠道和方式」");
+  // 第八节标题（2026-12-16 终审：模板 #32 双「及」改顿号）
+  assert.ok(winningPreview.includes("八、提出异议的渠道、方式及监督举报"), "第八节「提出异议的渠道、方式及监督举报」");
+  assert.ok(!winningPreview.includes("渠道和方式及"), "旧标题「渠道和方式及」不得残留");
+  // 第八节异议句按方式取词（2026-12-16 终审：基线第 2 节「响应方／发起方」）——与导出端 tender-write.template.ts 同口径
   assert.ok(
-    winningPreview.includes("应当在公示期内通过本平台或书面形式向招标人（采购人）提出。受理单位："),
-    "异议渠道说明句与导出模板逐字一致",
+    winningPreview.includes('const objectionParty = isLegalTender ? "投标人或者其他利害关系人" : isNonTender ? "供应商或者其他利害关系人" : "投标人（供应商）或者其他利害关系人";'),
+    "异议句的响应方三分支：招标投标人／非招标供应商／未带方式通用词",
+  );
+  assert.ok(
+    winningPreview.includes('const objectionTarget = isLegalTender ? "向招标人提出" : isNonTender ? "向采购人提出" : "向招标人（采购人）提出";'),
+    "异议句的发起方三分支：招标招标人／非招标采购人／未带方式通用词",
+  );
+  assert.ok(
+    winningPreview.includes("{objectionParty}对公示内容有异议的，应当在公示期内通过本平台或书面形式{objectionTarget}。受理单位：{company}"),
+    "异议句经两变量出词",
+  );
+  assert.ok(
+    !winningPreview.includes("<p>投标人（供应商）或者其他利害关系人对公示内容有异议的"),
+    "写死的通用词整句不得残留",
   );
 });
 
@@ -73,8 +88,8 @@ test("中标公告预览按方式切换：招标「最高投标限价」，非�
   assert.ok(winningPreview.includes('"已按法定招标程序完成开标、评标、定标"'), "招标：法定招标程序");
   assert.ok(winningPreview.includes('"已按采购文件规定完成评审及定标"'), "非招标：采购文件规定完成评审");
   assert.ok(!winningPreview.includes("按规定招标流程进行了开标、评标、定标"), "旧引导句不得残留");
-  // 主入口把采购方式传给两类单模板公告的预览（切换的前提；采购公告预览原本就带）
-  assert.equal(previewEntry.split("tenderType={tenderType}").length - 1, 3, "流标/中标/采购公告三处预览均收到 tenderType");
+  // 主入口把采购方式传给单模板公告的预览（切换的前提；采购公告预览原本就带；2026-12-16 变更/补遗预览也收）
+  assert.equal(previewEntry.split("tenderType={tenderType}").length - 1, 4, "流标/中标/采购公告/变更补遗四处预览均收到 tenderType");
 });
 
 test("流标公告预览：标题流标公告、第四节「项目终止（重新采购）原因」、第五节公示期，非招标开启、直接采购商谈", () => {
@@ -92,7 +107,7 @@ test("流标公告预览：标题流标公告、第四节「项目终止（重�
   assert.ok(!failedPreview.includes('{isNonTender ? "开启时间" : "开标时间"}'), "旧二分支持法不得残留");
 });
 
-test("变更/补遗公告预览：标题保留栏目名，正文节名用「澄清或修改」与「公示期」", () => {
+test("变更/补遗公告预览：标题保留栏目名，正文节名用「澄清或修改」与「公示期」，第四节按方式取词", () => {
   assert.ok(changeAddendumPreview.includes('change_notice: { docTitle: "变更公告"'), "变更公告栏目名保留");
   assert.ok(changeAddendumPreview.includes('addendum: { docTitle: "补遗公告"'), "补遗公告栏目名保留");
   for (const label of ["澄清或修改轮次", "澄清或修改事由", "澄清或修改内容"]) {
@@ -103,6 +118,13 @@ test("变更/补遗公告预览：标题保留栏目名，正文节名用「澄�
   }
   assert.ok(changeAddendumPreview.includes("七、公示期："), "第七节「公示期」");
   assert.ok(!changeAddendumPreview.includes("公示期限"), "旧「公示期限」不得残留");
+  // 第四节时间行（2026-12-16 终审，基线第 8 节；与导出端 buildChangeNotice/AddendumAnnouncementPlan 同口径）：
+  // 谈判/询比/竞价「开启时间」、直接采购「商谈时间」、招标两份与未带方式「开标时间」
+  assert.ok(changeAddendumPreview.includes('const isSingleSource = tenderType === "SINGLE_SOURCE";'), "直接采购判定");
+  assert.ok(changeAddendumPreview.includes('const openTimeLabel = isSingleSource ? "商谈时间" : isNonTender ? "开启时间" : "开标时间";'), "时间行按方式取词");
+  assert.ok(changeAddendumPreview.includes("四、{openTimeLabel}："), "第四节经 openTimeLabel 出词");
+  assert.ok(changeAddendumPreview.includes('openTimeLabel === "开标时间" ? "{{开标时间}}" : `{{${openTimeLabel}}}`'), "占位符随节名");
+  assert.ok(!changeAddendumPreview.includes("<p>四、开标时间："), "写死的「四、开标时间：」不得残留");
 });
 
 test("采购公告预览：现公告如下、供应商资格条件及采购文件获取、公示期、非招标采购系词、招标最高投标限价", () => {

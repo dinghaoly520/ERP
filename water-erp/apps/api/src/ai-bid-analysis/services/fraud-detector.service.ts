@@ -292,7 +292,7 @@ export class FraudDetectorService {
           severity: 'high',
           confidence: 0.95,
           description: `${config.descriptionPrefix}: ${value}`,
-          evidence: `${config.label}: ${value}；涉及单位: ${involvedBidders.map(bidder => bidder.name).join(', ')}`,
+          evidence: `${config.label}: ${value}；涉及投标人: ${involvedBidders.map(bidder => bidder.name).join(', ')}`,
           evidenceItems: [
             {
               type: 'contact',

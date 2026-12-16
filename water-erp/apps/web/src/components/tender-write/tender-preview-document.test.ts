@@ -120,6 +120,13 @@ test("竞价／邀请招标／公开招标预览按方式切换：章节名、�
   assert.ok(internal.includes("经评审的最低价法"), "竞价「经评审的最低价法」（JJ-34）");
   assert.ok(internal.includes("☐最低评标价法"), "招标两份「最低评标价法」按裁定保留");
   // 16.1：竞价成交口径（JJ-14／JJ-15），招标中标口径
+  // 一、2 项目概况行（2026-12-16 终审）：招标两份模板 #58「项目概况和招标内容」、竞价「项目概况和采购内容」
+  assert.equal(internal.split("overviewLabel: '招标内容'").length - 1, 2, "招标两份「招标内容」");
+  assert.equal(internal.split("overviewLabel: '采购内容'").length - 1, 1, "竞价「采购内容」");
+  assert.ok(internal.includes("2.项目概况和{T.overviewLabel}："), "一、2 经 T 取词");
+  assert.ok(!internal.includes("<p>2.项目概况和采购内容："), "写死的「2.项目概况和采购内容：」不得残留");
+  assert.ok(internal.includes('placeholder="{{项目概况和采购内容}}"'), "占位符名不动");
+  // 16.1 条目按方式取词
   assert.ok(internal.includes("? '确定成交供应商' : '确定中标人'"), "16.1 条目按方式取词");
   assert.ok(internal.includes("则业绩数量丰富者成交；若业绩数量亦相同的，则由价格和业绩相同的供应商启动二次报价"), "竞价 16.1 内容");
   assert.ok(internal.includes("则业绩数量多者中标，若业绩数量亦相同的，则由价格和业绩相同投标人启动二次报价"), "招标 16.1 内容（模板现行句）");

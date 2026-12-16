@@ -2921,17 +2921,35 @@ export function buildSingleSourceAnnouncementPlan(
   ];
 }
 
+/** 变更/补遗公告「四、开标时间：」节的按方式取词（2026-12-16，术语基线第 8 节；与流标公告同手法）：
+ *  招标两份仍是「开标时间」；谈判、询比、竞价写「开启时间」；直接采购写「商谈时间」。
+ *  未带方式（undefined）一律按招标口径——模板固定串不动，只换前缀与未填提示的标签。 */
+function changeAddendumOpeningTimeReplacements(
+  tenderType?: string,
+): { fixed: TemplateReplacement[]; openTime: string } {
+  const { isNonTender, openTime } = resolveAnnouncementOpeningLabels(tenderType);
+  return {
+    fixed: isNonTender
+      ? ([{ targetText: '四、开标时间：', replacementText: `四、${openTime}：`, highlight: false, matchLiteralSubstring: true }] as TemplateReplacement[])
+      : [],
+    openTime,
+  };
+}
+
 /** 变更公告替换计划（2026-11-11 变更体系）：模板=变更公告模板.docx（克隆流标版式）。
  *  变更内容=字段级「label：from → to」逐行文本（isHierarchicalText 分段渲染）。 */
 export function buildChangeNoticeAnnouncementPlan(
   answers: AnnouncementDraft,
+  opts: { tenderType?: string } = {},
 ): TemplateReplacement[] {
+  const opening = changeAddendumOpeningTimeReplacements(opts.tenderType);
   return [
+    ...opening.fixed,
     { targetText: '项目名称', ...buildReplacement('项目名称', answers.projectName) },
     { targetText: '项目编号', ...buildReplacement('项目编号', answers.projectCode) },
     { targetText: '变更轮次', ...buildReplacement('澄清或修改轮次', answers.changeRound) },
     // 开标时间（2026-12-08 用户裁定：变更/补遗公告必须载明——未调整=当前生效值，调整=新值）
-    { targetText: '开标时间', ...buildReplacement('开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
+    { targetText: '开标时间', ...buildReplacement(opening.openTime, formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
     { targetText: '变更理由', ...buildReplacement('澄清或修改事由', answers.changeReason) },
     { targetText: '变更内容', ...buildReplacement('澄清或修改内容', answers.changeContent), isHierarchicalText: true },
     { targetText: '公示期限', replacementText: formatPublicityPeriodRange(answers) || '3日', highlight: false },
@@ -2942,13 +2960,16 @@ export function buildChangeNoticeAnnouncementPlan(
 /** 补遗公告替换计划：与变更公告同构（轮次/事由/内容），模板=补遗公告模板.docx。 */
 export function buildAddendumAnnouncementPlan(
   answers: AnnouncementDraft,
+  opts: { tenderType?: string } = {},
 ): TemplateReplacement[] {
+  const opening = changeAddendumOpeningTimeReplacements(opts.tenderType);
   return [
+    ...opening.fixed,
     { targetText: '项目名称', ...buildReplacement('项目名称', answers.projectName) },
     { targetText: '项目编号', ...buildReplacement('项目编号', answers.projectCode) },
     { targetText: '变更轮次', ...buildReplacement('澄清或修改轮次', answers.changeRound) },
     // 开标时间（2026-12-08 用户裁定：变更/补遗公告必须载明——未调整=当前生效值，调整=新值）
-    { targetText: '开标时间', ...buildReplacement('开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
+    { targetText: '开标时间', ...buildReplacement(opening.openTime, formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
     { targetText: '变更理由', ...buildReplacement('澄清或修改事由', answers.changeReason) },
     { targetText: '变更内容', ...buildReplacement('澄清或修改内容', answers.changeContent), isHierarchicalText: true },
     { targetText: '公示期限', replacementText: formatPublicityPeriodRange(answers) || '3日', highlight: false },
@@ -3020,6 +3041,9 @@ export function buildWinningBidAnnouncementPlan(
             : []),
           { targetText: '已按规定程序完成评标及定标', replacementText: '已按法定招标程序完成开标、评标、定标', highlight: false, matchLiteralSubstring: true },
           { targetText: '投标人（供应商）名称', replacementText: '投标人名称', highlight: false, matchLiteralParagraph: true },
+          // 第八节异议句（2026-12-16 终审：基线第 2 节「响应方／发起方」按方式取词）——招标：投标人、招标人
+          { targetText: '投标人（供应商）或者其他利害关系人', replacementText: '投标人或者其他利害关系人', highlight: false, matchLiteralSubstring: true },
+          { targetText: '向招标人（采购人）提出', replacementText: '向招标人提出', highlight: false, matchLiteralSubstring: true },
         ] as TemplateReplacement[])
       : isNonTender
         ? ([
@@ -3028,6 +3052,9 @@ export function buildWinningBidAnnouncementPlan(
             { targetText: '开标地点：', replacementText: `${openPlace}：`, highlight: false, matchLiteralSubstring: true },
             { targetText: '已按规定程序完成评标及定标', replacementText: '已按采购文件规定完成评审及定标', highlight: false, matchLiteralSubstring: true },
             { targetText: '投标人（供应商）名称', replacementText: '供应商名称', highlight: false, matchLiteralParagraph: true },
+            // 第八节异议句（2026-12-16 终审）：非招标含直接采购——供应商、采购人
+            { targetText: '投标人（供应商）或者其他利害关系人', replacementText: '供应商或者其他利害关系人', highlight: false, matchLiteralSubstring: true },
+            { targetText: '向招标人（采购人）提出', replacementText: '向采购人提出', highlight: false, matchLiteralSubstring: true },
           ] as TemplateReplacement[])
         : []),
     { targetText: '项目名称', ...buildReplacement('项目名称', answers.projectName) },

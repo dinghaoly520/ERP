@@ -702,6 +702,10 @@ function WinningBidAnnouncementPreview({
   const isSingleSource = tenderType === "SINGLE_SOURCE";
   const openTimeLabel = isSingleSource ? "商谈时间" : isNonTender ? "开启时间" : "开标时间";
   const openPlaceLabel = isSingleSource ? "商谈地点" : isNonTender ? "开启地点" : "开标地点";
+  // 第八节异议句的「响应方／发起方」（2026-12-16 终审，术语基线第 2 节）：招标→投标人／招标人，
+  // 非招标（含直接采购）→供应商／采购人；未带方式维持模板通用词
+  const objectionParty = isLegalTender ? "投标人或者其他利害关系人" : isNonTender ? "供应商或者其他利害关系人" : "投标人（供应商）或者其他利害关系人";
+  const objectionTarget = isLegalTender ? "向招标人提出" : isNonTender ? "向采购人提出" : "向招标人（采购人）提出";
 
   // Build dynamic bidder rows from draft
   const rankLabels = ["第一名", "第二名", "第三名", "第四名", "第五名", "第六名", "第七名", "第八名", "第九名", "第十名"];
@@ -888,10 +892,11 @@ function WinningBidAnnouncementPreview({
           <PreviewValue value={publicityDaysLabel(draft.announcementStart, draft.announcementEnd)} placeholder="{{公示天数}}" />）
         </p>
 
-        {/* 八、提出异议的渠道和方式及监督举报（2026-12-14 文书裁定：补异议渠道说明，与导出模板对齐） */}
+        {/* 八、提出异议的渠道、方式及监督举报（2026-12-14 文书裁定：补异议渠道说明，与导出模板对齐；
+            2026-12-16 终审：异议句的「响应方／发起方」按方式取词——招标「投标人／招标人」、非招标含直接采购「供应商／采购人」） */}
         <div>
-          <p>八、提出异议的渠道和方式及监督举报</p>
-          <p>投标人（供应商）或者其他利害关系人对公示内容有异议的，应当在公示期内通过本平台或书面形式向招标人（采购人）提出。受理单位：{company}</p>
+          <p>八、提出异议的渠道、方式及监督举报</p>
+          <p>{objectionParty}对公示内容有异议的，应当在公示期内通过本平台或书面形式{objectionTarget}。受理单位：{company}</p>
           <p>地址：{PV(draft.supervisionAddress || cd?.supervisionAddress || '', "{{监督地址}}", "supervisionAddress")}</p>
           <p>联系人：{PV(draft.supervisionContact || cd?.supervisionContact || '', "{{监督人}}", "supervisionContact")}</p>
           <p>监督电话：{PV(draft.supervisionPhone || cd?.supervisionPhone || '', "{{监督电话}}", "supervisionPhone")}</p>
@@ -921,11 +926,13 @@ const CHANGE_ADDENDUM_LABELS = {
 function ChangeAddendumAnnouncementPreview({
   category,
   draft,
+  tenderType,
   companyName,
   onValueChange,
 }: {
   category: "change_notice" | "addendum";
   draft: ChangeAddendumAnnouncementDraft;
+  tenderType?: TenderDocumentType;
   companyName?: string;
   onValueChange?: (fieldKey: AnnouncementFieldKey, value: string) => void;
 }) {
@@ -936,6 +943,12 @@ function ChangeAddendumAnnouncementPreview({
   const labels = CHANGE_ADDENDUM_LABELS[category];
   const company = companyName?.trim() || OWNER_COMPANY_FALLBACK;
   const cd = useCompanyDefaults();
+  // 第四节时间行按方式取词（2026-12-16 终审，术语基线第 8 节；与导出端、流标公告预览同口径）：
+  // 谈判/询比/竞价「开启时间」、直接采购「商谈时间」、招标两份与未带方式「开标时间」
+  const isLegalTender = tenderType === "PUBLIC_BIDDING" || tenderType === "INVITED_BIDDING";
+  const isNonTender = !!tenderType && !isLegalTender;
+  const isSingleSource = tenderType === "SINGLE_SOURCE";
+  const openTimeLabel = isSingleSource ? "商谈时间" : isNonTender ? "开启时间" : "开标时间";
 
   return (
     <div className="mx-auto max-w-[72ch] space-y-5">
@@ -951,8 +964,9 @@ function ChangeAddendumAnnouncementPreview({
         <p>一、项目名称：{PV(draft.projectName, "{{项目名称}}", "projectName")}</p>
         <p>二、项目编号：{PV(draft.projectCode, "{{项目编号}}", "projectCode")}</p>
         <p>三、{labels.roundLabel}：第{PV(draft.changeRound, `{{${labels.roundLabel}}}`, "changeRound")}轮</p>
-        {/* 四、开标时间（2026-12-08 用户裁定：变更/补遗公告必须载明——与 docx 模板节序一致） */}
-        <p>四、开标时间：{PV(formatDateToChinese(draft.bidOpeningTime), "{{开标时间}}", "bidOpeningTime")}</p>
+        {/* 四、开标时间（2026-12-08 用户裁定：变更/补遗公告必须载明——与 docx 模板节序一致；
+            2026-12-16 节名按方式取词：非招标「开启时间」、直接采购「商谈时间」） */}
+        <p>四、{openTimeLabel}：{PV(formatDateToChinese(draft.bidOpeningTime), openTimeLabel === "开标时间" ? "{{开标时间}}" : `{{${openTimeLabel}}}`, "bidOpeningTime")}</p>
         <p>五、{labels.reasonLabel}：{PV(draft.changeReason, `{{${labels.reasonLabel}}}`, "changeReason", true)}</p>
         <div>
           <p>六、{labels.contentLabel}：</p>
@@ -1047,6 +1061,7 @@ export function AnnouncementPreviewDocument({
       <ChangeAddendumAnnouncementPreview
         category={category}
         draft={draft as ChangeAddendumAnnouncementDraft}
+        tenderType={tenderType}
         companyName={companyName}
         onValueChange={onValueChange}
       />

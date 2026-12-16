@@ -105,9 +105,13 @@ test('编辑区实时预览：变更/补遗预览含「四、开标时间」节�
   const src = stripComments(readFileSync(join(process.cwd(), 'src/components/tender-write/announcement-preview-document.tsx'), 'utf8'));
   const i = src.indexOf('function ChangeAddendumAnnouncementPreview');
   assert.ok(i > 0, '变更/补遗预览组件存在');
-  const block = src.slice(i, i + 3200);
-  assert.ok(block.includes('四、开标时间：'), '四、开标时间节');
-  assert.ok(block.includes('"{{开标时间}}", "bidOpeningTime"'), '取 draft.bidOpeningTime（双击可编辑）');
+  const block = src.slice(i, i + 3600);
+  // 2026-12-16 终审：第四节节名按方式取词（招标与未带方式「开标时间」、非招标「开启时间」、直接采购「商谈时间」），
+  // 与导出端 buildChangeNotice/AddendumAnnouncementPlan 同口径；招标口径下仍是「四、开标时间：」
+  assert.ok(block.includes('const openTimeLabel = isSingleSource ? "商谈时间" : isNonTender ? "开启时间" : "开标时间";'), '第四节按方式取词');
+  assert.ok(block.includes('四、{openTimeLabel}：'), '第四节经 openTimeLabel 出词（招标口径=「四、开标时间：」）');
+  assert.ok(block.includes('openTimeLabel === "开标时间" ? "{{开标时间}}" : `{{${openTimeLabel}}}`, "bidOpeningTime"'), '取 draft.bidOpeningTime（双击可编辑）');
+  assert.ok(!block.includes('<p>四、开标时间：'), '写死的「四、开标时间：」不得残留');
   assert.ok(block.includes('五、{labels.reasonLabel}'), '事由顺延为五');
   assert.ok(block.includes('六、{labels.contentLabel}'), '内容顺延为六');
   assert.ok(block.includes('七、公示期：'), '公示期顺延为七（2026-12-14 文书口径：公示期限→公示期）');

@@ -1675,11 +1675,13 @@ function InternalBiddingPreview({
   // 第一章名改「投标邀请书」（YQ-35）、第五节改「五、邀请方式」；招标两份限价用「最高投标限价」
   // （YQ-37／GK-32）；竞价第三章是「评审」口径（JJ-05）；时间行按方式取词——竞价「开启时间」、
   // 招标两份「开标时间」（地点行模板三份都仍是「地　　点：」，不切换）。
+  // 2026-12-16 终审：一、2 项目概况行按方式取词——招标两份模板 #58 是「项目概况和招标内容」，
+  // 竞价模板是「项目概况和采购内容」（占位符 {{项目概况和采购内容}} 名不动）。
   const T = variant === 'invited'
-    ? { docTitle: '邀请招标文件', party: '投标人', file: '投标文件', chapter: '投标邀请书', buyer: '招标人', priceLabel: '最高投标限价', chapter3: '评标程序和评标标准', mediaTitle: '五、邀请方式', openTime: '开标时间', section4: '四、投标文件提交、开标' }
+    ? { docTitle: '邀请招标文件', party: '投标人', file: '投标文件', chapter: '投标邀请书', buyer: '招标人', priceLabel: '最高投标限价', chapter3: '评标程序和评标标准', mediaTitle: '五、邀请方式', openTime: '开标时间', section4: '四、投标文件提交、开标', overviewLabel: '招标内容' }
     : variant === 'public'
-      ? { docTitle: '招标文件', party: '投标人', file: '投标文件', chapter: '招标公告', buyer: '招标人', priceLabel: '最高投标限价', chapter3: '评标程序和评标标准', mediaTitle: '五、发布公告的媒介', openTime: '开标时间', section4: '四、投标文件提交、开标' }
-      : { docTitle: '竞价采购文件', party: '供应商', file: '响应文件', chapter: '采购邀请', buyer: '采购人', priceLabel: '最高限价', chapter3: '评审程序和评定成交的标准', mediaTitle: '五、发布公告的媒介', openTime: '开启时间', section4: '四、提交及开启响应文件' };
+      ? { docTitle: '招标文件', party: '投标人', file: '投标文件', chapter: '招标公告', buyer: '招标人', priceLabel: '最高投标限价', chapter3: '评标程序和评标标准', mediaTitle: '五、发布公告的媒介', openTime: '开标时间', section4: '四、投标文件提交、开标', overviewLabel: '招标内容' }
+      : { docTitle: '竞价采购文件', party: '供应商', file: '响应文件', chapter: '采购邀请', buyer: '采购人', priceLabel: '最高限价', chapter3: '评审程序和评定成交的标准', mediaTitle: '五、发布公告的媒介', openTime: '开启时间', section4: '四、提交及开启响应文件', overviewLabel: '采购内容' };
   // 评分标准预览与导出 docx 评分表同口径（一体化 spec §3.4）：草稿归一为 v2 快照后渲染四列；
   // 竞价（internal）不评分、评分表不渲染，快照恒空无碍
   const scoringSnapshot = ensureScoringSnapshotV2(draft.scoringItems).snapshot;
@@ -1732,7 +1734,7 @@ function InternalBiddingPreview({
             </div>
             <div className="mt-3 space-y-2 pl-1 text-sm leading-7 text-[color:var(--foreground)]">
               <p>1.项目名称：<PreviewValue value={draft.projectName} placeholder="{{项目名称}}" fieldKey="projectName" onValueChange={onValueChange} /></p>
-              <p>2.项目概况和采购内容：<PreviewValue value={draft.projectOverview} placeholder="{{项目概况和采购内容}}" fieldKey="projectOverview" onValueChange={onValueChange} /></p>
+              <p>2.项目概况和{T.overviewLabel}：<PreviewValue value={draft.projectOverview} placeholder="{{项目概况和采购内容}}" fieldKey="projectOverview" onValueChange={onValueChange} /></p>
               <p>3.项目最高限价（含税）：{T.priceLabel}<PreviewValue value={draft.maxPrice} placeholder="{{最高限价}}" fieldKey="maxPrice" onValueChange={onValueChange} />元。</p>
               <p>4.合同履行期限：双方履行完合同约定的义务后，本合同终止。</p>
               {draft.submissionRequirementsType !== 'none' && (

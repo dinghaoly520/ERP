@@ -201,12 +201,15 @@ export class TenderWriteService {
     } else if (documentType === 'INTERNAL_BIDDING') {
       typeLabel = '竞价采购文件';
     } else if (documentType === 'INVITED_BIDDING') {
-      typeLabel = '邀请招标采购文件';
+      // 邀请招标（2026-12-16，术语基线第 3.3 节）：采购人发出的项目文件叫「招标文件」——
+      // 文件名带方式名与公开招标的「招标文件」区分；旧「邀请招标采购文件」不再使用
+      typeLabel = '邀请招标文件';
     } else if (documentType === 'PUBLIC_BIDDING') {
       // 公开招标（2026-11-20）：法定名「招标文件」（tenderDocumentLabel 同口径）
       typeLabel = '招标文件';
     } else {
-      typeLabel = '谈判文件';
+      // 谈判采购（2026-12-16，术语基线第 3.3 节）：「谈判文件」→「谈判采购文件」
+      typeLabel = '谈判采购文件';
     }
 
     // 统一命名：{项目编号}-{项目名称}-{文件类型}-系统导出版-{YYYYMMDDHHmm 北京时间}.docx
@@ -727,13 +730,15 @@ export class TenderWriteService {
       );
       typeLabel = '中标公告';
     } else if (category === 'change_notice') {
-      // 变更公告（2026-11-11 变更体系）：开标时间等信息变更的对外公告，轮次对齐 SCM0003
+      // 变更公告（2026-11-11 变更体系）：开标时间等信息变更的对外公告，轮次对齐 SCM0003；
+      // 第四节时间行按方式取词（2026-12-16，基线第 8 节）——非招标「开启时间」、直接采购「商谈时间」
       templatePath = path.resolve(
         PROJECT_ROOT,
         CHANGE_NOTICE_ANNOUNCEMENT_TEMPLATE_FILE,
       );
       replacementPlan = buildChangeNoticeAnnouncementPlan(
         draft as Record<string, string>,
+        { tenderType },
       );
       typeLabel = '变更公告';
     } else if (category === 'addendum') {
@@ -743,6 +748,7 @@ export class TenderWriteService {
       );
       replacementPlan = buildAddendumAnnouncementPlan(
         draft as Record<string, string>,
+        { tenderType },
       );
       typeLabel = '补遗公告';
     } else {
