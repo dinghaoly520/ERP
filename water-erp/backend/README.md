@@ -172,7 +172,8 @@ docker exec water-erp-be-postgres psql -U water_erp -d water_erp -c 'select coun
     `docs/superpowers/plans/2026-12-16-prod-data-disks-minio-migration.md`。几点提醒：
     - **生产机上的编排以生产机上的文件为准**（`/home/develop-back/docker-compose.backend-run.yml`）。要加新服务，
       只把那一段加进去，不拿仓库版整份覆盖（原因见「三」第 5 条）。仓库版里这两处数据盘挂载与生产上的逐字相同
-      （2026-12-17 同步）；用仓库版编排新建的环境要先建好 `/data/water-erp/minio`、`/data/water-erp/api-uploads`。
+      （2026-12-17 同步；这两行上面那两行说明的措辞当天晚上改过，生产上要不要跟着改见手册 Task 4 步骤 7）；用仓库版编排新建的环境要先建好 `/data/water-erp/minio`、`/data/water-erp/api-uploads`。
+    - **回退 MinIO 的挂载分两种**（手册 Task 4 步骤 10、10b）：接口和分析进程没再起过时，编排里换回旧卷那一行、重建 MinIO 即可；起过以后（迁移后有过新上传）不能只换行——先停写入方和 MinIO，把数据盘上的内容原样搬回旧卷，两边一致了再切编排。旧数据卷 `water-erp-be-minio-data` 保留到 2026-12-24 以后；删它以前先把编排里旧卷那 5 行删掉（手册 Task 7）。
     - 停、起、重建容器都在编排目录下做——编排项目名是 `develop-back`，`docker-compose` 的 `stop`、`up` 都按
       「项目名 + 服务」找容器；`up` 会带出几行 `WARN … exists but was not created for project`，正常。
     - `docker-compose stop api` 要等满 10 秒：接口进程没有接停机信号，等满宽限期被强制终止，容器显示

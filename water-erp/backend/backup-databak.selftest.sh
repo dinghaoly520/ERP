@@ -5,9 +5,10 @@
 #
 # 假 docker（本文件自己造的，排到 PATH 最前）：
 #   - 每次调用的参数记进 FAKE_DOCKER_LOG（一次一行），拿到的两个凭据记进 FAKE_DOCKER_ENV；
-#   - 带 -v 的那次把假桶目录（FAKE_MINIO_ROOT）拷进挂载目录，冒充 mc mirror——容器里执行的命令带了 --overwrite 就覆盖同名文件，
-#     没带就不动同名文件（mc 的行为）；
-#   - 参数里出现 --remove 就以 9 退出（备份不许删文件）。
+#   - -c 后面那段脚本是真执行的，mc 用 shell 函数顶替：alias set 记下拿到的账号、口令（FAKE_MC_ENV），空的就失败（真的 mc 拒收）；
+#     mirror 把假桶目录（FAKE_MINIO_ROOT）拷进挂载目录——带了 --overwrite 就覆盖同名文件，没带就不动（mc 的行为）；
+#     FAKE_MC_RC 不是 0 就以它失败、一个文件都不拷（备份盘写满、MinIO 半路挂掉）。脚本自己得把 mc 的失败带成容器的退出码；
+#   - 参数里出现 --remove 就以 9 退出（备份不许删文件）；FAKE_DOCKER_RC 不是 0 就是 docker run 自己失败（镜像拉不下来）。
 # 假 mountpoint：FAKE_MOUNTED 里用空格列出的目录算已挂载。
 # cronbin：照定时任务的 PATH 造的目录——常用命令都有，唯独没有 docker（生产上 docker 在 /usr/local/bin，不在定时任务的默认 PATH 里）。
 #   用例 17、18 用它当 PATH，不直接用 /usr/bin:/bin：开发机上那里面有真的 docker 与 mountpoint，不能让脚本够得着。
@@ -49,18 +50,38 @@ last_starts() { # <说明> <文件> <前缀>：文件最后一行去掉行首的
 mkdir -p "$T/bin"
 cat >"$T/bin/docker" <<'FAKE'
 #!/usr/bin/env bash
+# -c 后面那段脚本是真的执行一遍的：mc 用下面的函数顶替——脚本里把 mc 的失败带不出来，这里就跟着报成功
 printf '%s\n' "${*//$'\n'/ }" >>"${FAKE_DOCKER_LOG:?}"     # 一次调用记一行（容器里执行的命令是多行的，压成一行）
 printf 'AK=%s\nSK=%s\n' "${MINIO_ACCESS_KEY:-}" "${MINIO_SECRET_KEY:-}" >>"${FAKE_DOCKER_ENV:?}"
-bak=""; script=""; prev=""
+bak=""; cpath=""; script=""; prev=""
 for a in "$@"; do
     case "$a" in *--remove*) exit 9 ;; esac
-    [ "$prev" = -v ] && bak="${a%%:*}"
+    if [ "$prev" = -v ]; then bak="${a%%:*}"; cpath="${a#*:}"; fi
     [ "$prev" = -c ] && script="$a"
     prev="$a"
 done
 [ "${FAKE_DOCKER_RC:-0}" = 0 ] || exit "$FAKE_DOCKER_RC"
-case "$script" in *--overwrite*) ov=-a ;; *) ov=-an ;; esac
-mkdir -p "$bak" && cp "$ov" "${FAKE_MINIO_ROOT:?}/." "$bak/"
+mc() {
+    case "$1" in
+        alias)
+            case "$2" in
+                set)     # mc alias set <别名> <地址> <账号> <口令>：账号、口令有一个是空的就失败（真的 mc 拒收）；记下 mc 拿到的两个值
+                    { [ -n "$5" ] && [ -n "$6" ]; } || return 1
+                    printf 'AK=%s\nSK=%s\n' "$5" "$6" >>"${FAKE_MC_ENV:?}"
+                    MC_SRC=1 ;;
+                rm) MC_SRC="" ;;
+                *) return 1 ;;
+            esac ;;
+        mirror)         # 别名没设好、目标不是挂进去的那个目录，都失败；FAKE_MC_RC 不是 0 就回它（拷到一半失败），一个文件都不拷
+            { [ -n "${MC_SRC:-}" ] && [ "${@: -1}" = "$cpath" ]; } || return 1
+            [ "${FAKE_MC_RC:-0}" = 0 ] || { echo "mc: <ERROR> 模拟拷到一半失败" >&2; return "$FAKE_MC_RC"; }
+            case "$*" in *--overwrite*) ov=-a ;; *) ov=-an ;; esac
+            mkdir -p "$bak" && cp "$ov" "${FAKE_MINIO_ROOT:?}/." "$bak/" ;;
+        *) return 1 ;;
+    esac
+}
+[ -n "$script" ] || exit 0             # 没给 -c：容器里什么也没跑
+eval "$script"
 FAKE
 cat >"$T/bin/mountpoint" <<'FAKE'
 #!/usr/bin/env bash
@@ -97,14 +118,15 @@ new_case() {
     echo a >"$DATA/water-erp/api-uploads/project-management/a.pdf"
     echo a >"$C/minio-src/water-erp/x/a.txt"
     echo b >"$C/minio-src/water-erp/y/b.bin"
-    DLOG="$C/docker.log"; DENV="$C/docker.env"; OUT="$C/out.txt"
+    DLOG="$C/docker.log"; DENV="$C/docker.env"; MCENV="$C/docker.mc"; OUT="$C/out.txt"
     MOUNTED="$DATA $BAK"
 }
 # run_backup [VAR=值 …] bash <脚本> <脚本参数…>：按用例的路径与假环境跑脚本；输出（含标准错误）进 $OUT，退出码进 $RC
 #   调用处带 9>&-：自测自己占着 9 号描述符（用例 8）时不传给脚本——定时任务那边没有可继承的描述符
 run_backup() {
     RC=0
-    env FAKE_DOCKER_LOG="$DLOG" FAKE_DOCKER_ENV="$DENV" FAKE_MINIO_ROOT="$C/minio-src" FAKE_MOUNTED="$MOUNTED" \
+    env FAKE_DOCKER_LOG="$DLOG" FAKE_DOCKER_ENV="$DENV" FAKE_MC_ENV="$MCENV" FAKE_MINIO_ROOT="$C/minio-src" \
+        FAKE_MOUNTED="$MOUNTED" \
         DATA_DIR="$DATA" BAK_DIR="$BAK" APP_HOME="$APP" LOG_FILE="$LOGD/backup.log" LOCK_FILE="$LOCKD/backup.lock" \
         MINIO_IMAGE="minio/minio:selftest" MINIO_URL="http://minio-selftest:9000" "$@" >"$OUT" 2>&1 || RC=$?
 }
@@ -113,7 +135,8 @@ run_backup() {
 run_as_cron() {
     RC=0
     env -i HOME="$C/home" LOGNAME=root SHELL=/bin/sh PATH="$T/cronbin" \
-        FAKE_DOCKER_LOG="$DLOG" FAKE_DOCKER_ENV="$DENV" FAKE_MINIO_ROOT="$C/minio-src" FAKE_MOUNTED="$MOUNTED" \
+        FAKE_DOCKER_LOG="$DLOG" FAKE_DOCKER_ENV="$DENV" FAKE_MC_ENV="$MCENV" FAKE_MINIO_ROOT="$C/minio-src" \
+        FAKE_MOUNTED="$MOUNTED" \
         DATA_DIR="$DATA" BAK_DIR="$BAK" APP_HOME="$APP" LOG_FILE="$LOGD/backup.log" LOCK_FILE="$LOCKD/backup.lock" \
         MINIO_IMAGE="minio/minio:selftest" MINIO_URL="http://minio-selftest:9000" DOCKER_BIN_DIR="$1" \
         bash "$SCRIPT" "${@:2}" 9>&- >"$OUT" 2>&1 || RC=$?
@@ -151,6 +174,7 @@ has_text "挂的是备份盘上的镜像目录" "$DLOG" "-v $BAK/water-erp/minio
 has_text "用指定的 MinIO 镜像" "$DLOG" "minio/minio:selftest"
 has_text "在容器里连指定的地址" "$DLOG" "mc alias set src \"http://minio-selftest:9000\""
 check "容器里拿到的凭据（去了引号、去了回车、同名键取后者）" "$(printf 'AK=ak-1\nSK=sk-last')" "$(cat "$DENV")"
+check "容器里的 mc 拿到的凭据与传进容器的相同" "$(printf 'AK=ak-1\nSK=sk-last')" "$(cat "$MCENV")"
 check "MinIO 镜像落到备份盘（2 个文件）" 2 "$(nfiles "$BAK/water-erp/minio")"
 check "私钥目录的副本在" 在 "$(is_there "$BAK/water-erp/api-data/admin-keystore/k1.pem")"
 check "附件目录的副本在" 在 "$(is_there "$BAK/water-erp/api-uploads/project-management/a.pdf")"
@@ -320,6 +344,17 @@ check "备份盘上没有建任何东西" 不在 "$(is_there "$BAK/water-erp")"
 run_as_cron "$C/no-docker" --dry-run --stdout
 check_rc "干跑不需要 docker" 0
 last_starts "干跑照常汇报" "$OUT" "备份完成｜"
+
+# ══ 19 镜像里的 mc 拷失败了 ═══════════════════════════════════════════════════
+say "19 镜像里的 mc 拷到一半失败（备份盘写满、MinIO 半路挂掉）：不能报成功"
+new_case 19
+run_backup FAKE_MC_RC=1 bash "$SCRIPT" --stdout 9>&-
+check_rc "mc mirror 失败" 1
+has_text "输出说明是镜像出错" "$OUT" "备份失败｜MinIO 镜像出错"
+lacks_text "没有谎报完成" "$OUT" "备份完成"
+check "没有往下复制私钥目录" 不在 "$(is_there "$BAK/water-erp/api-data")"
+check "没有往下复制附件目录" 不在 "$(is_there "$BAK/water-erp/api-uploads")"
+check "没有往下复制部署配置" 不在 "$(is_there "$BAK/water-erp/config")"
 
 printf '\n自测通过：%d 项，失败 %d 项\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

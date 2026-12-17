@@ -15,7 +15,7 @@
 - 磁盘对应关系不可写错：**vdc（7 TB）挂 `/data`，vdb（1 TB）挂 `/data-bak`**。
 - 分区（Task 3 步骤 2）和格式化（Task 3 步骤 3）各只许执行一次，重复执行会清空盘。
 - 生产编排只在服务器上用手册里的两段命令改（Task 3 步骤 7 加接口容器的 `uploads/` 挂载，Task 4 步骤 7 换 MinIO 的数据目录），不拿任何拷贝整份覆盖。
-- 旧数据卷 `water-erp-be-minio-data` 至少保留 7 天（Task 7 才删）。
+- 旧数据卷 `water-erp-be-minio-data` 至少保留 7 天（Task 7 才删）；删它之前先把编排里旧卷那 5 行删掉（两行说明、注释掉的旧卷那一行、卷声明两行）——先改编排、后删卷（Task 7 步骤 1）。
 - 备份只增不删；`/data-bak` 权限 700；数据盘或备份盘没挂上就不备份。
 - 自测不得连真的 docker：跑用例之前先核对 PATH 上排第一的 `docker` 是假的。
 - 仓库侧：只 `git add` 本任务列出的文件；`CLAUDE.md` 用 Bash 改（Edit/Write 会被守卫拦）；提交后不主动 push。
@@ -31,12 +31,14 @@
 1. 数据盘或备份盘没挂上时脚本照常跑，拿空目录当备份 → Task 1 用例 1、2 钉住。
 2. `.env.backend` 里凭据带引号、带回车、同名键出现两次，取错值 → Task 1 用例 3 钉住（样本 env 三种情况都带）。
 3. 定时任务和手工运行撞在一起，两轮镜像互相覆盖 → Task 1 用例 8 钉住。
-4. `mc mirror` 中途失败（备份盘写满、MinIO 没起），脚本仍报成功 → Task 1 用例 6 钉住。
+4. `mc mirror` 中途失败（备份盘写满、MinIO 没起），脚本仍报成功 → Task 1 用例 6、19 钉住。用例 19 是让自测的假 docker 真执行容器里那段脚本、mc 失败（2026-12-17 末尾评审后补；在那以前只钉住了「docker run 自己失败」那一半，把 `exit $rc` 改成 `exit 0` 自测照样绿）。
 5. 取基线之后还有上传进来，迁移后数字对不上 → Task 4 步骤 2 先停写入方、步骤 3 才取基线，顺序写死在手册里；步骤 6 的整段在动手前再核三个容器都不在运行。数据目录的文件数挪到 MinIO 停下以后数（步骤 4）——它运行时会往 `.minio.sys` 里写工作文件，冒烟实测停之前 131、停之后 132，生产 12-17 实测停之前 1515、停之后 1522。
 6. 发版先于挂载：发版把接口容器连同上次发版以来新写的附件一起删掉；或者挂载这一步把生产自己写的文件当成镜像自带的删了；或者做到一半断线，接口停在半路 → Global Constraints 规定步骤 7 做完以前不发版；Task 3 步骤 7 加法不相等不删、剔除后数不对不往下走，停接口之后、改编排之前出错（含断线、Ctrl-C）退出时把旧容器拉回来。整段抽出来用假的 docker 试过（情形、信号与变异核对见执行记录）。
 7. 用户中途断线、换了终端，后一块命令拿到空的变量去写盘 → Global Constraints 规定每块自带路径和变量；Task 4 步骤 6 是会自己停的整段（假 docker 试 14 项，变异 8 条全部抓到）。
 8. 生产容器的编排项目名和编排文件所在目录对不上：`stop` 什么都不停、`up` 撞名 → Task 4 步骤 2 开头先把五个容器的项目名列出来核；步骤 9 用 `docker start`，不看编排也不看项目名（官方 v2.24.7 上用一次性容器实测）。
 9. 镜像排除那一行写宽了（把 `apps/api/src` 下上传模块的源码或别的模块的 `uploads` 也排除，接口镜像构建时缺文件），或者抄着这份规则的两处没跟着改（发布脚本的出包预检把没提交的附件文件算作「会进镜像」而停；`setup_backend.sh` 拿旧副本盖掉仓库根那份）→ Task 6 步骤 5 的对照构建、步骤 6 的九条判断、步骤 6b 的「两份逐字相同」钉住。
+10. 迁移以后有过新上传再回退、删旧数据卷、核对与还原备份——这三处的命令块原先没试过，或者有陷阱（末尾评审指出）→ Task 4 步骤 10b 用假的 docker 试 35 项，开发机上对着真的 MinIO 两个方向各走一遍（20 项）；Task 5 步骤 5、6 用同一个镜像对着真的 MinIO 试（9 种、6 种情形），附件与私钥那一块 18 项；Task 7 步骤 1 的三块 45 项。这几处合起来变异 54 条抓到 53 条，另 1 条等价。情形与数字见执行记录「末尾评审与修复」。
+
 ---
 
 ## 文件结构
@@ -145,6 +147,7 @@ Expected:
 - 把 `ensure_mounted` 里数据盘那一次调用删掉：用例 1 变红。
 - 把 `-e MINIO_SECRET_KEY` 换成 `-e MINIO_SECRET_KEY="$MINIO_SECRET_KEY"`：用例 3 变红（口令出现在命令行里）。
 - 把 `flock -n 9 ||` 去掉：用例 8 变红。
+- 把容器里的 `exit $rc` 改成 `exit 0`、把 `rc=$?` 改成 `rc=0`、把 `$MINIO_SECRET_KEY` 写成别的变量名：用例 19（或 3）变红（2026-12-17 末尾评审后补；在那以前自测不执行容器里那段脚本，这三条改坏都还是绿的）。
 
 - [ ] **Step 6: 提交**
 
@@ -574,6 +577,8 @@ Expected: `旧数据卷与新目录逐字节一致`；`新目录文件数` 等�
 
 写进编排的说明行里带着日期 `2026-12-17`，就是做这一步的日子。换一天做，先把下面 `N1=` 那一行里的日期改成那一天（仓库里的编排要照这一份抄，两边应当逐字相同）。
 
+说明行第二句（`N2`）的措辞 2026-12-17 晚改过。生产上 12-17 写进去的是旧措辞「回退时删掉下一行开头的 #，给再下一行开头加上 #」——它不问有没有新上传：步骤 9 做过以后再照它做，切回去以后新传的对象系统就看不见了（见步骤 10b）。仓库那份编排已换成新措辞；生产上那一行要不要跟着改，等用户定——要改就用下面那一块；不改也行，Task 7 步骤 1 会把它连同旧卷声明一起删掉。
+
 做完这一步，`/home/develop-back` 里有两份编排备份。名字里带日期的那份反而更早，别按日期认先后：
 
 - `docker-compose.backend-run.yml.bak-20261217`：挂附件之前的样子（Task 3 步骤 7 留的），没有附件挂载那一行。拿它恢复，附件挂载就没了。
@@ -592,7 +597,7 @@ fi
 L1='- water-erp-be-minio-data:/data'
 L2='- /data/water-erp/minio:/data'
 N1='# 2026-12-17 迁到数据盘。旧数据卷 water-erp-be-minio-data 保留作回退：'
-N2='# 回退时删掉下一行开头的 #，给再下一行开头加上 #'
+N2='# 有过新上传时不能只换行回退：照手册 Task 4 步骤 10b 把数据搬回去'
 [ "$(grep -cE "^[[:space:]]*${L1}\$" "$F")" = 1 ] \
   || { echo "编排里旧数据卷那一行不是恰好一行——停在这里"; exit 1; }
 if [ -e "$B" ]; then
@@ -619,6 +624,39 @@ echo "编排语法没问题"
 ```
 
 Expected: `diff` 只有一段——原来 `- water-erp-be-minio-data:/data` 那一行换成四行（两行说明、注释掉的旧行、`/data/water-erp/minio:/data`）；最后一行是「编排语法没问题」。出现「…停在这里」的任何一句，或者没有最后一行，把输出贴回来，不要原样再跑一遍。
+
+**把生产上那一行说明换成新措辞（可选；要改就用这一块，整段一起粘贴）。** 只动这一行注释，不停服务，迁移做过以后什么时候做都行。整段包在 `( … )` 里，会自己停：已经是新措辞就停；现在的编排就加载不了、旧措辞那一行找不到（或者不止一行）也停；先留一份备份（`.bak-n2`），替换完让 docker-compose 加载一遍，哪一步不对就改回原样：
+
+```bash
+(
+set -e
+cd /home/develop-back
+F=docker-compose.backend-run.yml
+O='# 回退时删掉下一行开头的 #，给再下一行开头加上 #'
+n='# 有过新上传时不能只换行回退：照手册 Task 4 步骤 10b 把数据搬回去'
+if grep -qE "^[[:space:]]*${n}\$" "$F"; then
+    echo "这一行已经是新措辞了"; exit 0
+fi
+docker-compose -f "$F" config --quiet \
+  || { echo "现在的编排就加载不了——先不动它，把输出贴回来"; exit 1; }
+[ "$(grep -cE "^[[:space:]]*${O}\$" "$F" || true)" = 1 ] \
+  || { echo "旧措辞的那一行不是恰好一行——停在这里，把输出贴回来"; exit 1; }
+cp -p "$F" "$F.bak-n2" || { echo "备份没做成——停在这里"; exit 1; }
+sed -i "s|^\(\s*\)${O}\$|\1${n}|" "$F"
+if [ "$(grep -cE "^[[:space:]]*${n}\$" "$F" || true)" != 1 ] \
+   || [ -n "$(grep -F -- "$O" "$F")" ]; then
+    cp -p "$F.bak-n2" "$F"
+    echo "没能换成新措辞——已改回原样，把输出贴回来"; exit 1
+fi
+docker-compose -f "$F" config --quiet \
+  || { cp -p "$F.bak-n2" "$F"
+       echo "改完编排加载不了——已改回原样，把输出贴回来"; exit 1; }
+echo "说明行已换成新措辞"
+diff "$F.bak-n2" "$F" || true
+)
+```
+
+Expected: 「说明行已换成新措辞」，其后 `diff` 是一段（一行 `<` 旧措辞、一行 `>` 新措辞）。出现「…停在这里」的任何一句，把输出贴回来（这时编排没动）。
 
 - [ ] **Step 8: 起 MinIO 并核对**
 
@@ -692,9 +730,9 @@ Expected: 两个文件数相同，最后一句「备份和数据盘上的逐字�
 
 - [ ] **Step 10: 回退（只在步骤 8 核对不过时用）**
 
-只退 MinIO 这一处。接口容器的 `uploads/` 挂载是发版前（Task 3 步骤 7）挂上的，与这次迁移无关，不退。步骤 9 核对不过的不要回退——那时 MinIO 已经核对通过，没有可退的东西，把输出发回来再查。
+只在步骤 8 核对不过、步骤 9 还没做的时候用：那时接口和分析进程从步骤 2 起一直停着，新目录里一个新对象都没有。步骤 9 做过以后要回退，走步骤 10b——那时只换这两行，迁移后新传的对象就从系统里消失了。只退 MinIO 这一处。接口容器的 `uploads/` 挂载是发版前（Task 3 步骤 7）挂上的，与这次迁移无关，不退。步骤 9 核对不过的不要回退——那时 MinIO 已经核对通过，没有可退的东西，把输出发回来再查。
 
-第一条把旧数据卷那一行前面的 `#` 去掉、给数据盘那一行加上（就是步骤 7 写进去的那两行说明说的做法）。
+第一条把旧数据卷那一行前面的 `#` 去掉、给数据盘那一行加上。
 
 ```bash
 cd /home/develop-back
@@ -705,13 +743,96 @@ diff "$F.bak-minio" "$F"
 docker-compose -f "$F" up -d --no-deps --force-recreate minio
 ```
 
-回到旧数据卷，步骤 8 之后新写入的对象只在新目录里（`/data/water-erp/minio`），不会丢。`diff` 里应当只有 MinIO 那一段多出的三行（两行说明、注释掉的数据盘那一行）。有别的差异就停下贴输出。
+回到旧数据卷。`diff` 里应当只有 MinIO 那一段多出的三行（两行说明、注释掉的数据盘那一行）。有别的差异就停下贴输出。
+
+- [ ] **Step 10b: 迁移后（步骤 9 做过以后）要回退**
+
+步骤 9 做过以后，接口和分析进程又开始往新目录里写。这时要回旧数据卷，不能只做步骤 10 那一块：切回去以后，迁移后传上来的对象系统就看不见了（库里记着、MinIO 里找不到；投标文件也在 MinIO 里），回退期间新传的进了旧卷，等再切回数据盘又缺一截。做法是：停写入方和 MinIO → 把新目录的内容原样搬回旧卷 → 切编排、起 MinIO 核对 → 起写入方。下面两块是 2026-12-17 补的，在开发机上用真 docker、官方 docker-compose v2.24.7 和同一个 MinIO 镜像试过（迁移以后新传、覆盖、删除各做过，再搬回去：两边逐字节一致，MinIO 换到另一边以后对象清单与内容哈希一致；两个方向都走了一遍）；生产上没做过，第一次做每一步都把输出贴回来。
+
+前提两条。旧数据卷还在——Task 7 步骤 1 删了它就没有这条路，只能从备份盘还原（Task 5 步骤 6）。数据盘读得出来——读不出来也走备份盘那一条：先停写入方，做步骤 10 那一块切回旧卷、起 MinIO，再照 Task 5 步骤 6 把备份盘上的对象写回去，最后起写入方；缺的是最后一次备份之后传的。
+
+**先停下来、取基线。** 按顺序做步骤 2（停写入方）、步骤 3（记下对象数）、步骤 4（停 MinIO）三块。步骤 4 末行数的是旧卷里的文件数（那一块写死了旧卷的路径），回退的时候它不是正在用的那一份，对不上很正常，不用管；要对的是步骤 8 的对象数和大小。
+
+**搬回去（整段一起粘贴）。** 方向由块自己判断：编排里 MinIO 挂着数据盘，就把数据盘的搬到旧卷；挂着旧卷（回退过、以后再迁回数据盘），就反过来搬。动手之前先核三样，哪一样不过就停、什么都不动：三个容器都找得到、都没在运行；编排里写的和 MinIO 容器上一次挂的是同一个目录（编排改了、MinIO 还没按新编排重建过，两边说的就不是一回事——方向搬反了会把新的盖成旧的）；两边都是 MinIO 的数据目录。搬的时候被搬的那一边多出来的文件和空目录会删掉（迁移以后删掉的对象，回退以后也该是删掉的）。搬完两边逐字节一致才算过。
+
+```bash
+(
+set -e
+cd /home/develop-back
+F=docker-compose.backend-run.yml
+V=/var/lib/docker/volumes/water-erp-be-minio-data/_data
+N=/data/water-erp/minio
+for c in water-erp-be-minio water-erp-be-api water-erp-be-ai-worker; do
+    r=$(docker inspect -f '{{.State.Running}}' "$c") \
+      || { echo "找不到容器 $c——停在这里，把输出贴回来"; exit 1; }
+    [ "$r" = false ] \
+      || { echo "$c 还在运行——先停写入方和 MinIO，再做这一块"; exit 1; }
+done
+mountpoint -q /data || { echo "/data 没挂上——停在这里"; exit 1; }
+A=$(mktemp); B=$(mktemp)
+# 两个临时清单：这一块退出时收走，中途停下也收
+trap 'rm -f -- "$A" "$B"' EXIT
+a=$(grep -cE '^\s*- /data/water-erp/minio:/data$' "$F" || true)
+b=$(grep -cE '^\s*- water-erp-be-minio-data:/data$' "$F" || true)
+if [ "$a" = 1 ] && [ "$b" = 0 ]; then S=$N; T=$V
+elif [ "$b" = 1 ] && [ "$a" = 0 ]; then S=$V; T=$N
+else echo "编排里 MinIO 挂的不是数据盘或旧数据卷中的一边——停在这里"; exit 1
+fi
+MF='{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}'
+m=$(docker inspect water-erp-be-minio --format "$MF") \
+  || { echo "读不到 MinIO 容器的挂载——停在这里，把输出贴回来"; exit 1; }
+[ "$m" = "$S" ] || {
+    echo "编排里写的是 $S，MinIO 上次挂的是「${m:-读不到}」——不是同一个目录"
+    echo "先弄清楚数据在哪一边，把输出贴回来"
+    exit 1
+}
+[ -d "$S/.minio.sys" ] && [ -d "$T/.minio.sys" ] \
+  || { echo "两边有一边找不到 .minio.sys——停在这里，把输出贴回来"; exit 1; }
+echo "编排里 MinIO 现在挂着的是 $S：把它的内容原样搬到 $T"
+cp -a "$S/." "$T/" || { echo "拷贝出错——停在这里，把输出贴回来"; exit 1; }
+( cd "$S" && find . -type f | LC_ALL=C sort ) >"$A"
+( cd "$T" && find . -type f | LC_ALL=C sort ) >"$B"
+LC_ALL=C comm -13 "$A" "$B" | while IFS= read -r p; do
+    rm -f -- "$T/$p" || { echo "删不掉 $T/$p——停在这里"; exit 1; }
+done
+( cd "$S" && find . -type d | LC_ALL=C sort ) >"$A"
+( cd "$T" && find . -type d | LC_ALL=C sort ) >"$B"
+LC_ALL=C comm -13 "$A" "$B" | LC_ALL=C sort -r \
+  | while IFS= read -r p; do rmdir -- "$T/$p" 2>/dev/null || true; done
+if diff -r "$S" "$T" >/dev/null; then
+    echo "搬完了，两边逐字节一致"
+else
+    diff -r "$S" "$T" | head -n 20
+    echo "搬完以后两边对不上——停在这里；MinIO 先别起，把输出贴回来"
+    exit 1
+fi
+)
+```
+
+Expected: 第一行「编排里 MinIO 现在挂着的是 /data/water-erp/minio：把它的内容原样搬到 /var/lib/docker/volumes/water-erp-be-minio-data/_data」，末行「搬完了，两边逐字节一致」。方向反过来做的时候第一行是反的（旧卷 → 数据盘）。拷贝和比对要几分钟，中间没有输出。出现「…停在这里」「…还在运行」「…不是同一个目录」的任何一句，都把输出贴回来：这时被搬的那一边可能搬了一半，另一边和编排都没动——重做这一块会接着补齐，MinIO 先别起。
+
+**切编排、起 MinIO 并核对。** 步骤 10 那一块，再步骤 8 那一块。对象数应等于步骤 3 记下的数（写入方停着，不会再涨）。这时步骤 8 的挂载那一行是 `/var/lib/docker/volumes/water-erp-be-minio-data/_data -> /data`，和步骤 8 的 Expected 里写的不一样，是对的。
+
+**起写入方。** 步骤 9 那一块。
+
+**以后再迁回数据盘。** 步骤 2、3、4 三块（停）→ 上面「搬回去」那一块再做一遍（方向自己翻过来）→ 下面这一块（与步骤 10 相反，把数据盘那一行换回来）→ 步骤 8 核对 → 步骤 9。步骤 6、7 不用再做。
+
+```bash
+cd /home/develop-back
+F=docker-compose.backend-run.yml
+sed -i -e 's|^\(\s*\)# \(- /data/water-erp/minio:/data\)$|\1\2|' \
+  -e 's|^\(\s*\)\(- water-erp-be-minio-data:/data\)$|\1# \2|' "$F"
+diff "$F.bak-minio" "$F"
+docker-compose -f "$F" up -d --no-deps --force-recreate minio
+```
+
+Expected: `diff` 里是 MinIO 那一段多出的三行（两行说明、注释掉的数据盘那一行）；之后同步骤 8。
 
 ---
 
 ### Task 5: 安装备份作业并首跑（用户执行；依赖 Task 1）
 
-**状态：步骤 1–4 已于 2026-12-17 在生产做完**（脚本 16:49 拷到生产，干跑 16:51，首跑 17:00，18:01 装上定时并照定时任务的环境试跑通过）。步骤 5（还原演练）可选，没做；定时任务自己触发的第一次，要 12-18 04:10 以后看日志确认。
+**状态：步骤 1–4 已于 2026-12-17 在生产做完**（脚本 16:49 拷到生产，干跑 16:51，首跑 17:00，18:01 装上定时并照定时任务的环境试跑通过）。步骤 5（核对备份盘上的内容）和步骤 6（真出事时怎么还原）可选，都没做；定时任务自己触发的第一次，要 12-18 04:10 以后看日志确认。
 
 **Files:** 生产 `/home/develop-back/backup-databak.sh`、root 的 crontab、`/var/log/water-erp-backup.log`。
 
@@ -790,28 +911,143 @@ Expected: 屏幕上只有 `rc=0`；日志最后 6 行是一轮完整的备份—
 
 以后看这份日志只看末行：带「没备份：附件目录」是 `/data/water-erp/api-uploads` 不在；「备份失败｜…」按那句话查。其中「上一轮备份还没结束」连续出现，是有备份容器卡住、占着锁，用 `docker ps --filter ancestor=minio/minio:latest --format '{{.ID}}\t{{.Names}}\t{{.Command}}\t{{.Status}}'` 找出 `water-erp-be-minio` 以外的那一行，`docker rm -f <它的 ID>`。这套备份没有告警，失败只有日志里这一行。
 
-- [ ] **Step 5（可选）: 还原演练**
+- [ ] **Step 5（可选）: 核对备份盘上的内容**
 
-第二行把 env 文件里 MinIO 账号、口令两行导出成变量，要求这两行的值不带引号、不带空格（生产 env 的桌面拷贝核对过是这样；不是的话先手工 `export` 这两个变量，跳过这一行）。
+只读：备份盘按只读挂进容器，不往生产 MinIO 里写任何东西。逐个对象核对——生产上每个对象在备份盘上有没有一份、大小是否相同、内容是否一致（小对象拿生产上的校验值比，多段上传的大对象从 MinIO 读回来算）。2026-12-17 在开发机上用同一个镜像对着真的 MinIO 试过九种情形（刚备份完、备份之后又新传、备份里一个被截短、一个大小没变内容变了、多段上传的那个变了、生产上的桶没了、备份盘上是空的、备份盘上没有这个目录、MinIO 连不上）；生产上没跑过，第一次跑把输出贴回来。
 
 ```bash
+(
 E=/home/develop-back/.env.backend
-export $(grep -E '^MINIO_(ACCESS|SECRET)_KEY=' "$E" | tr -d '\r')
-docker run --rm -i --network host \
-  -e MINIO_ACCESS_KEY -e MINIO_SECRET_KEY \
+getv() { sed -n "s/^$1=//p" "$E" | tail -n 1 | tr -d '\r' \
+  | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"; }
+export MINIO_ACCESS_KEY="$(getv MINIO_ACCESS_KEY)"
+export MINIO_SECRET_KEY="$(getv MINIO_SECRET_KEY)"
+[ -n "$MINIO_ACCESS_KEY" ] && [ -n "$MINIO_SECRET_KEY" ] \
+  || { echo "读不到 MinIO 的账号或口令——停在这里"; exit 1; }
+docker run --rm -i --network host -e MINIO_ACCESS_KEY -e MINIO_SECRET_KEY \
   -v /data-bak/water-erp/minio:/backup:ro \
   --entrypoint sh minio/minio:latest <<'EOF'
 mc alias set src http://127.0.0.1:9000 \
-  "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY" >/dev/null &&
-mc mb src/restore-drill >/dev/null &&
-mc mirror /backup/water-erp src/restore-drill >/dev/null &&
-echo "差异行数: $(mc diff src/water-erp src/restore-drill | wc -l)" &&
-mc rb --force src/restore-drill >/dev/null && echo "临时桶已删"
+  "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY" >/dev/null ||
+  { echo "连不上 MinIO，或账号、口令不对——核对没做成"; exit 1; }
+mc ls --recursive --json src/water-erp >/tmp/objs 2>/tmp/err ||
+  { echo "列不出生产上的对象——核对没做成"; head -n 3 /tmp/err; exit 1; }
+same=0 new=0 size=0 bad=0 big=0 unk=0
+while IFS= read -r l; do
+    case "$l" in *'"status":"success"'*'"type":"file"'*) ;;
+        *) unk=$((unk + 1)); continue ;;
+    esac
+    n=${l#*\"key\":\"}; n=${n%%\"*}
+    s=${l#*\"size\":}; s=${s%%,*}
+    e=${l#*\"etag\":\"}; e=${e%%\"*}
+    f=/backup/water-erp/$n
+    case "$n" in *\\*)
+        unk=$((unk + 1)); echo "名字带转义字符，没核：$n"; continue ;;
+    esac
+    [ -f "$f" ] || { new=$((new + 1)); continue; }
+    if [ "$(wc -c <"$f")" != "$s" ]; then
+        size=$((size + 1)); echo "大小对不上：$n"; continue
+    fi
+    case "$e" in
+        *-*) want=$(mc cat "src/water-erp/$n" 2>/tmp/err </dev/null | md5sum)
+             if [ -s /tmp/err ]; then
+                 unk=$((unk + 1)); echo "读不回来：$n"; continue
+             fi
+             big=$((big + 1)) ;;
+        *)   want="$e  -" ;;
+    esac
+    [ "$(md5sum <"$f")" = "$want" ] && same=$((same + 1)) ||
+        { bad=$((bad + 1)); echo "内容对不上：$n"; }
+done </tmp/objs
+echo "生产上的对象：$((same + new + size + bad + unk))"
+echo "与备份盘上的一致：$same（其中多段上传、读回来核的：$big）"
+echo "备份盘上没有：$new（上一次备份之后新传的）"
+echo "大小对不上：$size"
+echo "内容对不上：$bad"
+echo "没核成：$unk"
+[ "$((size + bad + unk))" = 0 ] || exit 1
+[ "$same" != 0 ] || [ "$((same + new + size + bad + unk))" = 0 ] || {
+    echo "与备份盘上一致的一个都没有——核对没做成"
+    echo "备份盘上是空的，或者 /data-bak 挂的不是备份那块盘"
+    exit 1
+}
 EOF
-unset MINIO_ACCESS_KEY MINIO_SECRET_KEY
+echo "核对退出码: $?"
+)
 ```
 
-Expected: `差异行数: 0`、`临时桶已删`。会在生产 MinIO 里建一个临时桶再删掉，不想做可以跳过（开发机上用 1371 个对象演练过，零差异）。
+Expected: 末行「核对退出码: 0」，它前面六行依次是「生产上的对象：N」「与备份盘上的一致：M（其中多段上传、读回来核的：K）」「备份盘上没有：N−M（上一次备份之后新传的）」「大小对不上：0」「内容对不上：0」「没核成：0」。白天做「备份盘上没有」会有几十个，是上一次备份（04:10）之后新传的，不算问题，下一次备份会补上；想看它是 0，先跑一遍 `/home/develop-back/backup-databak.sh --stdout`，紧跟着做这一块。后三项哪个不是 0、或末行是「核对退出码: 1」：前面几行点名了是哪几个对象，停下贴输出——坏的只是备份盘上那一份，生产上那份没事；补的办法是把点名的文件从备份盘上删掉，再备份一遍（下一轮只重拷大小不同的）。「与备份盘上一致」是 0 而生产上有对象，这一块自己停下（「与备份盘上一致的一个都没有——核对没做成」、「核对退出码: 1」）：备份盘上是空的，或者 `/data-bak` 挂的不是备份那块盘，先查这个。
+
+别拿 `mc diff` 代替这一步：它只比有没有、大小是否相同，大小没变的内容差异看不出来（2026-12-17 用同一个镜像的 mc 试过，桶与桶之间、桶与目录之间都是这样）。镜像里没有 `grep`、`sed`、`find`，所以这一段只用 `sh` 自己和 `wc`、`md5sum`。
+
+这里原来是一段「还原演练」：要在生产 MinIO 里建一个临时桶、把备份拷进去、删掉。它把「比对没做成」也报成「差异行数: 0」；中途断线时临时桶留在生产里，从第二天起被每轮备份再拷一份。2026-12-17 末尾评审指出，换成了上面这一块。
+
+- [ ] **Step 6（可选，只在出事时用）: 真出事时怎么还原**
+
+备份盘上有四样：MinIO 全部桶的对象（`/data-bak/water-erp/minio/`）、管理方私钥目录（`api-data/`）、接口容器的附件目录（`api-uploads/`）、编排与 env 两份副本（`config/`）。还原的前提是两块盘都挂着、MinIO 在运行——数据盘上的目录空了或坏了、旧数据卷还在的话，先照 Task 4 步骤 10b 切回旧数据卷。动之前先停写入方（Task 4 步骤 2 那一块），免得一边还原一边有人写；还原完照 Task 4 步骤 9 起来。
+
+备份的只有对象：桶的策略、生命周期这类配置不在备份里。备份每天 04:10 做一次，还原回来的是那一次的样子，之后传的没有。数据库不在这套备份里（见 `docs/db-backup.md`）。下面两块 2026-12-17 在开发机上用真的 MinIO 试过（桶整个没了、桶里只剩一个错的、再多一个新传的、备份盘上是空的、备份盘上没有这个目录、MinIO 连不上）；没在生产上做过，第一次做每块都把输出贴回来。
+
+**① MinIO 的对象。** 备份盘按只读挂进容器：
+
+```bash
+(
+E=/home/develop-back/.env.backend
+getv() { sed -n "s/^$1=//p" "$E" | tail -n 1 | tr -d '\r' \
+  | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"; }
+export MINIO_ACCESS_KEY="$(getv MINIO_ACCESS_KEY)"
+export MINIO_SECRET_KEY="$(getv MINIO_SECRET_KEY)"
+[ -n "$MINIO_ACCESS_KEY" ] && [ -n "$MINIO_SECRET_KEY" ] \
+  || { echo "读不到 MinIO 的账号或口令——停在这里"; exit 1; }
+docker run --rm -i --network host -e MINIO_ACCESS_KEY -e MINIO_SECRET_KEY \
+  -v /data-bak/water-erp/minio:/backup:ro \
+  --entrypoint sh minio/minio:latest <<'EOF'
+mc alias set src http://127.0.0.1:9000 \
+  "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY" >/dev/null ||
+  { echo "连不上 MinIO，或账号、口令不对——没还原"; exit 1; }
+mc ls --recursive /backup/water-erp >/tmp/bobjs 2>/tmp/berr ||
+  { echo "读不到备份盘上的 water-erp 目录——没还原"
+    head -n 3 /tmp/berr; exit 1; }
+[ -s /tmp/bobjs ] || { echo "备份盘上一个对象都没有——没还原"; exit 1; }
+mc mb --ignore-existing src/water-erp >/dev/null
+mc mirror --overwrite /backup/water-erp src/water-erp >/dev/null; rc=$?
+[ "$rc" = 0 ] || {
+    echo "还原没做完（mc 的退出码是 $rc）——把上面的报错贴回来"; exit 1; }
+echo "备份盘上的对象已写回 water-erp 桶（$(wc -l </tmp/bobjs) 个）"
+EOF
+echo "还原退出码: $?"
+)
+```
+
+Expected: 「备份盘上的对象已写回 water-erp 桶（N 个）」「还原退出码: 0」，N 是备份盘上的对象数（生产上 12-17 傍晚是八百多个）。同名的对象被备份盘上那份盖掉；生产上有、备份盘上没有的（备份之后新传的）留着不动。「备份盘上一个对象都没有——没还原」或「读不到备份盘上的 water-erp 目录——没还原」（都是「还原退出码: 1」）：备份盘是空的或者挂错了，生产没被动过，先查 `/data-bak`；别的「还原退出码: 1」：上面有 mc 的报错，停下贴输出。做完接着做步骤 5 的核对，应当全部一致、「备份盘上没有」是 0。
+
+**② 附件目录与私钥目录：**
+
+```bash
+(
+mountpoint -q /data || { echo "/data 没挂上——停在这里"; exit 1; }
+mountpoint -q /data-bak || { echo "/data-bak 没挂上——停在这里"; exit 1; }
+B=/data-bak/water-erp
+U=/data/water-erp/api-uploads
+K=/home/develop-back/data/api-data
+for d in api-uploads api-data; do
+    [ -d "$B/$d" ] || { echo "备份盘上没有 $B/$d——停在这里"; exit 1; }
+done
+mkdir -p "$U" "$K" || { echo "建不出 $U 或 $K——停在这里"; exit 1; }
+cp -a "$B/api-uploads/." "$U/" || { echo "附件拷不回去——停在这里"; exit 1; }
+cp -a "$B/api-data/." "$K/" || { echo "私钥目录拷不回去——停在这里"; exit 1; }
+for p in "api-uploads|$U" "api-data|$K"; do
+    src=$B/${p%%|*}; dst=${p#*|}
+    miss=$( cd "$src" && find . -type f ! -exec cmp -s {} "$dst/{}" \; -print )
+    [ -z "$miss" ] || { echo "这些文件拷回去以后对不上：$miss"; exit 1; }
+done
+echo "附件、私钥目录都拷回去了，与备份盘上的一致"
+)
+```
+
+Expected: 末行「附件、私钥目录都拷回去了，与备份盘上的一致」。只增不删：原位上已有的文件不删，备份盘上有的都拷回去并逐个比对。出现「…停在这里」或「这些文件拷回去以后对不上」，把输出贴回来。
+
+**③ 编排与 env。** `/data-bak/water-erp/config/` 里的两个文件，部署目录整个没了才用得上：手工 `cp -p` 回 `/home/develop-back/`，权限照备份那份的。
 
 ---
 
@@ -976,17 +1212,127 @@ CLAUDE.md 若被钩子或守卫改动，单独核对后再并入同一提交。
 
 ### Task 7: 收尾（之后做）
 
-- [ ] **Step 1: 稳定运行 7 天后删旧数据卷（用户执行）**
+- [ ] **Step 1: 删旧数据卷（稳定运行 7 天以后；最早 2026-12-24）**
 
-迁移是 2026-12-17 做的，这一步最早 2026-12-24 以后再做。
+迁移是 2026-12-17 做的。顺序是**先改编排、后删卷**：编排里那两行说明和顶层的卷声明要是留着，删卷以后照说明去「回退」、或者哪一次 `up` 让 docker-compose 按声明再建出一个空的同名卷，MinIO 就对着空目录启动——看起来文件全没了，新传的还写进空卷。要删的是迁移前的数据在这台机器上的最后一份原件，动手之前先核四样：MinIO 在新位置上跑着、没有容器在用旧卷、每天的备份是好的、生产上的对象数不大于备份盘上的文件数；日期不到 2026-12-24，第三块自己就不往下走。
+
+三块都是 2026-12-17 补的，在开发机上用假的 docker 试过（② 对着仓库里的编排和一份照生产现状造的编排各走一遍，编排能不能加载由真的 docker-compose v2.24.7 判；情形与变异见执行记录「末尾评审与修复」），生产上没做过，第一次做每一块都把输出贴回来。
+
+**① 只读核对：**
 
 ```bash
-docker ps -a --filter volume=water-erp-be-minio-data --format '{{.Names}}' \
-  | wc -l
-docker volume rm water-erp-be-minio-data
+date '+%F'
+docker inspect -f '{{.State.Status}}  {{.State.StartedAt}}' water-erp-be-minio
+docker inspect water-erp-be-minio --format \
+  '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
+docker ps -a --filter volume=water-erp-be-minio-data \
+  --format '{{.Names}}' | wc -l
+tail -1 /var/log/water-erp-backup.log
+docker exec -i water-erp-be-minio sh <<'EOF'
+mc alias set chk http://127.0.0.1:9000 \
+  "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
+mc du chk/water-erp
+mc alias rm chk >/dev/null
+EOF
 ```
 
-Expected: 第一条是 0（没有容器再用它），第二条输出卷名。随后把生产编排里那两行注释和顶层 `water-erp-be-minio-data` 声明删掉（三份：生产、桌面拷贝、仓库）。
+Expected: 日期不早于 2026-12-24；`running`，启动时间在 2026-12-17 之后（中间重建过不要紧，看下一行）；挂载只有一行 `/data/water-erp/minio -> /data`；`0`（没有容器在用旧数据卷）；日志末行以当天的「`[日期 04:10:..] 备份完成｜MinIO 对象 N｜`」开头；`mc du` 的对象数不大于 N（N 是备份盘上的文件数，只增不删，所以只多不少）。哪一条不是这样，停在这里贴输出。
+
+**② 先改编排（整段一起粘贴）。** 把旧卷那 5 行删掉——MinIO 那里的两行说明（第二句新旧两种措辞都认）、注释掉的旧卷那一行，顶层卷声明的两行。这几行不是预期的样子（多了、少了、改过字）就停，把相关的那几行连行号列出来，编排不动；过了这一关才留一份备份（`.bak-volrm`），删完没删干净或者 docker-compose 加载不了就改回原样：
+
+```bash
+(
+set -e
+cd /home/develop-back
+F=docker-compose.backend-run.yml
+B=$F.bak-volrm
+P1='# 2026-12-17 迁到数据盘。旧数据卷 water-erp-be-minio-data 保留作回退：'
+P2='# 回退时删掉下一行开头的 #，给再下一行开头加上 #'
+P3='# 有过新上传时不能只换行回退：照手册 Task 4 步骤 10b 把数据搬回去'
+P4='# - water-erp-be-minio-data:/data'
+P5='water-erp-be-minio-data:'
+P6='name: water-erp-be-minio-data'
+E="^[[:space:]]*(${P1}|${P2}|${P3}|${P4}|${P5}|${P6})\$"
+docker-compose -f "$F" config --quiet \
+  || { echo "现在的编排就加载不了——先不动它，把输出贴回来"; exit 1; }
+if ! grep -qE "$E" "$F" && ! grep -q 'water-erp-be-minio-data' "$F"; then
+    echo "编排里已经没有旧数据卷了——这一块做过了"; exit 0
+fi
+cnt() { grep -cE "^[[:space:]]*($1)\$" "$F" || true; }
+show=0
+[ "$(cnt "$P1")" = 1 ] || show=1
+[ "$(cnt "($P2)|($P3)")" = 1 ] || show=1
+for p in "$P4" "$P5" "$P6"; do
+    [ "$(cnt "$p")" = 1 ] || show=1
+done
+[ "$(grep 'water-erp-be-minio-data' "$F" | grep -cvE "$E")" = 0 ] || show=1
+if [ "$show" = 1 ]; then
+    echo "编排里旧数据卷那 5 行不是预期的样子——停在这里，把输出贴回来："
+    grep -nE "$E|water-erp-be-minio-data" "$F" || true
+    exit 1
+fi
+if [ -e "$B" ]; then
+    cmp -s "$B" "$F" || {
+        echo "已经有一份 $B，和现在的编排对不上——停在这里"; exit 1; }
+else
+    cp -p "$F" "$B" || { echo "备份没做成——停在这里"; exit 1; }
+fi
+grep -vE "$E" "$F" >"$F.new" \
+  || { echo "改编排出错——停在这里"; exit 1; }
+cat "$F.new" >"$F" && rm -f "$F.new"
+if grep -qE "$E" "$F" || grep -q 'water-erp-be-minio-data' "$F"; then
+    cp -p "$B" "$F"
+    echo "编排里没能把那 5 行删干净——已改回原样，把输出贴回来"; exit 1
+fi
+docker-compose -f "$F" config --quiet \
+  || { cp -p "$B" "$F"
+       echo "改完编排加载不了——已改回原样，把输出贴回来"; exit 1; }
+echo "编排已改：旧数据卷那 5 行删掉了"
+diff "$B" "$F" || true
+)
+```
+
+Expected: 「编排已改：旧数据卷那 5 行删掉了」，其后 `diff` 列出 5 行以 `<` 开头的（被删的那 5 行）。出现「…停在这里」的任何一句，把输出贴回来（这时编排没动）。重做这一块会停在「编排里已经没有旧数据卷了」，编排不再变。
+
+**③ 最后才删卷（整段一起粘贴）。** 日期不到 2026-12-24 不往下走；①里能由命令核的几样在这里再核一遍（外加编排里已经没有旧卷那几行），哪一样不过就不删；重复执行时第二遍是「旧数据卷已经不在了」，无害：
+
+```bash
+(
+set -e
+cd /home/develop-back
+F=docker-compose.backend-run.yml
+V=water-erp-be-minio-data
+[ "$(date '+%F')" \> 2026-12-23 ] \
+  || { echo "还没到 2026-12-24——旧数据卷留到那时候再删"; exit 1; }
+[ "$(docker ps -a --filter volume="$V" --format '{{.Names}}' | wc -l)" = 0 ] \
+  || { echo "还有容器在用旧数据卷——停在这里，把输出贴回来"; exit 1; }
+[ "$(docker inspect -f '{{.State.Running}}' water-erp-be-minio)" = true ] \
+  || { echo "MinIO 没在运行——停在这里，把输出贴回来"; exit 1; }
+docker inspect water-erp-be-minio \
+  --format '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' \
+  | grep -qx '/data/water-erp/minio' \
+  || { echo "MinIO 挂的不是 /data/water-erp/minio——停在这里"; exit 1; }
+if grep -q "$V" "$F"; then echo "编排里还写着旧数据卷——先做上一块"; exit 1; fi
+last=$(tail -n 1 /var/log/water-erp-backup.log)
+d0=$(date '+%F'); d1=$(date -d yesterday '+%F')
+case "$last" in
+    "[$d0 "*'] 备份完成｜'*|"[$d1 "*'] 备份完成｜'*) ;;
+    *) echo "最近一轮备份不是今天或昨天完成的——停在这里；日志末行是："
+       printf '%s\n' "$last"; exit 1 ;;
+esac
+if [ "$(docker volume ls --format '{{.Name}}' | grep -cx "$V")" = 0 ]; then
+    echo "旧数据卷已经不在了"
+    exit 0
+fi
+docker volume rm "$V" || { echo "删除失败——把输出贴回来"; exit 1; }
+echo "旧数据卷已删除"
+)
+```
+
+Expected: 末行「旧数据卷已删除」。出现「…停在这里」的任何一句，或者「还没到 2026-12-24」，把输出贴回来；这时卷没删。
+
+**④ 仓库那份编排和桌面拷贝。** 当天把同样的 5 行删掉：照②的做法（两个目录里都没有 `.env.backend`，加载核对过不了——拷到临时目录、配一个空的再核，同 Task 6 步骤 1、2）。仓库那份改完提交；文档照步骤 3 同步。
+
 
 - [ ] **Step 2: 重启前后核对（用户执行）**
 
@@ -1029,7 +1375,11 @@ Expected: 两行「挂着」，和重启前一样；`active`；八个容器都 `
 
 Docker 没起来：先看 `systemctl status data.mount docker`。`/data` 没挂上时 Docker 按设计不启动——把 `/data` 挂好（`mount /data`），再 `systemctl start docker`。
 
-- [ ] **Step 3: 更新记忆**
+- [ ] **Step 3: 文档同步（执行者做）**
+
+旧数据卷删掉以后，下面几处还写着「保留一周作回退」「编排里旧那一行留作注释」，都改成「已于（日期）删除，要回退只能从备份盘还原」：`CLAUDE.md`「生产存储布局」那一条里「旧卷保留一周作回退，编排里旧那一行留作注释」；`backend/README.md`「五」第 10 条里「回退 MinIO 的挂载分两种」那一条（旧卷已经不在，只留从备份盘还原那一条）；设计文档「迁移步骤」第 4、6 条和「回退」那一段；本手册 Global Constraints 那一条和 Task 4 步骤 7、10、10b 的前提（旧数据卷还在）各加一句「旧卷已于（日期）删除」。
+
+- [ ] **Step 4: 更新记忆**
 
 把 `minio-retention-and-prod-location.md` 改成迁移后的布局，索引行同步。
 
@@ -1141,4 +1491,29 @@ Docker 没起来：先看 `systemctl status data.mount docker`。`/data` 没挂�
 - 首跑（17:00）：`备份完成｜MinIO 对象 876｜附件文件 20｜耗时 4 秒`，`find` 也是 876。屏幕输出里「开始备份」后面有一个空行，写日志的那几轮里没有。
 - 加定时（18:01）：crond `enabled`、`active`；装进去一行 `10 4 * * * /home/develop-back/backup-databak.sh >> /var/log/water-erp-backup.log 2>&1`。照定时任务的环境试跑：屏幕上 `rc=0`，日志六行（开始备份、日志写入、MinIO 镜像、私钥目录、附件目录、备份完成），`MinIO 对象 887｜附件文件 20｜耗时 1 秒`——比首跑多 11 个对象，是那一个多小时里新进来的；增量一轮 1 秒。
 - 动手前改了手册（发出去之前先改，手册和发出去的命令一致）：步骤 3 的块前面并上指纹核对（用户贴回的输出里没有步骤 1 那一遍，并进同一块由 shell 保证「对不上就不跑」）；步骤 4 装定时改成可以重复执行（原写法再贴一遍会多出相同的一行）。三块在开发机上照写法试过：23 项、18 项、12 项，全过。
-- 还没做的：定时任务自己触发的第一次——12-18 04:10 以后 `tail -6 /var/log/water-erp-backup.log`，第一行的时间是当天 04:10、末行是「备份完成」才算数；步骤 5 还原演练（可选）没做。
+- 还没做的：定时任务自己触发的第一次——12-18 04:10 以后 `tail -6 /var/log/water-erp-backup.log`，第一行的时间是当天 04:10、末行是「备份完成」才算数。原来的「步骤 5 还原演练」当晚被末尾评审指出有问题，换成了「核对备份盘上的内容」（步骤 5）和「真出事时怎么还原」（步骤 6），见下面「末尾评审与修复」；新的两块在生产上没跑过。
+
+**末尾评审与修复（12-17 晚；执行者做）**
+
+- **评审**：全新上下文的评审员看了整条分支（`778e4eb9e` 之后的 25 个提交）——严重 0、要紧 4、次要 8，结论「修完能合」。评审员自己跑过两个自测（93/0、234/0）、手册 44 块的 `bash -n`、备份脚本的变异（50 条抓到 36 条）。按后果重新分级：四条要紧的都在「以后会被照着做的东西」里，留在要紧，只做一轮修复；次要的 8 条记在本节末尾，不进这一轮。评审员的说法逐条对着代码或实测核过才动手。
+- **要紧-1（备份自测不执行容器里那段脚本）**：自测的假 docker 原先只在参数里找 `--remove`、`--overwrite`，容器里那段脚本从来不跑——「`mc mirror` 失败、脚本以 1 退出」只靠脚本里的半行 `exit $rc`，把它改成 `exit 0` 自测照样绿。修在自测里：假 docker 真执行那段脚本（`mc` 用 shell 函数顶替），加用例 19。红 93/6 → 绿 100/0；变异 50 条抓到 36 → 40 条。`backup-databak.sh` 一个字没动，指纹仍是 `18138753…cc`，生产上那份不用重拷。开发机上用真 mc 试过（一次性容器）：一部分对象拷不动、拷到一半服务没了，`mc mirror` 都以 1 退出。
+- **要紧-2（Task 5 原来的步骤 5「还原演练」）**：原块把「比对没做成」报成「差异行数: 0」——用假的 mc 重放原块，`mc diff` 出错时照样打印「差异行数: 0」「临时桶已删」、退出码 0；中途断线还会把临时桶留在生产 MinIO 里，从第二天起被每轮备份再拷一份。换成两块，都不在生产 MinIO 里建桶：步骤 5「核对备份盘上的内容」（备份盘只读挂进容器，逐个对象比——小对象拿生产上的校验值比，多段上传的大对象从 MinIO 读回来算）、步骤 6「真出事时怎么还原」（对象、附件与私钥、编排与 env）。`mc diff` 不能代替核对：用同一个镜像的 mc 试过，它只比有没有、大小是否相同。取凭据改成与备份脚本同一套写法（带引号、带回车、同名键取最后一个）。验证（开发机，真的 MinIO）：步骤 5 九种情形——刚备份完、「备份之后又新传」只是数出来、不算问题，其余七种（一个被截短、一个大小没变内容变了、多段上传的那个变了、生产上的桶没了、备份盘上是空的、备份盘上没有这个目录、MinIO 连不上）都停下、核对退出码是 1；步骤 6 的对象那一块六种情形——桶整个没了、桶里只剩一个错的、再多一个新传的，还原后接着跑步骤 5 的核对全部一致；备份盘上是空的、备份盘上没有这个目录、MinIO 连不上，都不还原、退出码是 1；附件与私钥那一块 18 项（临时目录，含 5 条变异对照）。两块在生产上都没跑过，第一次做每块把输出贴回来。
+  - 这两块写完以后又试出两处报假成功，都在「备份盘上是空的」这一种情形下（原先的手册把这一种写进了「试过」，其实没试）：核对那一块「与备份盘上一致：0」也退出 0；还原那一块一个对象都没写回，也说「已写回」。各加一道核对——一致的一个都没有（而生产上有对象）就不算核对过；备份盘上一个对象都没有、目录读不到就不还原，写回的提示带上个数。两块都是先看着它退出 0（红），改完再跑同一种情形退出 1（绿）；其余情形的结果不变。
+- **要紧-3（Task 7 步骤 1 删旧卷）**：原块把「数一下有几个容器在用它」和 `docker volume rm` 放在同一块里，删之前不核 MinIO 是不是已经跑在数据盘上；「随后把编排里那两行注释和顶层声明删掉」只是一句说明，行数也数错了；顺序还是反的——卷先删、编排后改，中间照着编排里「回退时删掉下一行开头的 #」做，docker-compose 会新建一个空的同名卷，MinIO 对着空目录启动，看着像文件全没了。改成三块：① 只读核对 → ② 先改编排（删旧卷那 5 行：两行说明、注释掉的旧卷那一行、卷声明两行）→ ③ 最后才删卷。② 动手之前先看编排能不能加载、那 5 行是不是预期的样子，不是就停下并把相关行带行号列出来；留一份改之前的备份；改完核一遍删干净没有、能不能加载，不对就改回原样。③ 日子不到 2026-12-24 不删；还有容器在用旧卷、MinIO 没在运行、挂的不是 `/data/water-erp/minio`、编排里还写着旧卷、最近一轮备份不是今天或昨天完成的，都不删。步骤 3「文档同步」里做完以后要改的几处（CLAUDE.md、README、设计文档里「旧卷保留作回退」「回退分两种」的说法）也按这个顺序重写了。
+  - 写 ② 时被测试抓住的毛病：一开始数的是「含卷名的行有 5 行」，实际是 4 行（第二行说明里没有卷名）——照那个写法放到生产上会永远停在「不是预期的样子」；别处多一行提到旧卷时，会把它删掉、却留下第二行说明；`grep -c` 数到 0 时在 `set -e` 下不出声就退出。③ 一开始没有日期那一道。
+  - 验证：三块用假的 docker 试 45 项（编排能不能加载交给真的 docker-compose v2.24.7 判；起点两种——仓库编排、生产编排的桌面拷贝），全过；对着旧块跑是 16 项不符。变异 ② 15 条抓到 14 条，③ 11 条全部抓到；存活的那 1 条等价（`cnt` 里的 `|| true`：它只在 `[ … ] || show=1` 里被调用，那里本来就不靠它，对照实验做过）。变异核对时补了 ③ 一条情形——日志里有多轮、今天早些时候成功过一轮、后来一轮失败了，只看末行才判得出来。
+- **要紧-4（迁移以后有过新上传再回退）**：步骤 10 只在步骤 8 核对不过、还没起过写入方的时候用，这条路是干净的；但编排里的说明要在生产上留 7 天，它不分时间——迁移后第 3 天照着它回退，迁移以后传上来的对象系统就看不见了，手册却写「不会丢」。改了三处：①手册加步骤 10b——先停写入方和 MinIO，按「编排里现在挂着哪一边」定方向（挂着数据盘，就把数据盘的内容搬回旧卷；回退过以后要再迁回数据盘就反过来），再核对 MinIO 上次挂的确实是这一边，`cp -a` 过去、删掉目标里多出来的文件和目录、`diff -r` 逐字节比过才算完。②仓库编排里那行说明换成新措辞（有过新上传时不能只换行回退，照步骤 10b 把数据搬回去）；生产上那一行没动，要不要换由用户定——手册 Task 4 步骤 7 后面备了一块可选的（16 项全过，变异 11 条全部抓到）。③步骤 10 的说明、步骤 8 的期望、设计文档、CLAUDE.md、README 都改成「回退分两种」。
+  - 写 10b 时被测试抓住的毛病（都是会出事的）：`comm -23` 列出的是来源独有的文件，目标里多出来的根本没删，只剩最后那道比对拦着；`comm` 在中文字符序下报「没有被正确排序」，结果不可靠；找不到容器被当成没在运行；删不掉时不出声；中途停下时临时文件没收走；没有「编排与 MinIO 上次挂的是不是同一边」这道核对。
+  - 验证：假的 docker 35 项全过（对着第一版是 21 项不符），变异 17 条全部抓到。开发机真 docker 冒烟（一次性项目、同一个 MinIO 镜像、以 root 跑）迁移 → 回退 → 再迁回，20 项全过：新传的对象、覆盖过的对象、删掉的对象和空目录，搬完两边逐字节一致、修改时间也一样，反过来一遍也一样。冒烟用的容器、数据卷、网络都清掉了，悬空镜像前后都是 16 个。
+- **全部改完以后整分支再跑一遍**：备份自测 100/0，变异 50 条抓到 40 条；发布脚本自测 234/0；手册 Task 4、5、7 的 38 段命令 `bash -n` 全过；用户执行的命令 671 行里超 80 列的 12 行都在 Task 1、Task 6（那两段的命令不是给用户贴的）。逐块试跑：Task 4 步骤 6（14 项）、步骤 7（20 项，变异 16 条全部抓到）、步骤 9b（11 项）、步骤 10（9 项）；Task 5 步骤 3（23 项）、步骤 4（18 项）和照定时任务环境的试跑（12 项）；Task 6 的核对全部符合。
+- **没改的次要 8 条**（留给用户定）：
+  1. 加定时那一块（Task 5 步骤 4，已在生产做过）在 `crontab -l` 因为别的原因读不出来时，会把其余的定时任务清掉，块里的核对只看备份那一行在不在。12-16 生产上是「no crontab for root」，当时没有别的任务可丢；以后再用这一块之前先改它，或者先 `crontab -l` 看一眼整份。
+  2. 备份自测还有 10 条变异没抓住。4 条是自测缺口（都不是现在的毛病）：日志的 `>>` 改成 `>`、`docker run` 去掉 `--rm`、部署配置的副本 `cp -p` 改 `cp`、去掉「MinIO 镜像｜备份盘上 N 个文件」那一行日志；6 条评审员判为等价：去掉起镜像前的 `mkdir -p`、去掉 `pipefail`、`flock` 改成等 600 秒、取 env 不锚定行首、容器里不做 `mc alias rm`、末行的「耗时」写死。另一条在发布脚本的自测里：`backend/.dockerignore` 不存在时那一项判断静默跳过。
+  3. 附件与私钥两个目录用 `cp -au` 拷，上一轮拷了一半的文件（断电、被杀、盘写满时留下）以后每一轮都跳过它——改成每轮重拷、或者拷完 `diff -rq` 比一次。改脚本指纹会变，生产上那份要重拷、手册里的指纹要跟着改。
+  4. 过时的句子：Task 2 步骤 2 的说明里说「定时那一行自带 PATH」（现在是脚本自己补）；Task 1 接口那一句说 `copy_tree` 的源不存在就跳过（只对附件目录成立，私钥目录不存在是失败）；Task 1 的环境变量表少 `DOCKER_BIN_DIR`；CLAUDE.md 那一句的「只增不删」对 `config/` 里每轮覆盖的两个文件不成立；`docs/ops/pmi-attachment-volume-mount-runbook.md` 还是把附件挂在用户目录下的旧做法，没在文件头注明已作废。
+  5. Task 4 步骤 2 里「项目名不是 `develop-back` 就停下」在同一块里拦不住（块尾的状态检查能兜住；这一步已在生产做过）。
+  6. `release.selftest.sh` 有三句落在真的 docker 上（`docker compose version`、`docker info`、`docker compose config -q`，都是只读；既有代码，文件头的说法不准）。
+  7. 报错措辞两处：起镜像前 `mkdir -p` 失败也说成「MinIO 镜像出错」；干跑说「不写任何东西」，其实会建锁文件。
+  8. Review Focus 第 9 条的前提说重了：仓库根 `.gitignore` 第 20 行已经排除了附件目录，出包预检本来就不会把没提交的附件算进去；发布脚本里跟着改的那一行是「几处规则一致」的保险，不是在修一个现实会发生的停机。
+- **评审员搁下没下结论的 18 条**：都是设计文档写明的取舍或已经报给用户的待定项，裁定维持——备份失败没有告警渠道，只有日志末行；备份只增不删、备份盘没有清理策略；不做异地备份；口令在容器里 `mc alias set` 的参数中出现不到一秒；凭据导出给脚本的子进程；`mc mirror` 不备桶的策略和配置；数据库不在这套备份里；脚本被强杀时锁会放开；日志文件打不开时照常备份；干跑也建锁文件；MinIO 镜像用的是 `latest` 标签；`/data` 没挂上时整机容器都不起；镜像里那 855 个开发文件没带过来；构建用的 `docker-compose.backend.yml` 和 `setup_backend.sh` 没跟着改；生产编排的三件待定（接口挂载说明行的日期、桌面拷贝与生产差 237 字节、MinIO 的 root 口令与对外端口）；接口停机被强杀等别的线在跟的三件；04:10 正在写的文件可能拷到一半、下一轮补上；原先没有正式的「真出事时怎么还原」一节。最后这条随这一轮有了变化——已经补上（Task 5 步骤 6）。评审建议里没做的两条：仓库编排改成长写法挂载并带 `create_host_path: false`（改了要和生产编排对齐，另议）；给备份留一个「最近一次成功」的落点（已报给用户）。
+- **还没做的**：定时任务自己触发的第一次（12-18 04:10 以后看日志）；下一次按新规则构建镜像并发版以后，看一眼接口和分析进程的启动日志；Task 7 步骤 1（最早 12-24）。

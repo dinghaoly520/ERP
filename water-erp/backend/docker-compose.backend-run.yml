@@ -71,7 +71,7 @@ services:
       - "9001:9001"
     volumes:
       # 2026-12-17 迁到数据盘。旧数据卷 water-erp-be-minio-data 保留作回退：
-      # 回退时删掉下一行开头的 #，给再下一行开头加上 #
+      # 有过新上传时不能只换行回退：照手册 Task 4 步骤 10b 把数据搬回去
       # - water-erp-be-minio-data:/data
       - /data/water-erp/minio:/data
 
