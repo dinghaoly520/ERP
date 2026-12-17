@@ -715,7 +715,7 @@ Expected: 每个动作一行 `[干跑] …`，结尾 `备份完成｜MinIO 对�
 find /data-bak/water-erp/minio -type f | wc -l
 ```
 
-Expected: 末行 `备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒`，文件数等于步骤 3（Task 4）里的对象数（另有别的桶时把各桶加起来）。末行带着「没备份：附件目录」就停下贴输出：`/data/water-erp/api-uploads` 应该在（Task 3 建过、Task 4 迁入）。
+Expected: 末行 `备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒`，文件数等于步骤 3（Task 4）里的对象数（另有别的桶时把各桶加起来）。末行带着「没备份：附件目录」就停下贴输出：`/data/water-erp/api-uploads` 应该在（Task 3 步骤 7 建的目录，生产自写的附件当时就拷进去了，发版以后还在往里写）。
 
 - [ ] **Step 4: 加定时**
 
