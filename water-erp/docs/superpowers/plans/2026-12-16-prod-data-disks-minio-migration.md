@@ -36,6 +36,7 @@
 6. 发版先于挂载：发版把接口容器连同上次发版以来新写的附件一起删掉；或者挂载这一步把生产自己写的文件当成镜像自带的删了；或者做到一半断线，接口停在半路 → Global Constraints 规定步骤 7 做完以前不发版；Task 3 步骤 7 加法不相等不删、剔除后数不对不往下走，停接口之后、改编排之前出错（含断线、Ctrl-C）退出时把旧容器拉回来。整段抽出来用假的 docker 试过（情形、信号与变异核对见执行记录）。
 7. 用户中途断线、换了终端，后一块命令拿到空的变量去写盘 → Global Constraints 规定每块自带路径和变量；Task 4 步骤 6 是会自己停的整段（假 docker 试 14 项，变异 8 条全部抓到）。
 8. 生产容器的编排项目名和编排文件所在目录对不上：`stop` 什么都不停、`up` 撞名 → Task 4 步骤 2 开头先把五个容器的项目名列出来核；步骤 9 用 `docker start`，不看编排也不看项目名（官方 v2.24.7 上用一次性容器实测）。
+9. 镜像排除那一行写宽了（把 `apps/api/src` 下上传模块的源码或别的模块的 `uploads` 也排除，接口镜像构建时缺文件），或者抄着这份规则的两处没跟着改（发布脚本的出包预检把没提交的附件文件算作「会进镜像」而停；`setup_backend.sh` 拿旧副本盖掉仓库根那份）→ Task 6 步骤 5 的对照构建、步骤 6 的九条判断、步骤 6b 的「两份逐字相同」钉住。
 ---
 
 ## 文件结构
@@ -46,6 +47,8 @@
 | `backend/backup-databak.selftest.sh` | 新建 | 上面那个脚本的自测，只用临时目录和假的 docker（Task 1） |
 | `backend/docker-compose.backend-run.yml` | 修改 | 同步生产的两处挂载（Task 6） |
 | `.dockerignore` | 修改 | 排除 `apps/api/uploads`，镜像不再带开发机的上传文件（Task 6） |
+| `scripts/release/_lib.sh`、`scripts/release/release.selftest.sh` | 修改 | 发布脚本里抄着的排除规则跟着改；自测加判断（Task 6 步骤 6、6b） |
+| `backend/.dockerignore` | 修改 | `setup_backend.sh` 拷到仓库根用的副本，与仓库根那份逐字相同（Task 6 步骤 6b） |
 | `backend/README.md`、`docs/db-backup.md`、`CLAUDE.md` | 修改 | 记一笔生产存储布局和备份做法（Task 6） |
 | `~/桌面/生产服务器脚本/10.60.14.14/docker-compose.backend-run.yml` | 修改（仓库外） | 生产编排的桌面拷贝，Task 4 完成后同步（Task 6） |
 
@@ -808,32 +811,53 @@ Expected: `差异行数: 0`、`临时桶已删`。会在生产 MinIO 里建一�
 
 ### Task 6: 仓库同步与文档（Task 4 核对通过之后；执行者做）
 
+**状态：已于 2026-12-17 做完。** 实际做法与这里不同的地方、验证结果，见文末执行记录「Task 6 做完」。
+
 **Files:**
 - Modify: `backend/docker-compose.backend-run.yml`
 - Modify: `.dockerignore`
+- Modify: `scripts/release/_lib.sh`、`scripts/release/release.selftest.sh`（`dockerignored()` 抄着 `.dockerignore` 的排除规则，`.dockerignore` 里的注释要求改那两处时这里跟着改）
+- Modify: `backend/.dockerignore`（`backend/setup_backend.sh` 第 1 步拷到仓库根用的副本，与仓库根那份逐字相同）
 - Modify: `backend/README.md`、`docs/db-backup.md`、`CLAUDE.md`
 - Modify（仓库外）: `~/桌面/生产服务器脚本/10.60.14.14/docker-compose.backend-run.yml`
 
-- [ ] **Step 1: 同步仓库编排 `backend/docker-compose.backend-run.yml`**
+- [ ] **Step 0: 变基**
 
-动手前先把本分支变基到当时的 main：2026-12-16 起仓库编排里多了同事加的 `score-template-backfill` 服务，在旧底稿上改会冲突。变基会改提交号——之前报给别的会话的提交号要在变基后重报。
+动手前先把本分支变基到当时的 main：2026-12-16 起仓库编排里多了同事加的 `score-template-backfill` 服务，在旧底稿上改会冲突。对着 `origin/main` 变基，本地的 `main` 是别的工作区在用的，不动它。变基会改提交号——之前报给别的会话的提交号要在变基后重报。
+
+- [ ] **Step 1: 同步仓库编排 `backend/docker-compose.backend-run.yml`**
 
 仓库编排里没有 `ai-worker` 服务（生产上有，所以生产编排不能拿仓库版整份覆盖）；两处要改的行与生产上一致：`api` 的 `volumes:` 列表里 `- ./data/api-data:/app/apps/api/.data` 一行、`minio` 的 `volumes:` 里 `- water-erp-be-minio-data:/data` 一行。
 
-在 `backend/` 下照生产的改法改两处，`F` 指这份文件，结果与生产上一致：
+在 `backend/` 下照生产的改法改两处，`F` 指这份文件，结果与生产上一致。这几行自己不留备份，动手前另留一份原文件。
 
-- 接口容器的 `uploads/`：把 Task 3 步骤 7 主段里改编排的 6 行原样跑一遍：`L1=…` 那一行（在前面几项检查那里），后面的 `L2=…`、`N1=…`、`N2=…` 三行和 `sed -i …` 那条语句（带续行）。`./data/api-data` 那行下面多两行说明和 `- /data/water-erp/api-uploads:/app/apps/api/uploads`。
-- MinIO：把 Task 4 步骤 7 的整段跑一遍（里面的 `docker-compose config --quiet` 照跑）。旧的 `- water-erp-be-minio-data:/data` 换成两行说明、注释掉的旧行、`- /data/water-erp/minio:/data`。说明行里的日期是 2026-12-17（生产上就是这一天做的，生产编排里那一行 12-17 核过），不用改；仓库这份里那几行与生产编排里的逐字相同。那一块会在 `backend/` 下留一个备份 `docker-compose.backend-run.yml.bak-minio`：删掉，不进仓库。
+- 接口容器的 `uploads/`：把 Task 3 步骤 7 主段里改编排的那几行原样跑一遍，**只到「加完恰好一行」那道核对**——先核「编排里已经有附件挂载这一行就停」，再是 `L1=…` 那一行和紧跟着的检查，后面的 `L2=…`、`N1=…`、`N2=…` 三行、`sed -i …` 那条语句（带续行），以及它后面那个 `if [ "$(grep -cF -- "$L2" "$F")" != 1 ]`。主段再往下的 `docker-compose … config --quiet || { cp -p "$B" "$F"; … }` 不跑：加载不了时它会把编排改回原样，而在这个目录里加载必然失败（原因见下）。结果：`./data/api-data` 那行下面多两行说明和 `- /data/water-erp/api-uploads:/app/apps/api/uploads`，与生产编排里的三行逐字相同（说明行里的日期写的是 2026-12-16，生产上就是这三个字，照抄）。
+- MinIO：把 Task 4 步骤 7 的整段跑一遍，只把 `cd /home/develop-back` 那一行换成 `cd` 到仓库的 `backend/`。旧的 `- water-erp-be-minio-data:/data` 换成两行说明、注释掉的旧行、`- /data/water-erp/minio:/data`。说明行里的日期是 2026-12-17，生产上就是这一天做的，不用改；仓库这份里那四行与生产编排里的逐字相同。
+
+**整段会停在「编排加载不了——停在这里」，在仓库这份和桌面拷贝上都是预期的。** 段里的 `docker-compose -f "$F" config --quiet` 要求同目录有 `.env.backend`：仓库里没有这个文件（不进 git），桌面拷贝那个目录里存的文件名是 `env.backend`（没有点）。停在那一句的时候 MinIO 那几行已经改进去了（上面几行的 `diff` 看得到），不用重跑这一段。加载这一道另外核：把编排拷进一个临时目录、放一个空的 `.env.backend`，在里面跑一遍 `config --quiet`；改之前留底的那一份照样过一遍作对照——对照组也不过，说明是环境的事，不是改坏了。下面的路径都相对 `water-erp/`。
+
+```bash
+D=$(mktemp -d /tmp/t6cfg.XXXXXX)
+cp backend/docker-compose.backend-run.yml "$D/"
+: > "$D/.env.backend"
+(cd "$D" && docker-compose -f docker-compose.backend-run.yml config --quiet); echo "rc=$?"
+```
+
+Expected: `rc=0`。`$D` 是 `/tmp/t6cfg.` 加六个随机字符的临时目录（里面是编排的一份拷贝和一个空文件），用完删掉；对照组换留底的那一份再拷一次、再跑最后一行。
+
+那一块会在 `backend/` 下留一个备份 `docker-compose.backend-run.yml.bak-minio`：挪走，不进仓库。
 
 不另起 `volumes:` 段——`api` 已经有，重复的键会让编排加载失败。顶层 `volumes:` 里的 `water-erp-be-minio-data` 声明留着。
 
 - [ ] **Step 2: 桌面拷贝同步**
 
-对 `~/桌面/生产服务器脚本/10.60.14.14/docker-compose.backend-run.yml` 在它所在的目录下把上面两处再各跑一遍（`F` 指这份文件）。跑完那个目录里会多一个备份 `docker-compose.backend-run.yml.bak-minio`，同样删掉。
+对 `~/桌面/生产服务器脚本/10.60.14.14/docker-compose.backend-run.yml` 在它所在的目录下把上面两处再各跑一遍（`F` 指这份文件；它不在 git 里，动手前先留一份原文件）。同样会停在「编排加载不了」，加载这一道同样在临时目录里核。跑完那个目录里会多一个备份 `docker-compose.backend-run.yml.bak-minio`，同样挪走。
+
+桌面拷贝做完只在这两处与生产一致。它是 11-10 存的；生产上的编排 11-17 还动过（Task 3 步骤 7 留下的那份备份的修改时间就是那一天），比这份拷贝少 237 字节——差在哪里没核过（生产那份的全文没有拿到开发机上比）。要不要从生产整份拷一份回来，等用户定。
 
 - [ ] **Step 3: 验证两份编排**
 
-Run:
+Run（在 `water-erp/` 下）:
 ```bash
 python3 -I -c '
 import sys, yaml
@@ -842,48 +866,103 @@ for p in sys.argv[1:]:
     print(p); print("  minio:", s["minio"]["volumes"]); print("  api:  ", s["api"]["volumes"])' \
   backend/docker-compose.backend-run.yml "/home/asus/桌面/生产服务器脚本/10.60.14.14/docker-compose.backend-run.yml"
 ```
-Expected: 两份的 `minio` 都是 `['/data/water-erp/minio:/data']`；`api` 都含 `/data/water-erp/api-uploads:/app/apps/api/uploads`。
+Expected: 两份的 `minio` 都是 `['/data/water-erp/minio:/data']`；`api` 都含 `/data/water-erp/api-uploads:/app/apps/api/uploads`。另外逐字核一遍那七行（Task 4 步骤 7 的四行、Task 3 步骤 7 的三行）在两份里都有、各自紧挨着；`api` 的 `.data` 挂载和顶层的卷声明都还在；没有别的服务挂着旧数据卷。
 
 - [ ] **Step 4: `.dockerignore` 排除 `apps/api/uploads`**
 
 在「运行时数据/日志目录」那一块后面加：
 
 ```
-# 项目管理附件的本地主轨（开发机上近 1GB 真实文件）：运行时数据，不进镜像（2026-12-16）
+# 项目管理附件的本地主轨（开发机上近 1GB 真实文件）：运行时数据，不进镜像（2026-12-17）
+# ⚠ 只排除这一层：apps/api/src 下的上传模块源码不受影响（带斜杠的写法只从仓库根算起）
 apps/api/uploads
 ```
 
 - [ ] **Step 5: 验证排除生效**
 
-Run:
+构建上下文是仓库的 `water-erp/`，下面的命令都在这个目录下跑。隔离工作区里没有 `apps/api/uploads`（没提交的上传文件只在主检出里），先放一个临时文件 `apps/api/uploads/project-management/x.pdf`，试完删掉。
+
+先在改 `.dockerignore` 之前跑一遍作对照——这一遍要建得出镜像，后面「建不出来」才说明是排除生效：
+
+```bash
+printf 'FROM alpine:3.20\nCOPY apps/api/uploads/ /x/\n' \
+  | docker build --no-cache --progress=plain -t water-erp-tmp-ignore-probe \
+  -f - . 2>&1 | tail -3
+docker rmi water-erp-tmp-ignore-probe
+```
+Expected: `tail` 的三行是导出镜像的行（其中有 `naming to docker.io/library/water-erp-tmp-ignore-probe:latest done`）；`docker rmi` 输出 `Untagged: …`。
+
+改完 `.dockerignore` 再跑：
+
 ```bash
 printf 'FROM alpine:3.20\nCOPY apps/api/uploads/ /x/\n' | docker build --no-cache --progress=plain -f - . 2>&1 | tail -3
 ```
-Expected: 构建报找不到 `apps/api/uploads`（目录被整体排除，上下文里没有它）。
+Expected: 最后一行 `ERROR: failed to build: … "/apps/api/uploads": not found`（目录被整体排除，上下文里没有它；这一次构建失败，不出镜像）。
 
-- [ ] **Step 6: 文档**
-
-- `backend/README.md`「五、要点与注意」加第 10 条：接口容器的 `uploads/` 与 MinIO 在生产必须挂到数据盘 `/data/water-erp/…`，`/data` 没挂上时 Docker 不启动（systemd drop-in），备份脚本 `backend/backup-databak.sh` 每天 04:10 写 `/data-bak`；详见设计文档与本手册。同一条里写明：生产机上的编排以生产机上的文件为准，要加新服务只把那一段加进去，不拿仓库版整份覆盖。
-- `backend/README.md` 里 `score-template-backfill` 那一条（2026-12-16 加的）写着「先把仓库版 compose 拷过去（diff 确认后覆盖）」：改成进接口容器直接跑，不改编排（2026-12-17 发版后就是这么做的）。两个脚本都在镜像里（`scripts/`、`knowledge-seeds/` 随 `COPY apps/api/` 打进去，`tsx` 装着），库连接继承接口容器的（生产直连金仓；仓库版 `*task-env` 指向的是开发机的 postgres，本来也对不上）。README 里写这两条命令和三点说明：
-
-  ```
-  docker exec water-erp-be-api npx tsx scripts/backfill-score-templates.ts
-  docker exec -e API_ORIGIN=http://127.0.0.1:4001/api water-erp-be-api \
-    npx tsx scripts/seed-assistant-kb.ts --force
-  ```
-
-  ①第二条是走 HTTP 调接口的，地址取 `API_ORIGIN`（缺省 localhost:4001，在接口容器里正好是它自己）——显式传，不靠环境里有没有这个键。②第二条默认用种子管理员账号和种子口令，在生产登不上（12-17 实录 401）：要再传 `-e KB_SEED_USER=… -e KB_SEED_PASS=…`（口令用 `read -rsp` 读，不进 shell 历史），它会顶掉该账号在 :3005 的会话，挑没人在用的时候跑。③`--force` 是同名文件先删后传，传完是「解析中」，要等分析进程和向量服务处理完才生效（脚本打印的分块数是 `?` 属正常）。
-
-  同时保留那句提醒：拿仓库版整份覆盖仍然不行——数据盘的两处挂载就没了（接口容器回到「附件只在容器里」、MinIO 对着一个新建的空数据卷运行，数据还在 `/data/water-erp/minio`，只是看不到）。
-- `docs/db-backup.md` 第 40 行那条「MinIO 文件不在本备份内」后面补一句：生产由 `backend/backup-databak.sh` 每日镜像到备份盘 `/data-bak`。
-- `CLAUDE.md` 在「运维环境变量（2026-07 production hardening）」列表里加一条「**生产存储布局（2026-12-17）**」：vdc 挂 `/data`（MinIO 数据卷与接口容器 `uploads/` 都在上面）、vdb 挂 `/data-bak`（每日备份，`backend/backup-databak.sh`）、`docker.service` 有 `RequiresMountsFor=/data`、`apps/api/uploads` 不进镜像；设计 `docs/superpowers/specs/2026-12-16-prod-data-disks-minio-migration-design.md`。同一条里写明：生产上停起、重建容器都在 `/home/develop-back` 下做（编排项目名 `develop-back`；`docker-compose` 的 `stop`、`up` 都按项目名找容器，`up` 会带出几行 `WARN … not created for project`，属正常；`stop` 之后接口是 `Exited (137)`——等满 10 秒被强制终止，不是卡住）。用 Bash 改（python 定位那一行后插入）。
-
-- [ ] **Step 7: 提交**
+再拿后端上传模块的源码目录作对照，确认排除的只是那一个目录：
 
 ```bash
-git add backend/docker-compose.backend-run.yml .dockerignore backend/README.md docs/db-backup.md CLAUDE.md
+printf 'FROM alpine:3.20\nCOPY apps/api/src/upload/ /x/\n' \
+  | docker build --no-cache --progress=plain -t water-erp-tmp-ignore-probe \
+  -f - . 2>&1 | tail -3
+docker rmi water-erp-tmp-ignore-probe
+```
+Expected: 与改之前那个对照一个样子——`tail` 的三行是导出镜像的行，`docker rmi` 输出 `Untagged: …`。试完核对没留下临时镜像（`docker images -f dangling=true` 的条数与试之前相同），临时文件已删。
+
+- [ ] **Step 6: 发布脚本里抄的那份规则跟着改**
+
+`scripts/release/_lib.sh` 的 `dockerignored()` 抄着 `.dockerignore` 的排除规则，出包预检（`10-pack-preflight.sh` 第 3 步）拿它判「没提交的文件会不会进镜像」。`.dockerignore` 加了 `apps/api/uploads`，这里要跟着加，否则两处规则对不上。先在 `scripts/release/release.selftest.sh` 里加判断、看着它们红：第 4 节加六条（排除的三种——深层路径、路径带空格；不排除的三种——名字带前缀的别的目录、别的模块下的 `api/uploads`、`apps/api/src/upload`），「6 附」加三条真跑 `10-pack-preflight.sh` 的（没提交的 `apps/api/uploads/…` 放行；没提交又没被排除的文件照旧停；停下时点名那个文件）。再在 `dockerignored()` 里加一行 `case "$p" in apps/api/uploads/*) return 0 ;; esac`，排在「路径里带空白」那一行前面（docker 不看空格），跑到绿。
+
+Run（在 `water-erp/` 下）:
+```bash
+bash scripts/release/release.selftest.sh
+```
+Expected: `自测通过`，失败 0 项（2026-12-17：233 项）。自测自己会造假的 docker、docker-compose，真跑脚本的那两段先核 PATH 上排第一的是假的。
+
+- [ ] **Step 6b: `backend/.dockerignore` 跟上**
+
+`backend/.dockerignore` 是 `backend/setup_backend.sh` 第 1 步拷到仓库根用的副本（整份覆盖），之后构建看的就是它。它落后于仓库根那份：缺 11-10 加的 `*.tar` 那一块，也没有刚加的 `apps/api/uploads`——一跑那个脚本，这两条规则就被换回旧的。把仓库根那份原样拷过去，两份逐字相同；`scripts/release/release.selftest.sh` 第 4 节末尾加一条「两份逐字相同」的判断（先看着它红，再拷过去变绿；变异核对：去掉任一行、多一个空格或空行都要红）。此后改 `.dockerignore` 两处一起改。
+
+Run（在 `water-erp/` 下）:
+```bash
+bash scripts/release/release.selftest.sh
+```
+Expected: `自测通过`，失败 0 项（2026-12-17：234 项，比步骤 6 多的一条是这一条）。
+
+- [ ] **Step 7: 文档**
+
+- `backend/README.md`「一、目录结构」加 `backup-databak.sh` 一行；「五、要点与注意」加第 10 条「生产存储布局（2026-12-17 上线）」：接口容器的 `uploads/` 与 MinIO 在生产都挂在数据盘 `/data/water-erp/`，`/data` 没挂上时 Docker 不启动，备份脚本 `backend/backup-databak.sh` 每天 04:10 写 `/data-bak`；详见设计文档与本手册。同一条里写明：生产机上的编排以生产机上的文件为准，要加新服务只把那一段加进去，不拿仓库版整份覆盖；停、起、重建容器在编排目录下做（项目名 `develop-back`，`up` 带出几行 `WARN … not created for project` 属正常）；`stop api` 要等满 10 秒、接口是 `Exited (137)`，属现状；`.dockerignore` 有两份（仓库根、`backend/`），改一处要两处一起改。
+- `backend/README.md`「三」第 5 条（`score-template-backfill` 那一条，2026-12-16 加的）原写着「先把仓库版 compose 拷过去（diff 确认后覆盖）」：改成进接口容器直接跑，不改编排（2026-12-17 发版后生产上就是这么做的）。两个脚本都在镜像里（`scripts/`、`knowledge-seeds/` 随 `COPY apps/api/` 打进去，`tsx` 装着），库连接继承接口容器的（生产直连金仓；仓库版把连库地址写成开发机的 postgres，本来也对不上）。README 里写这段命令和三点说明：
+
+  ```bash
+  # 补公共评分模板（幂等：按「名称 + 创建人为空」查重，只增不改不删，可重复执行）
+  docker exec water-erp-be-api npx tsx scripts/backfill-score-templates.ts
+  # 重灌水叮当的「系统操作指引」（--force：同名文件先删后传）
+  read -rp '管理员账号: ' KB_SEED_USER; export KB_SEED_USER
+  read -rsp '管理员口令（不回显）: ' KB_SEED_PASS; echo; export KB_SEED_PASS
+  docker exec -e API_ORIGIN=http://127.0.0.1:4001/api -e KB_SEED_USER -e KB_SEED_PASS \
+    water-erp-be-api npx tsx scripts/seed-assistant-kb.ts --force
+  unset KB_SEED_USER KB_SEED_PASS
+  ```
+
+  ①第二条是走 HTTP 调接口的，地址取 `API_ORIGIN`（缺省 localhost:4001，在接口容器里正好是它自己）——显式传，不靠环境里有没有这个键。②第二条默认用种子管理员账号和种子口令，在生产登不上（12-17 实录 401）：要带上生产上的管理员账号与口令；`read` 进来的变量要 `export`——`-e` 只写名字时 docker 从自己的环境里取，没导出的带不进容器（开发机上用一次性容器试过）；口令不进 shell 历史、不出现在命令行里；它会顶掉该账号在 :3005 的会话，挑没人在用的时候跑。③`--force` 是同名文件先删后传，传完是「解析中」，要等分析进程和向量服务处理完才生效（脚本打印的分块数是 `?` 属正常）。
+
+  同时把那句提醒改对：拿仓库版整份覆盖仍然不行——原因不再是数据盘的挂载（仓库版已经同步），而是仓库版把连库地址写成开发机的 postgres、没有 `ai-worker`：覆盖以后接口连不上库，发版脚本的 `up -d api ai-worker` 也会因为没有这个服务而失败。
+- `docs/db-backup.md` 第 40 行那条「MinIO 文件不在本备份内」后面补一句：生产上另由 `backend/backup-databak.sh` 每天 04:10 把 MinIO 全部桶、管理方私钥目录、接口容器的附件目录镜像到备份盘 `/data-bak/water-erp/`（装在生产部署目录；不备份数据库）。
+- `CLAUDE.md` 在「运维环境变量（2026-07 production hardening）」列表里加一条「**生产存储布局（2026-12-17 上线）**」：vdc 挂 `/data`（MinIO 数据与接口容器 `uploads/` 都在上面）、vdb 挂 `/data-bak`（每日备份，`backend/backup-databak.sh`）、`docker.service` 有 `RequiresMountsFor=/data`、`apps/api/uploads` 不进镜像（发布脚本 `dockerignored()` 同步；`backend/.dockerignore` 是 `setup_backend.sh` 用的副本，两份须逐字相同）、设计文档与手册的路径。同一条里写明：生产上停起、重建容器都在 `/home/develop-back` 下做（编排项目名 `develop-back`；`docker-compose` 的 `stop`、`up` 都按项目名找容器，`up` 带出几行 `WARN … not created for project` 属正常；`stop` 之后接口是 `Exited (137)`，等满 10 秒被强制终止）；生产机上的编排以生产机上的文件为准，不拿仓库版整份覆盖。用 Bash 改（python 定位到「pnpm db:backup / db:restore」那一条后面插入）。
+
+- [ ] **Step 8: 提交**
+
+在仓库根（工作区的根目录）下：
+
+```bash
+git add water-erp/backend/docker-compose.backend-run.yml water-erp/.dockerignore \
+  water-erp/backend/README.md water-erp/docs/db-backup.md CLAUDE.md
+git add water-erp/scripts/release/_lib.sh water-erp/scripts/release/release.selftest.sh
 git commit -m "chore(backend): 生产存储布局同步——MinIO 与附件目录挂数据盘、镜像排除开发机上传文件"
 ```
+
+步骤 6b 另起一个提交（`water-erp/backend/.dockerignore`、`water-erp/backend/README.md`、`water-erp/scripts/release/release.selftest.sh`、`CLAUDE.md` 四个文件）。
 
 CLAUDE.md 若被钩子或守卫改动，单独核对后再并入同一提交。
 
@@ -1034,3 +1113,17 @@ Docker 没起来：先看 `systemctl status data.mount docker`。`/data` 没挂�
   - 接口和分析进程的容器都是 `06:07:43Z`（北京时间 14:07:43）建的，也就是机器重启之后、Task 4 之前被重建过一次。用户说是他自己重建的，用的什么命令没说。不影响迁移：编排从 11:02（路二改完）到 14:39（步骤 7）没动过，镜像仍是上午发版的那个（`water-erp-api:1.0.0`，10:01 构建），两个容器是同一秒建成的。
   - `docker events` 查不到十几分钟以前的事：daemon 的事件缓冲只留最近 256 条，健康检查每回打三条，几分钟就冲掉了（开发机上实测）。我发给用户的那条里还用了 `hasPrefix`——docker 的模板没有这个函数，没试就发了，随后更正，没有造成影响。
 - 顺带发现（不在本计划范围，已报告用户）：新镜像的接口进程停的时候 10 秒内退不出来、被强制终止（`Exited (137)`）；上午旧镜像是 `143`。原因没有查。
+
+**Task 6 做完（12-17 下午；执行者做）**
+
+- 结果：两个提交——`7004cc50f`（7 个文件：仓库编排、`.dockerignore`、发布脚本两份、README、`docs/db-backup.md`、CLAUDE.md）和补做的 `b5f78e443`（`backend/.dockerignore`、README、自测、CLAUDE.md）。仓库编排和桌面拷贝在两处挂载上与生产逐字相同。没推送。提交号是变基到 `origin/main` 的 `778e4eb9e` 之后的（动手前变基过两次，都零冲突）。
+- 实际做法与原先写法不同的地方（Task 6 那一节已经照实际改过）：
+  - 步骤 1、2：`docker-compose config --quiet` 在仓库的 `backend/` 和桌面拷贝的目录里都过不了——两个目录里都没有 `.env.backend`（仓库里不进 git；桌面那个目录里存的文件名没有点）。所以 Task 3 步骤 7 的那几行只跑到「加完恰好一行」的核对（再往下那一句加载不了时会把编排改回原样，照跑等于白改）；Task 4 步骤 7 的整段照跑，如预期停在「编排加载不了」，那时 MinIO 的四行已经落进去了。加载这一道在临时目录里配一个空的 `.env.backend` 核：改后的两份、留底的两份（改之前）都是 `rc=0`。原先写的「里面的 `config --quiet` 照跑」「`.bak-minio` 删掉」都改了。
+  - 步骤 3：两份各核七项全过（MinIO 的数据目录、接口带附件挂载、两组说明与挂载行逐字且紧挨着、接口的 `.data` 挂载还在、顶层的卷声明还在、没有别的服务挂着旧数据卷）；改之前两份各有四项不过。
+  - 步骤 5：多做了两个对照。改之前 `COPY apps/api/uploads/` 建得出镜像；改之后报 `"/apps/api/uploads": not found`（送进构建的上下文从 217 字节降到 2 字节）；拿 `apps/api/src/upload/` 作对照照样建得出（159 kB）。临时镜像都删了，悬空镜像前后都是 16 个。
+  - 步骤 6（原计划没有这一步）：`.dockerignore` 里的注释要求发布脚本那两处跟着改。`dockerignored()` 加一行；自测第 4 节加 6 条，「6 附」加 3 条真跑出包预检的：红 226/3 → 改 `_lib.sh` → 230/0 → 加上真跑的三条红 229/4 → 233/0。变异 8 条全部抓到（去掉这一行、写得太宽 `apps/api/uploads*`、写成任意一层的 `uploads`、写成任意一层的 `api/uploads`、返回值反了、挪到「带空格」那一行后面、只认目录本身、路径写错一层）。
+  - 步骤 6b（原计划没有这一步）：`backend/.dockerignore` 是 `setup_backend.sh` 第 1 步拷到仓库根用的副本，落后于仓库根那份——缺 11-10 加的 `*.tar` 那一块，也没有刚加的这一行。在临时上下文里实测：拿旧副本当 `.dockerignore`，`COPY apps/api/uploads/` 建得出镜像。两份改成逐字相同；自测加一条「两份逐字相同」，红 233/1 → 绿 234/0；变异 8 条全部抓到。
+  - 步骤 7：README 那段命令的写法与计划不同。计划写的是 `-e KB_SEED_USER=… -e KB_SEED_PASS=…`（值在命令行里，进 shell 历史）；改成 `read` 读进来、`export`、`-e` 只写名字（发版会话的建议）。开发机上用一次性容器核过：没导出的变量 `-e` 带不进容器，导出的带得进。「不能拿仓库版整份覆盖」的原因也换了：计划说「数据盘的两处挂载就没了」，仓库同步以后这句不成立，真正的原因是连库地址和 `ai-worker`（README「三」第 5 条）。CLAUDE.md 那一条用 Bash 改。
+  - Task 6 那一节改完，九个命令块照写法逐块跑过一遍（33 项全过）：加载核对连同两份对照组、两份编排、三个构建探针、两次自测（都是 234 项）、提交那段的路径。
+- 脚手架的毛病（都在临时脚本里，手册的命令块没问题）：同步编排的那一段跑挂过四次，每次都在仓库编排上留下改了一半的状态，从留底恢复后重跑——留底路径在 `cd` 之后成了相对路径、少了原有的「已经有这一行就停」、`grep -c` 数到 0 时在 `pipefail` 下退出码是 1、对照组把 `git show` 的输出重定向到了一个目录。变异脚本两处：对照组在临时拷贝里本来就有三条红的（与这次改动无关，只看盯着的几条）；想造一个「只认一层」的变异体造不出来——bash 5.1 的 `case` 里 `[^/]*` 后面不接东西时照样跨斜杠。核那一节的命令块时自己写错过两处断言（构建输出只留最后三行、`git add --dry-run` 对没改动的文件不打印），都在测试脚本里。
+- 没做、等用户定的两件：①桌面拷贝与生产上的编排在两处之外还差 237 字节（拷贝是 11-10 存的，比生产 11-17 那份大），差在哪里没核——生产那份的全文没有拿到开发机上比；要不要从生产整份拷一份回来。②生产编排里接口挂载的说明行日期是 2026-12-16（实际 12-17 做的，Task 4 记录里已记），要不要改正。

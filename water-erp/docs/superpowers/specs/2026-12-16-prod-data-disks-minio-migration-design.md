@@ -115,12 +115,12 @@
 - 失败只记日志，没有告警渠道。
 - 每日作业装好以前，附件先手工备份一次（2026-12-17 已做，放在 `/data-bak/water-erp/manual-20261217/api-uploads`，和作业写的目录分开）。
 
-### 仓库改动（生产验证通过之后做）
+### 仓库改动（生产验证通过之后做；2026-12-17 已做完）
 
-- `backend/docker-compose.backend-run.yml` 同步这两处挂载。
-- `.dockerignore` 加 `apps/api/uploads`：新镜像不再带开发机的上传文件，镜像瘦约 1 GB。
-- 桌面「生产服务器脚本」里的生产编排拷贝同步。
-- `CLAUDE.md`、`backend/README.md`、`docs/db-backup.md` 各记一笔。
+- `backend/docker-compose.backend-run.yml` 同步这两处挂载。仓库版没有 `ai-worker`、连库地址是开发机的，生产编排仍以生产机上的文件为准，不拿仓库版覆盖。
+- `.dockerignore` 加 `apps/api/uploads`：新镜像不再带开发机的上传文件，镜像瘦约 1 GB。抄着这份规则的两处跟着改：发布脚本 `scripts/release/_lib.sh` 的 `dockerignored()`（出包预检用它判没提交的文件会不会进镜像）；`backend/.dockerignore` 是 `setup_backend.sh` 第 1 步拷到仓库根用的副本，两份须逐字相同（`scripts/release/release.selftest.sh` 守着，改一处要两处一起改）。
+- 桌面「生产服务器脚本」里的生产编排拷贝同步这两处。它与生产那份在别处还有出入（拷贝是 11-10 存的，比生产 11-17 那份大 237 字节），要不要整份重拷等用户定。
+- `CLAUDE.md`、`backend/README.md`、`docs/db-backup.md` 各记一笔；`backend/README.md` 里「先把仓库版 compose 拷过去覆盖」那句改成进接口容器直接跑。
 
 ## 已验证与未验证
 
