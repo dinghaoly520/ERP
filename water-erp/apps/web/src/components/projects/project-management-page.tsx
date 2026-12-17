@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, AlertTriangle, Ban, CheckCircle2, ClipboardCopy, FileX2, FolderOpen, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ArrowUpDown, Ban, CheckCircle2, ClipboardCopy, FileX2, FolderOpen, ListFilter, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -351,35 +351,47 @@ export function ProjectManagementPage() {
                     {terminatedItems.length > 0 && <span className="neu-segment-count">{terminatedItems.length}</span>}
                   </button>
                 </div>
-                <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[color:var(--muted-foreground)]">排序</span>
-                <NeuSelect
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                  className="workbench-input-sm min-w-[110px]"
-                >
-                  <option value="updatedAt">最近更新</option>
-                  <option value="createdAt">最近创建</option>
-                  <option value="budgetAmount">预算金额</option>
-                  <option value="title">项目名称</option>
-                </NeuSelect>
-                <span className="ml-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-[color:var(--muted-foreground)]">筛选</span>
-                <NeuSelect
-                  value={filterType}
-                  onChange={(e) => { setFilterType(e.target.value as typeof filterType); setFilterValue(''); }}
-                  className="workbench-input-sm min-w-[100px]"
-                >
-                  <option value="method">采购方式</option>
-                  <option value="department">申请部门</option>
-                  <option value="operator">经办人</option>
-                </NeuSelect>
-                <NeuSelect
-                  value={filterValue}
-                  onChange={(e) => setFilterValue(e.target.value)}
-                  className="workbench-input-sm min-w-[130px]"
-                >
+                {/* 排序/筛选：图标引导分组（2026-12-17 用户裁定精简——去掉 10px 浮动小标签，
+                    图标即语义，折行按组断行）；可见标签移除后 aria-label 保留读屏语义 */}
+                <div className="flex items-center gap-1.5" role="group" aria-label="排序">
+                  <ArrowUpDown size={13} strokeWidth={2} className="shrink-0 text-[color:var(--muted-foreground)]" />
+                  <NeuSelect
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                    className="workbench-input-sm min-w-[104px]"
+                    panelMinWidth={150}
+                    aria-label="排序方式"
+                  >
+                    <option value="updatedAt">最近更新</option>
+                    <option value="createdAt">最近创建</option>
+                    <option value="budgetAmount">预算金额</option>
+                    <option value="title">项目名称</option>
+                  </NeuSelect>
+                </div>
+                <div className="flex items-center gap-1.5" role="group" aria-label="筛选">
+                  <ListFilter size={13} strokeWidth={2} className="shrink-0 text-[color:var(--muted-foreground)]" />
+                  <NeuSelect
+                    value={filterType}
+                    onChange={(e) => { setFilterType(e.target.value as typeof filterType); setFilterValue(''); }}
+                    className="workbench-input-sm min-w-[96px]"
+                    panelMinWidth={140}
+                    aria-label="筛选维度"
+                  >
+                    <option value="method">采购方式</option>
+                    <option value="department">申请部门</option>
+                    <option value="operator">经办人</option>
+                  </NeuSelect>
+                  <NeuSelect
+                    value={filterValue}
+                    onChange={(e) => setFilterValue(e.target.value)}
+                    className="workbench-input-sm min-w-[112px]"
+                    panelMinWidth={170}
+                    aria-label="筛选值"
+                  >
                   <option value="">全部</option>
                   {filterOptions.map((v) => <option key={v} value={v ?? ''}>{v}</option>)}
-                </NeuSelect>
+                  </NeuSelect>
+                </div>
               </div>
           </div>
 
