@@ -7,7 +7,6 @@ import {
   Info,
   Loader2,
   MapPin,
-  RefreshCw,
   Save,
   ShieldAlert,
   UserRound,
@@ -164,7 +163,7 @@ export default function CompanyInfoPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      {/* ══════ page-hero（保存随表单走，标题栏仅保留刷新） ══════ */}
+      {/* ══════ page-hero（保存随表单走；标题栏动作区已清空——2026-12-17 用户裁定删「刷新」按钮） ══════ */}
       <div className="page-hero">
         <div className="page-hero__row">
           <div className="page-hero__left">
@@ -177,12 +176,6 @@ export default function CompanyInfoPage() {
                 维护本公司基本信息、开标地点、监督举报与采购人，编写采购文件时自动带入
               </div>
             </div>
-          </div>
-          <div className="page-hero__right">
-            <button type="button" onClick={() => void load()} className="neu-btn-soft" title="刷新本公司信息">
-              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-              刷新
-            </button>
           </div>
         </div>
         <div className="page-hero__divider" />
