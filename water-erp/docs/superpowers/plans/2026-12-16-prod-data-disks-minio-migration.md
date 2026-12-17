@@ -764,7 +764,7 @@ Expected: `差异行数: 0`、`临时桶已删`。会在生产 MinIO 里建一�
 
 - [ ] **Step 1: 同步仓库编排 `backend/docker-compose.backend-run.yml`**
 
-动手前先把本分支变基到当时的 main：2026-12-16 起仓库编排里多了同事加的 `score-template-backfill` 服务，在旧底稿上改会冲突。
+动手前先把本分支变基到当时的 main：2026-12-16 起仓库编排里多了同事加的 `score-template-backfill` 服务，在旧底稿上改会冲突。变基会改提交号——之前报给别的会话的提交号（12-17 报的是 `b4abea6bb`）要在变基后重报。
 
 仓库编排里没有 `ai-worker` 服务（生产上有，所以生产编排不能拿仓库版整份覆盖）；两处要改的行与生产上一致：`api` 的 `volumes:` 列表里 `- ./data/api-data:/app/apps/api/.data` 一行、`minio` 的 `volumes:` 里 `- water-erp-be-minio-data:/data` 一行。
 
@@ -812,9 +812,19 @@ Expected: 构建报找不到 `apps/api/uploads`（目录被整体排除，上下
 - [ ] **Step 6: 文档**
 
 - `backend/README.md`「五、要点与注意」加第 10 条：接口容器的 `uploads/` 与 MinIO 在生产必须挂到数据盘 `/data/water-erp/…`，`/data` 没挂上时 Docker 不启动（systemd drop-in），备份脚本 `backend/backup-databak.sh` 每天 04:10 写 `/data-bak`；详见设计文档与本手册。同一条里写明：生产机上的编排以生产机上的文件为准，要加新服务只把那一段加进去，不拿仓库版整份覆盖。
-- `backend/README.md` 里 `score-template-backfill` 那一条（2026-12-16 加的）写着「先把仓库版 compose 拷过去（diff 确认后覆盖）」：改成只把那一段加到生产机上的文件里。迁移以后拿仓库版整份覆盖，数据盘的两处挂载就没了——接口容器回到「附件只在容器里」、MinIO 对着一个新建的空数据卷运行（数据还在 `/data/water-erp/minio`，只是看不到）。
+- `backend/README.md` 里 `score-template-backfill` 那一条（2026-12-16 加的）写着「先把仓库版 compose 拷过去（diff 确认后覆盖）」：改成进接口容器直接跑，不改编排（2026-12-17 发版后就是这么做的）。两个脚本都在镜像里（`scripts/`、`knowledge-seeds/` 随 `COPY apps/api/` 打进去，`tsx` 装着），库连接继承接口容器的（生产直连金仓；仓库版 `*task-env` 指向的是开发机的 postgres，本来也对不上）。README 里写这两条命令和三点说明：
+
+  ```
+  docker exec water-erp-be-api npx tsx scripts/backfill-score-templates.ts
+  docker exec -e API_ORIGIN=http://127.0.0.1:4001/api water-erp-be-api \
+    npx tsx scripts/seed-assistant-kb.ts --force
+  ```
+
+  ①第二条是走 HTTP 调接口的，地址取 `API_ORIGIN`（缺省 localhost:4001，在接口容器里正好是它自己）——显式传，不靠环境里有没有这个键。②第二条默认用种子管理员账号和种子口令，在生产登不上（12-17 实录 401）：要再传 `-e KB_SEED_USER=… -e KB_SEED_PASS=…`（口令用 `read -rsp` 读，不进 shell 历史），它会顶掉该账号在 :3005 的会话，挑没人在用的时候跑。③`--force` 是同名文件先删后传，传完是「解析中」，要等分析进程和向量服务处理完才生效（脚本打印的分块数是 `?` 属正常）。
+
+  同时保留那句提醒：拿仓库版整份覆盖仍然不行——数据盘的两处挂载就没了（接口容器回到「附件只在容器里」、MinIO 对着一个新建的空数据卷运行，数据还在 `/data/water-erp/minio`，只是看不到）。
 - `docs/db-backup.md` 第 40 行那条「MinIO 文件不在本备份内」后面补一句：生产由 `backend/backup-databak.sh` 每日镜像到备份盘 `/data-bak`。
-- `CLAUDE.md` 在「运维环境变量（2026-07 production hardening）」列表里加一条「**生产存储布局（2026-12-16）**」：vdc 挂 `/data`（MinIO 数据卷与接口容器 `uploads/` 都在上面）、vdb 挂 `/data-bak`（每日备份，`backend/backup-databak.sh`）、`docker.service` 有 `RequiresMountsFor=/data`、`apps/api/uploads` 不进镜像；设计 `docs/superpowers/specs/2026-12-16-prod-data-disks-minio-migration-design.md`。用 Bash 改（python 定位那一行后插入）。
+- `CLAUDE.md` 在「运维环境变量（2026-07 production hardening）」列表里加一条「**生产存储布局（2026-12-16）**」：vdc 挂 `/data`（MinIO 数据卷与接口容器 `uploads/` 都在上面）、vdb 挂 `/data-bak`（每日备份，`backend/backup-databak.sh`）、`docker.service` 有 `RequiresMountsFor=/data`、`apps/api/uploads` 不进镜像；设计 `docs/superpowers/specs/2026-12-16-prod-data-disks-minio-migration-design.md`。同一条里写明：生产上停起、重建容器都在 `/home/develop-back` 下做（编排项目名 `develop-back`；`docker-compose` 的 `stop`、`up` 都按项目名找容器，`up` 带出四行 `WARN … not created for project` 属正常；`stop` 之后接口是 `Exited (143)`）。用 Bash 改（python 定位那一行后插入）。
 
 - [ ] **Step 7: 提交**
 
