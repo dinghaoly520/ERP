@@ -562,26 +562,42 @@ Expected: `旧数据卷与新目录逐字节一致`；`新目录文件数` 等�
 
 - [ ] **Step 7: 改编排（整段一起粘贴）**
 
-只改 MinIO 的数据目录这一处。整段包在 `( … )` 里：已经改过（重跑了）就停，不去改第二遍；找不到要改的那一行（或者它不止一行）就停；备份没做成就不改；改完那一行没换成数据盘，就改回原样；再让 docker-compose 加载一遍，加载不了就停在这里。`diff` 之后出现「编排语法没问题」才算过。
+只改 MinIO 的数据目录这一处。整段包在 `( … )` 里，会自己停：已经改过（重跑了）就停，不去改第二遍；找不到要改的那一行（或者它不止一行）就停；备份没做成就不改；改完那一行没换成数据盘，就改回原样；再让 docker-compose 加载一遍，加载不了就停在这里。`diff` 之后出现「编排语法没问题」才算过。
+
+备份文件是 `docker-compose.backend-run.yml.bak-minio`，记的是改这一处之前的编排，也是上面「改回原样」时用的那一份。所以目录里已经有一份同名的、却和现在的编排对不上（不是这一步留的；或者上一次做到一半以后编排又被别人动过），也停，不拿它当改回原样的底。上一次停在改之前、那份备份和现在的编排一模一样：接着做，备份不重做。
+
+写进编排的说明行里带着日期 `2026-12-17`，就是做这一步的日子。换一天做，先把下面 `N1=` 那一行里的日期改成那一天（仓库里的编排要照这一份抄，两边应当逐字相同）。
+
+做完这一步，`/home/develop-back` 里有两份编排备份。名字里带日期的那份反而更早，别按日期认先后：
+
+- `docker-compose.backend-run.yml.bak-20261217`：挂附件之前的样子（Task 3 步骤 7 留的），没有附件挂载那一行。拿它恢复，附件挂载就没了。
+- `docker-compose.backend-run.yml.bak-minio`：改 MinIO 这一处之前的样子，带着附件挂载。
 
 ```bash
 (
 set -e
 cd /home/develop-back
 F=docker-compose.backend-run.yml
-B=$F.bak-20261216
+B=$F.bak-minio
 if grep -qE 'water-erp/minio:' "$F"; then
     echo "编排已经改过了——停在这里，把输出贴回来"
     exit 1
 fi
 L1='- water-erp-be-minio-data:/data'
 L2='- /data/water-erp/minio:/data'
-N1='# 2026-12-16 迁到数据盘。旧数据卷 water-erp-be-minio-data 保留作回退：'
+N1='# 2026-12-17 迁到数据盘。旧数据卷 water-erp-be-minio-data 保留作回退：'
 N2='# 回退时删掉下一行开头的 #，给再下一行开头加上 #'
 [ "$(grep -cE "^[[:space:]]*${L1}\$" "$F")" = 1 ] \
   || { echo "编排里旧数据卷那一行不是恰好一行——停在这里"; exit 1; }
-[ -e "$B" ] || cp -p "$F" "$B" \
-  || { echo "备份没做成——停在这里，把输出贴回来"; exit 1; }
+if [ -e "$B" ]; then
+    cmp -s "$B" "$F" || {
+        echo "已经有一份 $B，和现在的编排对不上——停在这里，把输出贴回来"
+        exit 1
+    }
+else
+    cp -p "$F" "$B" \
+      || { echo "备份没做成——停在这里，把输出贴回来"; exit 1; }
+fi
 sed -i "s|^\(\s*\)${L1}\$|\1${N1}\n\1${N2}\n\1# ${L1}\n\1${L2}|" \
   "$F" || { echo "改 MinIO 那一行出错——停在这里"; exit 1; }
 if [ "$(grep -cF -- "$L2" "$F")" != 1 ]; then
@@ -649,7 +665,7 @@ cd /home/develop-back
 F=docker-compose.backend-run.yml
 sed -i -e 's|^\(\s*\)# \(- water-erp-be-minio-data:/data\)$|\1\2|' \
   -e 's|^\(\s*\)\(- /data/water-erp/minio:/data\)$|\1# \2|' "$F"
-diff "$F.bak-20261216" "$F"
+diff "$F.bak-minio" "$F"
 docker-compose -f "$F" up -d --no-deps --force-recreate minio
 ```
 
@@ -767,20 +783,20 @@ Expected: `差异行数: 0`、`临时桶已删`。会在生产 MinIO 里建一�
 
 - [ ] **Step 1: 同步仓库编排 `backend/docker-compose.backend-run.yml`**
 
-动手前先把本分支变基到当时的 main：2026-12-16 起仓库编排里多了同事加的 `score-template-backfill` 服务，在旧底稿上改会冲突。变基会改提交号——之前报给别的会话的提交号（12-17 报的是 `b4abea6bb`）要在变基后重报。
+动手前先把本分支变基到当时的 main：2026-12-16 起仓库编排里多了同事加的 `score-template-backfill` 服务，在旧底稿上改会冲突。变基会改提交号——之前报给别的会话的提交号要在变基后重报。
 
 仓库编排里没有 `ai-worker` 服务（生产上有，所以生产编排不能拿仓库版整份覆盖）；两处要改的行与生产上一致：`api` 的 `volumes:` 列表里 `- ./data/api-data:/app/apps/api/.data` 一行、`minio` 的 `volumes:` 里 `- water-erp-be-minio-data:/data` 一行。
 
 在 `backend/` 下照生产的改法改两处，`F` 指这份文件，结果与生产上一致：
 
 - 接口容器的 `uploads/`：把 Task 3 步骤 7 主段里改编排的 6 行原样跑一遍：`L1=…` 那一行（在前面几项检查那里），后面的 `L2=…`、`N1=…`、`N2=…` 三行和 `sed -i …` 那条语句（带续行）。`./data/api-data` 那行下面多两行说明和 `- /data/water-erp/api-uploads:/app/apps/api/uploads`。
-- MinIO：把 Task 4 步骤 7 的整段跑一遍（里面的 `docker-compose config --quiet` 照跑）。旧的 `- water-erp-be-minio-data:/data` 换成两行说明、注释掉的旧行、`- /data/water-erp/minio:/data`。
+- MinIO：把 Task 4 步骤 7 的整段跑一遍（里面的 `docker-compose config --quiet` 照跑）。旧的 `- water-erp-be-minio-data:/data` 换成两行说明、注释掉的旧行、`- /data/water-erp/minio:/data`。说明行里的日期要是生产上做 Task 4 那一天（看生产编排里那一行；手册里写的是 2026-12-17，生产是别的日子做的就先改 `N1=` 那一行），仓库这份和生产逐字相同。那一块会在 `backend/` 下留一个备份 `docker-compose.backend-run.yml.bak-minio`：删掉，不进仓库。
 
 不另起 `volumes:` 段——`api` 已经有，重复的键会让编排加载失败。顶层 `volumes:` 里的 `water-erp-be-minio-data` 声明留着。
 
 - [ ] **Step 2: 桌面拷贝同步**
 
-对 `~/桌面/生产服务器脚本/10.60.14.14/docker-compose.backend-run.yml` 在它所在的目录下把上面两处再各跑一遍（`F` 指这份文件）。
+对 `~/桌面/生产服务器脚本/10.60.14.14/docker-compose.backend-run.yml` 在它所在的目录下把上面两处再各跑一遍（`F` 指这份文件）。跑完那个目录里会多一个备份 `docker-compose.backend-run.yml.bak-minio`，同样删掉。
 
 - [ ] **Step 3: 验证两份编排**
 
@@ -852,7 +868,9 @@ docker volume rm water-erp-be-minio-data
 
 Expected: 第一条是 0（没有容器再用它），第二条输出卷名。随后把生产编排里那两行注释和顶层 `water-erp-be-minio-data` 声明删掉（三份：生产、桌面拷贝、仓库）。
 
-- [ ] **Step 2: 重启前后核对（用户执行；第一次重启是 2026-12-17，发版之后）**
+- [ ] **Step 2: 重启前后核对（用户执行）**
+
+第一次重启（2026-12-17 下午，Task 4 之前）已经做过，前后核对都符合预期：两块盘都挂着、`RequiresMountsFor=/data`、八个容器都自己回来、接口 `200` 带两条挂载、附件文件数重启前后都是 10。以后再重启（同发版的时机：没有开评标在进行、没有 AI 分析在跑——重启会打断在跑的任务），照下面两块做。
 
 重启前先记下底数（都是只读命令）：
 
@@ -866,7 +884,7 @@ docker ps -a --format '{{.Names}}\t{{.Status}}'
 find /data/water-erp/api-uploads -type f | wc -l
 ```
 
-Expected: 两行「挂着」——`/data 挂着：/dev/vdc1 xfs`、`/data-bak 挂着：/dev/vdb1 xfs`；`RequiresMountsFor=/data`（Docker 等 `/data` 挂上才启动，Task 3 步骤 6 加的）；八个容器都是 `Up`；文件数记下来。哪一行是「没挂上」，或者没有 `RequiresMountsFor=/data`：先别重启，把输出贴回来。重启的时机同发版：没有开评标在进行、没有 AI 分析在跑（重启会打断在跑的任务）。
+Expected: 两行「挂着」——`/data 挂着：/dev/vdc1 xfs`、`/data-bak 挂着：/dev/vdb1 xfs`；`RequiresMountsFor=/data`（Docker 等 `/data` 挂上才启动，Task 3 步骤 6 加的）；八个容器都是 `Up`；文件数记下来。哪一行是「没挂上」，或者没有 `RequiresMountsFor=/data`：先别重启，把输出贴回来。
 
 `findmnt` 一次只认一个挂载点：写成 `findmnt … /data /data-bak` 是空输出、退出码 1，看着像「没挂上」（12-17 实录）。也别改用 `-T`：对一个不是挂载点的目录，`-T` 会冒出它所在的文件系统。所以这里先用 `mountpoint` 判，再把 `findmnt` 的结果接在后面。
 
@@ -948,5 +966,13 @@ Docker 没起来：先看 `systemctl status data.mount docker`。`/data` 没挂�
 **发版后、第一次重启前的核对（12-17 下午；另一会话转来，本会话核过）**
 
 - 发版后：指纹 `seed-20260708-6466-gdac419172`；健康 `200`；后端六个容器都在运行；前端也发成功。数据盘上附件文件数 10（路二主块之后是 4，发版后新写了 6 个）——新门户加新接口在往数据盘上写。
-- 重启前九条全过：fstab 两行与手册逐字对上（`defaults,nofail,x-systemd.device-timeout=30s`）；`systemctl is-enabled docker` 是 `enabled`；**`systemctl show docker -p RequiresMountsFor` 回 `RequiresMountsFor=/data`——Task 3 步骤 6 确认做了**（此前只有用户的一句话、没有输出）。八个容器的重启策略：后端六个是 `unless-stopped`，`erp-llm`、`erp-embed` 是 `always`，重启后都会自己回来。两块盘的「已用」是 51G 与 7.1G，与 12-16 格式化完当场的 50G、7.1G 相同——新格式化的 XFS 自己显示的元数据预留（约 0.7%，随容量线性），不是数据；开发机上没装 xfsprogs，这个比例没法在开发机上复验。
+- 重启前九条全过：fstab 两行与手册逐字对上（`defaults,nofail,x-systemd.device-timeout=30s`）；`systemctl is-enabled docker` 是 `enabled`；**`systemctl show docker -p RequiresMountsFor` 回 `RequiresMountsFor=/data`——Task 3 步骤 6 确认做了**（此前只有用户的一句话、没有输出）。八个容器的重启策略：后端六个是 `unless-stopped`，`erp-llm`、`erp-embed` 是 `always`，重启后都会自己回来。两块盘的「已用」是 51G 与 7.1G，与 12-16 格式化完当场的 50G、7.1G 相近——新格式化的 XFS 自己显示的元数据预留（约 0.7%，随容量线性），不是数据；开发机上没装 xfsprogs，这个比例没法在开发机上复验。
 - **一处我写错的命令**：给对方的那条重启前核对里，把 `findmnt` 写成了 `findmnt -no TARGET,SOURCE,FSTYPE /data /data-bak`——`findmnt` 一次只认一个位置参数，给两个就空输出、退出码 1，看着像「没挂上」（对方在开发机上复现，我也复现了；手册 Task 7 步骤 2 原来的 `findmnt /data /data-bak` 是同一个毛病）。那是没试过就发的——Task 3 步骤 4 里那两行是各写一个，才对。改法：`mountpoint` 先判，再接 `findmnt` 的结果，一块一行、有字有据（`/data 挂着：/dev/vdc1 xfs` 或 `/data 没挂上`）；别改用 `-T`，对不是挂载点的目录它会冒出所在文件系统。Task 7 步骤 2 改成「重启前记底数」「重启后核对」两块，第一次重启（12-17）就照它做。给用户的命令块先在开发机上跑一遍再发——只读的也一样。
+
+**第一次重启之后、Task 4 开工之前（12-17 下午；另一会话转来，本会话核过）**
+
+- 重启后核对全部符合：`/data 挂着：/dev/vdc1 xfs`、`/data-bak 挂着：/dev/vdb1 xfs`；docker `active`；八个容器都是 `Up 2 minutes`（接口、postgres、redis、ocr、erp-llm、erp-embed 带 `healthy`）；接口 `200`、两条挂载；附件文件数 10，与重启前相同。这是数据盘启用、Docker 加上 `RequiresMountsFor=/data` 之后第一次走开机路径。`erp-embed` 重启后是 healthy（12-16 起一直 unhealthy，原因不明，没有追）。还差工作台打开一份 12-17 之前传的附件这一条，结果待用户。
+- **Task 4 步骤 7 动手前改了三处**（改的时候生产上还没做）：①备份文件由 `docker-compose.backend-run.yml.bak-20261216` 改名 `.bak-minio`——原来的日期是计划编写日，和 Task 3 步骤 7 留下的 `.bak-20261217` 放在一起会认反先后（日期晚的那份反而更早、没有附件挂载）。②目录里已经有一份同名的、和现在的编排对不上的备份就停——原写法是「有就不重做」，那样一份来路不明的备份会在「没换成数据盘」时被拿去覆盖编排；已有的备份和现在的编排一样（上次停在改之前）才接着做。③写进编排的说明行日期由 2026-12-16 改成 2026-12-17（做这一步的日子；换一天做要先改，仓库那份照生产抄）。
+- 验证：步骤 7 的试跑加了三种情形（对不上的备份→停、一样的备份→接着做、上一次没换成→再跑一遍），两种上下文共 20 项；步骤 10 共 9 项；都过。变异自查 16 个变异体都抓住、对照组全绿——**顺带查出原有的一个漏洞**：试跑里「没换成数据盘」原是把那条 `sed` 换成空操作，文件根本没被动过，「改回原样」那条判断不靠恢复那一步也成立（去掉恢复照样绿）；现在换成一条真会动文件的 `sed`（把旧数据卷那一行换成别的注释、不写数据盘那一行），去掉恢复或恢复错对象都会红。
+- 实弹冒烟重跑（真 docker 29.1.3 ＋ 官方 docker-compose v2.24.7 ＋ MinIO 以 root 运行，81 秒）：步骤 7 前后多演两段——目录里先放一份对不上的同名备份，那一块停在「已经有一份 … 和现在的编排对不上」，编排和那份备份都没动；正常做完一遍以后，把编排放回改之前、备份留着（修改时间设成 2026-01-01）再跑一遍，接着做完、编排与上一遍相同、备份没有被重做。其余同前：61 个对象迁移前后与回退后的清单、内容哈希一致；文件数 132 对 132；重跑停在「编排已经改过了」；MinIO 起来以后步骤 6 被「还在运行」挡住；回退后挂载回到旧数据卷。冒烟里接口替身收到停机信号后是 `Exited (137)`（生产接口是 143、分析进程是 0，期望里只要求都是 `Exited`）。
+- 一处没改、记下：Task 3 步骤 7 已经写进生产编排的说明行是「（2026-12-16）」，实际是 12-17 做的。那一块与执行时逐字节相同，不回头改；生产编排上那处注释的日期要不要改正，等用户定。
