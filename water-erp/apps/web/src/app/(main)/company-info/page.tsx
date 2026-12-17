@@ -101,6 +101,12 @@ export default function CompanyInfoPage() {
         code: form.code,
       });
       setInfo(saved);
+      // 保存后按服务端归一值回填表单（编码大写归一等），否则表单停留手输形态、脏判定不复位
+      setForm({
+        name: saved.name ?? '',
+        shortName: saved.shortName ?? '',
+        code: saved.code ?? '',
+      });
       // 改码联动报告（2026-10-12 方案2）：编码变化时后端同步重写在办项目编号链
       const renamed = saved.codeCascade?.renamed?.length ?? 0;
       const skipped = saved.codeCascade?.skipped?.length ?? 0;
@@ -160,6 +166,13 @@ export default function CompanyInfoPage() {
     supervision: supervisions.length,
     purchasers: purchasers.length,
   };
+  // 基本信息有改动才出保存按钮（2026-12-17 用户裁定「不要常驻且随时可以点击」）；
+  // 保存成功后 save() 已按服务端归一值回填表单，脏判定随之复位、按钮收起
+  const basicDirty = info != null && (
+    (form.name ?? '') !== (info.name ?? '')
+    || (form.shortName ?? '') !== (info.shortName ?? '')
+    || (form.code ?? '') !== (info.code ?? '')
+  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -218,7 +231,7 @@ export default function CompanyInfoPage() {
             <span className="text-sm font-semibold text-[var(--foreground)]">基本信息</span>
           </div>
           <p className="mb-4 mt-1.5 text-xs leading-5 text-[var(--muted-foreground)]">
-            公司名称与统一社会信用代码取自集团全级次企业名单，不可在此修改；公司编码是项目编号开头段（大写字母或数字，≤20 位），修改后本公司进行中项目编号自动同步，已归档与回收站项目不变，且各家编码不能相同。
+            公司编码是项目编号的开头段，各家公司不能相同。
           </p>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
             <label className="block">
@@ -262,12 +275,14 @@ export default function CompanyInfoPage() {
               />
             </label>
           </div>
-          <div className="mt-4 flex justify-end">
-            <button type="button" onClick={() => void save()} disabled={saving} className="neu-btn-primary !h-9 !text-xs shrink-0">
-              {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-              {saving ? '保存中…' : '保存基本信息'}
-            </button>
-          </div>
+          {basicDirty && (
+            <div className="mt-4 flex justify-end">
+              <button type="button" onClick={() => void save()} disabled={saving} className="neu-btn-primary !h-9 !text-xs shrink-0">
+                {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                {saving ? '保存中…' : '保存基本信息'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
