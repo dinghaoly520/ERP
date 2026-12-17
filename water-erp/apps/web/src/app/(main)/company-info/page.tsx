@@ -215,7 +215,7 @@ export default function CompanyInfoPage() {
         </div>
       </div>
 
-      {/* ══════ 基本信息（名称可改，全局唯一；保存随表单） ══════ */}
+      {/* ══════ 基本信息（2026-12-17 用户裁定：名称与统一社会信用代码只读；编码可改，保存随表单） ══════ */}
       {section === 'basic' && (
         <div className="neu-card p-5">
           <div className="flex items-center gap-2.5">
@@ -225,19 +225,26 @@ export default function CompanyInfoPage() {
             <span className="text-sm font-semibold text-[var(--foreground)]">基本信息</span>
           </div>
           <p className="mb-4 mt-1.5 text-xs leading-5 text-[var(--muted-foreground)]">
-            公司名称用于采购文件落款和公告发布方展示；公司编码是项目编号开头段（大写字母或数字，≤20 位），修改后本公司进行中项目编号自动同步，已归档与回收站项目不变。
+            公司名称与统一社会信用代码取自集团全级次企业名单，不可在此修改；公司编码是项目编号开头段（大写字母或数字，≤20 位），修改后本公司进行中项目编号自动同步，已归档与回收站项目不变，且各家编码不能相同。
           </p>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">
-                公司名称 <span className="text-[var(--danger)]">*</span>
-              </span>
+              <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">公司名称</span>
               <input
                 type="text"
                 value={form.name ?? ''}
-                onChange={(e) => set('name', e.target.value)}
-                placeholder="规范全称（全局唯一）"
-                className="workbench-input w-full"
+                disabled
+                className="workbench-input w-full cursor-not-allowed opacity-80"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">统一社会信用代码</span>
+              <input
+                type="text"
+                value={info?.creditCode ?? ''}
+                disabled
+                placeholder="—（名单外公司无代码）"
+                className="workbench-input w-full cursor-not-allowed opacity-80 font-mono"
               />
             </label>
             <label className="block">

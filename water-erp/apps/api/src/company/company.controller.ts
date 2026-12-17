@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, 
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsEmail, IsOptional, IsString, MaxLength } from 'class-validator';
 import { Prisma } from '@prisma/client';
-import { sortByCompanyName } from '@water-erp/shared';
+import { SASAC_UNITS, sortByCompanyName } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -260,7 +260,10 @@ export class CompanyController {
       this.prisma.companyPlace.findMany({ where: { companyId }, orderBy: entryOrder }),
       this.prisma.companySupervision.findMany({ where: { companyId }, orderBy: entryOrder }),
     ]);
-    return { ...company, purchasers, places, supervisionProfiles };
+    // 统一社会信用代码（2026-12-17 用户裁定：公司信息管理展示、不可编辑）——公司主数据无此列，
+    // 按名称从集团全级次企业名单解析（62 家为唯一权威源；名单外公司回退 null）
+    const creditCode = SASAC_UNITS.find(u => u.name === company.name)?.code ?? null;
+    return { ...company, creditCode, purchasers, places, supervisionProfiles };
   }
 
   // ── 条目类维护（2026-10-10 多条目版）：采购人 / 开标地点 / 监督方案——同构 CRUD，leader/admin，本公司范围 ──
