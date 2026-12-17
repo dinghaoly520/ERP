@@ -24,6 +24,7 @@
 - **用户执行的命令（Task 2–5、7），每一行的显示宽度不超过 80 列**（汉字算 2）。用户是从对话窗口里复制命令的，窗口 100 列宽，超出的行会被折断、带着换行贴进终端（12-16 实录：一行在正好第 100 列处断开，`ls -l /usr/local/bin/docker` 变成了 `ls -l` 和下一条命令）。长命令用 `\` 续行、变量或多行文本（heredoc）拆开。
 - **分块粘贴的命令，每一块都自己带上路径和变量**（`cd`、`F=`、`V=`、`U=` 写在块里），不靠上一块留下的变量，也不写「全程在同一个终端里做」。会写盘、会删的步骤包成会自己停的整段，动手之前先核对路径指的地方对不对。12-17 实录：Task 4 步骤 6 原写法的 `cp -a "$V/."` 在 `V` 为空时成了 `cp -a /.`，开发机冒烟时拷了 105 GB 系统盘才发现。
 - **状态要自己核，不只看退出码**：`docker-compose stop` 找不到容器时退出码仍是 0（编排项目名对不上就是这样），所以停完要看 `docker ps` 或 `docker inspect` 的状态；会写盘的整段把这种核对写进段里。
+- **开工前先对版**：手册改过以后，用户手里可能还留着旧的命令（别的会话转给他的、终端历史里的）。每个由用户执行的任务，开工前先提醒一句「只照本会话现在给的块做，不用别处的旧命令」；他贴回的第一段输出，先看命令是不是当前版本的。12-17 实录：Task 4 一开始照的是 12-16 的旧版，再往下一行就要删掉生产自写的全部附件（见执行记录）。
 
 ## Review Focus
 
@@ -31,7 +32,7 @@
 2. `.env.backend` 里凭据带引号、带回车、同名键出现两次，取错值 → Task 1 用例 3 钉住（样本 env 三种情况都带）。
 3. 定时任务和手工运行撞在一起，两轮镜像互相覆盖 → Task 1 用例 8 钉住。
 4. `mc mirror` 中途失败（备份盘写满、MinIO 没起），脚本仍报成功 → Task 1 用例 6 钉住。
-5. 取基线之后还有上传进来，迁移后数字对不上 → Task 4 步骤 2 先停写入方、步骤 3 才取基线，顺序写死在手册里；步骤 6 的整段在动手前再核三个容器都不在运行。数据目录的文件数挪到 MinIO 停下以后数（步骤 4）——它运行时会往 `.minio.sys` 里写工作文件，冒烟实测停之前 131、停之后 132。
+5. 取基线之后还有上传进来，迁移后数字对不上 → Task 4 步骤 2 先停写入方、步骤 3 才取基线，顺序写死在手册里；步骤 6 的整段在动手前再核三个容器都不在运行。数据目录的文件数挪到 MinIO 停下以后数（步骤 4）——它运行时会往 `.minio.sys` 里写工作文件，冒烟实测停之前 131、停之后 132，生产 12-17 实测停之前 1515、停之后 1522。
 6. 发版先于挂载：发版把接口容器连同上次发版以来新写的附件一起删掉；或者挂载这一步把生产自己写的文件当成镜像自带的删了；或者做到一半断线，接口停在半路 → Global Constraints 规定步骤 7 做完以前不发版；Task 3 步骤 7 加法不相等不删、剔除后数不对不往下走，停接口之后、改编排之前出错（含断线、Ctrl-C）退出时把旧容器拉回来。整段抽出来用假的 docker 试过（情形、信号与变异核对见执行记录）。
 7. 用户中途断线、换了终端，后一块命令拿到空的变量去写盘 → Global Constraints 规定每块自带路径和变量；Task 4 步骤 6 是会自己停的整段（假 docker 试 14 项，变异 8 条全部抓到）。
 8. 生产容器的编排项目名和编排文件所在目录对不上：`stop` 什么都不停、`up` 撞名 → Task 4 步骤 2 开头先把五个容器的项目名列出来核；步骤 9 用 `docker start`，不看编排也不看项目名（官方 v2.24.7 上用一次性容器实测）。
@@ -459,17 +460,19 @@ Expected: `健康状态：healthy`；`200`；两行挂载——`/home/develop-ba
 
 **Files:** 生产编排 `/home/develop-back/docker-compose.backend-run.yml`（一处：`minio` 的数据目录）、`/data/water-erp/minio`。
 
+**状态：已于 2026-12-17 在生产做完**（接口 14:24 停、14:43 前后起来，停机约 19 分钟）。每一步的实际输出、和这里写的不一样的地方，见文末执行记录「Task 4 在生产上做完」。下面的步骤留作记录，换环境重做时照用。
+
 每一块命令都自己带上要用的路径和变量（`F`、`V`、`C`、`U`），中途断了线、换了终端，接着做下一块就行，不用回头补。任何一步不是预期结果就停下，把输出发回来。
 
 接口容器的 `uploads/` 不在这一次迁：发版前已经挂到数据盘上（Task 3 步骤 7）。步骤 5 只核对它确实挂着，不拷、不改。
 
-**编排项目名**：docker-compose 的 `stop`、`up` 都按「编排项目名 + 服务」找容器。项目名缺省是编排文件所在目录的名字，这里是 `develop-back`；名字对不上时 `stop` 什么都不停、退出码还是 0，`up` 报 `Conflict. The container name "…" is already in use`（v2.24.7 上实测）。生产五个后端容器都在 `develop-back` 下（2026-12-17 核过），步骤 2 开头再核一遍。网络和三个数据卷带的项目名是 `home`，所以 `up` 会带出几行 `WARN … exists but was not created for project "develop-back"`，正常。
+**编排项目名**：docker-compose 的 `stop`、`up` 都按「编排项目名 + 服务」找容器。项目名缺省是编排文件所在目录的名字，这里是 `develop-back`；名字对不上时 `stop` 什么都不停、退出码还是 0，`up` 报 `Conflict. The container name "…" is already in use`（v2.24.7 上实测）。生产五个后端容器都在 `develop-back` 下（2026-12-17 核过），步骤 2 开头再核一遍。网络和三个数据卷带的项目名是 `home`，所以 `up` 会带出几行 `WARN … exists but was not created for project "develop-back"`，正常。步骤 8 只点名 MinIO 一个服务时是三行（网络、redis 数据卷、postgres 数据卷；12-17 实测）——MinIO 改用数据盘目录以后不再引用旧数据卷，比发版时少一行。
 
 生产的 docker-compose 是 v2。步骤 8、10 的 `up` 一律带 `--no-deps`：只动 MinIO，不去启动、不去等、也不去重建它依赖的服务。`--force-recreate` 后面一定要跟服务名：不带的话整栈重建。这个写法（`up -d --no-deps --force-recreate` 点名一个服务）在 v2.24.7 上实弹跑过：开发机上用下载来的官方 v2.24.7 对一次性项目跑过重建 MinIO，生产上 Task 3 步骤 7 重建接口容器用的也是它。步骤 9 不用 `up`：接口和分析进程的配置这次没变，`docker start` 把原来那两个容器拉起来就行，不看编排、也不看项目名；所以先看一眼 postgres、redis 在运行。
 
 - [ ] **Step 1: 选窗口**
 
-:3007 上没有开标大厅在进行、评标管理页没有 AI 分析在跑。停机预计几分钟到十分钟（估计值）。
+:3007 上没有开标大厅在进行、评标管理页没有 AI 分析在跑。停机预计十几分钟。12-17 在生产上接口 14:24 停、14:43 前后起来，约 19 分钟，其中十来分钟花在中途对版、换块上（见执行记录）；拷贝、比对（3.3 GB）和改编排合计不到三分钟。
 
 - [ ] **Step 2: 停写入方**
 
@@ -485,7 +488,7 @@ docker ps -a --format '{{.Names}}\t{{.Status}}' \
   | grep -E 'water-erp-be-(api|ai-worker)\b'
 ```
 
-Expected: 头一段列出五个后端容器（api、ai-worker、postgres、redis、minio），名字后面都是 `develop-back`（ocr 那一行是 `ocr`，不算）。有哪个不是 `develop-back`：停下贴输出，后面的不要做（这时 `stop` 对它不起作用，它还在运行）。最后两个容器都是 `Exited`：接口是 `Exited (143)`（它没有接停机信号，由系统直接终止，正常），分析进程是 `Exited (0)`。括号里是别的数字也不用管；有一个还是 `Up` 才停下贴输出。
+Expected: 头一段列出五个后端容器（api、ai-worker、postgres、redis、minio），名字后面都是 `develop-back`（ocr 那一行是 `ocr`，不算）。有哪个不是 `develop-back`：停下贴输出，后面的不要做（这时 `stop` 对它不起作用，它还在运行）。最后两个容器都是 `Exited`：接口是 `Exited (137)`（12-17 实测：它没有接停机信号，`stop` 等满 10 秒才把它强制终止，会打印 `Stopped 10.2s` 左右，不是卡住）或 `Exited (143)`（同一天上午、发版前的镜像上是这个），分析进程是 `Exited (0)`。括号里是别的数字也不用管；有一个还是 `Up` 才停下贴输出。
 
 - [ ] **Step 3: 取基线（写入方已停，数字不会再变）**
 
@@ -498,7 +501,7 @@ mc alias rm chk >/dev/null
 EOF
 ```
 
-Expected: 桶清单（应只有 `water-erp/`）、`mc du` 的对象数与大小。把这两个数记下来，步骤 8 要对。（文件数不在这里数：MinIO 运行时会往 `.minio.sys` 里写自己的工作文件，停之前数和停之后数会差一两个——实弹冒烟时就差了 1 个；所以挪到步骤 4 停下以后数。）
+Expected: 桶清单（应只有 `water-erp/`）、`mc du` 的对象数与大小。把这两个数记下来，步骤 8 要对。（文件数不在这里数：MinIO 运行时会往 `.minio.sys` 里写自己的工作文件，停之前数和停之后数会差几个——开发机上实弹冒烟差了 1 个，生产 12-17 差了 7 个（1515 → 1522）；所以挪到步骤 4 停下以后数。）
 
 - [ ] **Step 4: 停 MinIO**
 
@@ -632,7 +635,7 @@ mc alias rm chk >/dev/null
 EOF
 ```
 
-Expected: 头几行 `WARN … exists but was not created for project` 是正常的（见本任务开头）。然后 `running`；`/data/water-erp/minio -> /data`；对象数与大小等于步骤 3。不一致就走步骤 10 回退。
+Expected: 头三行 `WARN … exists but was not created for project` 是正常的（见本任务开头）。然后 `running`；`/data/water-erp/minio -> /data`；对象数与大小等于步骤 3。不一致就走步骤 10 回退。
 
 - [ ] **Step 9: 起接口与分析进程并核对**
 
@@ -652,7 +655,37 @@ find "$U" -type f | wc -l
 
 Expected: 头两行 postgres、redis 都是 `Up`（带健康检查的后面跟着 `(healthy)`；不是就停）。`docker start` 打印两个容器名。然后 `healthy`（启动宽限 90 秒内可能先显示 `starting`，再等一会儿）；`200`；两行挂载（`/home/develop-back/data/api-data`、`/data/water-erp/api-uploads`）；容器数 8；最后一个数是附件文件数，不小于步骤 5 的数。
 
-再在门户上手工过一遍：打开任意项目的一个附件；下载任意一个文件；在项目管理里新传一个附件，然后再执行一次 `find "$U" -type f | wc -l`，比刚才多 1。
+再在门户上手工过一遍：打开任意项目的一个附件；下载任意一个文件；在项目管理里新传一个附件，然后再执行一次 `find "$U" -type f | wc -l`，比刚才多；MinIO 那边的数用步骤 3 的那一块再查一次，也会多。12-17 实测：新传过以后附件 16 → 18，对象 861 → 870。
+
+- [ ] **Step 9b: 附件先手工备份一次（12-17 已做）**
+
+生产自写的附件在这之前只有一份：Task 3 步骤 7 以前只在接口容器里，以后在数据盘上。每日备份作业（Task 5）装好以后每天往 `/data-bak/water-erp/api-uploads` 拷一份；装好以前先手工备份一次，放在另一个目录里，不和作业写的混在一起。
+
+整段包在 `( … )` 里，会自己停：备份盘没挂上不动手；数据盘上找不到附件目录、拷贝出错、备份和数据盘上的对不上，都停在这里。
+
+```bash
+(
+set -e
+U=/data/water-erp/api-uploads
+K=/data-bak/water-erp/manual-20261217/api-uploads
+mountpoint -q /data-bak || { echo "/data-bak 没挂上——停在这里"; exit 1; }
+[ -d "$U" ] || { echo "找不到 $U——停在这里，把输出贴回来"; exit 1; }
+mkdir -p "$K"
+cp -a "$U/." "$K/" || { echo "备份拷贝出错——停在这里，把输出贴回来"; exit 1; }
+echo "数据盘上的附件文件数: $(find "$U" -type f | wc -l)"
+echo "备份盘上的附件文件数: $(find "$K" -type f | wc -l)"
+if diff -r "$U" "$K"; then
+    echo "备份和数据盘上的逐字节一致"
+else
+    echo "备份和数据盘上的对不上——停在这里，把输出贴回来"
+    exit 1
+fi
+)
+```
+
+Expected: 两个文件数相同，最后一句「备份和数据盘上的逐字节一致」。出现「…停在这里」的任何一句，把输出贴回来（数据盘上的附件没动；是「对不上」那一种的话，`diff` 把它发现的差异列在了上面）。
+
+12-17 在生产上做过这一块（用户答复已做，输出没有贴回来）。换一天做，把 `K=` 那一行里的日期改成那一天。
 
 - [ ] **Step 10: 回退（只在步骤 8 核对不过时用）**
 
@@ -689,7 +722,7 @@ scp "$SRC" root@10.60.14.14:/home/develop-back/
 ```
 
 生产上：`chmod 700 /home/develop-back/backup-databak.sh; sha256sum /home/develop-back/backup-databak.sh`。
-Expected: 开发机上是 `-rwxr-xr-x`；两边 sha256 相同，都是 `18138753545c545b5d2faaa1f3c9b8959a0323be932f72168bf80f8c4aec88cc`。
+Expected: 开发机上是 `-rwxrwxr-x`（本机检出带组写位；是 `-rwxr-xr-x` 也对）；两边 sha256 相同，都是 `18138753545c545b5d2faaa1f3c9b8959a0323be932f72168bf80f8c4aec88cc`。
 
 - [ ] **Step 2: 干跑**
 
@@ -790,7 +823,7 @@ Expected: `差异行数: 0`、`临时桶已删`。会在生产 MinIO 里建一�
 在 `backend/` 下照生产的改法改两处，`F` 指这份文件，结果与生产上一致：
 
 - 接口容器的 `uploads/`：把 Task 3 步骤 7 主段里改编排的 6 行原样跑一遍：`L1=…` 那一行（在前面几项检查那里），后面的 `L2=…`、`N1=…`、`N2=…` 三行和 `sed -i …` 那条语句（带续行）。`./data/api-data` 那行下面多两行说明和 `- /data/water-erp/api-uploads:/app/apps/api/uploads`。
-- MinIO：把 Task 4 步骤 7 的整段跑一遍（里面的 `docker-compose config --quiet` 照跑）。旧的 `- water-erp-be-minio-data:/data` 换成两行说明、注释掉的旧行、`- /data/water-erp/minio:/data`。说明行里的日期要是生产上做 Task 4 那一天（看生产编排里那一行；手册里写的是 2026-12-17，生产是别的日子做的就先改 `N1=` 那一行），仓库这份和生产逐字相同。那一块会在 `backend/` 下留一个备份 `docker-compose.backend-run.yml.bak-minio`：删掉，不进仓库。
+- MinIO：把 Task 4 步骤 7 的整段跑一遍（里面的 `docker-compose config --quiet` 照跑）。旧的 `- water-erp-be-minio-data:/data` 换成两行说明、注释掉的旧行、`- /data/water-erp/minio:/data`。说明行里的日期是 2026-12-17（生产上就是这一天做的，生产编排里那一行 12-17 核过），不用改；仓库这份里那几行与生产编排里的逐字相同。那一块会在 `backend/` 下留一个备份 `docker-compose.backend-run.yml.bak-minio`：删掉，不进仓库。
 
 不另起 `volumes:` 段——`api` 已经有，重复的键会让编排加载失败。顶层 `volumes:` 里的 `water-erp-be-minio-data` 声明留着。
 
@@ -843,7 +876,7 @@ Expected: 构建报找不到 `apps/api/uploads`（目录被整体排除，上下
 
   同时保留那句提醒：拿仓库版整份覆盖仍然不行——数据盘的两处挂载就没了（接口容器回到「附件只在容器里」、MinIO 对着一个新建的空数据卷运行，数据还在 `/data/water-erp/minio`，只是看不到）。
 - `docs/db-backup.md` 第 40 行那条「MinIO 文件不在本备份内」后面补一句：生产由 `backend/backup-databak.sh` 每日镜像到备份盘 `/data-bak`。
-- `CLAUDE.md` 在「运维环境变量（2026-07 production hardening）」列表里加一条「**生产存储布局（2026-12-16）**」：vdc 挂 `/data`（MinIO 数据卷与接口容器 `uploads/` 都在上面）、vdb 挂 `/data-bak`（每日备份，`backend/backup-databak.sh`）、`docker.service` 有 `RequiresMountsFor=/data`、`apps/api/uploads` 不进镜像；设计 `docs/superpowers/specs/2026-12-16-prod-data-disks-minio-migration-design.md`。同一条里写明：生产上停起、重建容器都在 `/home/develop-back` 下做（编排项目名 `develop-back`；`docker-compose` 的 `stop`、`up` 都按项目名找容器，`up` 带出四行 `WARN … not created for project` 属正常；`stop` 之后接口是 `Exited (143)`）。用 Bash 改（python 定位那一行后插入）。
+- `CLAUDE.md` 在「运维环境变量（2026-07 production hardening）」列表里加一条「**生产存储布局（2026-12-17）**」：vdc 挂 `/data`（MinIO 数据卷与接口容器 `uploads/` 都在上面）、vdb 挂 `/data-bak`（每日备份，`backend/backup-databak.sh`）、`docker.service` 有 `RequiresMountsFor=/data`、`apps/api/uploads` 不进镜像；设计 `docs/superpowers/specs/2026-12-16-prod-data-disks-minio-migration-design.md`。同一条里写明：生产上停起、重建容器都在 `/home/develop-back` 下做（编排项目名 `develop-back`；`docker-compose` 的 `stop`、`up` 都按项目名找容器，`up` 会带出几行 `WARN … not created for project`，属正常；`stop` 之后接口是 `Exited (137)`——等满 10 秒被强制终止，不是卡住）。用 Bash 改（python 定位那一行后插入）。
 
 - [ ] **Step 7: 提交**
 
@@ -859,6 +892,8 @@ CLAUDE.md 若被钩子或守卫改动，单独核对后再并入同一提交。
 ### Task 7: 收尾（之后做）
 
 - [ ] **Step 1: 稳定运行 7 天后删旧数据卷（用户执行）**
+
+迁移是 2026-12-17 做的，这一步最早 2026-12-24 以后再做。
 
 ```bash
 docker ps -a --filter volume=water-erp-be-minio-data --format '{{.Names}}' \
@@ -900,10 +935,12 @@ docker ps -a --format '{{.Names}}\t{{.Status}}'
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4001/api/health
 docker inspect water-erp-be-api --format \
   '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
+docker inspect water-erp-be-minio --format \
+  '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
 find /data/water-erp/api-uploads -type f | wc -l
 ```
 
-Expected: 两行「挂着」，和重启前一样；`active`；八个容器都 `Up`（它们重启后都会自己回来：后端六个是 `unless-stopped`，`erp-llm`、`erp-embed` 是 `always`，12-17 核过；`erp-embed` 过一阵会显示 `(unhealthy)`，是已知的假警报——健康检查探 8080、服务监听 8003——不算）；`200`；接口两行挂载（`/home/develop-back/data/api-data`、`/data/water-erp/api-uploads`）；文件数不小于重启前的数。再到工作台打开一份以前传的附件。
+Expected: 两行「挂着」，和重启前一样；`active`；八个容器都 `Up`（它们重启后都会自己回来：后端六个是 `unless-stopped`，`erp-llm`、`erp-embed` 是 `always`，12-17 核过；`erp-embed` 过一阵会显示 `(unhealthy)`，是已知的假警报——健康检查探 8080、服务监听 8003——不算）；`200`；接口两行挂载（`/home/develop-back/data/api-data`、`/data/water-erp/api-uploads`）；MinIO 一行挂载（`/data/water-erp/minio -> /data`——MinIO 迁到数据盘是 12-17 下午的事，第一次重启在它之前，这一条要到下一次重启才第一次核到）；文件数不小于重启前的数。再到工作台打开一份以前传的附件，下载一个存在 MinIO 里的文件。
 
 Docker 没起来：先看 `systemctl status data.mount docker`。`/data` 没挂上时 Docker 按设计不启动——把 `/data` 挂好（`mount /data`），再 `systemctl start docker`。
 
@@ -976,3 +1013,24 @@ Docker 没起来：先看 `systemctl status data.mount docker`。`/data` 没挂�
 - 验证：步骤 7 的试跑加了三种情形（对不上的备份→停、一样的备份→接着做、上一次没换成→再跑一遍），两种上下文共 20 项；步骤 10 共 9 项；都过。变异自查 16 个变异体都抓住、对照组全绿——**顺带查出原有的一个漏洞**：试跑里「没换成数据盘」原是把那条 `sed` 换成空操作，文件根本没被动过，「改回原样」那条判断不靠恢复那一步也成立（去掉恢复照样绿）；现在换成一条真会动文件的 `sed`（把旧数据卷那一行换成别的注释、不写数据盘那一行），去掉恢复或恢复错对象都会红。
 - 实弹冒烟重跑（真 docker 29.1.3 ＋ 官方 docker-compose v2.24.7 ＋ MinIO 以 root 运行，81 秒）：步骤 7 前后多演两段——目录里先放一份对不上的同名备份，那一块停在「已经有一份 … 和现在的编排对不上」，编排和那份备份都没动；正常做完一遍以后，把编排放回改之前、备份留着（修改时间设成 2026-01-01）再跑一遍，接着做完、编排与上一遍相同、备份没有被重做。其余同前：61 个对象迁移前后与回退后的清单、内容哈希一致；文件数 132 对 132；重跑停在「编排已经改过了」；MinIO 起来以后步骤 6 被「还在运行」挡住；回退后挂载回到旧数据卷。冒烟里接口替身收到停机信号后是 `Exited (137)`（生产接口是 143、分析进程是 0，期望里只要求都是 `Exited`）。
 - 一处没改、记下：Task 3 步骤 7 已经写进生产编排的说明行是「（2026-12-16）」，实际是 12-17 做的。那一块与执行时逐字节相同，不回头改；生产编排上那处注释的日期要不要改正，等用户定。
+
+**Task 4 在生产上做完（12-17 下午；用户在本会话里直接贴的输出，逐项核过）**
+
+- 结果：MinIO 的数据挪到 `/data/water-erp/minio`，编排里 MinIO 那一行换成四行（说明行日期 2026-12-17）。接口 14:24 停、14:43 前后起来，停机约 19 分钟。迁移后门户里能下载；新传的附件本地、MinIO 各落一份，都在数据盘上。旧数据卷原样留着（1522 个文件），2026-12-24 以后再删（Task 7 步骤 1）。
+- **险情：一开始照的是 12-16 的旧版。** 用户手里是另一会话 10:54 转过去的块，里面还是 12-16 旧版的 Task 4，终端历史里也留着。他照它做完了步骤 2、3、4 和旧版步骤 5 的前一半（`docker cp`，按「镜像自带／生产自写」算数），得「镜像自带 925 ＋ 生产自写 0 ＝ 925；实际拷出 16」。旧版步骤 5 的后一半是 `find … -newermt … -delete`——那会把数据盘上 16 个生产附件全删掉，当时它们只有这一份；旧版步骤 6 的 `cp -a "$V/."` 靠前面留下的 `V`，断了线、换了终端就是空的、会去拷整个系统盘。已经跑过的那几句无害：接口带着挂载，那句 `docker cp` 等于把目录拷回它自己；算数只是打印。发现后立刻叫停（另一会话同时转告），之后每一步只用本会话当天给的块。手册里加了一条 Global Constraints「开工前先对版」。
+- 各步实测（步骤号按现在的手册）：
+  - 步骤 2：接口 `Exited (137)`——`docker-compose stop` 打印 `Stopped 10.2s`，是等满 10 秒被强制终止；分析进程 `Exited (0)`。上午发版前（旧镜像）停接口是 `Exited (143)`。两个都算停下。列项目名那一段用户没跑；`stop` 确实停掉了两个容器，项目名对得上。
+  - 步骤 3：一个桶 `water-erp/`，861 个对象，3.2 GiB。
+  - 步骤 4：`Exited (0)`；数据目录文件数停之前 1515、停之后 1522——MinIO 停机时又写了 7 个工作文件，比冒烟时（差 1 个）多。
+  - 步骤 5：挂载 `/app/apps/api/uploads`、`/app/apps/api/.data`；附件 16 个；`/data 挂着`。
+  - 步骤 6：「旧数据卷与新目录逐字节一致」，新目录 1522 个文件，3.3G。从贴回上一块到贴回这一块不到两分半钟，以 root 拷贝、逐字节比对（3.3 GB）连同步骤 7 都在其中。
+  - 步骤 7：`diff` 一段 `93c93,96`，「编排语法没问题」。`.bak-minio` 7306 字节、修改时间 12-17 11:02（`cp -p` 留的是原文件的）；改编排以后的编排 7513 字节、14:39。
+  - 步骤 8：`WARN` 三行（网络、redis 数据卷、postgres 数据卷——MinIO 不再引用旧数据卷，比发版时少一行）；`running`；`/data/water-erp/minio -> /data`；`3.2GiB 861 objects`，与基线相同。
+  - 步骤 9：postgres、redis `Up 2 hours (healthy)`；`docker start` 两个容器；`healthy`、`200`、两条挂载、8 个容器、附件 16 个。
+  - 手工过一遍：能下载。新传过附件以后附件 16 → 18，对象 861 → 865 → 870。`/data` 已用 51G → 54G，`/data-bak` 7.1G。
+  - 步骤 9b（附件手工备份，当时是在对话里给的一块）：用户答复已做，输出没有贴回来。
+- 跟着实测改的手册：Task 4 开头加状态行；步骤 2 的期望写上 137 与 10 秒；步骤 3 写上生产差的个数；Task 4 开头和步骤 8 的 `WARN` 写成三行；步骤 9 的手工过一遍写上两个数都会涨；加步骤 9b（生产上跑过的那一段原样收进来；对着临时目录试 11 项全过，变异 15 条——抓住 13 条，另 2 条是等价的：`diff` 两个参数对调、去掉 `set -e`〔每一步都有自己的 `|| { …; exit 1; }`，建目录出错时下一句拷贝也会失败〕）；Task 5 步骤 1 的权限位改成 `-rwxrwxr-x`；Task 6、7 里几处随之改；Task 7 步骤 2 重启后的核对加一行看 MinIO 的挂载（MinIO 迁到数据盘以后还没有重启过）。
+- 查不清的两件事，记下查法：
+  - 接口和分析进程的容器都是 `06:07:43Z`（北京时间 14:07:43）建的，也就是机器重启之后、Task 4 之前被重建过一次。用户说是他自己重建的，用的什么命令没说。不影响迁移：编排从 11:02（路二改完）到 14:39（步骤 7）没动过，镜像仍是上午发版的那个（`water-erp-api:1.0.0`，10:01 构建），两个容器是同一秒建成的。
+  - `docker events` 查不到十几分钟以前的事：daemon 的事件缓冲只留最近 256 条，健康检查每回打三条，几分钟就冲掉了（开发机上实测）。我发给用户的那条里还用了 `hasPrefix`——docker 的模板没有这个函数，没试就发了，随后更正，没有造成影响。
+- 顺带发现（不在本计划范围，已报告用户）：新镜像的接口进程停的时候 10 秒内退不出来、被强制终止（`Exited (137)`）；上午旧镜像是 `143`。原因没有查。
