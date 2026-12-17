@@ -39,6 +39,7 @@ export type DashboardData = {
       name: string;
       date: string;
       department: string;
+      company: string;
       method: string;
       budgetLabel: string;
       awardLabel: string;
@@ -51,6 +52,11 @@ export type DashboardData = {
     amountLabel: string;
     completedRate: number;
     topMethod: string;
+    /** 2026-12-17 下钻全量：台账轮次总数与在办项目（完成率分母补计口径同步带出清单）；
+     *  在办行 stage=PMI 阶段键（当前所在步骤），标签按共享包 PMI_STAGE_LABEL 映射 */
+    projectCount: number;
+    activeCount: number;
+    activeProjects: Array<{ name: string; date: string; method: string; stage: string; budgetLabel: string }>;
     projects: Array<{
       name: string;
       date: string;
@@ -70,18 +76,23 @@ export type DashboardData = {
       name: string;
       date: string;
       department: string;
+      company: string;
       budgetLabel: string;
       awardLabel: string;
       status: string;
     }>;
   }>;
-  /** 公司维度统计（全部公司视野下替代部门维度——2026-11-17 用户裁定：视角迁移） */
+  /** 公司维度统计（全部公司视野下替代部门维度——2026-11-17 用户裁定：视角迁移）；
+   *  下钻全量与在办清单 2026-12-17 起同 departmentStats */
   companyStats: Array<{
     name: string;
     amount: number;
     amountLabel: string;
     completedRate: number;
     topMethod: string;
+    projectCount: number;
+    activeCount: number;
+    activeProjects: Array<{ name: string; date: string; method: string; stage: string; budgetLabel: string }>;
     projects: Array<{
       name: string; date: string; method: string; budgetLabel: string; awardLabel: string; status: string;
     }>;
@@ -123,8 +134,9 @@ export type DashboardData = {
     amountLabel: string;
     accent: string;
   }>;
-  /** 供应商集中度（2026-11-17 替换风险项目预警）：Top 成交供应商金额占比 + CR5 */
-  supplierConcentration: Array<{ name: string; count: number; amount: number; amountLabel: string; share: number; projects: Array<{ name: string; date: string; method: string; awardLabel: string }> }>;
+  /** 供应商集中度（2026-11-17 替换风险项目预警）：Top 成交供应商金额占比 + CR5；
+   *  projects[].company 2026-12-17 全部公司视野标注所属公司 */
+  supplierConcentration: Array<{ name: string; count: number; amount: number; amountLabel: string; share: number; projects: Array<{ name: string; date: string; method: string; awardLabel: string; company: string }> }>;
   supplierCr5: number;
   /** 采购方式效益（2026-11-17 替换未成交原因分析）：各方式节资率（≥2 笔） */
   methodEfficiency: Array<{ name: string; count: number; budgetLabel: string; awardLabel: string; savingsRate: number }>;
@@ -143,6 +155,8 @@ export type DashboardData = {
   savingsRanking: Array<{
     project: string;
     department: string;
+    /** 所属公司（2026-12-17 全部公司视野替代部门标注） */
+    company: string;
     controlAmount: number;
     awardAmount: number;
     savings: number;

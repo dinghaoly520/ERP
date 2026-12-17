@@ -7,7 +7,6 @@ import {
   Info,
   Loader2,
   MapPin,
-  RefreshCw,
   Save,
   ShieldAlert,
   UserRound,
@@ -102,6 +101,12 @@ export default function CompanyInfoPage() {
         code: form.code,
       });
       setInfo(saved);
+      // 保存后按服务端归一值回填表单（编码大写归一等），否则表单停留手输形态、脏判定不复位
+      setForm({
+        name: saved.name ?? '',
+        shortName: saved.shortName ?? '',
+        code: saved.code ?? '',
+      });
       // 改码联动报告（2026-10-12 方案2）：编码变化时后端同步重写在办项目编号链
       const renamed = saved.codeCascade?.renamed?.length ?? 0;
       const skipped = saved.codeCascade?.skipped?.length ?? 0;
@@ -161,10 +166,17 @@ export default function CompanyInfoPage() {
     supervision: supervisions.length,
     purchasers: purchasers.length,
   };
+  // 基本信息有改动才出保存按钮（2026-12-17 用户裁定「不要常驻且随时可以点击」）；
+  // 保存成功后 save() 已按服务端归一值回填表单，脏判定随之复位、按钮收起
+  const basicDirty = info != null && (
+    (form.name ?? '') !== (info.name ?? '')
+    || (form.shortName ?? '') !== (info.shortName ?? '')
+    || (form.code ?? '') !== (info.code ?? '')
+  );
 
   return (
     <div className="flex flex-col gap-5">
-      {/* ══════ page-hero（保存随表单走，标题栏仅保留刷新） ══════ */}
+      {/* ══════ page-hero（保存随表单走；标题栏动作区已清空——2026-12-17 用户裁定删「刷新」按钮） ══════ */}
       <div className="page-hero">
         <div className="page-hero__row">
           <div className="page-hero__left">
@@ -177,12 +189,6 @@ export default function CompanyInfoPage() {
                 维护本公司基本信息、开标地点、监督举报与采购人，编写采购文件时自动带入
               </div>
             </div>
-          </div>
-          <div className="page-hero__right">
-            <button type="button" onClick={() => void load()} className="neu-btn-soft" title="刷新本公司信息">
-              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-              刷新
-            </button>
           </div>
         </div>
         <div className="page-hero__divider" />
@@ -215,7 +221,7 @@ export default function CompanyInfoPage() {
         </div>
       </div>
 
-      {/* ══════ 基本信息（名称可改，全局唯一；保存随表单） ══════ */}
+      {/* ══════ 基本信息（2026-12-17 用户裁定：名称与统一社会信用代码只读；编码可改，保存随表单） ══════ */}
       {section === 'basic' && (
         <div className="neu-card p-5">
           <div className="flex items-center gap-2.5">
@@ -225,19 +231,26 @@ export default function CompanyInfoPage() {
             <span className="text-sm font-semibold text-[var(--foreground)]">基本信息</span>
           </div>
           <p className="mb-4 mt-1.5 text-xs leading-5 text-[var(--muted-foreground)]">
-            公司名称用于采购文件落款和公告发布方展示；公司编码是项目编号开头段（大写字母或数字，≤20 位），修改后本公司进行中项目编号自动同步，已归档与回收站项目不变。
+            公司编码是项目编号的开头段，各家公司不能相同。
           </p>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">
-                公司名称 <span className="text-[var(--danger)]">*</span>
-              </span>
+              <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">公司名称</span>
               <input
                 type="text"
                 value={form.name ?? ''}
-                onChange={(e) => set('name', e.target.value)}
-                placeholder="规范全称（全局唯一）"
-                className="workbench-input w-full"
+                disabled
+                className="workbench-input w-full cursor-not-allowed opacity-80"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">统一社会信用代码</span>
+              <input
+                type="text"
+                value={info?.creditCode ?? ''}
+                disabled
+                placeholder="—（名单外公司无代码）"
+                className="workbench-input w-full cursor-not-allowed opacity-80 font-mono"
               />
             </label>
             <label className="block">
@@ -262,12 +275,14 @@ export default function CompanyInfoPage() {
               />
             </label>
           </div>
-          <div className="mt-4 flex justify-end">
-            <button type="button" onClick={() => void save()} disabled={saving} className="neu-btn-primary !h-9 !text-xs shrink-0">
-              {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-              {saving ? '保存中…' : '保存基本信息'}
-            </button>
-          </div>
+          {basicDirty && (
+            <div className="mt-4 flex justify-end">
+              <button type="button" onClick={() => void save()} disabled={saving} className="neu-btn-primary !h-9 !text-xs shrink-0">
+                {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                {saving ? '保存中…' : '保存基本信息'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

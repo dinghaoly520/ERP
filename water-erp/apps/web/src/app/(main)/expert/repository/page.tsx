@@ -22,12 +22,13 @@ import { userFacingMessage } from '@water-erp/client';
 
 
 
-/** 状态分段（2026-11-17 对齐供应商库同款单行工具行）：在库/已停用/已退库/待审核 */
+/** 状态分段（2026-11-17 对齐供应商库同款单行工具行）：在库/已停用/已退库。
+ *  「待审核」分区已删（2026-12-17 用户裁定）——PENDING 行仍可经 ?statusTab=PENDING
+ *  URL 直达查看并「审核入库」（录入专家/CSV 导入仍先进待审核，CTS A-218 口径） */
 const EXPERT_STATUS_TABS = [
   { key: 'ACTIVE', label: '在库' },
   { key: 'DISABLED', label: '已停用' },
   { key: 'RETIRED', label: '已退库' },
-  { key: 'PENDING', label: '待审核' },
 ] as const;
 
 /** E3（2026-11-19）：在途行 = 非 declined 邀请（婉拒不占库况，与 expert-busy-state.util
@@ -59,7 +60,9 @@ export default function ExpertRepositoryPage() {
   const [errored, setErrored] = useState(false);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState(''); // 防抖后的搜索词，驱动实际请求
-  // 2026-11-16 两态裁定：状态 tab 切换（供应商库同款；?status= 深链，默认在库）
+  // 2026-11-16 两态裁定：状态 tab 切换（供应商库同款；?status= 深链，默认在库）。
+  // PENDING 保留在白名单与类型里（分区按钮已删，见 EXPERT_STATUS_TABS 注释）——
+  // 录入专家/CSV 导入落待审核后经 ?status=PENDING 直达审核入库
   const [statusTab, setStatusTab] = useState<'PENDING' | 'ACTIVE' | 'DISABLED' | 'RETIRED'>(
     (() => {
       const v = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('status') : null;
@@ -550,7 +553,7 @@ export default function ExpertRepositoryPage() {
           className="neu-segment"
           role="group"
           aria-label="专家状态"
-          data-count="4"
+          data-count="3"
           data-index={String(EXPERT_STATUS_TABS.findIndex(t => t.key === statusTab))}
         >
           <span className="neu-segment-thumb" aria-hidden="true" />

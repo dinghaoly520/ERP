@@ -214,18 +214,15 @@ export class SasacService {
     };
   }
 
-  /** 水利厅发布：行内中文 → 报送值（代码 / Y/N）后整版落 payload；计数列映射 基础信息→projectCount、采购供应商→supplierCount、过程信息→orgTreeCount */
+  /** 水利厅发布：行内中文 → 报送值（代码 / Y/N）后整版落 payload；计数列映射 基础信息→projectCount、采购供应商→supplierCount、过程信息→orgTreeCount。
+   *  集团整版之外按采购单位拆公司范围版本（2026-12-17 用户裁定，与分单位导出同款设计） */
   private async publishShuili(input: SasacPublishInput, user: { sub: string; username: string }) {
     const p = this.prepareShuili(input);
     if (p.incompleteCount > 0 && !input.confirmIncomplete) {
       throw new BadRequestException({ error: '存在未完备项，确认后才能发布', code: 'SASAC_INCOMPLETE', incompleteCount: p.incompleteCount });
     }
     const settings = await this.shuili.settings();
-    const convert = (table: ProfileTable, rows: ProfileRow[]) => rows.map((r) => {
-      const out: Record<string, string | number | null> = {};
-      for (const f of table.fields) out[f.key] = toExportValue(f, r[f.key], settings.yesNoMode);
-      return out;
-    });
+    const convert = this.shuiliConverter(settings.yesNoMode);
     const payload = {
       shuiliProjects: convert(SHUILI_TABLES[0], p.rows.shuiliProjects),
       shuiliProcess: convert(SHUILI_TABLES[1], p.rows.shuiliProcess),
@@ -241,7 +238,82 @@ export class SasacService {
       skipUnchanged: !!input.skipUnchanged,
       data: { projects: [], suppliers: [], orgTree: [], payload: payload as unknown as Prisma.InputJsonValue },
     });
-    return r;
+    // 双轨第二轨：仅集团口径发布拆（接口层显式 companyId 的单司发布不拆）
+    const companyVersions = input.companyId ? 0 : await this.publishShuiliPerCompany(p, settings.yesNoMode, input, user);
+    return { ...r, companyVersions };
+  }
+
+  /** 水利厅行转换器（整版与公司范围版本共用）：行内中文 → 报送值（代码 / Y-N） */
+  private shuiliConverter(yesNoMode: 'YN' | 'CN') {
+    return (table: ProfileTable, rows: ProfileRow[]) => rows.map((r) => {
+      const out: Record<string, string | number | null> = {};
+      for (const f of table.fields) out[f.key] = toExportValue(f, r[f.key], yesNoMode);
+      return out;
+    });
+  }
+
+  /** 采购单位名 → 公司主数据 id（公司范围版本挂真实 companyId；查库失败按无公司处理，不挡发布） */
+  private async companyIdsByName(): Promise<Map<string, string>> {
+    try {
+      const companies = await this.prisma.company.findMany({ select: { id: true, name: true } });
+      const map = new Map<string, string>();
+      for (const c of companies) map.set(c.name.trim(), c.id);
+      return map;
+    } catch {
+      return new Map();
+    }
+  }
+
+  /** 水利厅公司范围版本：基础信息按采购单位分组，过程/供应商按对应采购项目编号挂回；对不上
+   *  公司主数据或采购单位为空的行只在集团整版（不丢数）。单司失败不拖累整版与它司（warn 留痕）。 */
+  private async publishShuiliPerCompany(
+    p: ReturnType<SasacService['prepareShuili']>,
+    yesNoMode: 'YN' | 'CN',
+    input: SasacPublishInput,
+    user: { sub: string; username: string },
+  ): Promise<number> {
+    const companies = await this.companyIdsByName();
+    const codeToCompany = new Map<string, string>();
+    for (const r of p.rows.shuiliProjects) {
+      const code = String(r.projectCode ?? '').trim();
+      const companyId = companies.get(String(r.purchaserName ?? '').trim());
+      if (code && companyId) codeToCompany.set(code, companyId);
+    }
+    if (codeToCompany.size === 0) return 0;
+    const groups = new Map<string, Record<ShuiliTable, ProfileRow[]>>();
+    const bucket = (companyId: string | undefined) => {
+      if (!companyId) return undefined;
+      let b = groups.get(companyId);
+      if (!b) { b = { shuiliProjects: [], shuiliProcess: [], shuiliSuppliers: [] }; groups.set(companyId, b); }
+      return b;
+    };
+    for (const r of p.rows.shuiliProjects) bucket(codeToCompany.get(String(r.projectCode ?? '').trim()))?.shuiliProjects.push(r);
+    for (const r of p.rows.shuiliProcess) bucket(codeToCompany.get(String(r.projectCode ?? '').trim()))?.shuiliProcess.push(r);
+    for (const r of p.rows.shuiliSuppliers) bucket(codeToCompany.get(String(r.projectCode ?? '').trim()))?.shuiliSuppliers.push(r);
+    const convert = this.shuiliConverter(yesNoMode);
+    let created = 0;
+    for (const [companyId, g] of groups) {
+      try {
+        const payload = {
+          shuiliProjects: convert(SHUILI_TABLES[0], g.shuiliProjects),
+          shuiliProcess: convert(SHUILI_TABLES[1], g.shuiliProcess),
+          shuiliSuppliers: convert(SHUILI_TABLES[2], g.shuiliSuppliers),
+        };
+        await this.createVersion('SHUILI', companyId, user, {
+          counts: { projects: g.shuiliProjects.length, suppliers: g.shuiliSuppliers.length, orgTree: g.shuiliProcess.length },
+          incompleteCount: 0, // 完备性以集团整版为准（用户已确认），公司版本不重复设卡
+          contentHash: createHash('sha256').update(JSON.stringify(payload)).digest('hex'),
+          trigger: input.trigger ?? 'MANUAL',
+          triggerDetail: input.triggerDetail,
+          skipUnchanged: !!input.skipUnchanged,
+          data: { projects: [], suppliers: [], orgTree: [], payload: payload as unknown as Prisma.InputJsonValue },
+        });
+        created++;
+      } catch (e) {
+        this.logger.warn(`水利厅公司范围版本发布失败（companyId=${companyId}）：${(e as Error).message}`);
+      }
+    }
+    return created;
   }
 
   /** 建版本的核心：范围 + profile 内 max+1，唯一冲突重试一次；skipUnchanged 命中指纹 → 不建 */
@@ -299,14 +371,15 @@ export class SasacService {
     }
   }
 
-  /** 发布：未完备须显式确认（confirmIncomplete）；版本=同 profile 同范围 max+1，唯一冲突重试一次 */
+  /** 发布：未完备须显式确认（confirmIncomplete）；版本=同 profile 同范围 max+1，唯一冲突重试一次。
+   *  集团整版之外按采购单位拆公司范围版本（2026-12-17 用户裁定，与分单位导出同款设计） */
   async publish(input: SasacPublishInput, user: { sub: string; username: string }, profile: SasacProfile = 'SASAC') {
     if (profile === 'SHUILI') return this.publishShuili(input, user);
     const p = this.prepare(input);
     if (p.incompleteCount > 0 && !input.confirmIncomplete) {
       throw new BadRequestException({ error: '存在未完备项，确认后才能发布', code: 'SASAC_INCOMPLETE', incompleteCount: p.incompleteCount });
     }
-    return this.createVersion('SASAC', SasacService.scopeKeyOf(input.companyId), user, {
+    const r = await this.createVersion('SASAC', SasacService.scopeKeyOf(input.companyId), user, {
       counts: p.counts,
       incompleteCount: p.incompleteCount,
       contentHash: p.contentHash,
@@ -319,6 +392,52 @@ export class SasacService {
         orgTree: p.rows.orgTree as unknown as Prisma.InputJsonValue,
       },
     });
+    // 双轨第二轨：仅集团口径发布拆（接口层显式 companyId 的单司发布不拆）
+    const companyVersions = input.companyId ? 0 : await this.publishPerCompany(p, input, user);
+    return { ...r, companyVersions };
+  }
+
+  /** 国资委公司范围版本：采购项目按采购单位名称分组（对不上公司主数据或采购单位为空的行只在
+   *  集团整版，不丢数）；供应商留空——各公司录入各自的；组织结构树为内置参考数据随行携带
+   *  （与分单位导出同款）。单司失败不拖累整版与它司（warn 留痕）。 */
+  private async publishPerCompany(
+    p: ReturnType<SasacService['prepare']>,
+    input: SasacPublishInput,
+    user: { sub: string; username: string },
+  ): Promise<number> {
+    const companies = await this.companyIdsByName();
+    const groups = new Map<string, SasacRow[]>();
+    for (const row of p.rows.projects) {
+      const companyId = companies.get(String((row as { purchaserName?: string | number | null }).purchaserName ?? '').trim());
+      if (!companyId) continue;
+      const bucket = groups.get(companyId);
+      if (bucket) bucket.push(row);
+      else groups.set(companyId, [row]);
+    }
+    if (groups.size === 0) return 0;
+    let created = 0;
+    for (const [companyId, rows] of groups) {
+      try {
+        const sub = this.prepare({ projects: rows, suppliers: [], orgTree: p.rows.orgTree });
+        await this.createVersion('SASAC', companyId, user, {
+          counts: sub.counts,
+          incompleteCount: sub.incompleteCount,
+          contentHash: sub.contentHash,
+          trigger: input.trigger ?? 'MANUAL',
+          triggerDetail: input.triggerDetail,
+          skipUnchanged: !!input.skipUnchanged,
+          data: {
+            projects: sub.rows.projects as unknown as Prisma.InputJsonValue,
+            suppliers: [] as unknown as Prisma.InputJsonValue,
+            orgTree: sub.rows.orgTree as unknown as Prisma.InputJsonValue,
+          },
+        });
+        created++;
+      } catch (e) {
+        this.logger.warn(`国资监管公司范围版本发布失败（companyId=${companyId}）：${(e as Error).message}`);
+      }
+    }
+    return created;
   }
 
   /** 最新版本元信息（只读统计列，不解三张表的 JSON） */
@@ -504,7 +623,8 @@ export class SasacService {
     const where = `(trigger=${trigger}${detail ? `, ${detail}` : ''})`;
     try {
       const input: SasacPublishInput = {
-        projects: base.projects as object[], suppliers: base.suppliers as object[], orgTree: [],
+        projects: base.projects as object[], suppliers: base.suppliers as object[],
+        orgTree: (base.orgTree?.items ?? []) as object[], // 内置组织结构树随版发布（2026-12-17）
         confirmIncomplete: true, trigger, triggerDetail: detail?.slice(0, 200), skipUnchanged: true,
       };
       if (profile === 'SHUILI') {

@@ -187,6 +187,54 @@ export class DashboardService {
     });
 
     const totalCount = rounds.length;
+
+    // 进行中项目（2026-12-17 用户裁定「显示完成率须把进行中的项目一起计算」）：台账轮次只覆盖
+    // 已发生的采购（归档/手工登记），在办项目管理项没有轮次行——完成率分母按 公司/部门 归属
+    // 补计在办项目数（分子维持已成交轮次）。区间过滤沿用轮次的已知口径限制：带日期区间时按
+    // 立项日落桶，无立项日的在办项目不计入（同无采购日轮次从区间统计消失的既有行为）。
+    const activeItems = await this.prisma.projectManagementItem.findMany({
+      where: {
+        status: 'ACTIVE',
+        ...(companyFilter ?? {}),
+        ...((startDate || endDate)
+          ? {
+              initiationDate: {
+                ...(startDate ? { gte: startOfDay(startDate) } : {}),
+                ...(endDate ? { lte: endOfDay(endDate) } : {}),
+              },
+            }
+          : {}),
+      },
+      select: {
+        title: true,
+        procurementMethod: true,
+        budgetAmount: true,
+        initiationDate: true,
+        currentStage: true,
+        requesterDepartment: true,
+        company: { select: { name: true } },
+      },
+    });
+    /** 在办项目行（下钻清单用）：日期取立项日，与轮次行的采购日同款式（M月D日）；
+     *  stage=PMI 阶段键（2026-12-17 用户裁定：进行中项目显示当前所在步骤），标签由前端按共享包映射 */
+    const activeRowOf = (it: (typeof activeItems)[number]) => ({
+      name: it.title,
+      date: it.initiationDate
+        ? `${it.initiationDate.getUTCMonth() + 1}月${it.initiationDate.getUTCDate()}日`
+        : '',
+      method: it.procurementMethod || '未填',
+      stage: it.currentStage ?? '',
+      budgetLabel: formatWan(decimalToNumber(it.budgetAmount)),
+    });
+    const activeByDepartment = new Map<string, ReturnType<typeof activeRowOf>[]>();
+    const activeByCompany = new Map<string, ReturnType<typeof activeRowOf>[]>();
+    for (const it of activeItems) {
+      const row = activeRowOf(it);
+      const dept = it.requesterDepartment?.trim() || '未归属部门';
+      (activeByDepartment.get(dept) ?? activeByDepartment.set(dept, []).get(dept)!).push(row);
+      const comp = it.company?.name ?? '未归属公司';
+      (activeByCompany.get(comp) ?? activeByCompany.set(comp, []).get(comp)!).push(row);
+    }
     const completedCount = rounds.filter(
       (item) => item.resultStatus === ResultStatus.AWARDED,
     ).length;
@@ -300,6 +348,7 @@ export class DashboardService {
           name: string;
           date: string;
           department: string;
+          company: string;
           budgetLabel: string;
           awardLabel: string;
           status: string;
@@ -527,6 +576,7 @@ export class DashboardService {
         name: round.project.name,
         date: procurementDateLabel(round),
         department: departmentName,
+        company: round.company?.name ?? round.companyName ?? '', // 2026-12-17 全部公司视野标注公司
         budgetLabel: formatWan(decimalToNumber(round.budgetAmount)),
         awardLabel:
           round.resultStatus === ResultStatus.AWARDED
@@ -779,14 +829,20 @@ export class DashboardService {
         const topMethod =
           [...item.methodCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ??
           '未知';
+        // 分母 = 台账轮次 + 在办项目（同部门归属，见 activeByDepartment 构建注）；
+        // 下钻清单 2026-12-17 起带全量：projectCount/activeCount/activeProjects（projects 不再截尾 8）
+        const actives = activeByDepartment.get(name) ?? [];
+        const denom = item.total + actives.length;
         return {
           name,
           amount: item.amount,
           amountLabel: formatWan(item.amount),
-          completedRate:
-            item.total === 0 ? 0 : Math.round((item.done / item.total) * 100),
+          completedRate: denom === 0 ? 0 : Math.round((item.done / denom) * 100),
           topMethod,
-          projects: item.projects.slice(-8),
+          projectCount: item.total,
+          activeCount: actives.length,
+          activeProjects: actives,
+          projects: item.projects,
         };
       })
       .sort((left, right) => right.amount - left.amount)
@@ -797,14 +853,18 @@ export class DashboardService {
         const topMethod =
           [...item.methodCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ??
           '未知';
+        const actives = activeByCompany.get(name) ?? [];
+        const denom = item.total + actives.length;
         return {
           name,
           amount: item.amount,
           amountLabel: formatWan(item.amount),
-          completedRate:
-            item.total === 0 ? 0 : Math.round((item.done / item.total) * 100),
+          completedRate: denom === 0 ? 0 : Math.round((item.done / denom) * 100),
           topMethod,
-          projects: item.projects.slice(-8),
+          projectCount: item.total,
+          activeCount: actives.length,
+          activeProjects: actives,
+          projects: item.projects,
         };
       })
       .sort((left, right) => right.amount - left.amount)
@@ -1074,14 +1134,15 @@ export class DashboardService {
     const supplierAmountTotal = rounds
       .filter(r => r.resultStatus === ResultStatus.AWARDED && r.awardedSupplierName?.trim())
       .reduce((s, r) => s + decimalToNumber(r.awardAmount), 0);
-    const concentrationBySupplier = new Map<string, { count: number; amount: number; projects: Array<{ name: string; date: string; method: string; awardLabel: string }> }>();
+    const concentrationBySupplier = new Map<string, { count: number; amount: number; projects: Array<{ name: string; date: string; method: string; awardLabel: string; company: string }> }>();
     for (const r of rounds) {
       if (r.resultStatus !== ResultStatus.AWARDED || !r.awardedSupplierName?.trim()) continue;
       const key = r.awardedSupplierName.trim();
       const cur = concentrationBySupplier.get(key) ?? { count: 0, amount: 0, projects: [] };
       cur.count += 1;
       cur.amount += decimalToNumber(r.awardAmount);
-      cur.projects.push({ name: r.project.name, date: procurementDateLabel(r), method: r.procurementMethod ?? '未填', awardLabel: formatWan(decimalToNumber(r.awardAmount)) });
+      // 2026-12-17 全部公司视野：成交项目行标注所属公司（集团视角下部门无意义）
+      cur.projects.push({ name: r.project.name, date: procurementDateLabel(r), method: r.procurementMethod ?? '未填', awardLabel: formatWan(decimalToNumber(r.awardAmount)), company: r.company?.name ?? r.companyName ?? '' });
       concentrationBySupplier.set(key, cur);
     }
     // ≥2 笔重复成交才入榜（2026-11-17 用户裁定：1 笔大单谈不上集中——单笔大户由节资榜承载）；

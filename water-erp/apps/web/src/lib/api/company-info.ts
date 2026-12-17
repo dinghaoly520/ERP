@@ -24,6 +24,8 @@ export type CompanyInfo = {
   name: string;
   shortName: string | null;
   code: string | null;
+  /** 统一社会信用代码（2026-12-17）：按名称从集团全级次企业名单解析，只读展示；名单外公司为 null */
+  creditCode: string | null;
   bidOpeningAddress: string | null;
   supervisionDept: string | null;
   supervisionAddress: string | null;

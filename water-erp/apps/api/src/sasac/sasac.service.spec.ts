@@ -40,6 +40,7 @@ describe('SasacService 发布', () => {
     sasacOpenCredential: { findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn(), deleteMany: jest.fn(), update: jest.fn() },
     sasacOpenAccessLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn(), findFirst: jest.fn(), count: jest.fn(), deleteMany: jest.fn() },
     user: { findUnique: jest.fn() },
+    company: { findMany: jest.fn() },
   };
   beforeEach(async () => {
     const mod = await Test.createTestingModule({
@@ -53,6 +54,8 @@ describe('SasacService 发布', () => {
     Object.values(prisma).forEach((g) => Object.values(g as Record<string, jest.Mock>).forEach((m) => m.mockReset()));
     prisma.sasacOpenAccessLog.create.mockResolvedValue({});
     prisma.user.findUnique.mockResolvedValue(null);
+    // 公司主数据缺省空表——既有用例不触发分单位第二轨
+    prisma.company.findMany.mockResolvedValue([]);
   });
 
   it('publish：未完备且未确认 → 400 SASAC_INCOMPLETE，不落库', async () => {
@@ -67,7 +70,7 @@ describe('SasacService 发布', () => {
     prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => ({ id: 's1', ...data, publishedAt: new Date('2026-11-30T06:02:11Z') }));
     prisma.user.findUnique.mockResolvedValue({ displayName: '管理员' });
     const r = await service.publish({ ...none, projects: [completeProject], confirmIncomplete: true }, ADMIN);
-    expect(r).toEqual({ version: 3, publishedAt: '2026-11-30T14:02:11+08:00', incompleteCount: 0, trigger: 'MANUAL', triggerDetail: null, skipped: false });
+    expect(r).toEqual({ version: 3, publishedAt: '2026-11-30T14:02:11+08:00', incompleteCount: 0, trigger: 'MANUAL', triggerDetail: null, skipped: false, companyVersions: 0 });
     expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'u1' }, select: { displayName: true } });
     const data = prisma.sasacPublishedSnapshot.create.mock.calls[0][0].data;
     expect(data.contentHash).toMatch(/^[0-9a-f]{64}$/); // 内容指纹随快照落库
@@ -337,6 +340,80 @@ describe('SasacService 发布', () => {
     await service.publish({ companyId: 'co-x', ...none, projects: [] }, ADMIN);
     expect(prisma.sasacPublishedSnapshot.aggregate).toHaveBeenCalledWith({ where: { profile: 'SASAC', scopeKey: 'co-x' }, _max: { version: true } });
     expect(prisma.sasacPublishedSnapshot.create.mock.calls[0][0].data).toMatchObject({ scopeKey: 'co-x', version: 1 });
+  });
+
+  // ── 双轨发布（2026-12-17 用户裁定：集团整版之外按采购单位各建公司范围版本，与分单位导出同款）──
+  it('publish：双轨——整版之外按采购单位各建公司版本（项目过滤、供应商留空、内置组织结构树随行）；对不上公司名的行只在整版', async () => {
+    prisma.company.findMany.mockResolvedValue([
+      { id: 'c-1', name: '四川水发建设有限公司' },
+      { id: 'c-2', name: '四川水发投资有限公司' },
+    ]);
+    prisma.sasacPublishedSnapshot.aggregate.mockResolvedValue({ _max: { version: null } });
+    prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => ({ id: 's', ...data, publishedAt: new Date('2026-12-17T02:00:00Z') }));
+    prisma.user.findUnique.mockResolvedValue(null);
+    const orgTree = [{ name: '集团', creditCode: 'G1', purchaserId: 'G1', parentId: '', groupId: 'G1' }];
+    const r = await service.publish({
+      ...none, confirmIncomplete: true, orgTree,
+      projects: [
+        completeProject,
+        { ...completeProject, name: '涵闸设备采购', purchaserName: '四川水发投资有限公司' },
+        { ...completeProject, name: '未知单位项目', purchaserName: '某某查无此厂' },
+      ],
+    }, ADMIN);
+    expect(r.companyVersions).toBe(2);
+    expect(prisma.sasacPublishedSnapshot.create).toHaveBeenCalledTimes(3); // 整版 + 两家
+    const all = prisma.sasacPublishedSnapshot.create.mock.calls.map((c: any[]) => c[0].data);
+    expect(all[0].scopeKey).toBe(SASAC_ALL_SCOPE);
+    expect((all[0].projects as unknown[]).length).toBe(3); // 未知单位行只在整版
+    const c1 = all.find((d: any) => d.scopeKey === 'c-1')!;
+    expect((c1.projects as any[]).map((x: any) => x.name)).toEqual(['钻机采购']);
+    expect(c1.suppliers).toEqual([]); // 供应商留空——各公司录入各自的
+    expect((c1.orgTree as any[]).length).toBe(1); // 内置组织结构树随行（name 展示列被 sanitize 剥掉）
+    expect((c1.orgTree as any[])[0]).not.toHaveProperty('name');
+    expect(c1).toMatchObject({ projectCount: 1, supplierCount: 0, orgTreeCount: 1 });
+    const c2 = all.find((d: any) => d.scopeKey === 'c-2')!;
+    expect((c2.projects as any[]).map((x: any) => x.name)).toEqual(['涵闸设备采购']);
+  });
+
+  it('publish：显式 companyId 的单司发布不拆分（双轨仅集团口径）', async () => {
+    prisma.company.findMany.mockResolvedValue([{ id: 'c-1', name: '四川水发建设有限公司' }]);
+    prisma.sasacPublishedSnapshot.aggregate.mockResolvedValue({ _max: { version: null } });
+    prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => ({ id: 's', ...data, publishedAt: new Date() }));
+    const r = await service.publish({ companyId: 'c-1', ...none, confirmIncomplete: true, projects: [completeProject] }, ADMIN);
+    expect(r.companyVersions).toBe(0);
+    expect(prisma.sasacPublishedSnapshot.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('publish（SHUILI）：双轨——基础信息按单位、过程/供应商按对应采购项目编号挂回各建公司版本', async () => {
+    prisma.company.findMany.mockResolvedValue([{ id: 'c-1', name: '单位一' }, { id: 'c-2', name: '单位二' }]);
+    prisma.sasacPublishedSnapshot.aggregate.mockResolvedValue({ _max: { version: null } });
+    prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => ({ id: 's', ...data, publishedAt: new Date() }));
+    const pj = (code: string, purchaser: string) => ({ ...completeShuiliProject, id: code, projectCode: code, purchaserName: purchaser, name: `项目${code}` });
+    const proc = (id: string, code: string) => ({
+      id, projectCode: code, phase: '合同', phaseTime: '2026-12-01', unclosed: '否', procurementDate: '2026-11-01',
+      salePeriodOk: '是', salePeriodNote: '无', publicityPeriodOk: '是', publicityPeriodNote: '无',
+      awardAmount: 1, awardDate: '2026-11-20', wonSupplierCodes: 'X', bidSupplierCodes: 'X', contractCode: '', dataDate: '2026-12-31',
+    });
+    const sup = (id: string, code: string) => ({
+      id, projectCode: code, name: `供应商${id}`, creditCode: 'C1', mainBusiness: '施工', foundingDate: '2020-01-01',
+      industry: '建筑', profile: '', registeredCapital: 100, bidAmount: 1, dataDate: '2026-12-31',
+    });
+    const r = await service.publish({
+      ...none, projects: [], confirmIncomplete: true,
+      shuiliProjects: [pj('P1', '单位一'), pj('P2', '单位二')],
+      shuiliProcess: [proc('f1', 'P1'), proc('f2', 'P2')],
+      shuiliSuppliers: [sup('v1', 'P1')],
+    }, ADMIN, 'SHUILI');
+    expect(r.companyVersions).toBe(2);
+    expect(prisma.sasacPublishedSnapshot.create).toHaveBeenCalledTimes(3);
+    const all = prisma.sasacPublishedSnapshot.create.mock.calls.map((c: any[]) => c[0].data);
+    const c1 = all.find((d: any) => d.scopeKey === 'c-1')!;
+    expect(c1.payload.shuiliProjects.length).toBe(1);
+    expect(c1.payload.shuiliProcess.length).toBe(1);
+    expect(c1.payload.shuiliSuppliers.length).toBe(1); // P1 的供应商挂回单位一
+    const c2 = all.find((d: any) => d.scopeKey === 'c-2')!;
+    expect(c2.payload.shuiliProjects.length).toBe(1);
+    expect(c2.payload.shuiliSuppliers.length).toBe(0);
   });
 
   it('publish：版本唯一冲突（P2002）重试一次', async () => {

@@ -175,7 +175,7 @@ h1 { font-size: 20px; letter-spacing: -0.02em; }
     ['节约资金', s.totalSavingsLabel], ['节资率', `${savingsRate}%`], ['成交率', `${doneRate}%（${s.completedCount}/${s.totalCount}）`],
   ].map(([l, v]) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div></div>`).join('')}</div>
 ${aiBlock}
-<section class="card"><h2>一、节约资金排行</h2>${tableHtml(['项目', '部门', '方式', '预算金额', '成交金额', '节约', '节约率'], data.savingsRanking.slice(0, 10).map(r => [r.project, r.department, r.method, r.controlAmountLabel, r.awardAmountLabel, r.savingsLabel, `${r.savingsRate}%`]), [24, 13, 13, 13, 13, 12, 12], 1)}${note('savings')}</section>
+<section class="card"><h2>一、节约资金排行</h2>${tableHtml(['项目', isGroupView ? '公司' : '部门', '方式', '预算金额', '成交金额', '节约', '节约率'], data.savingsRanking.slice(0, 10).map(r => [r.project, isGroupView ? r.company : r.department, r.method, r.controlAmountLabel, r.awardAmountLabel, r.savingsLabel, `${r.savingsRate}%`]), [24, 13, 13, 13, 13, 12, 12], 1)}${note('savings')}</section>
 <section class="card"><h2>二、采购趋势</h2>${trendSvg(data.trendSeries)}${note('trend')}</section>
 <section class="card"><h2>三、${dimLabel}采购分析</h2>${hbarsHtml([...dimStats].sort((a, b) => b.amount - a.amount).slice(0, 10).map(d => ({ label: d.name, value: d.amount })), fmtWanPdf)}${note('department')}</section>
 <section class="card"><h2>四、采购方式分布</h2>${donutSvg(data.methodStats, '总项目')}${note('method')}</section>

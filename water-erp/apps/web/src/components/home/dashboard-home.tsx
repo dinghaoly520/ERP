@@ -5,10 +5,11 @@ import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   AlertCircle, ArrowDown, ArrowRight, ArrowUp,
-  BarChart3, Building2, CalendarRange, ChevronRight, Eye,
+  BarChart3, Building2, CalendarRange, ChevronRight, Clock, Eye,
   FileDown, FolderKanban, Layers, Lightbulb, PieChart,
   RefreshCw, Sparkles, Target, TrendingUp,
 } from "lucide-react";
+import { PMI_STAGE_LABEL } from "@water-erp/shared";
 import { type AuthRole } from "@/lib/api/auth";
 import { fetchDashboardData, type DashboardData } from "@/lib/api/dashboard";
 import { trendLabelStep, isTrendLabelShown, isMonthBoundary } from "@/components/home/trend-axis";
@@ -102,9 +103,9 @@ function IntelligencePanel({ analysis, loading, error, onRefresh, index, reduced
   );
 }
 
-export type SavingsRankingItem = { project: string; department: string; controlAmount: number; awardAmount: number; savings: number; savingsRate: number; controlAmountLabel: string; awardAmountLabel: string; savingsLabel: string; method: string; date: string; projectCode: string | null; awardedSupplierName: string | null; participantCount: number };
+export type SavingsRankingItem = { project: string; department: string; company: string; controlAmount: number; awardAmount: number; savings: number; savingsRate: number; controlAmountLabel: string; awardAmountLabel: string; savingsLabel: string; method: string; date: string; projectCode: string | null; awardedSupplierName: string | null; participantCount: number };
 
-export function SavingsRankingPanel({ items, index, reducedMotion }: { items: SavingsRankingItem[]; index: number; reducedMotion: boolean }) {
+export function SavingsRankingPanel({ items, index, reducedMotion, companyView }: { items: SavingsRankingItem[]; index: number; reducedMotion: boolean; companyView?: boolean }) {
   const { initial, animate, transition } = fadeIn(index, reducedMotion, 0.05);
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
 
@@ -130,7 +131,7 @@ export function SavingsRankingPanel({ items, index, reducedMotion }: { items: Sa
               <button key={idx} onClick={() => handleExpand(idx)} className="wb-list-item group !rounded-[12px] !px-3 !py-2.5" style={{"--item-accent":"var(--success)"} as React.CSSProperties}>
                 <div className="flex items-center gap-2.5 text-left w-full">
                   <div className="flex shrink-0 flex-col items-center gap-1"><div className={`flex h-6 w-6 items-center justify-center rounded-[7px] text-[10px] font-bold ${rateBg(item.savingsRate)}`} style={{color:rc}}>{idx+1}</div><div className="text-xs font-semibold" style={{color:rc}}>{item.savingsRate}%</div></div>
-                  <div className="min-w-0 flex-1"><div className="text-[11px] font-semibold leading-snug text-[var(--foreground)] line-clamp-2">{item.project}</div><div className="mt-1 flex items-center gap-2"><span className="inline-flex items-center gap-1 rounded-full border border-[color-mix(in_oklch,var(--accent)_20%,transparent)] bg-[color-mix(in_oklch,var(--accent)_6%,transparent)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">{item.department}</span><span className="text-xs text-[var(--muted-foreground)]">节约 {item.savingsLabel}</span></div></div>
+                  <div className="min-w-0 flex-1"><div className="text-[11px] font-semibold leading-snug text-[var(--foreground)] line-clamp-2">{item.project}</div><div className="mt-1 flex items-center gap-2"><span className="inline-flex items-center gap-1 rounded-full border border-[color-mix(in_oklch,var(--accent)_20%,transparent)] bg-[color-mix(in_oklch,var(--accent)_6%,transparent)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">{companyView ? item.company : item.department}</span><span className="text-xs text-[var(--muted-foreground)]">节约 {item.savingsLabel}</span></div></div>
                   <ChevronRight size={13} className={`shrink-0 text-[var(--muted-foreground)] transition-transform duration-200 ${expandedIdx===idx?"rotate-90":""}`} />
                 </div>
               </button>
@@ -153,7 +154,7 @@ export function SavingsRankingPanel({ items, index, reducedMotion }: { items: Sa
           }
           description={
             <span className="flex flex-wrap items-center gap-2">
-              {active.department && <span className="inline-flex items-center rounded-full border border-[color-mix(in_oklch,var(--accent)_20%,transparent)] bg-[color-mix(in_oklch,var(--accent)_6%,transparent)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent)]">{active.department}</span>}
+              {active.department && <span className="inline-flex items-center rounded-full border border-[color-mix(in_oklch,var(--accent)_20%,transparent)] bg-[color-mix(in_oklch,var(--accent)_6%,transparent)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent)]">{companyView ? active.company : active.department}</span>}
               <span className="text-xs text-[var(--muted-foreground)]">采购方式：{active.method}</span>
               <span className="text-xs text-[var(--muted-foreground)]">日期：{active.date || "未填"}</span>
             </span>
@@ -213,7 +214,7 @@ export function SavingsRankingPanel({ items, index, reducedMotion }: { items: Sa
 
 export // Supplier Concentration（2026-11-17 用户裁定：替换「风险项目预警」；2026-11-17 二次返工——
 // 照 ProjectScalePanel 原设计形态重造：横条行 + motion 宽度动画 + 点击下钻成交项目 Modal）
-function SupplierConcentrationPanel({ profile, index, reducedMotion }: { profile: DashboardData; index: number; reducedMotion: boolean }) {
+function SupplierConcentrationPanel({ profile, index, reducedMotion, companyView }: { profile: DashboardData; index: number; reducedMotion: boolean; companyView?: boolean }) {
   const { initial, animate, transition } = fadeIn(index, reducedMotion, 0.05);
   const items = profile.supplierConcentration ?? [];
   const [active, setActive] = useState<(typeof items)[number] | null>(null);
@@ -231,7 +232,7 @@ function SupplierConcentrationPanel({ profile, index, reducedMotion }: { profile
           </div>
         </section>
       </motion.div>
-      {active && <Modal open onClose={()=>setActive(null)} size="md" title={<span className="flex items-center gap-3"><Building2 size={20} className="text-[var(--warning)] shrink-0"/><span className="max-w-[380px] truncate text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]" title={active.name}>{active.name}</span></span>} description={<span className="flex items-center gap-2"><span className="text-[11px] font-bold text-[var(--warning)]">{active.count} 笔 · {active.share}%</span><span className="text-xs text-[var(--muted-foreground)]">累计成交 {active.amountLabel}（CR5 视角：占比过高提示竞争充分性风险）</span></span>}><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--muted-foreground)] mb-2"><FolderKanban size={12}/> 成交项目</div><div className="space-y-1.5 max-h-[320px] overflow-y-auto">{active.projects.map((p,idx)=><div key={idx} className="neu-card-static rounded-[10px] flex items-center gap-3 px-3 py-2"><div className="flex-1 min-w-0"><div className="truncate text-[11px] font-medium text-[var(--foreground)]" title={p.name}>{p.name}</div><div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--muted-foreground)]"><span>{p.date}</span><span>·</span><span>{p.method}</span></div></div><div className="text-xs font-bold text-[var(--success)] shrink-0">{p.awardLabel}</div></div>)}</div></Modal>}
+      {active && <Modal open onClose={()=>setActive(null)} size="md" title={<span className="flex items-center gap-3"><Building2 size={20} className="text-[var(--warning)] shrink-0"/><span className="max-w-[380px] truncate text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]" title={active.name}>{active.name}</span></span>} description={<span className="flex items-center gap-2"><span className="text-[11px] font-bold text-[var(--warning)]">{active.count} 笔 · {active.share}%</span><span className="text-xs text-[var(--muted-foreground)]">累计成交 {active.amountLabel}（CR5 视角：占比过高提示竞争充分性风险）</span></span>}><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--muted-foreground)] mb-2"><FolderKanban size={12}/> 成交项目</div><div className="space-y-1.5 max-h-[320px] overflow-y-auto">{active.projects.map((p,idx)=><div key={idx} className="neu-card-static rounded-[10px] flex items-center gap-3 px-3 py-2"><div className="flex-1 min-w-0"><div className="truncate text-[11px] font-medium text-[var(--foreground)]" title={p.name}>{p.name}</div><div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--muted-foreground)]"><span>{p.date}</span><span>·</span><span>{p.method}</span>{companyView && p.company && <><span>·</span><span>{p.company}</span></>}</div></div><div className="text-xs font-bold text-[var(--success)] shrink-0">{p.awardLabel}</div></div>)}</div></Modal>}
     </>
   );
 }
@@ -276,7 +277,7 @@ function computeSegments(profile: DashboardData): ScaleSegment[] {
   return segs;
 }
 
-export function ProjectScalePanel({ profile, index, reducedMotion }: { profile: DashboardData; index: number; reducedMotion: boolean }) {
+export function ProjectScalePanel({ profile, index, reducedMotion, companyView }: { profile: DashboardData; index: number; reducedMotion: boolean; companyView?: boolean }) {
   const { initial, animate, transition } = fadeIn(index, reducedMotion, 0.05);
   const segs = useMemo(()=>computeSegments(profile),[profile]);
   const [activeSeg, setActiveSeg] = useState<ScaleSegment|null>(null);
@@ -285,7 +286,7 @@ export function ProjectScalePanel({ profile, index, reducedMotion }: { profile: 
   const totalAmount = segs.reduce((s,x)=>s+x.amount,0);
   const tal = totalAmount>=10000?`${(totalAmount/10000).toFixed(1)}万`:`${totalAmount.toFixed(0)}元`;
 
-  const gp = (seg:ScaleSegment) => { const p:Array<{name:string;date:string;department:string;budgetLabel:string;status:string}>=[]; profile.trendSeries.forEach(ti=>ti.projects.forEach(proj=>{const bs=proj.budgetLabel;let b=0;if(bs.includes("万"))b=parseFloat(bs.replace("万","").replace(",","").trim())*10000;else if(bs.includes("元"))b=parseFloat(bs.replace("元","").replace(/,/g,""));if(b>=seg.min&&b<seg.max)p.push(proj);}));return p;};
+  const gp = (seg:ScaleSegment) => { const p:Array<{name:string;date:string;department:string;company:string;budgetLabel:string;status:string}>=[]; profile.trendSeries.forEach(ti=>ti.projects.forEach(proj=>{const bs=proj.budgetLabel;let b=0;if(bs.includes("万"))b=parseFloat(bs.replace("万","").replace(",","").trim())*10000;else if(bs.includes("元"))b=parseFloat(bs.replace("元","").replace(/,/g,""));if(b>=seg.min&&b<seg.max)p.push(proj);}));return p;};
   
 
   return (
@@ -299,19 +300,19 @@ export function ProjectScalePanel({ profile, index, reducedMotion }: { profile: 
           </div>
         </section>
       </motion.div>
-      {activeSeg && <Modal open onClose={()=>setActiveSeg(null)} size="md" title={<span className="flex items-center gap-3"><BarChart3 size={20} className="text-[var(--warning)]"/><span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">{activeSeg.label}项目</span></span>} description={<span className="flex items-center gap-2"><span className="text-[11px] font-bold" style={{color:activeSeg.color}}>{activeSeg.count} 项</span><span className="text-xs text-[var(--muted-foreground)]">预算范围 {activeSeg.range}</span></span>}><div className="grid grid-cols-3 gap-2 mb-4">{[{l:"项目数",v:activeSeg.count,c:activeSeg.color},{l:"占比",v:`${activeSeg.share}%`,c:"var(--accent)"},{l:"金额",v:activeSeg.amountLabel,c:"var(--success)"}].map((s,i)=><div key={i} className="neu-card-static rounded-[12px] px-3 py-2 text-center"><div className="text-xs uppercase tracking-[0.1em] text-[var(--muted-foreground)]">{s.l}</div><div className="mt-1 text-[14px] font-bold" style={{color:s.c}}>{s.v}</div></div>)}</div><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--muted-foreground)] mb-2"><FolderKanban size={12}/> 项目列表</div><div className="space-y-1.5 max-h-[300px] overflow-y-auto">{gp(activeSeg).map((p,idx)=><div key={idx} className="neu-card-static rounded-[10px] flex items-center gap-3 px-3 py-2"><div className="flex-1 min-w-0"><div className="truncate text-[11px] font-medium text-[var(--foreground)]">{p.name}</div><div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--muted-foreground)]"><span>{p.date}</span><span>·</span><span>{p.department}</span></div></div><div className="text-right shrink-0"><div className="text-xs font-bold text-[var(--foreground)]">{p.budgetLabel}</div><div className={`text-xs ${statusColor(p.status)}`}>{p.status}</div></div></div>)}</div></Modal>}
+      {activeSeg && <Modal open onClose={()=>setActiveSeg(null)} size="md" title={<span className="flex items-center gap-3"><BarChart3 size={20} className="text-[var(--warning)]"/><span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">{activeSeg.label}项目</span></span>} description={<span className="flex items-center gap-2"><span className="text-[11px] font-bold" style={{color:activeSeg.color}}>{activeSeg.count} 项</span><span className="text-xs text-[var(--muted-foreground)]">预算范围 {activeSeg.range}</span></span>}><div className="grid grid-cols-3 gap-2 mb-4">{[{l:"项目数",v:activeSeg.count,c:activeSeg.color},{l:"占比",v:`${activeSeg.share}%`,c:"var(--accent)"},{l:"金额",v:activeSeg.amountLabel,c:"var(--success)"}].map((s,i)=><div key={i} className="neu-card-static rounded-[12px] px-3 py-2 text-center"><div className="text-xs uppercase tracking-[0.1em] text-[var(--muted-foreground)]">{s.l}</div><div className="mt-1 text-[14px] font-bold" style={{color:s.c}}>{s.v}</div></div>)}</div><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--muted-foreground)] mb-2"><FolderKanban size={12}/> 项目列表</div><div className="space-y-1.5 max-h-[300px] overflow-y-auto">{gp(activeSeg).map((p,idx)=><div key={idx} className="neu-card-static rounded-[10px] flex items-center gap-3 px-3 py-2"><div className="flex-1 min-w-0"><div className="truncate text-[11px] font-medium text-[var(--foreground)]">{p.name}</div><div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--muted-foreground)]"><span>{p.date}</span><span>·</span><span>{companyView ? p.company : p.department}</span></div></div><div className="text-right shrink-0"><div className="text-xs font-bold text-[var(--foreground)]">{p.budgetLabel}</div><div className={`text-xs ${statusColor(p.status)}`}>{p.status}</div></div></div>)}</div></Modal>}
     </>
   );
 }
 
 // Method Pie
 
-type MethodDetail = { name:string;count:number;amount:number;amountLabel:string;share:number;projects:Array<{name:string;date:string;department:string;budgetLabel:string;awardLabel:string;status:string}> };
+type MethodDetail = { name:string;count:number;amount:number;amountLabel:string;share:number;projects:Array<{name:string;date:string;department:string;company:string;budgetLabel:string;awardLabel:string;status:string}> };
 // 方式环形八色（2026-11-17 用户裁定：各方式颜色必须互不相同——旧 164°/175° 两绿难辨；
 // dataviz 校验器 PASS：亮度带/彩度底/CVD 分离/常态下限全过，橙色对底 <3:1 由列表直标缓解）
 const PC = ["#4a7fd6","#31a06a","#c98f2e","#7b5bd6","#d96a5a","#0e85b8","#4c3fa0","#c94f7c"];
 
-export function MethodPieChartPanel({ profile, index, reducedMotion }: { profile: DashboardData; index: number; reducedMotion: boolean }) {
+export function MethodPieChartPanel({ profile, index, reducedMotion, companyView }: { profile: DashboardData; index: number; reducedMotion: boolean; companyView?: boolean }) {
   const { initial, animate, transition } = fadeIn(index, reducedMotion, 0.05);
   const [hi, setHi] = useState<number|null>(null);
   const [am, setAm] = useState<MethodDetail|null>(null);
@@ -331,7 +332,7 @@ export function MethodPieChartPanel({ profile, index, reducedMotion }: { profile
           </div>
         </section>
       </motion.div>
-      {am && <Modal open onClose={()=>setAm(null)} size="md" title={<span className="flex items-center gap-3"><Layers size={20} className="text-[var(--success)]"/><span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">{am.name}</span></span>} description={<span className="flex items-center gap-2"><span className="text-[11px] font-bold text-[var(--success)]">{am.count} 项</span><span className="text-xs text-[var(--muted-foreground)]">成交金额 {am.amountLabel}</span></span>}><div className="grid grid-cols-3 gap-2 mb-4">{[{l:"占比",v:`${am.share}%`,c:"var(--success)"},{l:"项目数",v:am.count,c:"var(--accent)"},{l:"金额",v:am.amountLabel,c:"var(--warning)"}].map((s,i)=><div key={i} className="neu-card-static rounded-[12px] px-3 py-2 text-center"><div className="text-xs uppercase tracking-[0.1em] text-[var(--muted-foreground)]">{s.l}</div><div className="mt-1 text-[14px] font-bold" style={{color:s.c}}>{s.v}</div></div>)}</div><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--muted-foreground)] mb-2"><BarChart3 size={12}/> 采购项目</div><div className="space-y-1.5">{(am.projects??[]).map((p,idx)=><div key={idx} className="neu-card-static rounded-[10px] flex items-center gap-3 px-3 py-2"><div className="flex-1 min-w-0"><div className="truncate text-[11px] font-medium text-[var(--foreground)]">{p.name}</div><div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--muted-foreground)]"><span>{p.date}</span><span>·</span><span>{p.department}</span></div></div><div className="text-right shrink-0"><div className="text-xs font-bold text-[var(--foreground)]">{p.awardLabel||p.budgetLabel}</div><div className={`text-xs ${statusColor(p.status)}`}>{p.status}</div></div></div>)}</div></Modal>}
+      {am && <Modal open onClose={()=>setAm(null)} size="md" title={<span className="flex items-center gap-3"><Layers size={20} className="text-[var(--success)]"/><span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">{am.name}</span></span>} description={<span className="flex items-center gap-2"><span className="text-[11px] font-bold text-[var(--success)]">{am.count} 项</span><span className="text-xs text-[var(--muted-foreground)]">成交金额 {am.amountLabel}</span></span>}><div className="grid grid-cols-3 gap-2 mb-4">{[{l:"占比",v:`${am.share}%`,c:"var(--success)"},{l:"项目数",v:am.count,c:"var(--accent)"},{l:"金额",v:am.amountLabel,c:"var(--warning)"}].map((s,i)=><div key={i} className="neu-card-static rounded-[12px] px-3 py-2 text-center"><div className="text-xs uppercase tracking-[0.1em] text-[var(--muted-foreground)]">{s.l}</div><div className="mt-1 text-[14px] font-bold" style={{color:s.c}}>{s.v}</div></div>)}</div><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--muted-foreground)] mb-2"><BarChart3 size={12}/> 采购项目</div><div className="space-y-1.5">{(am.projects??[]).map((p,idx)=><div key={idx} className="neu-card-static rounded-[10px] flex items-center gap-3 px-3 py-2"><div className="flex-1 min-w-0"><div className="truncate text-[11px] font-medium text-[var(--foreground)]">{p.name}</div><div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--muted-foreground)]"><span>{p.date}</span><span>·</span><span>{companyView ? p.company : p.department}</span></div></div><div className="text-right shrink-0"><div className="text-xs font-bold text-[var(--foreground)]">{p.awardLabel||p.budgetLabel}</div><div className={`text-xs ${statusColor(p.status)}`}>{p.status}</div></div></div>)}</div></Modal>}
     </>
   );
 }
@@ -537,22 +538,25 @@ export function TrendChartPanel({ profile, index, reducedMotion }: { profile: Da
 
 // Department
 
-type DepartmentDetail = { name:string;amount:number;amountLabel:string;completedRate:number;topMethod:string;projects:Array<{name:string;date:string;method:string;budgetLabel:string;awardLabel:string;status:string}> };
+type DepartmentDetail = { name:string;amount:number;amountLabel:string;completedRate:number;topMethod:string;projectCount?:number;activeCount?:number;activeProjects?:Array<{name:string;date:string;method:string;stage:string;budgetLabel:string}>;projects:Array<{name:string;date:string;method:string;budgetLabel:string;awardLabel:string;status:string}> };
 const DBC = ["var(--accent)","var(--success)","var(--warning)","oklch(0.55 0.14 280)","var(--danger)","oklch(0.55 0.12 175)"];
 
-export function DepartmentPanel({ profile, index, reducedMotion }: { profile: DashboardData; index: number; reducedMotion: boolean }) {
+export function DepartmentPanel({ profile, index, reducedMotion, companyView }: { profile: DashboardData; index: number; reducedMotion: boolean; companyView?: boolean }) {
   const { initial, animate, transition } = fadeIn(index, reducedMotion, 0.05);
-  const maxAmt = Math.max(...profile.departmentStats.map(d=>d.amount),1); void maxAmt; // 已改总合计口径（保留变量防下钻引用断链）
-  const totalAmt = profile.departmentStats.reduce((s,d)=>s+d.amount,0);
+  // 2026-12-17 用户裁定：admin+全部公司 → 各公司采购分布（消费既有 companyStats——2026-11-17
+  // 视角迁移裁定只落了后端，前端从未切换）；单公司视野维持部门维度
+  const stats = companyView ? profile.companyStats : profile.departmentStats;
+  const maxAmt = Math.max(...stats.map(d=>d.amount),1); void maxAmt; // 已改总合计口径（保留变量防下钻引用断链）
+  const totalAmt = stats.reduce((s,d)=>s+d.amount,0);
   const [ad, setAd] = useState<DepartmentDetail|null>(null);
-  const depts = profile.departmentStats.slice(0,6);
-  
+  const depts = stats.slice(0,6);
+
 
   return (
     <>
       <motion.div {...{ initial, animate, transition }} className="h-full">
         <section className="wb-panel h-full">
-          <div className="wb-panel-header"><h2 className="text-[0.92rem] font-semibold tracking-[-0.025em] text-[var(--foreground)]">各部门采购分布</h2></div>
+          <div className="wb-panel-header"><h2 className="text-[0.92rem] font-semibold tracking-[-0.025em] text-[var(--foreground)]">{companyView ? "各公司采购分布" : "各部门采购分布"}</h2></div>
           <div className="wb-panel-body space-y-2">
             {depts.map((d,i)=>{const sh=(d.amount/totalAmt)*100; const pct=sh; // 2026-11-17 用户裁定：条以总成交金额为满值（=占比），榜首不再满格
               const c=DBC[i];
@@ -565,7 +569,7 @@ export function DepartmentPanel({ profile, index, reducedMotion }: { profile: Da
           </div>
         </section>
       </motion.div>
-      {ad && <Modal open onClose={()=>setAd(null)} size="md" title={<span className="flex items-center gap-3"><FolderKanban size={20} className="text-[var(--accent)]"/><span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">{ad.name}</span></span>} description={<span className="flex items-center gap-2"><span className="text-[11px] font-bold text-[var(--accent)]">{ad.amountLabel}</span><span className="text-xs text-[var(--muted-foreground)]">采购金额（成交计成交额、未成交计预算）</span></span>}><div className="grid grid-cols-3 gap-2 mb-4">{[{l:"完成率",v:`${ad.completedRate}%`,c:"var(--accent)"},{l:"项目数",v:(ad.projects??[]).length,c:"var(--success)"},{l:"主要方式",v:ad.topMethod??"-",c:"var(--warning)"}].map((s,i)=><div key={i} className="neu-card-static rounded-[12px] px-3 py-2 text-center"><div className="text-xs uppercase tracking-[0.1em] text-[var(--muted-foreground)]">{s.l}</div><div className="mt-1 text-[14px] font-bold" style={{color:s.c}}>{s.v}</div></div>)}</div><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--muted-foreground)] mb-2"><BarChart3 size={12}/> 采购项目</div><div className="space-y-1.5">{(ad.projects??[]).map((p,idx)=><div key={idx} className="neu-card-static rounded-[10px] flex items-center gap-3 px-3 py-2"><div className="flex-1 min-w-0"><div className="truncate text-[11px] font-medium text-[var(--foreground)]">{p.name}</div><div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--muted-foreground)]"><span>{p.date}</span><span>·</span><span>{p.method}</span></div></div><div className="text-right shrink-0"><div className="text-xs font-bold text-[var(--foreground)]">{p.awardLabel||p.budgetLabel}</div><div className={`text-xs ${statusColor(p.status)}`}>{p.status}</div></div></div>)}</div></Modal>}
+      {ad && <Modal open onClose={()=>setAd(null)} size="md" title={<span className="flex items-center gap-3"><FolderKanban size={20} className="text-[var(--accent)]"/><span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">{ad.name}</span></span>} description={<span className="flex items-center gap-2"><span className="text-[11px] font-bold text-[var(--accent)]">{ad.amountLabel}</span><span className="text-xs text-[var(--muted-foreground)]">采购金额（成交计成交额、未成交计预算）</span></span>}><div className="grid grid-cols-3 gap-2 mb-4">{[{l:"完成率",v:`${ad.completedRate}%`,c:"var(--accent)"},{l:"项目数",v:(ad.projectCount ?? (ad.projects??[]).length) + (ad.activeCount ?? 0),c:"var(--success)"},{l:"主要方式",v:ad.topMethod??"-",c:"var(--warning)"}].map((s,i)=><div key={i} className="neu-card-static rounded-[12px] px-3 py-2 text-center"><div className="text-xs uppercase tracking-[0.1em] text-[var(--muted-foreground)]">{s.l}</div><div className="mt-1 text-[14px] font-bold" style={{color:s.c}}>{s.v}</div></div>)}</div>{(ad.activeProjects??[]).length>0&&<><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--muted-foreground)] mb-2"><Clock size={12}/> 进行中项目 · {ad.activeCount ?? ad.activeProjects!.length}</div><div className="space-y-1.5 mb-4 max-h-[220px] overflow-y-auto">{(ad.activeProjects??[]).map((p,idx)=><div key={`a-${idx}`} className="neu-card-static rounded-[10px] flex items-center gap-3 px-3 py-2"><div className="flex-1 min-w-0"><div className="truncate text-[11px] font-medium text-[var(--foreground)]">{p.name}</div><div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--muted-foreground)]"><span>{p.date||"—"}</span><span>·</span><span>{p.method}</span></div></div><div className="text-right shrink-0"><div className="text-xs font-bold text-[var(--foreground)]">{p.budgetLabel}</div><span className="text-xs font-semibold text-[var(--accent)]">{p.stage?`进行中 · ${PMI_STAGE_LABEL[p.stage] ?? p.stage}`:"进行中"}</span></div></div>)}</div></>}<div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--muted-foreground)] mb-2"><BarChart3 size={12}/> 采购项目 · {ad.projectCount ?? (ad.projects??[]).length}</div><div className="space-y-1.5 max-h-[320px] overflow-y-auto">{(ad.projects??[]).map((p,idx)=><div key={idx} className="neu-card-static rounded-[10px] flex items-center gap-3 px-3 py-2"><div className="flex-1 min-w-0"><div className="truncate text-[11px] font-medium text-[var(--foreground)]">{p.name}</div><div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--muted-foreground)]"><span>{p.date}</span><span>·</span><span>{p.method}</span></div></div><div className="text-right shrink-0"><div className="text-xs font-bold text-[var(--foreground)]">{p.awardLabel||p.budgetLabel}</div><div className={`text-xs ${statusColor(p.status)}`}>{p.status}</div></div></div>)}</div></Modal>}
     </>
   );
 }
@@ -592,6 +596,9 @@ export function DashboardHome({ currentUserRole }: DashboardHomeProps) {
   const [companyId,setCompanyId] = useState("all");
   const [reportOpen,setReportOpen] = useState(false); // 导出汇报材料弹窗（2026-11-17）
   const dateBtnRef = useRef<HTMLButtonElement>(null);
+  // 全部公司视野（2026-12-17 用户裁定）：admin 且选「全部公司」时，节资率排行/供应商集中度/
+  // 项目规模/采购方式分布/部门分布五个分析区换公司维度呈现（行级标注公司、分布切 companyStats）
+  const companyView = currentUserRole === 'admin' && companyId === 'all';
 
   useEffect(()=>{setCompanyId(readInitialCompanyId());},[]);
 
@@ -745,16 +752,17 @@ export function DashboardHome({ currentUserRole }: DashboardHomeProps) {
         </div>
         </div>
       </motion.div>
-      {/* 供应商集中度与节资排行等宽（2026-11-18 用户裁定）：三列 2fr_1fr_1fr */}
+      {/* 供应商集中度与节资排行等宽（2026-11-18 用户裁定）：三列 2fr_1fr_1fr。
+          companyView（2026-12-17 用户裁定）：admin+全部公司时五个分析区换公司维度呈现 */}
       <div className="mb-3 grid grid-cols-1 items-stretch gap-2 md:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]">
         <div className="flex h-full flex-col min-h-[280px] md:min-h-[300px]"><IntelligencePanel analysis={analysis} loading={alLoading} error={alErr} onRefresh={()=>void forceAnalysis()} index={7} reducedMotion={reducedMotion} manualPrompt={companyId.includes(",")}/></div>
-        <div className="flex h-full flex-col min-h-[280px] md:min-h-[300px]"><SavingsRankingPanel items={data.savingsRanking as SavingsRankingItem[]} index={8} reducedMotion={reducedMotion}/></div>
-        <div className="flex h-full flex-col min-h-[280px] md:min-h-[300px] md:col-span-2 lg:col-span-1"><SupplierConcentrationPanel profile={data} index={9} reducedMotion={reducedMotion}/></div>
+        <div className="flex h-full flex-col min-h-[280px] md:min-h-[300px]"><SavingsRankingPanel items={data.savingsRanking as SavingsRankingItem[]} index={8} reducedMotion={reducedMotion} companyView={companyView}/></div>
+        <div className="flex h-full flex-col min-h-[280px] md:min-h-[300px] md:col-span-2 lg:col-span-1"><SupplierConcentrationPanel profile={data} index={9} reducedMotion={reducedMotion} companyView={companyView}/></div>
       </div>
       <div className="mb-3 grid grid-cols-1 items-stretch gap-2 md:grid-cols-2 lg:grid-cols-3">
-        <div className="min-h-[280px]"><ProjectScalePanel profile={data} index={10} reducedMotion={reducedMotion}/></div>
-        <div className="min-h-[280px]"><MethodPieChartPanel profile={data} index={11} reducedMotion={reducedMotion}/></div>
-        <div className="min-h-[280px]"><DepartmentPanel profile={data} index={14} reducedMotion={reducedMotion}/></div>
+        <div className="min-h-[280px]"><ProjectScalePanel profile={data} index={10} reducedMotion={reducedMotion} companyView={companyView}/></div>
+        <div className="min-h-[280px]"><MethodPieChartPanel profile={data} index={11} reducedMotion={reducedMotion} companyView={companyView}/></div>
+        <div className="min-h-[280px]"><DepartmentPanel profile={data} index={14} reducedMotion={reducedMotion} companyView={companyView}/></div>
       </div>
       {data && <ReportMaterialModal open={reportOpen} onClose={()=>setReportOpen(false)} data={data} companyId={companyId} currentUserRole={currentUserRole}/>}
       <TrendChartPanel profile={data} index={15} reducedMotion={reducedMotion}/>

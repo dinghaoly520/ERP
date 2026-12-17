@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { optionClick } from "@/lib/neu-select-options";
+import { panelRectFor } from "@/lib/search-select-rect";
 
 /**
  * 下拉选择器（cgzxui 通用形态，2026-10-14 定版——自 UnitSearchSelect 泛化）
@@ -12,7 +13,8 @@ import { optionClick } from "@/lib/neu-select-options";
  * 排序、状态 ≤8 项）用 workbench-input 原生 select，勿滥用本组件（见 cgzxui 分型）。
  *
  * 设计语言（与 :3005 注册页公司选择器同源，cgzxui 适配）：
- *  面板 = 145° 白→浅灰渐变瓷片 + 方向性双影（无外框线）+ 视口翻转定位，portal 挂 body；
+ *  面板 = 145° 白→浅灰渐变瓷片 + 方向性双影（无外框线）+ 竖向视口翻转 + 横向视口钳制
+ *  （右缘越界左移收进、宽度按视口封顶，2026-12-17——落位计算在 lib/search-select-rect.ts），portal 挂 body；
  *  搜索区 = sticky 贴顶（外层无顶 padding 防滚动透字）+ 内凹小输入 + hairline 分隔；
  *  搜索行在选项 ≤8 且无 allowCustom 需求时自动省略（短名单免搜索）；
  *  当前值 = 白瓷片凸起 + 品牌蓝粗体 + 对勾（neu-tab v2 激活语义）；选项 hover 品牌蓝淡染；
@@ -119,9 +121,12 @@ export function SearchSelect({
     if (open) { setOpen(false); setQ(""); return; }
     const r = anchorRef.current?.getBoundingClientRect();
     if (!r) return;
-    const POP_H = 260;
-    const flip = r.bottom + POP_H + 8 > window.innerHeight && r.top > POP_H + 16;
-    setRect({ top: flip ? r.top - POP_H - 8 : r.bottom + 8, left: r.left, width: Math.max(r.width, panelMinWidth) });
+    // 落位=竖向翻转 + 横向视口钳制（2026-12-17：右对齐工具行的窄触发器不再把弹层伸出屏幕外）
+    setRect(panelRectFor(
+      { top: r.top, bottom: r.bottom, left: r.left, width: r.width },
+      panelMinWidth,
+      { width: window.innerWidth, height: window.innerHeight },
+    ));
     setOpen(true);
   };
 
