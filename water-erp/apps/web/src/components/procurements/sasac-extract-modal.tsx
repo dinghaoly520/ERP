@@ -183,9 +183,9 @@ export function SasacExtractModal({ open, onClose }: { open: boolean; onClose: (
   }, []);
 
   const markDirty = (id: string) => setDirtyIds((prev) => new Set(prev).add(id));
-  /** 导出（2026-12-17 用户裁定：导出压缩包，各分公司数据单独一个 Excel）：
-   *  国资委=采购项目按采购单位一司一文件 + 供应商/组织结构树全量附属表；水利厅=三表按单位
-   *  归属一司一文件。取当前会话数据（含人工补录）。构建在 lib/sasac-zip-export.ts（样式同原单文件导出）。 */
+  /** 导出（2026-12-17 用户裁定：导出压缩包，各分公司数据单独一个 Excel、每公司三 sheet）：
+   *  国资委=采购项目按单位预填，供应商/组织结构树两 sheet 留空由各公司录入；水利厅=三表按
+   *  单位归属一司一文件。取当前会话数据（含人工补录）。构建在 lib/sasac-zip-export.ts（样式同原单文件导出）。 */
   const exportExcel = () => {
     const done = (name: string) => toast.success(`已导出：${name}`);
     const fail = (e: unknown) => toast.error(userFacingMessage(e, "导出失败，请重试"));
@@ -196,7 +196,7 @@ export function SasacExtractModal({ open, onClose }: { open: boolean; onClose: (
       ).then(done, fail);
       return;
     }
-    void exportSasacZip(projects, suppliers).then(done, fail);
+    void exportSasacZip(projects).then(done, fail);
   };
 
 

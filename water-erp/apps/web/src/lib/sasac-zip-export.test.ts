@@ -9,7 +9,7 @@ import {
   sanitizeFileName,
   UNASSIGNED_COMPANY,
 } from './sasac-zip-export';
-import type { SasacProjectRow, SasacSupplierRow } from './api/procurements';
+import type { SasacProjectRow } from './api/procurements';
 import type { SasacShuiliRow } from './api/sasac';
 
 /** 分单位压缩包导出（2026-12-17 用户裁定）：分组/文件名归一用纯函数直测；zip 结构用真实
@@ -25,10 +25,6 @@ const baseProject = {
 };
 const project = (id: string, name: string, purchaserName: string): SasacProjectRow =>
   ({ ...baseProject, id, name, purchaserName } as SasacProjectRow);
-
-const supplier = (id: string, name: string): SasacSupplierRow =>
-  ({ id, name, creditCode: '91510000BBBBBBBB1', mainBusiness: '施工', foundingDate: '2010-01-01',
-     industry: '建筑', profile: '简介', registeredCapital: 1000, isTemporary: false } as SasacSupplierRow);
 
 test('groupByPurchaser：trim 归一、空值入兜底组、中文名排序', () => {
   const groups = groupByPurchaser(
@@ -47,28 +43,25 @@ test('sanitizeFileName：zip 路径非法字符替换为下划线，空串回退
   assert.equal(sanitizeFileName('   '), UNASSIGNED_COMPANY);
 });
 
-test('国资委 zip：一司一文件（采购项目按单位过滤）+ 供应商/组织结构树全量附属表；包内文件不带日期', async () => {
+test('国资委 zip：一司一文件三 sheet——采购项目按单位预填，供应商/组织结构树留空待各公司录入；包内文件不带日期', async () => {
   const buffer = await buildSasacZipBuffer(
     [project('1', '甲项目', '甲公司'), project('2', '乙项目', '乙公司'), project('3', '丙项目', '甲公司')],
-    [supplier('s1', '供应商一')],
   );
   const zip = await JSZip.loadAsync(buffer);
   const names = Object.keys(zip.files).sort();
-  assert.deepEqual(names, ['乙公司.xlsx', '采购供应商.xlsx', '采购组织结构树.xlsx', '甲公司.xlsx'].sort());
-  // 甲公司文件：仅采购项目 sheet，2 数据行，采购单位列恒为甲公司
+  assert.deepEqual(names, ['乙公司.xlsx', '甲公司.xlsx']);
+  // 甲公司文件：三 sheet；采购项目 2 数据行且采购单位列恒为甲公司；供应商/组织结构树仅表头
   const jia = await zip.file('甲公司.xlsx')!.async('uint8array');
   const wb = XLSX.read(jia, { type: 'array' });
-  assert.deepEqual(wb.SheetNames, ['采购项目']);
+  assert.deepEqual(wb.SheetNames, ['采购项目', '采购供应商', '采购组织结构树']);
   const ws = wb.Sheets['采购项目'];
   const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1 });
   assert.equal(rows.length, 3); // 表头 + 2 行
   const purchaserCol = (rows[0] as string[]).indexOf('采购单位名称');
   assert.ok(purchaserCol >= 0, '表头应含「采购单位名称」列');
   assert.equal((rows[1] as unknown[])[purchaserCol], '甲公司');
-  // 附属表：供应商 sheet 数据 1 行
-  const sup = await zip.file('采购供应商.xlsx')!.async('uint8array');
-  const wbS = XLSX.read(sup, { type: 'array' });
-  assert.equal(XLSX.utils.sheet_to_json(wbS.Sheets['采购供应商']).length, 1);
+  assert.equal(XLSX.utils.sheet_to_json(wb.Sheets['采购供应商']).length, 0, '供应商 sheet 留空待录入');
+  assert.equal(XLSX.utils.sheet_to_json(wb.Sheets['采购组织结构树']).length, 0, '组织结构树 sheet 留空待录入');
 });
 
 test('水利厅 zip：过程/供应商按项目编号挂回所属单位，一司一文件三 sheet', async () => {

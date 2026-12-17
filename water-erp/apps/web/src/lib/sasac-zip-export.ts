@@ -6,9 +6,10 @@ import type { SasacProjectRow, SasacSupplierRow } from "./api/procurements";
 
 /**
  * 国资监管数据对接·分单位压缩包导出（2026-12-17 用户裁定：导出 Excel 按钮改为导出 zip——
- * 各分公司数据单独一个 Excel）。国资委与水利厅两口径共用本文件：
- * - 国资委：采购项目按「采购单位名称」分组，一司一文件；采购供应商/组织结构树无单位归属维度，
- *   作为全量附属表放压缩包根目录（内容与原单文件导出一致）。
+ * 各分公司数据单独一个 Excel，每公司文件保持三 sheet）。国资委与水利厅两口径共用本文件：
+ * - 国资委：采购项目按「采购单位名称」分组一司一文件（预填该单位项目行）；采购供应商/采购
+ *   组织结构树两 sheet 表头就位、数据行留空——各公司录入各自的（供应库全量表无单位归属
+ *   维度，不随包分发）。
  * - 水利厅：基础信息按「采购单位名称」分组，过程信息/采购供应商按「对应采购项目编号」挂回
  *   所属单位，一司一文件（三 sheet 结构不变）。
  * 单元格样式与行高估算自 sasac-extract-modal.tsx 原单文件导出逐字迁入（观感不变）。
@@ -155,22 +156,19 @@ function workbookBytes(wb: XLSX.WorkBook): Uint8Array {
   return XLSX.write(wb, { bookType: "xlsx", type: "array" }) as Uint8Array;
 }
 
-/** 国资委口径压缩包：一司一文件（采购项目）+ 供应商/组织结构树全量附属表。
+/** 国资委口径压缩包：一司一文件，三 sheet 结构与原单文件导出一致——采购项目按单位预填，
+ *  采购供应商/采购组织结构树表头就位、数据行留空（2026-12-17 用户裁定：各公司录入各自的
+ *  供应商与组织结构树；供应库全量表无单位归属维度，不随包分发）。
  *  命名（2026-12-17 用户裁定「简洁一些」）：包内文件不带日期（日期在压缩包名上） */
-export async function buildSasacZipBuffer(projects: SasacProjectRow[], suppliers: SasacSupplierRow[]): Promise<Uint8Array> {
+export async function buildSasacZipBuffer(projects: SasacProjectRow[]): Promise<Uint8Array> {
   const zip = new JSZip();
   for (const g of groupByPurchaser(projects, (p) => p.purchaserName)) {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, buildProjectsSheet(g.rows), "采购项目");
+    XLSX.utils.book_append_sheet(wb, buildSuppliersSheet([]), "采购供应商");
+    XLSX.utils.book_append_sheet(wb, buildOrgSheet(), "采购组织结构树");
     zip.file(`${sanitizeFileName(g.company)}.xlsx`, workbookBytes(wb));
   }
-  // 附属表（无单位归属维度，全量放根目录；内容与原单文件导出一致）
-  const wbS = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wbS, buildSuppliersSheet(suppliers), "采购供应商");
-  zip.file("采购供应商.xlsx", workbookBytes(wbS));
-  const wbO = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wbO, buildOrgSheet(), "采购组织结构树");
-  zip.file("采购组织结构树.xlsx", workbookBytes(wbO));
   return zip.generateAsync({ type: "uint8array" });
 }
 
@@ -233,8 +231,8 @@ function downloadBlob(bytes: Uint8Array, filename: string) {
 }
 
 /** 国资委口径导出（返回文件名，供调用方 toast） */
-export async function exportSasacZip(projects: SasacProjectRow[], suppliers: SasacSupplierRow[]): Promise<string> {
-  const buffer = await buildSasacZipBuffer(projects, suppliers);
+export async function exportSasacZip(projects: SasacProjectRow[]): Promise<string> {
+  const buffer = await buildSasacZipBuffer(projects);
   const filename = `国资委_采购数据_分单位-${dayStamp()}.zip`;
   downloadBlob(buffer, filename);
   return filename;
