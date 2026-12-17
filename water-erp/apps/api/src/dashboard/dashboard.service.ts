@@ -210,17 +210,20 @@ export class DashboardService {
         procurementMethod: true,
         budgetAmount: true,
         initiationDate: true,
+        currentStage: true,
         requesterDepartment: true,
         company: { select: { name: true } },
       },
     });
-    /** 在办项目行（下钻清单用）：日期取立项日，与轮次行的采购日同款式（M月D日） */
+    /** 在办项目行（下钻清单用）：日期取立项日，与轮次行的采购日同款式（M月D日）；
+     *  stage=PMI 阶段键（2026-12-17 用户裁定：进行中项目显示当前所在步骤），标签由前端按共享包映射 */
     const activeRowOf = (it: (typeof activeItems)[number]) => ({
       name: it.title,
       date: it.initiationDate
         ? `${it.initiationDate.getUTCMonth() + 1}月${it.initiationDate.getUTCDate()}日`
         : '',
       method: it.procurementMethod || '未填',
+      stage: it.currentStage ?? '',
       budgetLabel: formatWan(decimalToNumber(it.budgetAmount)),
     });
     const activeByDepartment = new Map<string, ReturnType<typeof activeRowOf>[]>();

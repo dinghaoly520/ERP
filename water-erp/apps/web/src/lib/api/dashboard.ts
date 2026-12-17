@@ -52,10 +52,11 @@ export type DashboardData = {
     amountLabel: string;
     completedRate: number;
     topMethod: string;
-    /** 2026-12-17 下钻全量：台账轮次总数与在办项目（完成率分母补计口径同步带出清单） */
+    /** 2026-12-17 下钻全量：台账轮次总数与在办项目（完成率分母补计口径同步带出清单）；
+     *  在办行 stage=PMI 阶段键（当前所在步骤），标签按共享包 PMI_STAGE_LABEL 映射 */
     projectCount: number;
     activeCount: number;
-    activeProjects: Array<{ name: string; date: string; method: string; budgetLabel: string }>;
+    activeProjects: Array<{ name: string; date: string; method: string; stage: string; budgetLabel: string }>;
     projects: Array<{
       name: string;
       date: string;
@@ -91,7 +92,7 @@ export type DashboardData = {
     topMethod: string;
     projectCount: number;
     activeCount: number;
-    activeProjects: Array<{ name: string; date: string; method: string; budgetLabel: string }>;
+    activeProjects: Array<{ name: string; date: string; method: string; stage: string; budgetLabel: string }>;
     projects: Array<{
       name: string; date: string; method: string; budgetLabel: string; awardLabel: string; status: string;
     }>;
