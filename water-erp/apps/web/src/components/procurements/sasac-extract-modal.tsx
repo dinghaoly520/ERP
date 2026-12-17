@@ -12,13 +12,12 @@ import { type SasacProjectRow, type SasacSupplierRow } from "@/lib/api/procureme
 import { fetchSasacExtract, fetchShuiliSettings, type SasacShuiliExtract, type SasacShuiliSettings } from "@/lib/api/sasac";
 import { SHUILI_TABLE_DEFS, type SasacProfile, type ShuiliTableKey } from "@/lib/sasac-publish";
 import { ShuiliTable } from "@/components/procurements/sasac-shuili-table";
-import { exportShuiliWorkbook } from "@/lib/sasac-shuili-export";
+import { exportSasacZip, exportShuiliZip, PROJECT_FIELDS, SUPPLIER_FIELDS } from "@/lib/sasac-zip-export";
 import { saveSasacOverride, type SasacPublishScope } from "@/lib/api/sasac";
 import { toast } from "sonner";
 import { SASAC_INDICATORS } from "@/lib/data/sasac-indicators";
 import { PROCUREMENT_METHODS, PROCUREMENT_CATEGORY_OPTIONS } from "@/lib/types/project-management";
 import { SASAC_UNITS } from "@/lib/data/sasac-units";
-import * as XLSX from "xlsx-js-style";
 import { NeuSelect } from '@/components/workbench';
 import { userFacingMessage } from '@water-erp/client';
 
@@ -29,48 +28,6 @@ import { userFacingMessage } from '@water-erp/client';
  * 空值=待补录（琥珀底提示）、修改过的单元格标品牌蓝。补录值改写即存（2026-12-01 用户裁定「改写的值必须保存」）：
  * 按行合并到 sasac_row_overrides，提取时自动合并——手动发布与归档/定时自动发布同源。
  */
-
-type FieldType = "text" | "number" | "date";
-interface FieldDef<T> {
-  key: keyof T;
-  label: string;
-  type?: FieldType;
-  unit?: string;
-  width?: number;
-  group: string;
-}
-
-const PROJECT_FIELDS: FieldDef<SasacProjectRow>[] = [
-  { key: "name", label: "采购项目名称", group: "基础信息", width: 230 },
-  { key: "purchaserName", label: "采购单位名称", group: "基础信息", width: 240 },
-  { key: "purchaserCode", label: "统一身份代码", group: "基础信息", width: 190 },
-  { key: "contact", label: "采购联系人", group: "基础信息", width: 110 },
-  { key: "category", label: "采购类别", group: "基础信息", width: 160 },
-  { key: "method", label: "采购方式", group: "基础信息", width: 140 },
-  { key: "publishForm", label: "发布形式", group: "基础信息", width: 140 },
-  { key: "budgetAmount", label: "采购预算金额", type: "number", unit: "元", group: "金额与日期", width: 130 },
-  { key: "awardAmount", label: "中标（成交）金额", type: "number", unit: "元", group: "金额与日期", width: 130 },
-  { key: "procurementDate", label: "采购日期", type: "date", group: "金额与日期", width: 130 },
-  { key: "awardDate", label: "中标日期", type: "date", group: "金额与日期", width: 130 },
-  { key: "centralized", label: "是否集中采购", group: "合规检查", width: 100 },
-  { key: "salePeriodOk", label: "发售期是否满足", group: "合规检查", width: 110 },
-  { key: "salePeriodNote", label: "发售期不满足详情", group: "合规检查", width: 140 },
-  { key: "publicityPeriodOk", label: "公示期是否满足", group: "合规检查", width: 110 },
-  { key: "publicityPeriodNote", label: "公示期不满足详情", group: "合规检查", width: 140 },
-  { key: "wonSupplierName", label: "中标供应商名称", group: "成交供应商", width: 230 },
-  { key: "wonSupplierCode", label: "中标供应商代码", group: "成交供应商", width: 170 },
-  { key: "stage", label: "采购实施阶段", group: "过程信息", width: 320 },
-];
-
-const SUPPLIER_FIELDS: FieldDef<SasacSupplierRow>[] = [
-  { key: "name", label: "供应商名", group: "基本信息", width: 200 },
-  { key: "creditCode", label: "统一信用代码", group: "基本信息", width: 170 },
-  { key: "mainBusiness", label: "主营业务", group: "基本信息", width: 340 },
-  { key: "foundingDate", label: "成立日期", type: "date", group: "基本信息", width: 130 },
-  { key: "industry", label: "所属行业", group: "基本信息", width: 300 },
-  { key: "profile", label: "企业简介", group: "基本信息", width: 220 },
-  { key: "registeredCapital", label: "注册资金", type: "number", unit: "万元", group: "基本信息", width: 200 },
-];
 
 /** 过程信息步骤色板：序号 1-8 各一色（oklch 色相环，超 8 循环）；文字编号/编码全量显示，禁止截断 */
 const STEP_COLORS = [
@@ -226,85 +183,20 @@ export function SasacExtractModal({ open, onClose }: { open: boolean; onClose: (
   }, []);
 
   const markDirty = (id: string) => setDirtyIds((prev) => new Set(prev).add(id));
-  /** Excel 导出：三个 sheet（采购项目/采购供应商/采购组织结构树），取当前会话数据（含人工修改）。
-   *  样式（xlsx-js-style）：全表居中+自动换行；表头加粗+淡蓝底；未填项红底深红字；阶段列逐行换行。
-   */
+  /** 导出（2026-12-17 用户裁定：导出压缩包，各分公司数据单独一个 Excel）：
+   *  国资委=采购项目按采购单位一司一文件 + 供应商/组织结构树全量附属表；水利厅=三表按单位
+   *  归属一司一文件。取当前会话数据（含人工补录）。构建在 lib/sasac-zip-export.ts（样式同原单文件导出）。 */
   const exportExcel = () => {
+    const done = (name: string) => toast.success(`已导出：${name}`);
+    const fail = (e: unknown) => toast.error(userFacingMessage(e, "导出失败，请重试"));
     if (profile === "SHUILI") {
-      if (shuili) exportShuiliWorkbook(
+      if (shuili) void exportShuiliZip(
         { shuiliProjects: shuili.shuiliProjects, shuiliProcess: shuili.shuiliProcess, shuiliSuppliers: shuili.shuiliSuppliers },
         shuiliSettings?.yesNoMode ?? "YN",
-      );
+      ).then(done, fail);
       return;
     }
-    const CENTER = { alignment: { horizontal: "center", vertical: "center", wrapText: true } as const };
-    const HEADER_S = { ...CENTER, font: { bold: true, sz: 11 }, fill: { fgColor: { rgb: "FFDCE9F7" } } };
-    const EMPTY_S = { ...CENTER, fill: { fgColor: { rgb: "FFFFC7CE" } }, font: { color: { rgb: "FF9C0006" } } };
-
-    /** 给整表套样式：表头行加粗底色，数据行居中换行，空值红底 */
-    const styleSheet = (ws: XLSX.WorkSheet, headerRows: number) => {
-      const range = XLSX.utils.decode_range(ws["!ref"]!);
-      for (let r = range.s.r; r <= range.e.r; r++) {
-        for (let c = range.s.c; c <= range.e.c; c++) {
-          const cell = ws[XLSX.utils.encode_cell({ r, c })] as XLSX.CellObject & { s?: Record<string, unknown> } | undefined;
-          if (!cell) continue;
-          if (r < headerRows) cell.s = HEADER_S;
-          else {
-            const v = cell.v;
-            cell.s = v === "" || v === null || v === undefined ? { ...EMPTY_S } : { ...CENTER };
-          }
-        }
-      }
-      return ws;
-    };
-
-    const wb = XLSX.utils.book_new();
-    // Sheet1 采购项目：首列分组 + 19 项指标；阶段列以换行符分隔逐行显示
-    const stageText = (p: SasacProjectRow) =>
-      (p.steps?.length ?? 0) > 0
-        ? p.steps!.map((s) => `${s.order}.${s.name}${s.code ? `[${s.code}]` : ""}${s.completed ? "" : "…"}`).join("\n")
-        : String(p.stage ?? "");
-    const pHeader = ["分组", ...PROJECT_FIELDS.map((f) => f.label)];
-    const pRows = [...projects.filter((p) => p.archived), ...projects.filter((p) => !p.archived)].map((p) => [
-      p.archived ? "已归档" : "进行中",
-      ...PROJECT_FIELDS.map((f) =>
-        f.key === "stage" ? stageText(p) : p[f.key] === null || p[f.key] === undefined ? "" : String(p[f.key]),
-      ),
-    ]);
-    const wsP = styleSheet(XLSX.utils.aoa_to_sheet([pHeader, ...pRows]), 1);
-    wsP["!cols"] = [{ wch: 8 }, ...PROJECT_FIELDS.map((f) => ({ wch: Math.max(10, Math.round((f.width ?? 120) / 12)) }))];
-    // 行高按内容行数估算（阶段列换行数为主）：lines × 14pt + 8pt 余量，至少 20pt
-    const rowHeightOf = (cells: (string | number | null | undefined)[]) => {
-      const lines = cells.reduce((max: number, v: string | number | null | undefined, i: number) => {
-        const text = v === null || v === undefined ? "" : String(v);
-        const colW = i === 0 ? 8 : Math.max(10, Math.round((PROJECT_FIELDS[i - 1]?.width ?? 120) / 12));
-        const wrapped = text.split("\n").reduce((n: number, seg: string) => n + Math.max(1, Math.ceil(seg.length / Math.max(colW, 4))), 0);
-        return Math.max(max, wrapped);
-      }, 1);
-      return Math.max(20, lines * 14 + 8);
-    };
-    wsP["!rows"] = [{ hpt: 22 }, ...pRows.map((r) => ({ hpt: rowHeightOf(r) }))];
-    XLSX.utils.book_append_sheet(wb, wsP, "采购项目");
-    // Sheet2 采购供应商：7 项指标
-    const sHeader = SUPPLIER_FIELDS.map((f) => f.label);
-    const sRows = suppliers.map((s) => SUPPLIER_FIELDS.map((f) => String(s[f.key] ?? "")));
-    const wsS = styleSheet(XLSX.utils.aoa_to_sheet([sHeader, ...sRows]), 1);
-    wsS["!cols"] = SUPPLIER_FIELDS.map((f) => ({ wch: Math.max(10, Math.round((f.width ?? 120) / 12)) }));
-    const sRowHeight = (cells: string[]) => {
-      const lines = cells.reduce((max: number, v: string, i: number) => {
-        const colW = Math.max(10, Math.round((SUPPLIER_FIELDS[i]?.width ?? 120) / 12));
-        return Math.max(max, Math.max(1, Math.ceil(String(v).length / Math.max(colW, 4))));
-      }, 1);
-      return Math.max(20, lines * 14 + 8);
-    };
-    wsS["!rows"] = [{ hpt: 22 }, ...sRows.map((r) => ({ hpt: sRowHeight(r) }))];
-    XLSX.utils.book_append_sheet(wb, wsS, "采购供应商");
-    // Sheet3 采购组织结构树：4 项指标（待接入，空表）
-    const wsO = styleSheet(XLSX.utils.aoa_to_sheet([["单位统一社会信用代码", "采购单位ID", "上级单位ID", "所属集团ID"]]), 1);
-    wsO["!cols"] = [{ wch: 24 }, { wch: 20 }, { wch: 20 }, { wch: 20 }];
-    XLSX.utils.book_append_sheet(wb, wsO, "采购组织结构树");
-    const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    XLSX.writeFile(wb, `国资监管数据提取-采购领域-${day}.xlsx`);
+    void exportSasacZip(projects, suppliers).then(done, fail);
   };
 
 
