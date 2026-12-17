@@ -870,7 +870,7 @@ Expected: 第一条是 0（没有容器再用它），第二条输出卷名。�
 
 - [ ] **Step 2: 重启前后核对（用户执行）**
 
-第一次重启（2026-12-17 下午，Task 4 之前）已经做过，前后核对都符合预期：两块盘都挂着、`RequiresMountsFor=/data`、八个容器都自己回来、接口 `200` 带两条挂载、附件文件数重启前后都是 10。以后再重启（同发版的时机：没有开评标在进行、没有 AI 分析在跑——重启会打断在跑的任务），照下面两块做。
+第一次重启（2026-12-17 下午，Task 4 之前）已经做过，前后核对都符合预期：两块盘都挂着、`RequiresMountsFor=/data`、八个容器都自己回来、接口 `200` 带两条挂载、附件文件数重启前后都是 10（`erp-embed` 开机后两分钟显示 healthy 只是失败计数清零，不是好了，见执行记录）。以后再重启（同发版的时机：没有开评标在进行、没有 AI 分析在跑——重启会打断在跑的任务），照下面两块做。
 
 重启前先记下底数（都是只读命令）：
 
@@ -903,7 +903,7 @@ docker inspect water-erp-be-api --format \
 find /data/water-erp/api-uploads -type f | wc -l
 ```
 
-Expected: 两行「挂着」，和重启前一样；`active`；八个容器都 `Up`（它们重启后都会自己回来：后端六个是 `unless-stopped`，`erp-llm`、`erp-embed` 是 `always`，12-17 核过）；`200`；接口两行挂载（`/home/develop-back/data/api-data`、`/data/water-erp/api-uploads`）；文件数不小于重启前的数。再到工作台打开一份以前传的附件。
+Expected: 两行「挂着」，和重启前一样；`active`；八个容器都 `Up`（它们重启后都会自己回来：后端六个是 `unless-stopped`，`erp-llm`、`erp-embed` 是 `always`，12-17 核过；`erp-embed` 过一阵会显示 `(unhealthy)`，是已知的假警报——健康检查探 8080、服务监听 8003——不算）；`200`；接口两行挂载（`/home/develop-back/data/api-data`、`/data/water-erp/api-uploads`）；文件数不小于重启前的数。再到工作台打开一份以前传的附件。
 
 Docker 没起来：先看 `systemctl status data.mount docker`。`/data` 没挂上时 Docker 按设计不启动——把 `/data` 挂好（`mount /data`），再 `systemctl start docker`。
 
@@ -971,7 +971,7 @@ Docker 没起来：先看 `systemctl status data.mount docker`。`/data` 没挂�
 
 **第一次重启之后、Task 4 开工之前（12-17 下午；另一会话转来，本会话核过）**
 
-- 重启后核对全部符合：`/data 挂着：/dev/vdc1 xfs`、`/data-bak 挂着：/dev/vdb1 xfs`；docker `active`；八个容器都是 `Up 2 minutes`（接口、postgres、redis、ocr、erp-llm、erp-embed 带 `healthy`）；接口 `200`、两条挂载；附件文件数 10，与重启前相同。这是数据盘启用、Docker 加上 `RequiresMountsFor=/data` 之后第一次走开机路径。`erp-embed` 重启后是 healthy（12-16 起一直 unhealthy，原因不明，没有追）。还差工作台打开一份 12-17 之前传的附件这一条，结果待用户。
+- 重启后核对全部符合：`/data 挂着：/dev/vdc1 xfs`、`/data-bak 挂着：/dev/vdb1 xfs`；docker `active`；八个容器都是 `Up 2 minutes`（接口、postgres、redis、ocr、erp-llm、erp-embed 带 `healthy`）；接口 `200`、两条挂载；附件文件数 10，与重启前相同。这是数据盘启用、Docker 加上 `RequiresMountsFor=/data` 之后第一次走开机路径。`erp-embed` 重启后两分钟时显示 healthy，**不是重启把它修好了**：它的 unhealthy 是已知的假警报（健康检查是镜像自带的 `curl localhost:8080/health`，服务监听的是 8003——12-17 看容器 inspect 核的），重启后失败计数清零，头几次检查会过，过一阵还会回到 unhealthy；服务本身是否在干活没有核（`curl 127.0.0.1:8003/health`）。还差工作台打开一份 12-17 之前传的附件这一条，结果待用户。
 - **Task 4 步骤 7 动手前改了三处**（改的时候生产上还没做）：①备份文件由 `docker-compose.backend-run.yml.bak-20261216` 改名 `.bak-minio`——原来的日期是计划编写日，和 Task 3 步骤 7 留下的 `.bak-20261217` 放在一起会认反先后（日期晚的那份反而更早、没有附件挂载）。②目录里已经有一份同名的、和现在的编排对不上的备份就停——原写法是「有就不重做」，那样一份来路不明的备份会在「没换成数据盘」时被拿去覆盖编排；已有的备份和现在的编排一样（上次停在改之前）才接着做。③写进编排的说明行日期由 2026-12-16 改成 2026-12-17（做这一步的日子；换一天做要先改，仓库那份照生产抄）。
 - 验证：步骤 7 的试跑加了三种情形（对不上的备份→停、一样的备份→接着做、上一次没换成→再跑一遍），两种上下文共 20 项；步骤 10 共 9 项；都过。变异自查 16 个变异体都抓住、对照组全绿——**顺带查出原有的一个漏洞**：试跑里「没换成数据盘」原是把那条 `sed` 换成空操作，文件根本没被动过，「改回原样」那条判断不靠恢复那一步也成立（去掉恢复照样绿）；现在换成一条真会动文件的 `sed`（把旧数据卷那一行换成别的注释、不写数据盘那一行），去掉恢复或恢复错对象都会红。
 - 实弹冒烟重跑（真 docker 29.1.3 ＋ 官方 docker-compose v2.24.7 ＋ MinIO 以 root 运行，81 秒）：步骤 7 前后多演两段——目录里先放一份对不上的同名备份，那一块停在「已经有一份 … 和现在的编排对不上」，编排和那份备份都没动；正常做完一遍以后，把编排放回改之前、备份留着（修改时间设成 2026-01-01）再跑一遍，接着做完、编排与上一遍相同、备份没有被重做。其余同前：61 个对象迁移前后与回退后的清单、内容哈希一致；文件数 132 对 132；重跑停在「编排已经改过了」；MinIO 起来以后步骤 6 被「还在运行」挡住；回退后挂载回到旧数据卷。冒烟里接口替身收到停机信号后是 `Exited (137)`（生产接口是 143、分析进程是 0，期望里只要求都是 `Exited`）。
