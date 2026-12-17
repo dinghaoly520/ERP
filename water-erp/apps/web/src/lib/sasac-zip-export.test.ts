@@ -47,19 +47,16 @@ test('sanitizeFileName：zip 路径非法字符替换为下划线，空串回退
   assert.equal(sanitizeFileName('   '), UNASSIGNED_COMPANY);
 });
 
-test('国资委 zip：一司一文件（采购项目按单位过滤）+ 供应商/组织结构树全量附属表', async () => {
-  const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+test('国资委 zip：一司一文件（采购项目按单位过滤）+ 供应商/组织结构树全量附属表；包内文件不带日期', async () => {
   const buffer = await buildSasacZipBuffer(
     [project('1', '甲项目', '甲公司'), project('2', '乙项目', '乙公司'), project('3', '丙项目', '甲公司')],
     [supplier('s1', '供应商一')],
   );
   const zip = await JSZip.loadAsync(buffer);
   const names = Object.keys(zip.files).sort();
-  assert.deepEqual(names, [
-    `乙公司_${day}.xlsx`, `采购供应商（全量）_${day}.xlsx`, `采购组织结构树_${day}.xlsx`, `甲公司_${day}.xlsx`,
-  ].sort());
+  assert.deepEqual(names, ['乙公司.xlsx', '采购供应商.xlsx', '采购组织结构树.xlsx', '甲公司.xlsx'].sort());
   // 甲公司文件：仅采购项目 sheet，2 数据行，采购单位列恒为甲公司
-  const jia = await zip.file(`甲公司_${day}.xlsx`)!.async('uint8array');
+  const jia = await zip.file('甲公司.xlsx')!.async('uint8array');
   const wb = XLSX.read(jia, { type: 'array' });
   assert.deepEqual(wb.SheetNames, ['采购项目']);
   const ws = wb.Sheets['采购项目'];
@@ -69,13 +66,12 @@ test('国资委 zip：一司一文件（采购项目按单位过滤）+ 供应�
   assert.ok(purchaserCol >= 0, '表头应含「采购单位名称」列');
   assert.equal((rows[1] as unknown[])[purchaserCol], '甲公司');
   // 附属表：供应商 sheet 数据 1 行
-  const sup = await zip.file(`采购供应商（全量）_${day}.xlsx`)!.async('uint8array');
+  const sup = await zip.file('采购供应商.xlsx')!.async('uint8array');
   const wbS = XLSX.read(sup, { type: 'array' });
   assert.equal(XLSX.utils.sheet_to_json(wbS.Sheets['采购供应商']).length, 1);
 });
 
 test('水利厅 zip：过程/供应商按项目编号挂回所属单位，一司一文件三 sheet', async () => {
-  const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const p = (code: string, purchaser: string): SasacShuiliRow => ({ id: code, projectCode: code, purchaserName: purchaser, name: `项目${code}` });
   const rows = {
     shuiliProjects: [p('SL001', '甲公司'), p('SL002', '乙公司'), p('SL003', '甲公司')],
@@ -91,12 +87,12 @@ test('水利厅 zip：过程/供应商按项目编号挂回所属单位，一司
   };
   const buffer = await buildShuiliZipBuffer(rows, 'YN');
   const zip = await JSZip.loadAsync(buffer);
-  assert.deepEqual(Object.keys(zip.files).sort(), [`乙公司_${day}.xlsx`, `甲公司_${day}.xlsx`].sort());
-  const jia = XLSX.read(await zip.file(`甲公司_${day}.xlsx`)!.async('uint8array'), { type: 'array' });
+  assert.deepEqual(Object.keys(zip.files).sort(), ['乙公司.xlsx', '甲公司.xlsx'].sort());
+  const jia = XLSX.read(await zip.file('甲公司.xlsx')!.async('uint8array'), { type: 'array' });
   assert.deepEqual(jia.SheetNames, ['采购项目基础信息', '采购项目过程信息', '采购供应商']);
   assert.equal(XLSX.utils.sheet_to_json(jia.Sheets['采购项目基础信息']).length, 2);
   assert.equal(XLSX.utils.sheet_to_json(jia.Sheets['采购项目过程信息']).length, 2);
   assert.equal(XLSX.utils.sheet_to_json(jia.Sheets['采购供应商']).length, 1);
-  const yi = XLSX.read(await zip.file(`乙公司_${day}.xlsx`)!.async('uint8array'), { type: 'array' });
+  const yi = XLSX.read(await zip.file('乙公司.xlsx')!.async('uint8array'), { type: 'array' });
   assert.equal(XLSX.utils.sheet_to_json(yi.Sheets['采购供应商']).length, 1);
 });

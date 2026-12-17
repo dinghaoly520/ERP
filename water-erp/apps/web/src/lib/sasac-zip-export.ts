@@ -155,22 +155,22 @@ function workbookBytes(wb: XLSX.WorkBook): Uint8Array {
   return XLSX.write(wb, { bookType: "xlsx", type: "array" }) as Uint8Array;
 }
 
-/** 国资委口径压缩包：一司一文件（采购项目）+ 供应商/组织结构树全量附属表 */
+/** 国资委口径压缩包：一司一文件（采购项目）+ 供应商/组织结构树全量附属表。
+ *  命名（2026-12-17 用户裁定「简洁一些」）：包内文件不带日期（日期在压缩包名上） */
 export async function buildSasacZipBuffer(projects: SasacProjectRow[], suppliers: SasacSupplierRow[]): Promise<Uint8Array> {
   const zip = new JSZip();
-  const day = dayStamp();
   for (const g of groupByPurchaser(projects, (p) => p.purchaserName)) {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, buildProjectsSheet(g.rows), "采购项目");
-    zip.file(`${sanitizeFileName(g.company)}_${day}.xlsx`, workbookBytes(wb));
+    zip.file(`${sanitizeFileName(g.company)}.xlsx`, workbookBytes(wb));
   }
   // 附属表（无单位归属维度，全量放根目录；内容与原单文件导出一致）
   const wbS = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wbS, buildSuppliersSheet(suppliers), "采购供应商");
-  zip.file(`采购供应商（全量）_${day}.xlsx`, workbookBytes(wbS));
+  zip.file("采购供应商.xlsx", workbookBytes(wbS));
   const wbO = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wbO, buildOrgSheet(), "采购组织结构树");
-  zip.file(`采购组织结构树_${day}.xlsx`, workbookBytes(wbO));
+  zip.file("采购组织结构树.xlsx", workbookBytes(wbO));
   return zip.generateAsync({ type: "uint8array" });
 }
 
@@ -180,7 +180,6 @@ export async function buildShuiliZipBuffer(
   yesNo: "YN" | "CN",
 ): Promise<Uint8Array> {
   const zip = new JSZip();
-  const day = dayStamp();
   // 项目编号 → 所属单位（空采购单位归兜底组）；过程/供应商行据此归类
   const codeToCompany = new Map<string, string>();
   for (const p of rows.shuiliProjects) {
@@ -215,7 +214,7 @@ export async function buildShuiliZipBuffer(
       ws["!cols"] = def.fields.map((f) => ({ wch: Math.max(10, Math.round(f.width / 11)) }));
       XLSX.utils.book_append_sheet(wb, ws, def.sheetName);
     }
-    zip.file(`${sanitizeFileName(company)}_${day}.xlsx`, workbookBytes(wb));
+    zip.file(`${sanitizeFileName(company)}.xlsx`, workbookBytes(wb));
   }
   return zip.generateAsync({ type: "uint8array" });
 }
@@ -236,7 +235,7 @@ function downloadBlob(bytes: Uint8Array, filename: string) {
 /** 国资委口径导出（返回文件名，供调用方 toast） */
 export async function exportSasacZip(projects: SasacProjectRow[], suppliers: SasacSupplierRow[]): Promise<string> {
   const buffer = await buildSasacZipBuffer(projects, suppliers);
-  const filename = `国资监管数据提取-采购领域-分单位-${dayStamp()}.zip`;
+  const filename = `国资委_采购数据_分单位-${dayStamp()}.zip`;
   downloadBlob(buffer, filename);
   return filename;
 }
