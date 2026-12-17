@@ -70,7 +70,10 @@ services:
       - "9000:9000"
       - "9001:9001"
     volumes:
-      - water-erp-be-minio-data:/data
+      # 2026-12-17 迁到数据盘。旧数据卷 water-erp-be-minio-data 保留作回退：
+      # 回退时删掉下一行开头的 #，给再下一行开头加上 #
+      # - water-erp-be-minio-data:/data
+      - /data/water-erp/minio:/data
 
   # 一次性任务：建表迁移（镜像内含 prisma schema，无需源码；幂等）
   migrate:
@@ -138,6 +141,9 @@ services:
       #   trusted-ca/     X.509 链校验信任锚——空=跳过链闸；启用链闸时把 CA 证书放宿主此目录即可
       # 必须读写挂载（不可 :ro）：generate 要写私钥文件进去
       - ./data/api-data:/app/apps/api/.data
+      # 项目管理附件的本地主轨与「完成项目」归档目录（2026-12-16）：
+      # 不挂卷则每次重建容器即丢
+      - /data/water-erp/api-uploads:/app/apps/api/uploads
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
