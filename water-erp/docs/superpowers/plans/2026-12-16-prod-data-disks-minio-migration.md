@@ -852,16 +852,42 @@ docker volume rm water-erp-be-minio-data
 
 Expected: 第一条是 0（没有容器再用它），第二条输出卷名。随后把生产编排里那两行注释和顶层 `water-erp-be-minio-data` 声明删掉（三份：生产、桌面拷贝、仓库）。
 
-- [ ] **Step 2: 下一次重启后核对（用户执行）**
+- [ ] **Step 2: 重启前后核对（用户执行；第一次重启是 2026-12-17，发版之后）**
+
+重启前先记下底数（都是只读命令）：
 
 ```bash
-findmnt /data /data-bak
-systemctl is-active docker
-docker ps -q | wc -l
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4001/api/health
+for d in /data /data-bak; do
+    mountpoint -q "$d" && echo "$d 挂着：$(findmnt -no SOURCE,FSTYPE "$d")" \
+      || echo "$d 没挂上"
+done
+systemctl show docker -p RequiresMountsFor
+docker ps -a --format '{{.Names}}\t{{.Status}}'
+find /data/water-erp/api-uploads -type f | wc -l
 ```
 
-Expected: 两行挂载；`active`；容器数 8；`200`。Docker 没起来的话先看 `systemctl status data.mount`。
+Expected: 两行「挂着」——`/data 挂着：/dev/vdc1 xfs`、`/data-bak 挂着：/dev/vdb1 xfs`；`RequiresMountsFor=/data`（Docker 等 `/data` 挂上才启动，Task 3 步骤 6 加的）；八个容器都是 `Up`；文件数记下来。哪一行是「没挂上」，或者没有 `RequiresMountsFor=/data`：先别重启，把输出贴回来。重启的时机同发版：没有开评标在进行、没有 AI 分析在跑（重启会打断在跑的任务）。
+
+`findmnt` 一次只认一个挂载点：写成 `findmnt … /data /data-bak` 是空输出、退出码 1，看着像「没挂上」（12-17 实录）。也别改用 `-T`：对一个不是挂载点的目录，`-T` 会冒出它所在的文件系统。所以这里先用 `mountpoint` 判，再把 `findmnt` 的结果接在后面。
+
+重启之后：
+
+```bash
+for d in /data /data-bak; do
+    mountpoint -q "$d" && echo "$d 挂着：$(findmnt -no SOURCE,FSTYPE "$d")" \
+      || echo "$d 没挂上"
+done
+systemctl is-active docker
+docker ps -a --format '{{.Names}}\t{{.Status}}'
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4001/api/health
+docker inspect water-erp-be-api --format \
+  '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
+find /data/water-erp/api-uploads -type f | wc -l
+```
+
+Expected: 两行「挂着」，和重启前一样；`active`；八个容器都 `Up`（它们重启后都会自己回来：后端六个是 `unless-stopped`，`erp-llm`、`erp-embed` 是 `always`，12-17 核过）；`200`；接口两行挂载（`/home/develop-back/data/api-data`、`/data/water-erp/api-uploads`）；文件数不小于重启前的数。再到工作台打开一份以前传的附件。
+
+Docker 没起来：先看 `systemctl status data.mount docker`。`/data` 没挂上时 Docker 按设计不启动——把 `/data` 挂好（`mount /data`），再 `systemctl start docker`。
 
 - [ ] **Step 3: 更新记忆**
 
@@ -918,3 +944,9 @@ Expected: 两行挂载；`active`；容器数 8；`200`。Docker 没起来的话
 - 步骤 7、10 的测试跟着改（两块自带路径以后，改成从别的目录、前面留着一个错的变量去跑）：步骤 7 16 项、步骤 10 9 项全过。Task 3 步骤 7 的三段与发给对方时逐字节相同，仿真与变异的结论不变。
 - 冒烟与生产不同的地方（只能到生产上验证）：开发机没有 root——命名数据卷后面接的是编排目录下的一个目录，MinIO 写完数据后整个改归当前用户再拷；数据只有 214 MB；docker 是 29.1.3，系统不是麒麟。
 - 发版后两件手工事（另一会话在做，记在这里备查）：评分模板补灌 `docker exec water-erp-be-api npx tsx scripts/backfill-score-templates.ts`，插入 7 份；指引重灌 `seed-assistant-kb.ts --force` 默认的种子管理员账号在生产登不上（401），要带真实的 `KB_SEED_USER`、`KB_SEED_PASS`，并显式传 `API_ORIGIN=http://127.0.0.1:4001/api`——不进接口容器跑的话，地址默认是 localhost。README 里「先把仓库版 compose 拷过去覆盖」那句，Task 6 改成这个做法。
+
+**发版后、第一次重启前的核对（12-17 下午；另一会话转来，本会话核过）**
+
+- 发版后：指纹 `seed-20260708-6466-gdac419172`；健康 `200`；后端六个容器都在运行；前端也发成功。数据盘上附件文件数 10（路二主块之后是 4，发版后新写了 6 个）——新门户加新接口在往数据盘上写。
+- 重启前九条全过：fstab 两行与手册逐字对上（`defaults,nofail,x-systemd.device-timeout=30s`）；`systemctl is-enabled docker` 是 `enabled`；**`systemctl show docker -p RequiresMountsFor` 回 `RequiresMountsFor=/data`——Task 3 步骤 6 确认做了**（此前只有用户的一句话、没有输出）。八个容器的重启策略：后端六个是 `unless-stopped`，`erp-llm`、`erp-embed` 是 `always`，重启后都会自己回来。两块盘的「已用」是 51G 与 7.1G，与 12-16 格式化完当场的 50G、7.1G 相同——新格式化的 XFS 自己显示的元数据预留（约 0.7%，随容量线性），不是数据；开发机上没装 xfsprogs，这个比例没法在开发机上复验。
+- **一处我写错的命令**：给对方的那条重启前核对里，把 `findmnt` 写成了 `findmnt -no TARGET,SOURCE,FSTYPE /data /data-bak`——`findmnt` 一次只认一个位置参数，给两个就空输出、退出码 1，看着像「没挂上」（对方在开发机上复现，我也复现了；手册 Task 7 步骤 2 原来的 `findmnt /data /data-bak` 是同一个毛病）。那是没试过就发的——Task 3 步骤 4 里那两行是各写一个，才对。改法：`mountpoint` 先判，再接 `findmnt` 的结果，一块一行、有字有据（`/data 挂着：/dev/vdc1 xfs` 或 `/data 没挂上`）；别改用 `-T`，对不是挂载点的目录它会冒出所在文件系统。Task 7 步骤 2 改成「重启前记底数」「重启后核对」两块，第一次重启（12-17）就照它做。给用户的命令块先在开发机上跑一遍再发——只读的也一样。
