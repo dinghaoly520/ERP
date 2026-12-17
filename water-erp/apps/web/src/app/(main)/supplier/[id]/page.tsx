@@ -821,17 +821,7 @@ export default function SupplierDetailPage() {
             {/* 生命周期时间线已移至「画像」tab（2026-11-09 用户裁定：
                 先显示生命周期、再给出画像；基本信息不承载动态事件流） */}
 
-            {/* 审核与变更记录（2026-11-09 用户裁定：注册审核留痕与资料变更合并单卡混排，
-                同一套行样式按时间倒序；不再分立两节/两种 UI） */}
-            <section className="neu-card-static !rounded-2xl p-5">
-              <SectionTitle icon={FileCheck}>审核与变更记录</SectionTitle>
-              <ApprovalChangeHistory
-                supplierId={id as string}
-                supplierName={supplier.name}
-                changes={changes}
-                onReviewChange={(changeId, type) => { setReviewReason(''); setReviewModal({ changeId, type }); }}
-              />
-            </section>
+            {/* 审核与变更记录已移至「联系人管理」之下（2026-12-17 用户裁定） */}
           </div>
         )}
 
@@ -852,6 +842,7 @@ export default function SupplierDetailPage() {
 
         {/* 联系人 */}
         {activeTab === 'info' && (
+          <>
           <div className="mt-8">
           <SectionTitle icon={Users}>联系人管理</SectionTitle>
           <div className="neu-table-card overflow-hidden">
@@ -885,6 +876,21 @@ export default function SupplierDetailPage() {
             )}
           </div>
           </div>
+
+        {/* 审核与变更记录（2026-11-09 用户裁定：注册审核留痕与资料变更合并单卡混排，
+            同一套行样式按时间倒序；不再分立两节/两种 UI）——2026-12-17 用户裁定：移至「联系人管理」之下 */}
+        <div className="mt-8">
+          <section className="neu-card-static !rounded-2xl p-5">
+            <SectionTitle icon={FileCheck}>审核与变更记录</SectionTitle>
+            <ApprovalChangeHistory
+              supplierId={id as string}
+              supplierName={supplier.name}
+              changes={changes}
+              onReviewChange={(changeId, type) => { setReviewReason(''); setReviewModal({ changeId, type }); }}
+            />
+          </section>
+        </div>
+          </>
         )}
 
         {/* 资质材料（奖惩记录已删 2026-11-06） */}
