@@ -43,14 +43,19 @@ test('sanitizeFileName：zip 路径非法字符替换为下划线，空串回退
   assert.equal(sanitizeFileName('   '), UNASSIGNED_COMPANY);
 });
 
-test('国资委 zip：一司一文件三 sheet——采购项目按单位预填，供应商/组织结构树留空待各公司录入；包内文件不带日期', async () => {
+test('国资委 zip：一司一文件三 sheet——项目按单位预填、供应商留空、组织结构树内置整树随行；包内文件不带日期', async () => {
+  const orgRows = [
+    { creditCode: 'G1', purchaserId: 'G1', parentId: '', groupId: 'G1' },
+    { creditCode: 'C1', purchaserId: 'C1', parentId: 'G1', groupId: 'G1' },
+  ];
   const buffer = await buildSasacZipBuffer(
     [project('1', '甲项目', '甲公司'), project('2', '乙项目', '乙公司'), project('3', '丙项目', '甲公司')],
+    orgRows,
   );
   const zip = await JSZip.loadAsync(buffer);
   const names = Object.keys(zip.files).sort();
   assert.deepEqual(names, ['乙公司.xlsx', '甲公司.xlsx']);
-  // 甲公司文件：三 sheet；采购项目 2 数据行且采购单位列恒为甲公司；供应商/组织结构树仅表头
+  // 甲公司文件：三 sheet；采购项目 2 数据行且采购单位列恒为甲公司；组织结构树=内置整树
   const jia = await zip.file('甲公司.xlsx')!.async('uint8array');
   const wb = XLSX.read(jia, { type: 'array' });
   assert.deepEqual(wb.SheetNames, ['采购项目', '采购供应商', '采购组织结构树']);
@@ -61,7 +66,9 @@ test('国资委 zip：一司一文件三 sheet——采购项目按单位预填�
   assert.ok(purchaserCol >= 0, '表头应含「采购单位名称」列');
   assert.equal((rows[1] as unknown[])[purchaserCol], '甲公司');
   assert.equal(XLSX.utils.sheet_to_json(wb.Sheets['采购供应商']).length, 0, '供应商 sheet 留空待录入');
-  assert.equal(XLSX.utils.sheet_to_json(wb.Sheets['采购组织结构树']).length, 0, '组织结构树 sheet 留空待录入');
+  const org = XLSX.utils.sheet_to_json<Record<string, string>>(wb.Sheets['采购组织结构树']);
+  assert.equal(org.length, 2, '组织结构树=内置整树随行');
+  assert.equal(org[1]['上级单位ID'], 'G1');
 });
 
 test('水利厅 zip：过程/供应商按项目编号挂回所属单位，一司一文件三 sheet', async () => {

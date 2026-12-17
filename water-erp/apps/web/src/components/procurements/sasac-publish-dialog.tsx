@@ -73,7 +73,7 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
         trigger: r.trigger ?? "MANUAL",
         triggerDetail: r.triggerDetail ?? null,
         publishedByName: prev?.publishedByName ?? null,
-        counts: { projects: scope.projects.length, suppliers: scope.suppliers.length, orgTree: 0 },
+        counts: { projects: scope.projects.length, suppliers: scope.suppliers.length, orgTree: scope.orgTree.length },
       }));
       toast.success("已发布");
       setRefreshKey((k) => k + 1);

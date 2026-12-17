@@ -398,8 +398,8 @@ export class SasacService {
   }
 
   /** 国资委公司范围版本：采购项目按采购单位名称分组（对不上公司主数据或采购单位为空的行只在
-   *  集团整版，不丢数）；供应商/组织结构树留空——各公司录入各自的（与分单位导出同款）。
-   *  单司失败不拖累整版与它司（warn 留痕）。 */
+   *  集团整版，不丢数）；供应商留空——各公司录入各自的；组织结构树为内置参考数据随行携带
+   *  （与分单位导出同款）。单司失败不拖累整版与它司（warn 留痕）。 */
   private async publishPerCompany(
     p: ReturnType<SasacService['prepare']>,
     input: SasacPublishInput,
@@ -418,7 +418,7 @@ export class SasacService {
     let created = 0;
     for (const [companyId, rows] of groups) {
       try {
-        const sub = this.prepare({ projects: rows, suppliers: [], orgTree: [] });
+        const sub = this.prepare({ projects: rows, suppliers: [], orgTree: p.rows.orgTree });
         await this.createVersion('SASAC', companyId, user, {
           counts: sub.counts,
           incompleteCount: sub.incompleteCount,
@@ -429,7 +429,7 @@ export class SasacService {
           data: {
             projects: sub.rows.projects as unknown as Prisma.InputJsonValue,
             suppliers: [] as unknown as Prisma.InputJsonValue,
-            orgTree: [] as unknown as Prisma.InputJsonValue,
+            orgTree: sub.rows.orgTree as unknown as Prisma.InputJsonValue,
           },
         });
         created++;
@@ -623,7 +623,8 @@ export class SasacService {
     const where = `(trigger=${trigger}${detail ? `, ${detail}` : ''})`;
     try {
       const input: SasacPublishInput = {
-        projects: base.projects as object[], suppliers: base.suppliers as object[], orgTree: [],
+        projects: base.projects as object[], suppliers: base.suppliers as object[],
+        orgTree: (base.orgTree?.items ?? []) as object[], // 内置组织结构树随版发布（2026-12-17）
         confirmIncomplete: true, trigger, triggerDetail: detail?.slice(0, 200), skipUnchanged: true,
       };
       if (profile === 'SHUILI') {

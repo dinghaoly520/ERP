@@ -20,7 +20,12 @@ interface BaseSupplierRow {
   id: string; name: string; creditCode: string | null; mainBusiness: string; foundingDate: string; industry: string; profile: string;
   registeredCapital: number | null; isTemporary: boolean;
 }
-export interface SasacBaseExtract { projects: BaseProjectRow[]; suppliers: BaseSupplierRow[] }
+export interface SasacBaseExtract {
+  projects: BaseProjectRow[];
+  suppliers: BaseSupplierRow[];
+  /** 内置组织结构树（2026-12-17：提取自集团全级次名单两级平铺）；旧调用方/用例可缺省 */
+  orgTree?: { items?: object[] };
+}
 
 export interface ShuiliSettings { groupName: string; groupCode: string; yesNoMode: 'YN' | 'CN' }
 export const DEFAULT_SHUILI_SETTINGS: ShuiliSettings = {

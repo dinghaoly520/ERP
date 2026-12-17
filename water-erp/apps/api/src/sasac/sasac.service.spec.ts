@@ -343,7 +343,7 @@ describe('SasacService 发布', () => {
   });
 
   // ── 双轨发布（2026-12-17 用户裁定：集团整版之外按采购单位各建公司范围版本，与分单位导出同款）──
-  it('publish：双轨——整版之外按采购单位各建公司版本（项目过滤、供应商/组织结构树留空待录入）；对不上公司名的行只在整版', async () => {
+  it('publish：双轨——整版之外按采购单位各建公司版本（项目过滤、供应商留空、内置组织结构树随行）；对不上公司名的行只在整版', async () => {
     prisma.company.findMany.mockResolvedValue([
       { id: 'c-1', name: '四川水发建设有限公司' },
       { id: 'c-2', name: '四川水发投资有限公司' },
@@ -351,8 +351,9 @@ describe('SasacService 发布', () => {
     prisma.sasacPublishedSnapshot.aggregate.mockResolvedValue({ _max: { version: null } });
     prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => ({ id: 's', ...data, publishedAt: new Date('2026-12-17T02:00:00Z') }));
     prisma.user.findUnique.mockResolvedValue(null);
+    const orgTree = [{ name: '集团', creditCode: 'G1', purchaserId: 'G1', parentId: '', groupId: 'G1' }];
     const r = await service.publish({
-      ...none, confirmIncomplete: true,
+      ...none, confirmIncomplete: true, orgTree,
       projects: [
         completeProject,
         { ...completeProject, name: '涵闸设备采购', purchaserName: '四川水发投资有限公司' },
@@ -366,9 +367,10 @@ describe('SasacService 发布', () => {
     expect((all[0].projects as unknown[]).length).toBe(3); // 未知单位行只在整版
     const c1 = all.find((d: any) => d.scopeKey === 'c-1')!;
     expect((c1.projects as any[]).map((x: any) => x.name)).toEqual(['钻机采购']);
-    expect(c1.suppliers).toEqual([]); // 供应商/组织结构树留空——各公司录入各自的
-    expect(c1.orgTree).toEqual([]);
-    expect(c1).toMatchObject({ projectCount: 1, supplierCount: 0, orgTreeCount: 0 });
+    expect(c1.suppliers).toEqual([]); // 供应商留空——各公司录入各自的
+    expect((c1.orgTree as any[]).length).toBe(1); // 内置组织结构树随行（name 展示列被 sanitize 剥掉）
+    expect((c1.orgTree as any[])[0]).not.toHaveProperty('name');
+    expect(c1).toMatchObject({ projectCount: 1, supplierCount: 0, orgTreeCount: 1 });
     const c2 = all.find((d: any) => d.scopeKey === 'c-2')!;
     expect((c2.projects as any[]).map((x: any) => x.name)).toEqual(['涵闸设备采购']);
   });

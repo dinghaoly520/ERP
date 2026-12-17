@@ -100,6 +100,8 @@ export class ProcurementsService {
     const n = (x: unknown) => (x === null || x === undefined ? null : Number(x));
 
     // 采购单位代码：集团全级次企业名单（62 家，名称→18 位统一社会信用代码）——提取自企业层级结构梳理表
+    // 组织结构树根节点（集团本部）名单内官方拼写
+    const SASAC_GROUP_UNIT_NAME = '四川省水利发展集团有限公司';
     const UNIT_CODES: Record<string, string> = {
       "四川省水利发展集团有限公司": "91510000MA68PD9A66",
       "四川水发勘测设计研究有限公司": "91510000MA6A4U7C3T",
@@ -358,10 +360,18 @@ export class ProcurementsService {
     return {
       projects,
       suppliers: supplierRows,
-      // 采购组织结构树（4 项指标）：待确认写入逻辑，暂留空
+      // 采购组织结构树（4 项指标）：集团全级次名单内置两级平铺（2026-12-17 用户裁定「内置以便
+      // 任何公司都能准确填入其信息」）——根=集团本部，全部单位直挂集团；单位ID/上级ID/集团ID
+      // 均用 18 位统一社会信用代码。name 仅供门户展示，发布侧 sanitizeRow 白名单会剥掉。
       orgTree: {
         fields: ['单位统一社会信用代码', '采购单位ID', '上级单位ID', '所属集团ID'],
-        items: [],
+        items: Object.entries(UNIT_CODES).map(([name, code]) => ({
+          name,
+          creditCode: code,
+          purchaserId: code,
+          parentId: name === SASAC_GROUP_UNIT_NAME ? '' : UNIT_CODES[SASAC_GROUP_UNIT_NAME]!,
+          groupId: UNIT_CODES[SASAC_GROUP_UNIT_NAME]!,
+        })),
       },
     };
   }

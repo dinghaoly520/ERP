@@ -121,10 +121,11 @@ function buildSuppliersSheet(rows: SasacSupplierRow[]): XLSX.WorkSheet {
   return ws;
 }
 
-/** 采购组织结构树 sheet：4 项指标（待接入，空表） */
-function buildOrgSheet(): XLSX.WorkSheet {
-  const ws = styleSheet(XLSX.utils.aoa_to_sheet([["单位统一社会信用代码", "采购单位ID", "上级单位ID", "所属集团ID"]]), 1);
-  ws["!cols"] = [{ wch: 24 }, { wch: 20 }, { wch: 20 }, { wch: 20 }];
+/** 采购组织结构树 sheet：4 项指标；行=内置集团全级次两级平铺（2026-12-17）——name 仅门户展示不入 sheet */
+function buildOrgSheet(rows: Array<{ creditCode: string; purchaserId: string; parentId: string; groupId: string }>): XLSX.WorkSheet {
+  const data = rows.map((r) => [r.creditCode, r.purchaserId, r.parentId, r.groupId]);
+  const ws = styleSheet(XLSX.utils.aoa_to_sheet([["单位统一社会信用代码", "采购单位ID", "上级单位ID", "所属集团ID"], ...data]), 1);
+  ws["!cols"] = [{ wch: 24 }, { wch: 22 }, { wch: 22 }, { wch: 22 }];
   return ws;
 }
 
@@ -156,17 +157,20 @@ function workbookBytes(wb: XLSX.WorkBook): Uint8Array {
   return XLSX.write(wb, { bookType: "xlsx", type: "array" }) as Uint8Array;
 }
 
-/** 国资委口径压缩包：一司一文件，三 sheet 结构与原单文件导出一致——采购项目按单位预填，
- *  采购供应商/采购组织结构树表头就位、数据行留空（2026-12-17 用户裁定：各公司录入各自的
- *  供应商与组织结构树；供应库全量表无单位归属维度，不随包分发）。
+/** 国资委口径压缩包：一司一文件，三 sheet 结构与原单文件导出一致——采购项目按单位预填；
+ *  采购供应商留空（各公司录入各自的，供应库全量表无单位归属维度不随包分发）；采购组织结构树
+ *  为内置参考数据整树随行（2026-12-17 用户裁定：两级平铺，各公司据此准确填入自身信息）。
  *  命名（2026-12-17 用户裁定「简洁一些」）：包内文件不带日期（日期在压缩包名上） */
-export async function buildSasacZipBuffer(projects: SasacProjectRow[]): Promise<Uint8Array> {
+export async function buildSasacZipBuffer(
+  projects: SasacProjectRow[],
+  orgRows: Array<{ creditCode: string; purchaserId: string; parentId: string; groupId: string }> = [],
+): Promise<Uint8Array> {
   const zip = new JSZip();
   for (const g of groupByPurchaser(projects, (p) => p.purchaserName)) {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, buildProjectsSheet(g.rows), "采购项目");
     XLSX.utils.book_append_sheet(wb, buildSuppliersSheet([]), "采购供应商");
-    XLSX.utils.book_append_sheet(wb, buildOrgSheet(), "采购组织结构树");
+    XLSX.utils.book_append_sheet(wb, buildOrgSheet(orgRows), "采购组织结构树");
     zip.file(`${sanitizeFileName(g.company)}.xlsx`, workbookBytes(wb));
   }
   return zip.generateAsync({ type: "uint8array" });
@@ -231,8 +235,11 @@ function downloadBlob(bytes: Uint8Array, filename: string) {
 }
 
 /** 国资委口径导出（返回文件名，供调用方 toast） */
-export async function exportSasacZip(projects: SasacProjectRow[]): Promise<string> {
-  const buffer = await buildSasacZipBuffer(projects);
+export async function exportSasacZip(
+  projects: SasacProjectRow[],
+  orgRows: Array<{ creditCode: string; purchaserId: string; parentId: string; groupId: string }> = [],
+): Promise<string> {
+  const buffer = await buildSasacZipBuffer(projects, orgRows);
   const filename = `国资委_采购数据_分单位-${dayStamp()}.zip`;
   downloadBlob(buffer, filename);
   return filename;

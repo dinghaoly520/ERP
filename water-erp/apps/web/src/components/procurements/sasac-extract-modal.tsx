@@ -70,6 +70,9 @@ export function SasacExtractModal({ open, onClose }: { open: boolean; onClose: (
   const [shuiliSettings, setShuiliSettings] = useState<SasacShuiliSettings | null>(null);
   const [projects, setProjects] = useState<SasacProjectRow[]>([]);
   const [suppliers, setSuppliers] = useState<SasacSupplierRow[]>([]);
+  /** 内置组织结构树（2026-12-17 用户裁定：集团全级次名单两级平铺，服务端提取返回）——
+   *  org 分区展示、发布载荷与分单位导出共用；name 仅展示用 */
+  const [orgRows, setOrgRows] = useState<Array<{ name?: string; creditCode: string; purchaserId: string; parentId: string; groupId: string }>>([]);
   const [dirtyIds, setDirtyIds] = useState<Set<string>>(new Set());
   const [sheetOpen, setSheetOpen] = useState(false);
   const [publishScope, setPublishScope] = useState<SasacPublishScope | null>(null);
@@ -162,9 +165,10 @@ export function SasacExtractModal({ open, onClose }: { open: boolean; onClose: (
         setShuili(r);
         setShuiliSettings(await fetchShuiliSettings().catch(() => null));
       } else {
-        const base = r as unknown as { projects?: SasacProjectRow[]; suppliers?: SasacSupplierRow[] };
+        const base = r as unknown as { projects?: SasacProjectRow[]; suppliers?: SasacSupplierRow[]; orgTree?: { items?: Array<{ name?: string; creditCode: string; purchaserId: string; parentId: string; groupId: string }> } };
         setProjects(base.projects ?? []);
         setSuppliers(base.suppliers ?? []);
+        setOrgRows(base.orgTree?.items ?? []);
       }
       setDirtyIds(new Set());
     } catch (e) {
@@ -196,7 +200,7 @@ export function SasacExtractModal({ open, onClose }: { open: boolean; onClose: (
       ).then(done, fail);
       return;
     }
-    void exportSasacZip(projects).then(done, fail);
+    void exportSasacZip(projects, orgRows).then(done, fail);
   };
 
 
@@ -321,7 +325,7 @@ export function SasacExtractModal({ open, onClose }: { open: boolean; onClose: (
               <button
                 type="button"
                 onClick={() => setPublishScope({
-                  profile, projects, suppliers, orgTree: [],
+                  profile, projects, suppliers, orgTree: orgRows,
                   ...(profile === "SHUILI" && shuili ? { shuiliProjects: shuili.shuiliProjects, shuiliProcess: shuili.shuiliProcess, shuiliSuppliers: shuili.shuiliSuppliers } : {}),
                 })}
                 className="neu-btn-primary !h-9 gap-1.5 text-xs"
@@ -340,12 +344,39 @@ export function SasacExtractModal({ open, onClose }: { open: boolean; onClose: (
               onPatch={patchShuili}
             />
           ) : tab === "org" ? (
-            <div className="flex min-h-[320px] flex-col items-center justify-center rounded-[16px] bg-[color-mix(in_oklch,var(--muted-foreground)_4%,transparent)] py-14 text-center">
-              <span className="neu-icon-well mb-3 inline-flex h-12 w-12 items-center justify-center rounded-[16px] text-[color:var(--muted-foreground)]">
-                <Network size={20} strokeWidth={1.6} />
-              </span>
-              <div className="text-sm font-medium text-[var(--foreground)]">采购组织结构树</div>
-              <div className="mt-1 text-sm text-[color:var(--muted-foreground)]">待接入</div>
+            <div className="neu-table-card">
+              <div className="max-h-[60vh] overflow-auto">
+                <table className="neu-table w-full" style={{ minWidth: 980, tableLayout: "fixed", borderCollapse: "separate", borderSpacing: 0 }}>
+                  <thead>
+                    <tr>
+                      {/* 单位名称为展示列（报送仍按指标四列，名称不入发布/导出载荷） */}
+                      <th className="sticky top-0 z-20 !text-center bg-[var(--background)]" style={{ width: 260 }}>单位名称</th>
+                      {["单位统一社会信用代码", "采购单位ID", "上级单位ID", "所属集团ID"].map((h) => (
+                        <th key={h} className="sticky top-0 z-20 !text-center bg-[var(--background)]" style={{ width: 180 }}>
+                          <span className="block truncate">{h}</span>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {orgRows.map((r) => (
+                      <tr key={r.creditCode}>
+                        <td className="!text-center truncate px-3" title={r.name}>{r.name ?? "—"}</td>
+                        <td className="!text-center px-3 font-mono text-xs">{r.creditCode}</td>
+                        <td className="!text-center px-3 font-mono text-xs">{r.purchaserId}</td>
+                        <td className="!text-center px-3 font-mono text-xs">{r.parentId || "—"}</td>
+                        <td className="!text-center px-3 font-mono text-xs">{r.groupId}</td>
+                      </tr>
+                    ))}
+                    {orgRows.length === 0 && (
+                      <tr><td colSpan={5} className="py-12 text-center text-sm text-[color:var(--muted-foreground)]">暂无数据</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="px-4 py-2.5 text-xs leading-5 text-[color:var(--muted-foreground)]">
+                内置集团全级次组织结构（两级平铺：集团为根，全部单位直挂集团，ID 均为 18 位统一社会信用代码）——各公司据此准确填入自身信息，导出与发布随行携带。
+              </div>
             </div>
           ) : (
             <div className="neu-table-card">
