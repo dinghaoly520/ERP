@@ -178,4 +178,6 @@ docker exec water-erp-be-postgres psql -U water_erp -d water_erp -c 'select coun
     - `docker-compose stop api` 要等满 10 秒：接口进程没有接停机信号，等满宽限期被强制终止，容器显示
       `Exited (137)`，属现状，不是卡住。
     - 2026-12-17 起仓库根 `.dockerignore` 排除了 `apps/api/uploads`：那是运行时数据，此后构建的镜像不再带
-      开发机的上传文件（此前每版镜像带着约 1 GB）。
+      开发机的上传文件（此前每版镜像带着约 1 GB）。`backend/.dockerignore` 是 `setup_backend.sh` 第 1 步拷到
+      仓库根用的副本，两份逐字相同（`scripts/release/release.selftest.sh` 守着）——改一处要两处一起改；
+      它曾落后仓库根那份（缺 11-10 加的 `*.tar` 那一块），2026-12-17 补齐。

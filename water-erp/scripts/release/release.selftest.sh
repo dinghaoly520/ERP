@@ -204,6 +204,15 @@ check "附件本地目录里的路径带空格也算排除（docker 不看空格
 check "名字带前缀的别的目录不算" 进镜像 "$(ign apps/api/uploads-old/x.pdf)"
 check "别的模块下的 api/uploads 不算（只从仓库根算起）" 进镜像 "$(ign apps/web/api/uploads/x.ts)"
 check "接口上传模块的源码目录不算" 进镜像 "$(ign apps/api/src/upload/x.ts)"
+# backend/.dockerignore 是给 backend/setup_backend.sh 第 1 步拷到仓库根用的（整份覆盖）：两份要逐字相同。
+# 不相同的话，一跑那个脚本，仓库根这份的规则就被换回旧的（2026-12-17 核到：11-10 加的 *.tar 那一块只改了仓库根）
+if [ -f "$HERE/../../backend/.dockerignore" ]; then
+    if cmp -s "$HERE/../../.dockerignore" "$HERE/../../backend/.dockerignore"; then
+        pass "backend/.dockerignore 与仓库根那份逐字相同"
+    else
+        fail "backend/.dockerignore 与仓库根那份不一样——setup_backend.sh 会拿它盖掉仓库根的"
+    fi
+fi
 
 # ══ 5 编排文件：只改识别服务那一块 ═════════════════════════════════════════════
 say "5 编排文件：只改识别服务那一块，重复跑结果不变"

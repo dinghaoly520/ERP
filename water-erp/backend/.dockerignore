@@ -54,6 +54,10 @@ dist
 *.log
 **/*.log
 
+# 项目管理附件的本地主轨（开发机上近 1GB 真实文件）：运行时数据，不进镜像（2026-12-17）
+# ⚠ 只排除这一层：apps/api/src 下的上传模块源码不受影响（带斜杠的写法只从仓库根算起）
+apps/api/uploads
+
 # Docker 产物与文档
 # ⚠ 不要排除 **/Dockerfile —— compose 需要在上下文内找到 docker/frontend/Dockerfile
 # ⚠ 不要排除 docker-compose*.yml —— portal.sh 与宿主机 up --no-build 都依赖它
@@ -63,3 +67,12 @@ README*.md
 # 排除 docs 目录，仅放行打入 API 镜像的国资监管接口说明（Dockerfile.api COPY 依赖）
 docs/*
 !docs/国资监管数据提取接口说明-V1.0.md
+
+# 镜像导出 tar（2026-11-09 滚雪球事故根修）：docker save 的产物
+# （water-erp-portal.tar / backend/water-erp-api.tar）落在构建上下文里，
+# 下一轮 COPY . . 会把它原样打进新镜像 → 镜像每轮近翻倍（11G→23G…）。
+# 任何 tar/tar.gz 一律不进镜像。
+*.tar
+**/*.tar
+*.tar.gz
+**/*.tar.gz
