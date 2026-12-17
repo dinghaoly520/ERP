@@ -747,11 +747,14 @@ Expected: 每个动作一行 `[干跑] …`，结尾 `备份完成｜MinIO 对�
 - [ ] **Step 3: 首跑**
 
 ```bash
-/home/develop-back/backup-databak.sh --stdout
+S=/home/develop-back/backup-databak.sh
+ls -l "$S"
+echo "18138753545c545b5d2faaa1f3c9b8959a0323be932f72168bf80f8c4aec88cc  $S" \
+  | sha256sum -c - && "$S" --stdout
 find /data-bak/water-erp/minio -type f | wc -l
 ```
 
-Expected: 末行 `备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒`，文件数等于步骤 3（Task 4）里的对象数（另有别的桶时把各桶加起来）。末行带着「没备份：附件目录」就停下贴输出：`/data/water-erp/api-uploads` 应该在（Task 3 步骤 7 建的目录，生产自写的附件当时就拷进去了，发版以后还在往里写）。
+Expected: 第一行 `-rwx------ 1 root root …`；第二行 `/home/develop-back/backup-databak.sh: 成功`（英文环境印 `OK`）——步骤 1 那边的指纹在这里再核一遍，对不上（`FAILED`／`失败`）就不往下跑。之后几行是备份输出，末行 `备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒`；最后一行的个数等于 N（MinIO 上现在的对象数，另有别的桶时把各桶加起来；只会比 Task 4 那时的数多）。拷 MinIO 那几 GB 的时候有一段没有输出；「开始备份」后面多一个空行不算问题（生产首跑有）。出现「备份失败｜…」，或者末行带着「没备份：附件目录」就停下贴输出：`/data/water-erp/api-uploads` 应该在（Task 3 步骤 7 建的目录，生产自写的附件当时就拷进去了，发版以后还在往里写）。
 
 - [ ] **Step 4: 加定时**
 
@@ -759,11 +762,12 @@ Expected: 末行 `备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒`
 systemctl is-enabled crond; systemctl is-active crond
 CMD='/home/develop-back/backup-databak.sh'
 CMD="$CMD >> /var/log/water-erp-backup.log 2>&1"
-( crontab -l 2>/dev/null; echo "10 4 * * * $CMD" ) | crontab -
+( crontab -l 2>/dev/null | grep -v 'backup-databak\.sh'
+  echo "10 4 * * * $CMD" ) | crontab -
 crontab -l | grep backup-databak
 ```
 
-Expected: `enabled`、`active`（crond 没开的话先 `systemctl enable --now crond`）；然后那一行在，内容是 `10 4 * * * /home/develop-back/backup-databak.sh >> /var/log/water-erp-backup.log 2>&1`。第四行只执行一次，重复执行会多出一行相同的。
+Expected: `enabled`、`active`（crond 没开的话先 `systemctl enable --now crond`）；然后那一行在，内容是 `10 4 * * * /home/develop-back/backup-databak.sh >> /var/log/water-erp-backup.log 2>&1`。第四、五行重复执行也不会多出相同的一行：先把原有的备份那一行去掉、再写回，别的定时任务原样留着（原来没有定时任务时 `crontab -l` 那一句什么也不输出，正常）。
 
 这一行不用写 PATH：定时任务默认的 PATH（`/usr/bin:/bin`）里没有 docker（生产在 `/usr/local/bin`），脚本自己把它补进去。输出追加进同一个日志文件：开头两行也落在里面，一轮完整的备份是 6 行。
 
@@ -778,7 +782,7 @@ echo "rc=$?"
 tail -6 /var/log/water-erp-backup.log
 ```
 
-Expected: 屏幕上只有 `rc=0`；日志最后 6 行是一轮完整的备份——「开始备份」「日志写入」「MinIO 镜像」「私钥目录」「附件目录」「备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒」。附件目录不在时第 5 行是「跳过｜附件目录…」、末行带「没备份：附件目录」。
+Expected: 屏幕上只有 `rc=0`；日志最后 6 行是一轮完整的备份（「开始备份」后面多一个空行不算）——「开始备份」「日志写入」「MinIO 镜像」「私钥目录」「附件目录」「备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒」。附件目录不在时第 5 行是「跳过｜附件目录…」、末行带「没备份：附件目录」。
 
 第二天 04:10 之后执行 `tail -6 /var/log/water-erp-backup.log`：第一行「开始备份」的时间是当天 04:10，末行是「备份完成｜…」——上一条是照着定时任务的环境手工跑的，这一条确认定时任务自己确实触发了；不是就把那几行贴回来。
 
