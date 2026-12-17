@@ -201,7 +201,7 @@ test('OpeningFieldConfigCard 与项目详情面板：非创建人查看当前轮
   );
 });
 
-test('阶段卡标题行放不下时换行：标题列按内容宽度占位，03 卡加了唱标字段入口后标题不被按钮列挤成竖排', () => {
+test('阶段卡标题与操作按钮：标题列占余宽可收缩，按钮整列固定右侧不换行（2026-12-16 二次裁定·右侧纵列，撤横排方案）', () => {
   const timeline = readComponent('project-stage-timeline.tsx');
   const titleIdx = timeline.indexOf('pm-stage-card__title');
   assert.ok(titleIdx > 0, '未找到阶段卡标题');
@@ -213,10 +213,15 @@ test('阶段卡标题行放不下时换行：标题列按内容宽度占位，03
   const titleCol = classOf(titleColOpen, titleIdx);
   const row = classOf(rowOpen, titleColOpen);
 
-  assert.ok(has(row, 'flex-wrap'), `标题与操作按钮所在行须允许换行（flex-wrap），放不下时按钮整列落到标题下方：实际「${row}」`);
+  assert.ok(has(row, 'flex'), `标题与操作按钮同排（flex 行布局）：实际「${row}」`);
   assert.ok(
-    has(titleCol, 'basis-max') && has(titleCol, 'grow'),
-    `标题列须以内容宽度为换行基准并可增长（basis-max + grow）：实际「${titleCol}」`,
+    has(titleCol, 'min-w-0') && has(titleCol, 'flex-1'),
+    `标题列占余宽且可收缩（min-w-0 + flex-1）——标题长时先压标题、不顶走按钮列：实际「${titleCol}」`,
   );
-  assert.equal(has(titleCol, 'flex-1'), false, `标题列不得用 flex-1（基准宽 0，min-w-0 下会被按钮列挤到竖排）：实际「${titleCol}」`);
+  // 按钮列＝标题列之后的右侧纵列：shrink-0 不被标题挤压、flex-col 纵向排布不换行
+  const btnCol = timeline.slice(titleIdx, titleIdx + 900).match(/className="([^"]*flex-col[^"]*)"/)?.[1] ?? '';
+  assert.ok(
+    has(btnCol, 'shrink-0') && has(btnCol, 'flex-col'),
+    `操作按钮须为右侧纵列且不可收缩（shrink-0 + flex-col），窄卡时按钮不会换行落到标题下方：实际「${btnCol}」`,
+  );
 });
