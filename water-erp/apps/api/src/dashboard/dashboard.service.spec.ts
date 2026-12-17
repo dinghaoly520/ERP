@@ -104,6 +104,20 @@ describe('DashboardService', () => {
     expect(labels.every((l) => !/^\d{4}-\d{2}-\d{2}$/.test(l))).toBe(true);
   });
 
+  it('完成率分母含进行中项目（2026-12-17 用户裁定）：部门/公司桶按归属补计在办项目管理项', async () => {
+    const { service, prisma } = makeService();
+    // 采购中心 4 轮（2 成交）+ 2 个在办 PMI → 2/6 = 33%（原口径 2/4 = 50%）
+    (prisma.projectManagementItem.findMany as jest.Mock).mockResolvedValue([
+      { requesterDepartment: '采购中心', company: { name: '未归属公司' } },
+      { requesterDepartment: '采购中心', company: { name: '未归属公司' } },
+    ]);
+    const result = await service.getDashboard('2026-04-01', '2026-04-30');
+    const dept = result.departmentStats.find((d) => d.name === '采购中心')!;
+    expect(dept.completedRate).toBe(33);
+    const comp = result.companyStats.find((c) => c.name === '未归属公司')!;
+    expect(comp.completedRate).toBe(33);
+  });
+
   it('returns summary values needed by the dashboard top row', async () => {
     const { service } = makeService();
 

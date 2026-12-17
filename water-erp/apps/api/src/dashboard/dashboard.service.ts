@@ -187,6 +187,37 @@ export class DashboardService {
     });
 
     const totalCount = rounds.length;
+
+    // 进行中项目（2026-12-17 用户裁定「显示完成率须把进行中的项目一起计算」）：台账轮次只覆盖
+    // 已发生的采购（归档/手工登记），在办项目管理项没有轮次行——完成率分母按 公司/部门 归属
+    // 补计在办项目数（分子维持已成交轮次）。区间过滤沿用轮次的已知口径限制：带日期区间时按
+    // 立项日落桶，无立项日的在办项目不计入（同无采购日轮次从区间统计消失的既有行为）。
+    const activeItems = await this.prisma.projectManagementItem.findMany({
+      where: {
+        status: 'ACTIVE',
+        ...(companyFilter ?? {}),
+        ...((startDate || endDate)
+          ? {
+              initiationDate: {
+                ...(startDate ? { gte: startOfDay(startDate) } : {}),
+                ...(endDate ? { lte: endOfDay(endDate) } : {}),
+              },
+            }
+          : {}),
+      },
+      select: {
+        requesterDepartment: true,
+        company: { select: { name: true } },
+      },
+    });
+    const activeByDepartment = new Map<string, number>();
+    const activeByCompany = new Map<string, number>();
+    for (const it of activeItems) {
+      const dept = it.requesterDepartment?.trim() || '未归属部门';
+      activeByDepartment.set(dept, (activeByDepartment.get(dept) ?? 0) + 1);
+      const comp = it.company?.name ?? '未归属公司';
+      activeByCompany.set(comp, (activeByCompany.get(comp) ?? 0) + 1);
+    }
     const completedCount = rounds.filter(
       (item) => item.resultStatus === ResultStatus.AWARDED,
     ).length;
@@ -781,12 +812,13 @@ export class DashboardService {
         const topMethod =
           [...item.methodCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ??
           '未知';
+        // 分母 = 台账轮次 + 在办项目（同部门归属，见 activeByDepartment 构建注）
+        const denom = item.total + (activeByDepartment.get(name) ?? 0);
         return {
           name,
           amount: item.amount,
           amountLabel: formatWan(item.amount),
-          completedRate:
-            item.total === 0 ? 0 : Math.round((item.done / item.total) * 100),
+          completedRate: denom === 0 ? 0 : Math.round((item.done / denom) * 100),
           topMethod,
           projects: item.projects.slice(-8),
         };
@@ -799,12 +831,12 @@ export class DashboardService {
         const topMethod =
           [...item.methodCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ??
           '未知';
+        const denom = item.total + (activeByCompany.get(name) ?? 0);
         return {
           name,
           amount: item.amount,
           amountLabel: formatWan(item.amount),
-          completedRate:
-            item.total === 0 ? 0 : Math.round((item.done / item.total) * 100),
+          completedRate: denom === 0 ? 0 : Math.round((item.done / denom) * 100),
           topMethod,
           projects: item.projects.slice(-8),
         };
