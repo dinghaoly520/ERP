@@ -39,6 +39,7 @@ export type DashboardData = {
       name: string;
       date: string;
       department: string;
+      company: string;
       method: string;
       budgetLabel: string;
       awardLabel: string;
@@ -70,6 +71,7 @@ export type DashboardData = {
       name: string;
       date: string;
       department: string;
+      company: string;
       budgetLabel: string;
       awardLabel: string;
       status: string;
@@ -123,8 +125,9 @@ export type DashboardData = {
     amountLabel: string;
     accent: string;
   }>;
-  /** 供应商集中度（2026-11-17 替换风险项目预警）：Top 成交供应商金额占比 + CR5 */
-  supplierConcentration: Array<{ name: string; count: number; amount: number; amountLabel: string; share: number; projects: Array<{ name: string; date: string; method: string; awardLabel: string }> }>;
+  /** 供应商集中度（2026-11-17 替换风险项目预警）：Top 成交供应商金额占比 + CR5；
+   *  projects[].company 2026-12-17 全部公司视野标注所属公司 */
+  supplierConcentration: Array<{ name: string; count: number; amount: number; amountLabel: string; share: number; projects: Array<{ name: string; date: string; method: string; awardLabel: string; company: string }> }>;
   supplierCr5: number;
   /** 采购方式效益（2026-11-17 替换未成交原因分析）：各方式节资率（≥2 笔） */
   methodEfficiency: Array<{ name: string; count: number; budgetLabel: string; awardLabel: string; savingsRate: number }>;
@@ -143,6 +146,8 @@ export type DashboardData = {
   savingsRanking: Array<{
     project: string;
     department: string;
+    /** 所属公司（2026-12-17 全部公司视野替代部门标注） */
+    company: string;
     controlAmount: number;
     awardAmount: number;
     savings: number;

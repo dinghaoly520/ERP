@@ -300,6 +300,7 @@ export class DashboardService {
           name: string;
           date: string;
           department: string;
+          company: string;
           budgetLabel: string;
           awardLabel: string;
           status: string;
@@ -527,6 +528,7 @@ export class DashboardService {
         name: round.project.name,
         date: procurementDateLabel(round),
         department: departmentName,
+        company: round.company?.name ?? round.companyName ?? '', // 2026-12-17 全部公司视野标注公司
         budgetLabel: formatWan(decimalToNumber(round.budgetAmount)),
         awardLabel:
           round.resultStatus === ResultStatus.AWARDED
@@ -1074,14 +1076,15 @@ export class DashboardService {
     const supplierAmountTotal = rounds
       .filter(r => r.resultStatus === ResultStatus.AWARDED && r.awardedSupplierName?.trim())
       .reduce((s, r) => s + decimalToNumber(r.awardAmount), 0);
-    const concentrationBySupplier = new Map<string, { count: number; amount: number; projects: Array<{ name: string; date: string; method: string; awardLabel: string }> }>();
+    const concentrationBySupplier = new Map<string, { count: number; amount: number; projects: Array<{ name: string; date: string; method: string; awardLabel: string; company: string }> }>();
     for (const r of rounds) {
       if (r.resultStatus !== ResultStatus.AWARDED || !r.awardedSupplierName?.trim()) continue;
       const key = r.awardedSupplierName.trim();
       const cur = concentrationBySupplier.get(key) ?? { count: 0, amount: 0, projects: [] };
       cur.count += 1;
       cur.amount += decimalToNumber(r.awardAmount);
-      cur.projects.push({ name: r.project.name, date: procurementDateLabel(r), method: r.procurementMethod ?? '未填', awardLabel: formatWan(decimalToNumber(r.awardAmount)) });
+      // 2026-12-17 全部公司视野：成交项目行标注所属公司（集团视角下部门无意义）
+      cur.projects.push({ name: r.project.name, date: procurementDateLabel(r), method: r.procurementMethod ?? '未填', awardLabel: formatWan(decimalToNumber(r.awardAmount)), company: r.company?.name ?? r.companyName ?? '' });
       concentrationBySupplier.set(key, cur);
     }
     // ≥2 笔重复成交才入榜（2026-11-17 用户裁定：1 笔大单谈不上集中——单笔大户由节资榜承载）；
