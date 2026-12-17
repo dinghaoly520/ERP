@@ -487,8 +487,9 @@ export class ProjectManagementService {
           orderBy: { stageOrder: 'asc' },
           include: { attachments: true },
         },
-        createdBy: true,
-        terminatedBy: true,
+        // 只取三列：账号整行带着密码哈希、密码副本、会话标识与手机号盲索引（审计 N4-1）
+        createdBy: { select: { id: true, displayName: true, username: true } },
+        terminatedBy: { select: { id: true, displayName: true, username: true } },
       },
     });
 

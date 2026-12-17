@@ -201,27 +201,40 @@ test('OpeningFieldConfigCard 与项目详情面板：非创建人查看当前轮
   );
 });
 
-test('阶段卡标题与操作按钮：标题列占余宽可收缩，按钮整列固定右侧不换行（2026-12-16 二次裁定·右侧纵列，撤横排方案）', () => {
+// 排布 v4（2026-12-16 用户二次裁定「按钮放在右侧、上下排列」，提交 0fb7175e7）：按钮列恒在标题右侧纵列、不落行。
+// 本条取代 2026-12-15 的换行契约（放不下时按钮整列落到标题下方）——那一版把卡片拖长，已被裁定撤回。
+test('阶段卡标题与操作按钮左右分列：标题列占余宽自然换行，按钮列恒在右侧纵列、不落行、不被挤窄', () => {
   const timeline = readComponent('project-stage-timeline.tsx');
   const titleIdx = timeline.indexOf('pm-stage-card__title');
   assert.ok(titleIdx > 0, '未找到阶段卡标题');
   const titleColOpen = timeline.lastIndexOf('<div className="', titleIdx);
   const rowOpen = timeline.lastIndexOf('<div className="', titleColOpen - 1);
   assert.ok(rowOpen > 0 && titleColOpen > rowOpen, '未定位到标题列与所在行');
+  const firstBtn = timeline.indexOf('pm-stage-action-btn', titleIdx);
+  assert.ok(firstBtn > titleIdx, '阶段卡里没有操作按钮');
+  const btnColOpen = timeline.lastIndexOf('<div className="', firstBtn);
+  assert.ok(
+    btnColOpen > titleColOpen && btnColOpen < firstBtn,
+    '未定位到操作按钮列——它应开在标题列之后、第一个按钮之前（与标题列同在一行、靠右）',
+  );
   const classOf = (open: number, end: number): string => timeline.slice(open, end).match(/className="([^"]*)"/)?.[1] ?? '';
   const has = (cls: string, name: string): boolean => new RegExp(`(^|\\s)${name}($|\\s)`).test(cls);
-  const titleCol = classOf(titleColOpen, titleIdx);
   const row = classOf(rowOpen, titleColOpen);
+  const titleCol = classOf(titleColOpen, titleIdx);
+  const btnCol = classOf(btnColOpen, firstBtn);
 
-  assert.ok(has(row, 'flex'), `标题与操作按钮同排（flex 行布局）：实际「${row}」`);
+  assert.ok(has(row, 'flex'), `标题列与操作按钮列所在行须是弹性行（flex）：实际「${row}」`);
+  assert.equal(
+    has(row, 'flex-wrap'),
+    false,
+    `按钮列恒在右侧、不落行（2026-12-16 用户二次裁定）——这一行不得再写 flex-wrap；要让按钮落回标题下方，连同这条契约一起改：实际「${row}」`,
+  );
   assert.ok(
     has(titleCol, 'min-w-0') && has(titleCol, 'flex-1'),
-    `标题列占余宽且可收缩（min-w-0 + flex-1）——标题长时先压标题、不顶走按钮列：实际「${titleCol}」`,
+    `标题列须占余宽、放不下自然换行（min-w-0 + flex-1）：实际「${titleCol}」`,
   );
-  // 按钮列＝标题列之后的右侧纵列：shrink-0 不被标题挤压、flex-col 纵向排布不换行
-  const btnCol = timeline.slice(titleIdx, titleIdx + 900).match(/className="([^"]*flex-col[^"]*)"/)?.[1] ?? '';
   assert.ok(
     has(btnCol, 'shrink-0') && has(btnCol, 'flex-col'),
-    `操作按钮须为右侧纵列且不可收缩（shrink-0 + flex-col），窄卡时按钮不会换行落到标题下方：实际「${btnCol}」`,
+    `按钮列须保持自身宽度、上下排列（shrink-0 + flex-col）——卡片变窄时让出宽度的只能是标题列：实际「${btnCol}」`,
   );
 });

@@ -2640,6 +2640,40 @@ describe('ProjectManagementService', () => {
     });
   });
 
+  describe('list 创建人与终止人只取三列，不整行带出账号（审计 N4-1）', () => {
+    const ACCOUNT_COLS = { id: true, displayName: true, username: true };
+
+    it('两个账号关系都按列取，不是整行', async () => {
+      const { service, prisma } = makeService();
+      prisma.projectManagementItem.findMany.mockResolvedValue([]);
+
+      await service.list({}, { sub: 'leader-1', username: 'l', role: 'leader' });
+
+      const { include } = prisma.projectManagementItem.findMany.mock.calls[0][0];
+      expect(include.createdBy).toEqual({ select: ACCOUNT_COLS });
+      expect(include.terminatedBy).toEqual({ select: ACCOUNT_COLS });
+    });
+
+    it('姓名照旧：显示名优先、账号名兜底、没有对应账号时为空（行为不变）', async () => {
+      const { service, prisma } = makeService();
+      prisma.projectManagementItem.findMany.mockResolvedValue([
+        {
+          id: 'a',
+          createdBy: { id: 'u1', displayName: '张三', username: 'zhangsan' },
+          terminatedBy: { id: 'u2', displayName: null, username: 'lisi' },
+        },
+        { id: 'b', createdBy: null, terminatedBy: null },
+      ]);
+
+      const rows = await service.list({}, { sub: 'leader-1', username: 'l', role: 'leader' });
+
+      expect(rows.map((r) => [r.createdByName, r.terminatedByName])).toEqual([
+        ['张三', 'lisi'],
+        [null, null],
+      ]);
+    });
+  });
+
 
 describe('直接采购「中标单位」收口（2026-10-16：开标评标前恒空）', () => {
   const ZJ_ITEM = 'zj-close-item';

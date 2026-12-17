@@ -263,7 +263,7 @@ HTTP 错误沿用 `{statusCode,code,error,timestamp,path}`，新增受控 `detai
 24. 扩展既有POST /api/supplier-portal/profile/cert及POST /api/expert/cert为显式discriminated DTO；CA分支 {credentialScheme:'scca-pkcs7',challengeId,signP7,credentialProofId}。
 25. Legacy分支只可在后端允许legacy写入的主体/环境使用；不能由客户端切signatureFormat绕过已切CA的账号策略。
 26. 成功返回 {cert:CaBindingView,evidenceId}；主体/指纹/证书信息从保存上下文读取，提交不能更换待绑定证书。
-27. CA解绑使用新增POST /api/supplier-portal/profile/cert/:id/revoke，DTO {credentialProofId}，要求proof.action=revoke且targetBindingId=:id。旧DELETE仅接受legacy绑定，JSON DTO同样消费{credentialProofId}（action=revoke且目标绑定匹配），并执行同一主体在途门禁；前端HTTP包装同步支持DELETE body，不把proof放URL。不得借旧端点撤CA绑定。专家新增POST /api/expert/cert/:id/revoke，规则相同。
+27. CA解绑使用新增POST /api/supplier-portal/profile/cert/:id/revoke，DTO {credentialProofId}，要求proof.action=revoke且targetBindingId=:id。旧DELETE仅接受legacy绑定，JSON DTO同样消费{credentialProofId}（action=revoke且目标绑定匹配），并执行同一主体在途门禁；前端HTTP包装同步支持DELETE body，不把proof放URL。不得借旧端点撤CA绑定。专家新增POST /api/expert/cert/:id/revoke，规则相同。2026-12-16实施（供应商侧）：路径与请求体照本条，实现落在 CA 模块（`ca/ca-unbind.controller.ts`、`ca-unbind.service.ts`），只要登录密码重证、不用U盾签名。目标绑定由「路径编号必须是当前生效中的绑定」保证——提交时按「这一条、且仍生效」去改，改不到回409 `CA_BINDING_CHANGED`；凭据证明不另存目标编号，页面重证时 `targetBindingId`、`expectedActiveBindingId` 仍照本条填。旧DELETE对非legacy行直接400 `CA_BINDING_USE_UNBIND`，**没有**给它补凭据证明与在途门禁（旧方式绑定行行为不变；供应商门户已无页面调用它）。旧raw绑定接口另补两处：生效中有CA绑定时409 `CA_BINDING_ACTIVE`、置撤销的范围只含legacy行；同号复用只认legacy行，否则409 `CA_BINDING_ROW_PROTECTED`（此前已撤销的CA行可按同序列号「重绑」复活）。专家端未做。落库与页面见 [取消绑定设计](2026-12-16-ca-unbind-design.md)。
 28. 专家若增加解绑入口，使用同一凭据和历史保留规则；现仅get/post cert，不能文档宣称已支持delete。
 29. 自检新增POST /api/ca/self-test/challenge及POST /api/ca/self-test/verify，AuthGuard+Roles(supplier,bid_expert)，前者固定所选签名指纹，后者仅challengeId/signP7。
 30. 自检返回 {localResult?,gatewayResult,certificateStatus,verifiedAt,evidenceId?}，不建绑定、不签JWT；加解密往返结果是独立客户端测试值，不宣称服务端PoP。
@@ -275,7 +275,7 @@ HTTP 错误沿用 `{statusCode,code,error,timestamp,path}`，新增受控 `detai
 36. Base64采用严格字符/填充/解码后字节上限检查，不只使用Buffer.from宽松解码；不全局抬高10MB请求体来支持P7。
 37. 错误形状沿HttpExceptionFilter {statusCode,error,code,...}，扩展白名单details，包含operationId/retryAfterSeconds/affectedItems等明确结构。
 38. CERT_DEPENDENCIES_PENDING返回409与details.affectedItems[{projectId,submissionId?,action,reason}]；不得暴露他人主体业务。
-39. CA_VERIFY_UNAVAILABLE返回503，CA_CHALLENGE_EXPIRED/USED返回409，CA_CERT_MISMATCH返回400，CA_BINDING_CHANGED返回409，来源错误403，限流429。
+39. CA_VERIFY_UNAVAILABLE返回503，CA_CHALLENGE_EXPIRED/USED返回409，CA_CERT_MISMATCH返回400，CA_BINDING_CHANGED返回409，来源错误403，限流429。2026-12-16补：提交的双证与当前生效绑定完全相同（没有东西可换）时，绑定挑战即拒——CA_SAME_CERTIFICATE返回409，不让用户输PIN盾签后才失败；签名证书的占用登记已在本主体名下不算冲突（同一张签名证书再次绑定，如只换了加密证书），登记在别的主体名下才返回CA_CERT_ALREADY_CLAIMED。2026-12-16再补：身份核对（CA_IDENTITY_MISMATCH返回400）在绑定挑战那一步就做——签名证书主体里的机构识别号须等于账号统一社会信用代码，盾插错了选完证书就提示，不用输PIN盾签；提交绑定那一步照样核对。绑定挑战读不出签名证书（不是国密SM2证书、内容损坏）返回400 CA_ALG_UNSUPPORTED。这两道判断都排在验密码凭据之后（被拦下时凭据已作废）。
 40. 错误详情须经filter白名单，不能在service抛字段却被过滤器吞掉；前端依据code/details渲染。
 
 #### C. 浏览器、Redis和来源边界
@@ -302,12 +302,12 @@ HTTP 错误沿用 `{statusCode,code,error,timestamp,path}`，新增受控 `detai
 59. 网关耗时过程在数据库事务外；完成后事务重新读取User、主体、ACTIVE绑定和状态版本。
 60. 登录完成事务按第2.6节顺序锁User及所需主体/绑定行；专家seat窗口检查及sid轮换在同序列化边界内，两个并发新登录不能都通过“尚无sid”的窗口。成功CA登录将sessionMeta.caLoginChallengeId随新SID同一次写入，保留现有设备快照字段；其它登录/换SID清除此旧关联。/auth/ca/result只恢复此当前SID的对应挑战结果，既有成功JWT响应可按同SID重新签发但不能轮换或恢复已替换SID。
 61. 供应商登录前再核APPROVED/临时期限/绑定ACTIVE/证书有效期；冻结或解绑发生于验签等待期间必须拒绝。
-62. 绑定、换绑、解绑事务锁主体与当前绑定；比较expectedActiveBindingId，冲突409，不把别人刚绑定的新证撤掉。
+62. 绑定、换绑、解绑事务锁主体与当前绑定；比较expectedActiveBindingId，冲突409，不把别人刚绑定的新证撤掉。2026-12-16实施说明：同日晚起**页面不再走一步换绑**——「更换证书（换绑）」改为先取消绑定、再按首次绑定绑新证书（用户选定，取消绑定的设计 §5.7），页面提交的 expectedActiveBindingId 恒为空；带旧绑定编号的一步换绑接口仍然收（直接调接口可用），下面的说明照旧管它。「当前绑定」只认CA方式的生效中行（旧方式留下的生效中行不算，首次绑CA时一并作废）；页面传的是它自己认为的当前绑定编号，**不回传挑战接口给的数**（复核要比的就是页面以为的那一条，回传等于自己比自己）；作废旧绑定按「这几条、且仍是生效中」改并认改到的行数，新建绑定行撞「一人一条生效中」的唯一索引同样409 `CA_BINDING_CHANGED`。
 63. 在途依赖扫描按主体及历史绑定/提交快照读取，覆盖投递、补传、待签回执、开标确认、澄清；不只扫描当前ACTIVE证书。
-64. 所有会新增上述依赖的业务提交与换证使用相同主体锁或资格版本CAS，消除“检查完无任务→并发投标→撤旧证”的窗口。
-65. 普通解绑与首次CA启用均受相同在途门禁；直接调用旧delete/旧raw绑定接口也必须经过门禁。
+64. 所有会新增上述依赖的业务提交与换证使用相同主体锁或资格版本CAS，消除“检查完无任务→并发投标→撤旧证”的窗口。**未实施（2026-12-16终审，另票）**：投递的验签在事务之外，上传进行中取消绑定或换绑的窗口没有关——投递事务不复查绑定，`caCredentialRevision` 没有读的一方。要关须两边一起改（投递事务里复查并锁住验签时那条绑定；取消绑定与换绑事务里拿到行锁之后重跑门禁），只改一边不管用。
+65. 普通解绑与首次CA启用均受相同在途门禁；直接调用旧delete/旧raw绑定接口也必须经过门禁。2026-12-16实施：在途门禁抽成 `CaEligibilityService.assertNoPendingCredentialWork(supplierId, verb)`，绑定挑战、绑定、取消绑定三处共用。在途＝已投递未开标的标书（项目阶段不在EVALUATING/ARCHIVED/ABORTED）、回执未签、开标确认未完成，且**只算还办得了的**（已投递未开标与开标确认两组只到开标阶段为止，回执只排除流标与归档——此前不分阶段，投过标又赶上流标的供应商永远换绑、解绑不了；开标确认只在开标阶段办得了，评标期再算就是一张办不完的待办，同日终审改）。旧接口的做法改为「不碰CA绑定」（见第27条），没有给旧方式绑定行补门禁。取消绑定不看功能开关与试点名单。
 66. 紧急遗失/泄露不走受在途门禁限制的普通解绑。首期由平台管理按现有账号冻结/停用能力立即阻止新登录与业务签署，并记录受影响业务；账号冻结可用 `auth/account-admin.controller.ts` 的现有路径，资格检查必须覆盖。CA机构吊销另按厂商流程办理，两者不混称。本期不承诺恢复旧私钥；后续解冻/换绑须先解决身份和在途异常，不因解除冻结自动换证。
-67. 每次CA绑定/换绑创建新历史绑定行，旧行仅ACTIVE→REVOKED加revokedAt/reason/actor，不改证书引用、boundAt或旧证内容。
+67. 每次CA绑定/换绑创建新历史绑定行，旧行仅ACTIVE→REVOKED加revokedAt/reason/actor，不改证书引用、boundAt或旧证内容。2026-12-16实施：取消绑定写 `revocationReason='self-unbind'` 与审计 `CA_UNBIND`（同一事务）；换绑作废的旧行写 `revocationReason='replaced'` 与审计 `CA_BIND`（被换掉的是哪几条、两张证书的序列号，同一事务）——此前换绑不留原因与操作人。两类审计的 `resourceType='supplier_cert'`，:3005供应商操作历史（只列 `supplier`）里看不到。
 68. 数据库提交同写绑定、全局证书占用、证据索引、审计；不可先撤旧证再调CA，CA失败时旧绑定保持。
 69. 绑定状态REVOKED含义只是ERP资格结束；CA吊销状态独立记录，历史解密资格由提交快照与异常策略决定。
 70. 解绑后不要求立即结束全部普通页面会话，但所有新CA业务签名资格立即失效；既有密码会话沿现有ERP规则处理。

@@ -115,6 +115,7 @@ export const supplierApi = {
   bindCert(data: { certSn?: string; certDn?: string; publicKey?: string; alg?: string; notBefore?: string; expiresAt?: string; rawCert?: string; popNonce?: string; popSignature?: string }) {
     return api.post<any>("/supplier-portal/profile/cert", data);
   },
+  /** 旧方式绑定行的撤销。CA 证书绑定不在这里撤（接口会拒绝）——走下面的 caRevokeCert */
   revokeCert(certId: string) {
     return api.delete<any>(`/supplier-portal/profile/cert/${certId}`);
   },
@@ -129,6 +130,11 @@ export const supplierApi = {
   },
   caBind(data: { credentialScheme: string; challengeId: string; signP7: string; credentialProofId: string; signCertPem: string; encCertPem: string; expectedActiveBindingId?: string | null }) {
     return api.post<any>('/ca/bind', data);
+  },
+  /** 取消 CA 证书绑定（2026-12-16）：先经 caReauth（action='revoke'）拿到一次性凭据证明再调 */
+  caRevokeCert(bindingId: string, credentialProofId: string) {
+    return api.post<{ cert: { id: string; bindingStatus: string }; caCredentialRevision: number }>(
+      `/supplier-portal/profile/cert/${encodeURIComponent(bindingId)}/revoke`, { credentialProofId });
   },
   caCapabilities() {
     return api.get<any>('/ca/capabilities', { silent: true });

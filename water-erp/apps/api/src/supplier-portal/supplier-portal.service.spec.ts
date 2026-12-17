@@ -2063,9 +2063,9 @@ describe('SupplierPortalService', () => {
           }),
         }),
       );
-      // 同供应商旧 ACTIVE 证书先 REVOKED（换证/挂失语义：一证一 ACTIVE）
+      // 同供应商旧 ACTIVE 证书先 REVOKED（换证/挂失语义：一证一 ACTIVE）；只撤旧方式绑定行，CA 绑定行不在此列
       expect(prisma.supplierCert.updateMany).toHaveBeenCalledWith({
-        where: { supplierId: 'supplier-1', bindingStatus: 'ACTIVE' },
+        where: { supplierId: 'supplier-1', bindingStatus: 'ACTIVE', credentialScheme: 'legacy-raw-sm2' },
         data: expect.objectContaining({ bindingStatus: 'REVOKED', revokedAt: expect.any(Date) }),
       });
       // 存量列回填：激活 SM2 验签
@@ -2130,7 +2130,7 @@ describe('SupplierPortalService', () => {
 
     it('同名撤销证重绑：本供应商 REVOKED 证原行复用（update 置回 ACTIVE），不新建', async () => {
       prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', name: '四川水发建设有限公司' });
-      prisma.supplierCert.findUnique.mockResolvedValue({ id: 'cert-old', supplierId: 'supplier-1', certSn: 'SN-001', bindingStatus: 'REVOKED' });
+      prisma.supplierCert.findUnique.mockResolvedValue({ id: 'cert-old', supplierId: 'supplier-1', certSn: 'SN-001', bindingStatus: 'REVOKED', credentialScheme: 'legacy-raw-sm2' });
       prisma.supplierCert.updateMany.mockResolvedValue({ count: 0 });
       prisma.supplierCert.update.mockResolvedValue({ id: 'cert-old', supplierId: 'supplier-1', certSn: 'SN-001', bindingStatus: 'ACTIVE' });
       prisma.supplier.update.mockResolvedValue({});
@@ -2153,7 +2153,7 @@ describe('SupplierPortalService', () => {
 
     it('撤销：置 REVOKED+revokedAt，并按 envelope.certSn 统计未开标依赖提交数', async () => {
       prisma.supplierCert.findUnique.mockResolvedValue({
-        id: 'cert-1', supplierId: 'supplier-1', certSn: 'SN-001', bindingStatus: 'ACTIVE',
+        id: 'cert-1', supplierId: 'supplier-1', certSn: 'SN-001', bindingStatus: 'ACTIVE', credentialScheme: 'legacy-raw-sm2',
       });
       prisma.supplierCert.update.mockResolvedValue({
         id: 'cert-1', supplierId: 'supplier-1', certSn: 'SN-001', bindingStatus: 'REVOKED', revokedAt: new Date(),
@@ -2178,12 +2178,66 @@ describe('SupplierPortalService', () => {
 
     it('撤销他人证书 → 403 FORBIDDEN', async () => {
       prisma.supplierCert.findUnique.mockResolvedValue({
-        id: 'cert-other', supplierId: 'supplier-OTHER', certSn: 'SN-X', bindingStatus: 'ACTIVE',
+        id: 'cert-other', supplierId: 'supplier-OTHER', certSn: 'SN-X', bindingStatus: 'ACTIVE', credentialScheme: 'legacy-raw-sm2',
       });
 
       await expect(service.revokeCert('supplier-1', 'cert-other'))
         .rejects.toMatchObject({ response: { code: 'FORBIDDEN' } });
       expect(prisma.supplierCert.update).not.toHaveBeenCalled();
+    });
+
+    // ── 2026-12-16 堵后门：这两个旧方式接口不能再撤掉、也不能复活 CA 证书绑定 ──
+    // （取消 CA 绑定要验登录密码、看在途业务，走专用接口；旧接口两样都没有）
+
+    it('撤销：CA 证书绑定行 → 400 CA_BINDING_USE_UNBIND，不写库', async () => {
+      prisma.supplierCert.findUnique.mockResolvedValue({
+        id: 'cert-ca', supplierId: 'supplier-1', certSn: 'ca-00000000-0000-0000-0000-000000000001',
+        bindingStatus: 'ACTIVE', credentialScheme: 'scca-pkcs7',
+      });
+
+      await expect(service.revokeCert('supplier-1', 'cert-ca'))
+        .rejects.toMatchObject({ status: 400, response: { code: 'CA_BINDING_USE_UNBIND' } });
+      expect(prisma.supplierCert.update).not.toHaveBeenCalled();
+    });
+
+    it('撤销：绑定方式认不出的行同样拒绝——只放行旧方式绑定行', async () => {
+      prisma.supplierCert.findUnique.mockResolvedValue({
+        id: 'cert-x', supplierId: 'supplier-1', certSn: 'SN-X', bindingStatus: 'ACTIVE', credentialScheme: 'something-new',
+      });
+
+      await expect(service.revokeCert('supplier-1', 'cert-x'))
+        .rejects.toMatchObject({ status: 400, response: { code: 'CA_BINDING_USE_UNBIND' } });
+      expect(prisma.supplierCert.update).not.toHaveBeenCalled();
+    });
+
+    it('旧方式绑定：生效中有 CA 绑定 → 409 CA_BINDING_ACTIVE，不写库（否则事务里「旧 ACTIVE → REVOKED」会把 CA 绑定一并撤掉）', async () => {
+      prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', name: '四川水发建设有限公司' });
+      prisma.supplierCert.findUnique.mockResolvedValue(null);
+      prisma.supplierCert.findFirst.mockResolvedValue({ id: 'cert-ca' });
+
+      await expect(service.bindCert('supplier-1', BIND_INPUT))
+        .rejects.toMatchObject({ status: 409, response: { code: 'CA_BINDING_ACTIVE' } });
+      expect(prisma.supplierCert.updateMany).not.toHaveBeenCalled();
+      expect(prisma.supplierCert.create).not.toHaveBeenCalled();
+      expect(prisma.supplier.update).not.toHaveBeenCalled();
+    });
+
+    it('旧方式绑定：本账号已撤销的 CA 绑定行不能按同序列号「重绑」复活 → 409 CA_BINDING_ROW_PROTECTED，不写库', async () => {
+      // 此前：同号的已撤销行会被「原行复用、置回生效」——CA 绑定行不验密码、不过门禁就复活了，证书引用还原样留着
+      prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', name: '四川水发建设有限公司' });
+      const caRow = {
+        id: 'cert-ca-old', supplierId: 'supplier-1', certSn: 'ca-00000000-0000-0000-0000-000000000002',
+        bindingStatus: 'REVOKED', credentialScheme: 'scca-pkcs7',
+      };
+      prisma.supplierCert.findUnique.mockResolvedValue(caRow);
+
+      await expect(service.bindCert('supplier-1', { ...BIND_INPUT, certSn: caRow.certSn }))
+        .rejects.toMatchObject({ status: 409, response: { code: 'CA_BINDING_ROW_PROTECTED' } });
+      // 原行不改、不新建、旧绑定不动、验签公钥不动
+      expect(prisma.supplierCert.update).not.toHaveBeenCalled();
+      expect(prisma.supplierCert.updateMany).not.toHaveBeenCalled();
+      expect(prisma.supplierCert.create).not.toHaveBeenCalled();
+      expect(prisma.supplier.update).not.toHaveBeenCalled();
     });
   });
 
@@ -4149,7 +4203,7 @@ describe('X.509 真证书绑定轨（rawCert+链闸+PoP）', () => {
   beforeEach(() => {
     prisma = {
       supplier: { findUnique: jest.fn(), update: jest.fn() },
-      supplierCert: { findUnique: jest.fn(), updateMany: jest.fn(), create: jest.fn(), update: jest.fn() },
+      supplierCert: { findUnique: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn(), create: jest.fn(), update: jest.fn() },
       $transaction: jest.fn((fn: any) => fn(prisma)),
     };
     signature = { verify: jest.fn().mockReturnValue(true), isValidPublicKey: jest.fn().mockReturnValue(true) };

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "@water-erp/client";
-import { NO_CERT_MESSAGE, ukeyErrorMessage, ukeyErrorText } from "../ukey-error-message";
+import { NO_CERT_MESSAGE, reauthFailureText, ukeyErrorMessage, ukeyErrorText } from "../ukey-error-message";
 
 /** 适配层（@water-erp/ukey）抛出的错误：name 固定，原因看 code */
 function transportError(code: string, message: string): Error {
@@ -83,6 +83,21 @@ test("ukeyErrorText：给不出说明时返回 null，由调用方决定要不�
     "连不上证书助手，或连接已断开——请确认 U盾已插好、证书助手已打开，然后重试",
   );
   assert.equal(ukeyErrorText(new Error("本地给的一句话")), "本地给的一句话");
+});
+
+test("验登录密码没成功：会话已被顶下线时不说「请重试」，要重新登录；其余照接口给的说明", () => {
+  // 背景：验密码这个请求按登录类请求处理，页面的全局 401 处理（含被顶下线的全屏遮罩）不管它，话由调用方说。
+  // 会挂的改动：换绑、取消绑定时密码没验证成功，面板一律说「请重试」——被顶下线的人重试多少次都一样
+  const replaced = new ApiError(401, "UNAUTHORIZED", "登录已失效，请重新登录", { code: "SESSION_REPLACED" });
+  assert.equal(
+    reauthFailureText(replaced, FALLBACK),
+    "登录已过期（账号在其他设备登录）——请刷新页面重新登录后再试",
+  );
+  assert.equal(
+    reauthFailureText(new ApiError(401, "PASSWORD_INVALID", "登录密码不正确"), FALLBACK),
+    "登录密码不正确",
+  );
+  assert.equal(reauthFailureText(new TypeError("Failed to fetch"), FALLBACK), FALLBACK);
 });
 
 test("「U盾里没有证书」在各个用到 U盾的界面是同一句话", () => {
