@@ -52,6 +52,10 @@ export type DashboardData = {
     amountLabel: string;
     completedRate: number;
     topMethod: string;
+    /** 2026-12-17 下钻全量：台账轮次总数与在办项目（完成率分母补计口径同步带出清单） */
+    projectCount: number;
+    activeCount: number;
+    activeProjects: Array<{ name: string; date: string; method: string; budgetLabel: string }>;
     projects: Array<{
       name: string;
       date: string;
@@ -77,13 +81,17 @@ export type DashboardData = {
       status: string;
     }>;
   }>;
-  /** 公司维度统计（全部公司视野下替代部门维度——2026-11-17 用户裁定：视角迁移） */
+  /** 公司维度统计（全部公司视野下替代部门维度——2026-11-17 用户裁定：视角迁移）；
+   *  下钻全量与在办清单 2026-12-17 起同 departmentStats */
   companyStats: Array<{
     name: string;
     amount: number;
     amountLabel: string;
     completedRate: number;
     topMethod: string;
+    projectCount: number;
+    activeCount: number;
+    activeProjects: Array<{ name: string; date: string; method: string; budgetLabel: string }>;
     projects: Array<{
       name: string; date: string; method: string; budgetLabel: string; awardLabel: string; status: string;
     }>;

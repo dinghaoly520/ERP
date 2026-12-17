@@ -206,17 +206,31 @@ export class DashboardService {
           : {}),
       },
       select: {
+        title: true,
+        procurementMethod: true,
+        budgetAmount: true,
+        initiationDate: true,
         requesterDepartment: true,
         company: { select: { name: true } },
       },
     });
-    const activeByDepartment = new Map<string, number>();
-    const activeByCompany = new Map<string, number>();
+    /** 在办项目行（下钻清单用）：日期取立项日，与轮次行的采购日同款式（M月D日） */
+    const activeRowOf = (it: (typeof activeItems)[number]) => ({
+      name: it.title,
+      date: it.initiationDate
+        ? `${it.initiationDate.getUTCMonth() + 1}月${it.initiationDate.getUTCDate()}日`
+        : '',
+      method: it.procurementMethod || '未填',
+      budgetLabel: formatWan(decimalToNumber(it.budgetAmount)),
+    });
+    const activeByDepartment = new Map<string, ReturnType<typeof activeRowOf>[]>();
+    const activeByCompany = new Map<string, ReturnType<typeof activeRowOf>[]>();
     for (const it of activeItems) {
+      const row = activeRowOf(it);
       const dept = it.requesterDepartment?.trim() || '未归属部门';
-      activeByDepartment.set(dept, (activeByDepartment.get(dept) ?? 0) + 1);
+      (activeByDepartment.get(dept) ?? activeByDepartment.set(dept, []).get(dept)!).push(row);
       const comp = it.company?.name ?? '未归属公司';
-      activeByCompany.set(comp, (activeByCompany.get(comp) ?? 0) + 1);
+      (activeByCompany.get(comp) ?? activeByCompany.set(comp, []).get(comp)!).push(row);
     }
     const completedCount = rounds.filter(
       (item) => item.resultStatus === ResultStatus.AWARDED,
@@ -812,15 +826,20 @@ export class DashboardService {
         const topMethod =
           [...item.methodCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ??
           '未知';
-        // 分母 = 台账轮次 + 在办项目（同部门归属，见 activeByDepartment 构建注）
-        const denom = item.total + (activeByDepartment.get(name) ?? 0);
+        // 分母 = 台账轮次 + 在办项目（同部门归属，见 activeByDepartment 构建注）；
+        // 下钻清单 2026-12-17 起带全量：projectCount/activeCount/activeProjects（projects 不再截尾 8）
+        const actives = activeByDepartment.get(name) ?? [];
+        const denom = item.total + actives.length;
         return {
           name,
           amount: item.amount,
           amountLabel: formatWan(item.amount),
           completedRate: denom === 0 ? 0 : Math.round((item.done / denom) * 100),
           topMethod,
-          projects: item.projects.slice(-8),
+          projectCount: item.total,
+          activeCount: actives.length,
+          activeProjects: actives,
+          projects: item.projects,
         };
       })
       .sort((left, right) => right.amount - left.amount)
@@ -831,14 +850,18 @@ export class DashboardService {
         const topMethod =
           [...item.methodCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ??
           '未知';
-        const denom = item.total + (activeByCompany.get(name) ?? 0);
+        const actives = activeByCompany.get(name) ?? [];
+        const denom = item.total + actives.length;
         return {
           name,
           amount: item.amount,
           amountLabel: formatWan(item.amount),
           completedRate: denom === 0 ? 0 : Math.round((item.done / denom) * 100),
           topMethod,
-          projects: item.projects.slice(-8),
+          projectCount: item.total,
+          activeCount: actives.length,
+          activeProjects: actives,
+          projects: item.projects,
         };
       })
       .sort((left, right) => right.amount - left.amount)
