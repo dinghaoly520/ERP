@@ -2902,16 +2902,18 @@ textarea.neu-input { height: auto; min-height: 88px; padding: 10px 14px; resize:
 
 /* 首次使用：同层级双入口，不与登录主按钮竞争。
    入口是一行文字，默认收起（2026-12-18 用户裁定）：点一下才出现下面两张卡，再点一下收起。
-   点击区上下各撑开一些（整高 44px，方便触屏），用负外边距抵掉——版面占位与原先的小标题一行相同。 */
+   点击区上下各撑开一些（整高 44px，方便触屏），用负外边距抵掉——版面占位与原先的小标题一行相同。
+   文字颜色不用 var(--brand)：卡片下半部是半透明的，背景照片会透出来，
+   品牌蓝压在上面最暗处只有 3.09:1；这个深蓝最暗处 5.37:1（2026-12-18 三张背景 × 四种视口实测）。 */
 .lp-onboarding { margin-top: 16px; padding-top: 14px; border-top: 1px solid oklch(0.89 0.018 258); }
 .lp-onboarding-toggle {
   display: flex; width: fit-content; align-items: center; justify-content: center;
   margin: -14px auto -12px; padding: 14px 12px 12px; border: 0; background: none;
   font: inherit; font-size: 13px; font-weight: 700; line-height: 18px;
-  color: var(--brand); text-decoration: none; cursor: pointer;
+  color: oklch(0.37 0.12 258); text-decoration: none; cursor: pointer;
 }
 .lp-onboarding-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
-.lp-onboarding-toggle:active { color: var(--brand-deep); }
+.lp-onboarding-toggle:active { color: oklch(0.3 0.1 258); }
 .lp-onboarding-toggle:focus-visible { outline: 2px solid oklch(0.5 0.16 258 / 0.55); outline-offset: 1px; border-radius: 8px; }
 .lp-onboarding-toggle + .lp-register-options { margin-top: 12px; }
 /* hidden 要显式压过 .lp-register-options 的 display: grid——样式表里的规则优先于浏览器默认的 [hidden] */

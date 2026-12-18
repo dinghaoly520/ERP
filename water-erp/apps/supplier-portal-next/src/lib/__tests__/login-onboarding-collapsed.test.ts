@@ -94,3 +94,31 @@ test('登录页：文字入口平时没有下划线，悬停有下划线，键�
   assert.match(cssRule(`.${entryClasses()[0]}:hover`), /text-decoration:\s*underline/, '悬停有下划线');
   assert.match(cssRule(`.${entryClasses()[0]}:focus-visible`), /outline:\s*[^;\s]/, '键盘焦点有焦点环');
 });
+
+/** oklch 颜色的相对亮度（OKLab → 线性 sRGB 的标准换算；算出来的值与浏览器取色一致）。 */
+function luminanceOfOklch(L: number, C: number, hue: number): number {
+  const a = C * Math.cos((hue * Math.PI) / 180);
+  const b = C * Math.sin((hue * Math.PI) / 180);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const linear = (k0: number, k1: number, k2: number) => k0 * l + k1 * m + k2 * s;
+  return 0.2126 * linear(4.0767416621, -3.3077115913, 0.2309699292)
+    + 0.7152 * linear(-1.2684380046, 2.6097574011, -0.3413193965)
+    + 0.0722 * linear(-0.0041960863, -0.7034186147, 1.707614701);
+}
+
+test('登录页：入口文字压在卡片最暗的那片底色上，对比度也不低于 4.5:1', () => {
+  // 登录卡下半部是半透明的，背景照片会透出来。2026-12-18 实测三张背景 × 四种视口，
+  // 文字正后方最暗的底色相对亮度是 0.483（第 3 张背景、1366×768）；品牌蓝 var(--brand) 在那里只有 3.09:1。
+  const darkestBackground = 0.483;
+  const declared = /color:\s*([^;]+);/.exec(cssRule(`.${entryClasses()[0]}`))?.[1].trim();
+  assert.ok(declared, '入口规则里没有写 color');
+  const token = /^var\(--([\w-]+)\)$/.exec(declared);
+  const literal = token ? new RegExp(`--${token[1]}:\\s*([^;]+);`).exec(css)?.[1].trim() : declared;
+  const parts = /^oklch\(([\d.]+)\s+([\d.]+)\s+([\d.]+)\)$/.exec(literal ?? '')?.slice(1).map(Number) ?? [];
+  assert.equal(parts.length, 3, `认不出的颜色写法：${declared}`);
+  const text = luminanceOfOklch(parts[0], parts[1], parts[2]);
+  const contrast = (darkestBackground + 0.05) / (text + 0.05);
+  assert.ok(contrast >= 4.5, `对比度只有 ${contrast.toFixed(2)}:1`);
+});
