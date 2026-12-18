@@ -1025,17 +1025,24 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
           const detail = await getBidProjectDetail(bp.id);
           const results = detail.evaluationResults ?? [];
           if (results.length === 0) return; // 无评标结果 → 保留预填兜底（awardedSupplier 单行）
+          // 过滤废标、按名次排序后的候选行（2026-12-18 spec）：自动勾选中标行与 AI 上下文同源
+          const rows = results
+            .filter((r) => !r.disqualified)
+            .sort((a, b) => a.rank - b.rank);
           setDraft((prev) => {
             if (!prev) return prev;
             const next = { ...(prev as Record<string, string>) };
             const fd = (filledDraft as Record<string, string>);
-            // 已手动填过投标单位则不覆盖（缓存恢复场景）
-            if (!fd.bidder1Name?.trim()) {
+            // 已手动填过投标单位则不覆盖（缓存恢复场景）。例外（2026-12-18 评审收紧）：
+            // bidder1Name 恰为 awardedSupplier 预填的单行（数据修正/定标审批表提取会先写该字段）
+            // 视为预填而非人工录入——否则自动勾选中标行会整体静默失效。
+            const isPrefilledSingleRow =
+              fd.bidder1Name?.trim() !== ''
+              && fd.bidder1Name?.trim() === (project.awardedSupplier ?? '').trim()
+              && (fd.bidderCount ?? '') === '1';
+            if (!fd.bidder1Name?.trim() || isPrefilledSingleRow) {
               // 2026-12-18（spec 2026-12-18-winning-notice-import-winners）：对齐「从评标结果带入」
-              // 口径——过滤废标行、按名次排序；定标事实 winner 行自动勾「中标」（第六点不再恒回退第一名）
-              const rows = results
-                .filter((r) => !r.disqualified)
-                .sort((a, b) => a.rank - b.rank);
+              // 口径；定标事实 winner 行自动勾「中标」（第六点不再恒回退第一名）
               if (rows.length > 0) {
                 rows.forEach((r, i) => {
                   next[`bidder${i + 1}Name`] = r.supplierName;
@@ -1053,10 +1060,10 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
             }
             return next as AnnouncementDraft;
           });
-          // 中标人上下文给 AI 用更准
-          if (results[0]) {
-            briefContext['中标候选人（第一名）'] = results[0].supplierName;
-            if (results[0].bidPrice != null) briefContext['第一候选报价'] = String(results[0].bidPrice);
+          // 中标人上下文给 AI 用更准（2026-12-18 评审：取过滤废标后的第一名，与候选行同源）
+          if (rows[0]) {
+            briefContext['中标候选人（第一名）'] = rows[0].supplierName;
+            if (rows[0].bidPrice != null) briefContext['第一候选报价'] = String(rows[0].bidPrice);
           }
         } catch { /* 导入失败不阻塞 AI 简要说明 */ }
         setAiFill((p) => (p ? { ...p, done: p.done + 1 } : p));
@@ -1587,9 +1594,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
         try {
           const bp = await getPmBidProject(project.id, project.currentRound ?? 1);
           const detail = await getBidProjectDetail(bp.id);
-          const definitive = ((detail.evaluationResults ?? []) as Array<{
-            supplierName: string; rank: number; winner?: boolean;
-          }>)
+          const definitive = (detail.evaluationResults ?? [])
             .filter((r) => r.winner)
             .sort((a, b) => a.rank - b.rank)
             .map((r) => r.supplierName);

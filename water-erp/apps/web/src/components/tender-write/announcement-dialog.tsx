@@ -1579,9 +1579,12 @@ export function AnnouncementDialog({
         const next = { ...prev } as Record<string, string>;
 
         // Clear any existing bidder data first
+        // （2026-12-18 评审加固）Winner 键一并清——自动勾选/带入现在会常规写入该标记，
+        // 若不清，审批表导入的新行会按行位踩上旧「中标」勾选（错配）
         for (let i = 1; i <= 20; i++) {
           next[`bidder${i}Name`] = "";
           next[`bidder${i}Price`] = "";
+          next[`bidder${i}Winner`] = "";
         }
 
         // Fill with imported data (dynamic count)
