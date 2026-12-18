@@ -1030,11 +1030,19 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
             const fd = (filledDraft as Record<string, string>);
             // 已手动填过投标单位则不覆盖（缓存恢复场景）
             if (!fd.bidder1Name?.trim()) {
-              results.forEach((r, i) => {
-                next[`bidder${i + 1}Name`] = r.supplierName;
-                if (r.bidPrice != null) next[`bidder${i + 1}Price`] = String(r.bidPrice);
-              });
-              next.bidderCount = String(results.length);
+              // 2026-12-18（spec 2026-12-18-winning-notice-import-winners）：对齐「从评标结果带入」
+              // 口径——过滤废标行、按名次排序；定标事实 winner 行自动勾「中标」（第六点不再恒回退第一名）
+              const rows = results
+                .filter((r) => !r.disqualified)
+                .sort((a, b) => a.rank - b.rank);
+              if (rows.length > 0) {
+                rows.forEach((r, i) => {
+                  next[`bidder${i + 1}Name`] = r.supplierName;
+                  if (r.bidPrice != null) next[`bidder${i + 1}Price`] = String(r.bidPrice);
+                  next[`bidder${i + 1}Winner`] = r.winner ? '1' : '';
+                });
+                next.bidderCount = String(rows.length);
+              }
             }
             // 备注（评标方式）：评标结果优先，项目 evaluationMethod 兜底（预填已写入）
             const em = ((project as unknown as Record<string, unknown>).evaluationMethod as string | undefined)?.trim();
