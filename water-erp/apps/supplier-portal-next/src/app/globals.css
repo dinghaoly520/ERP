@@ -2904,7 +2904,9 @@ textarea.neu-input { height: auto; min-height: 88px; padding: 10px 14px; resize:
    入口是一行文字，默认收起（2026-12-18 用户裁定）：点一下才出现下面两张卡，再点一下收起。
    点击区上下各撑开一些（整高 44px，方便触屏），用负外边距抵掉——版面占位与原先的小标题一行相同。
    文字颜色不用 var(--brand)：卡片下半部是半透明的，背景照片会透出来，
-   品牌蓝压在上面最暗处只有 3.09:1；这个深蓝最暗处 5.37:1（2026-12-18 三张背景 × 四种视口实测）。 */
+   品牌蓝压在上面最暗处只有 2.84:1；这个深蓝在卡片放得下屏幕的各种状态里最暗处 4.68:1、默认收起时 4.92:1
+   （2026-12-18 三张背景 × 十一种视口 × 六种面板状态实测，量的是笔画正后方的底色）。
+   面板打开、卡片比屏幕高时，文字贴到卡片最透的那一角，会掉到 4.5:1 以下（矮屏幕上的已知限制，见设计稿）。 */
 .lp-onboarding { margin-top: 16px; padding-top: 14px; border-top: 1px solid oklch(0.89 0.018 258); }
 .lp-onboarding-toggle {
   display: flex; width: fit-content; align-items: center; justify-content: center;
