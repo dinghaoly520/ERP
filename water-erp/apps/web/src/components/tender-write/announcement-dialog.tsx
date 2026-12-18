@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, useCallback } from "rea
 import { toast } from "sonner";
 import { validateFileSize } from "@/lib/upload-rules";
 import { handleListFormatPaste } from "@/lib/paste-list-format";
-import { FileDown, FileSearch, Plus, Trash2, ScrollText, FileCheck, Ban, Sparkles, Loader2, Trophy } from "lucide-react";
+import { FileDown, FileSearch, ListChecks, Plus, Trash2, ScrollText, FileCheck, Ban, Sparkles, Loader2, Trophy } from "lucide-react";
 import type { ProjectManagementItem } from "@/lib/types/project-management";
 
 const CATEGORY_ICONS: Record<string, typeof ScrollText> = {
@@ -251,6 +251,17 @@ function BidderEditor({
             </span>
             {importing ? "导入中…" : "从审批表导入"}
           </button>
+          {/* 从评标结果带入（2026-12-18，spec 2026-12-18-winning-notice-import-winners）：
+              激活 2026-12-08 落地即死的 handleImportFromEvaluation——定标标记变更后可一键重取 */}
+          <button
+            type="button"
+            onClick={onImportWinners}
+            disabled={importingWinners}
+            className="tender-btn text-xs px-3 py-1.5 disabled:cursor-not-allowed"
+          >
+            <ListChecks size={12} />
+            {importingWinners ? "带入中…" : "从评标结果带入"}
+          </button>
           <button
             type="button"
             onClick={handleAdd}
@@ -310,7 +321,7 @@ function BidderEditor({
         )}
         {bidders.length === 0 && (
           <div className="py-4 text-center text-xs text-[color:var(--muted-foreground)]">
-            暂无投标人，点击「从审批表导入」或「添加」
+            暂无投标人，点击「从审批表导入」「从评标结果带入」或「添加」
           </div>
         )}
       </div>
