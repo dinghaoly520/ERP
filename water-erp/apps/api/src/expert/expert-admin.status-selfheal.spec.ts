@@ -35,7 +35,7 @@ describe('ExpertAdminService — updateProfileStatus 无档案专家自愈建档
         { provide: CompanyScopeService, useValue: { resolveScope: jest.fn().mockResolvedValue({ all: true }), filter: jest.fn().mockReturnValue({}), assertInScope: jest.fn(), stampFor: jest.fn().mockResolvedValue({}) } },
         ExpertAdminService,
         { provide: PrismaService, useValue: prisma },
-        { provide: ExpertExtractionAiService, useValue: { analyzeAndScore: jest.fn(), getMetrics: jest.fn().mockReturnValue({}), recordFallback: jest.fn() } },
+        { provide: ExpertExtractionAiService, useValue: { explainSelection: jest.fn(), getMetrics: jest.fn().mockReturnValue({}), recordFallback: jest.fn() } },
         { provide: NotificationService, useValue: { create: jest.fn(), sendToRole: jest.fn() } },
         { provide: EmbeddingService, useValue: { embed: jest.fn().mockResolvedValue([]) } },
         { provide: LlmService, useValue: { chat: jest.fn(), chatJson: jest.fn(), getModel: jest.fn().mockReturnValue(null) } },

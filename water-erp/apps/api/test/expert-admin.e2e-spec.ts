@@ -14,7 +14,7 @@ import { ExpertExtractionAiService } from '../src/expert/expert-extraction-ai.se
  * 覆盖：列表/统计/排名（单调+降序回归）/ 越权拦截 / 三字段持久化（含回读落库）/ 履职评价定级 /
  *       抽取预览（AI 不可用时确定性降级规则引擎）。
  * 关键修正（消除"假置信"）：
- *  - override ExpertExtractionAiService 强制 analyzeAndScore reject → 抽取必走 engine='rules'，不依赖真实 LLM/库状态；
+ *  - override ExpertExtractionAiService 强制 explainSelection 返回 degraded → 抽取必走 engine='rules'，不依赖真实 LLM/库状态；
  *  - 空库时自建最小项目，保证抽取链路一定被执行（不再 `return` 静默跳过）；
  *  - 删除"500 也算过"的 else 逃生门——抽取预览必须成功；
  *  - beforeAll 幂等清理上次 --forceExit 可能遗留的 e2e 账号，避免撞 DUPLICATE 造成级联静默跳过。
@@ -52,11 +52,11 @@ describe('专家管理 ExpertAdmin (e2e)', () => {
   const authPatch = (path: string) => request(app.getHttpServer()).patch(path).set('Cookie', cookies).set('X-Portal', 'web');
 
   beforeAll(async () => {
-    // override AI 抽取引擎：强制 analyzeAndScore reject，使抽取预览确定性地走规则降级路径
+    // override AI 抽取引擎：强制 explainSelection 返回 degraded，使抽取预览确定性地走规则降级路径
     const moduleFixture: TestingModule = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ExpertExtractionAiService)
       .useValue({
-        analyzeAndScore: jest.fn().mockRejectedValue(new Error('e2e 强制降级到规则引擎')),
+        explainSelection: jest.fn().mockResolvedValue({ reasons: [], degraded: true, degradeReason: 'e2e 强制降级到规则引擎' }),
         generateNotification: jest.fn().mockResolvedValue(null),
         getMetrics: jest.fn().mockReturnValue({ llmCalls: 0, llmErrors: 0, fallbackCount: 0, lastLatencyMs: null, lastModel: null }),
         recordFallback: jest.fn(),
