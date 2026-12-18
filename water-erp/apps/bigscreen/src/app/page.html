@@ -160,6 +160,8 @@
     letter-spacing:8px;
     animation:syncBreathe 1s ease-in-out infinite;
   }
+  .time .t-badge.offline .t-dot{background:#fbbf24;box-shadow:0 0 6px #fbbf24,0 0 14px rgba(251,191,36,.45)}
+  .time .t-badge.offline .t-sync{background:none;-webkit-text-fill-color:#fbbf24;color:#fbbf24;animation:none}
   @keyframes syncBreathe{0%,100%{filter:brightness(1) drop-shadow(0 0 4px rgba(200,225,255,.3))}50%{filter:brightness(1.35) drop-shadow(0 0 10px rgba(220,240,255,.6))}}
   .time .t-date{font-size:13px;color:#b9edf7;font-weight:600;letter-spacing:1px}
   .time .t-time{font-size:22px;color:#74fff2;font-weight:800;letter-spacing:2px;text-shadow:0 0 12px rgba(116,255,242,.5);font-variant-numeric:tabular-nums}
@@ -642,6 +644,12 @@
     border-color:rgba(248,113,113,.50)!important;
     box-shadow:0 0 22px rgba(248,113,113,.28),inset 0 0 18px rgba(248,113,113,.06)}
   .co-col-danger:hover b{color:#fca5a5;text-shadow:0 0 10px rgba(248,113,113,.5)}
+  .co-col-info{border-top:2px solid #38bdf8}
+  .co-col-info b{color:#38bdf8}
+  .co-col-info:hover{background:linear-gradient(180deg,rgba(56,189,248,.28),rgba(56,189,248,.04))!important;border-color:rgba(56,189,248,.55)}
+  .co-col-info:hover b{color:#7dd3fc;text-shadow:0 0 10px rgba(56,189,248,.5)}
+  .co-col-info.co-hi{background:linear-gradient(180deg,rgba(56,189,248,.35),rgba(56,189,248,.06))!important}
+  .co-col-info.co-hi b{color:#7dd3fc!important;text-shadow:0 0 12px rgba(56,189,248,.5)}
 
   /* ── Number pop on load ── */
   .co-pop b{animation:coNumPop .5s ease-out}
@@ -834,29 +842,21 @@
     </div>
     <div class="header-right">
       <div class="top-actions">
-        <div class="selector-wrap">
-          <span class="selector" id="orgSelector" onclick="event.stopPropagation();this.classList.toggle('open');document.getElementById('orgDropdown').classList.toggle('show')">
-            <span id="currentOrg">集团总部</span>
-          </span>
-          <div class="dropdown" id="orgDropdown">
-            <div class="dropdown-item active" onclick="selectOrg('集团总部',this)">集团总部</div>
-            <div class="dropdown-item" onclick="selectOrg('水发设计公司',this)">水发设计公司</div>
-          </div>
-        </div>
+        <span class="selector">集团总部</span>
       </div>
     </div>
     <div class="subtitle" style="display:none"></div>
   </header>
 
   <section class="kpi-row">
-    <div class="kpi"><div class="ico">◉</div><div class="name">总预算</div><div class="val">￥<span class="count" data-to="2.38">0</span> <small>亿</small></div><div class="up" style="color:#7dd3fc">17个采购项目</div></div>
-    <div class="kpi"><div class="ico">▣</div><div class="name">成交总额</div><div class="val">￥<span class="count" data-to="1.85">0</span> <small>亿</small></div><div class="up" style="color:#5eead4">已签约项目</div></div>
-    <div class="kpi"><div class="ico">◔</div><div class="name">节资率</div><div class="val"><span class="count" data-to="22.3">0</span> <small>%</small></div><div class="up" style="color:#fde68a">▲ 节约¥0.53亿</div></div>
-    <div class="kpi"><div class="ico">👥</div><div class="name">供应商</div><div class="val"><span class="count" data-to="504" data-int="1">0</span> <small>家</small></div><div class="up" style="color:#c4b5fd">已批准452家</div></div>
-    <div class="kpi"><div class="ico">★</div><div class="name">专家库</div><div class="val"><span class="count" data-to="186" data-int="1">0</span> <small>人</small></div><div class="up" style="color:#d8b4fe">可用率90%</div></div>
-    <div class="kpi"><div class="ico">▤</div><div class="name">已归档</div><div class="val"><span class="count" data-to="3" data-int="1">0</span> <small>个</small></div><div class="up" style="color:#fdba74">完整率100%</div></div>
-    <div class="kpi"><div class="ico">◎</div><div class="name">正在采购</div><div class="val"><span class="count" data-to="12" data-int="1">0</span> <small>个</small></div><div class="up" style="color:#fca5a5">5个开标中</div></div>
-    <div class="kpi"><div class="ico">◈</div><div class="name">公告</div><div class="val"><span class="count" data-to="51" data-int="1">0</span> <small>条</small></div><div class="up" style="color:#67e8f9">已发布38条</div></div>
+    <div class="kpi"><div class="ico">◉</div><div class="name">总预算</div><div class="val">￥<span class="count">0</span> <small>亿</small></div><div class="up" style="color:#7dd3fc"></div></div>
+    <div class="kpi"><div class="ico">▣</div><div class="name">成交总额</div><div class="val">￥<span class="count">0</span> <small>亿</small></div><div class="up" style="color:#5eead4"></div></div>
+    <div class="kpi"><div class="ico">◔</div><div class="name">节资率</div><div class="val"><span class="count">0</span> <small>%</small></div><div class="up" style="color:#fde68a"></div></div>
+    <div class="kpi"><div class="ico">👥</div><div class="name">供应商</div><div class="val"><span class="count">0</span> <small>家</small></div><div class="up" style="color:#c4b5fd"></div></div>
+    <div class="kpi"><div class="ico">★</div><div class="name">专家库</div><div class="val"><span class="count">0</span> <small>人</small></div><div class="up" style="color:#d8b4fe"></div></div>
+    <div class="kpi"><div class="ico">▤</div><div class="name">已归档</div><div class="val"><span class="count">0</span> <small>个</small></div><div class="up" style="color:#fdba74"></div></div>
+    <div class="kpi"><div class="ico">◎</div><div class="name">正在采购</div><div class="val"><span class="count">0</span> <small>个</small></div><div class="up" style="color:#fca5a5"></div></div>
+    <div class="kpi"><div class="ico">◈</div><div class="name">公告</div><div class="val"><span class="count">0</span> <small>条</small></div><div class="up" style="color:#67e8f9"></div></div>
   </section>
 
   <section id="trend" class="panel"><div class="panel-title"><span>采购项目金额趋势 <span class="unit">（万元）</span></span><span class="trend-legend"><span><i style="background:#38bdf8"></i>预算</span><span><i style="background:#34d399"></i>合同</span></span></div>
@@ -873,94 +873,14 @@
           <linearGradient id="diffGrad" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fbbf24" stop-opacity=".5"/><stop offset="1" stop-color="#fbbf24" stop-opacity=".08"/></linearGradient>
           <linearGradient id="shimmerGrad" x1="0" y1="0" x2="1" y2="0"><stop stop-color="rgba(255,255,255,.0)" offset="0"/><stop stop-color="rgba(255,255,255,.06)" offset="0.4"/><stop stop-color="rgba(255,255,255,.10)" offset="0.5"/><stop stop-color="rgba(255,255,255,.06)" offset="0.6"/><stop stop-color="rgba(255,255,255,.0)" offset="1"/></linearGradient>
         </defs>
-        <!-- Alternating month bands -->
-        <rect x="34" y="12" width="34" height="112" fill="rgba(56,189,248,.025)"/><rect x="101" y="12" width="34" height="112" fill="rgba(56,189,248,.025)"/>
-        <rect x="168" y="12" width="34" height="112" fill="rgba(56,189,248,.025)"/><rect x="235" y="12" width="34" height="112" fill="rgba(56,189,248,.025)"/>
-        <rect x="302" y="12" width="34" height="112" fill="rgba(56,189,248,.025)"/><rect x="369" y="12" width="34" height="112" fill="rgba(56,189,248,.025)"/>
-        <!-- Gridlines -->
-        <line class="hline" x1="28" x2="412" y1="12" y2="12"/><line class="hline" x1="28" x2="412" y1="42" y2="42"/>
-        <line class="hline" x1="28" x2="412" y1="72" y2="72"/><line class="hline" x1="28" x2="412" y1="102" y2="102"/><line class="hline" x1="28" x2="412" y1="124" y2="124"/>
-        <text class="label" x="2" y="16">8k</text><text class="label" x="2" y="46">6k</text>
-        <text class="label" x="2" y="76">4k</text><text class="label" x="2" y="106">2k</text><text class="label" x="2" y="128">0</text>
-        <!-- Areas & lines — initial polyline, JS replaces with smooth Catmull-Rom -->
-        <path id="areaBPath" fill="url(#areaB)" d="M34,36 C 40.8 37.2 54.6 38.0 68.0 42.0 C 81.4 46.0 87.6 55.6 101.0 56.0 C 114.4 56.4 121.6 44.8 135.0 44.0 C 148.4 43.2 154.6 48.8 168.0 52.0 C 181.4 55.2 188.6 56.0 202.0 60.0 C 215.4 64.0 221.6 70.8 235.0 72.0 C 248.4 73.2 255.6 70.4 269.0 66.0 C 282.4 61.6 288.6 53.6 302.0 50.0 C 315.4 46.4 322.6 49.2 336.0 48.0 C 349.4 46.8 355.6 45.6 369.0 44.0 C 382.4 42.4 396.2 40.8 403.0 40.0 L403,124 L34,124Z"/>
-        <path id="areaGPath" fill="url(#areaG)" d="M34,82 C 40.8 81.6 54.6 78.0 68.0 80.0 C 81.4 82.0 87.6 92.4 101.0 92.0 C 114.4 91.6 121.6 79.6 135.0 78.0 C 148.4 76.4 154.6 82.0 168.0 84.0 C 181.4 86.0 188.6 85.2 202.0 88.0 C 215.4 90.8 221.6 96.8 235.0 98.0 C 248.4 99.2 255.6 98.4 269.0 94.0 C 282.4 89.6 288.6 80.4 302.0 76.0 C 315.4 71.6 322.6 73.6 336.0 72.0 C 349.4 70.4 355.6 69.6 369.0 68.0 C 382.4 66.4 396.2 64.8 403.0 64.0 L403,124 L34,124Z"/>
-        <path id="lineBPath" fill="none" stroke="url(#lineB)" stroke-width="2" d="M34,36 C 40.8 37.2 54.6 38.0 68.0 42.0 C 81.4 46.0 87.6 55.6 101.0 56.0 C 114.4 56.4 121.6 44.8 135.0 44.0 C 148.4 43.2 154.6 48.8 168.0 52.0 C 181.4 55.2 188.6 56.0 202.0 60.0 C 215.4 64.0 221.6 70.8 235.0 72.0 C 248.4 73.2 255.6 70.4 269.0 66.0 C 282.4 61.6 288.6 53.6 302.0 50.0 C 315.4 46.4 322.6 49.2 336.0 48.0 C 349.4 46.8 355.6 45.6 369.0 44.0 C 382.4 42.4 396.2 40.8 403.0 40.0"/>
-        <path id="lineGPath" fill="none" stroke="url(#lineG)" stroke-width="2" d="M34,82 C 40.8 81.6 54.6 78.0 68.0 80.0 C 81.4 82.0 87.6 92.4 101.0 92.0 C 114.4 91.6 121.6 79.6 135.0 78.0 C 148.4 76.4 154.6 82.0 168.0 84.0 C 181.4 86.0 188.6 85.2 202.0 88.0 C 215.4 90.8 221.6 96.8 235.0 98.0 C 248.4 99.2 255.6 98.4 269.0 94.0 C 282.4 89.6 288.6 80.4 302.0 76.0 C 315.4 71.6 322.6 73.6 336.0 72.0 C 349.4 70.4 355.6 69.6 369.0 68.0 C 382.4 66.4 396.2 64.8 403.0 64.0"/>
-        <!-- Savings gap bars -->
-        <g id="diffBars"></g>
-        <!-- Flowing particles -- paths filled by JS -->
-        <g id="flowParticles"></g>
-        <!-- Area shimmer overlay -->
-        <path id="shimmerPath" fill="url(#shimmerGrad)" opacity="0.35">
-          <animateTransform attributeName="transform" type="translate" values="-420,0;420,0" dur="6s" repeatCount="indefinite"/>
-        </path>
-        <!-- Data drop lines -->
-        <g id="dropLines" stroke="rgba(160,200,230,.12)" stroke-width="0.5" stroke-dasharray="2 4"></g>
-        <!-- Budget nodes (blue, top) -->
-        <g class="trend-node-group">
-          <circle cx="34" cy="36" r="5" fill="#38bdf8" filter="url(#nodeGlowB)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite"/></circle>
-          <circle cx="34" cy="36" r="2" fill="#fff"/>
-          <circle cx="68" cy="42" r="5" fill="#38bdf8" filter="url(#nodeGlowB)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="0.25s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="0.25s"/></circle>
-          <circle cx="68" cy="42" r="2" fill="#fff"/>
-          <circle cx="101" cy="56" r="5" fill="#38bdf8" filter="url(#nodeGlowB)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="0.5s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="0.5s"/></circle>
-          <circle cx="101" cy="56" r="2" fill="#fff"/>
-          <circle cx="135" cy="44" r="5" fill="#38bdf8" filter="url(#nodeGlowB)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="0.75s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="0.75s"/></circle>
-          <circle cx="135" cy="44" r="2" fill="#fff"/>
-          <circle cx="168" cy="52" r="5" fill="#38bdf8" filter="url(#nodeGlowB)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="1s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="1s"/></circle>
-          <circle cx="168" cy="52" r="2" fill="#fff"/>
-          <circle cx="202" cy="60" r="5" fill="#38bdf8" filter="url(#nodeGlowB)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="1.25s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="1.25s"/></circle>
-          <circle cx="202" cy="60" r="2" fill="#fff"/>
-          <circle cx="235" cy="72" r="5" fill="#38bdf8" filter="url(#nodeGlowB)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="1.5s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="1.5s"/></circle>
-          <circle cx="235" cy="72" r="2" fill="#fff"/>
-          <circle cx="269" cy="66" r="5" fill="#38bdf8" filter="url(#nodeGlowB)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="1.75s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="1.75s"/></circle>
-          <circle cx="269" cy="66" r="2" fill="#fff"/>
-          <circle cx="302" cy="50" r="5" fill="#38bdf8" filter="url(#nodeGlowB)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="2s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="2s"/></circle>
-          <circle cx="302" cy="50" r="2" fill="#fff"/>
-          <circle cx="336" cy="48" r="5" fill="#38bdf8" filter="url(#nodeGlowB)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="2.25s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="2.25s"/></circle>
-          <circle cx="336" cy="48" r="2" fill="#fff"/>
-          <circle cx="369" cy="44" r="5" fill="#38bdf8" filter="url(#nodeGlowB)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="2.5s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="2.5s"/></circle>
-          <circle cx="369" cy="44" r="2" fill="#fff"/>
-          <circle cx="403" cy="40" r="5" fill="#38bdf8" filter="url(#nodeGlowB)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="2.75s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="2.75s"/></circle>
-          <circle cx="403" cy="40" r="2" fill="#fff"/>
-        </g>
-        <!-- Contract nodes (green) — 12 months -->
-        <g class="trend-node-group">
-          <circle cx="34" cy="82" r="5" fill="#34d399" filter="url(#nodeGlowG)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite"/></circle><circle cx="34" cy="82" r="2" fill="#fff"/>
-          <circle cx="68" cy="80" r="5" fill="#34d399" filter="url(#nodeGlowG)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="0.25s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="0.25s"/></circle><circle cx="68" cy="80" r="2" fill="#fff"/>
-          <circle cx="101" cy="92" r="5" fill="#34d399" filter="url(#nodeGlowG)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="0.5s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="0.5s"/></circle><circle cx="101" cy="92" r="2" fill="#fff"/>
-          <circle cx="135" cy="78" r="5" fill="#34d399" filter="url(#nodeGlowG)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="0.75s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="0.75s"/></circle><circle cx="135" cy="78" r="2" fill="#fff"/>
-          <circle cx="168" cy="84" r="5" fill="#34d399" filter="url(#nodeGlowG)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="1s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="1s"/></circle><circle cx="168" cy="84" r="2" fill="#fff"/>
-          <circle cx="202" cy="88" r="5" fill="#34d399" filter="url(#nodeGlowG)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="1.25s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="1.25s"/></circle><circle cx="202" cy="88" r="2" fill="#fff"/>
-          <circle cx="235" cy="98" r="5" fill="#34d399" filter="url(#nodeGlowG)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="1.5s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="1.5s"/></circle><circle cx="235" cy="98" r="2" fill="#fff"/>
-          <circle cx="269" cy="94" r="5" fill="#34d399" filter="url(#nodeGlowG)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="1.75s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="1.75s"/></circle><circle cx="269" cy="94" r="2" fill="#fff"/>
-          <circle cx="302" cy="76" r="5" fill="#34d399" filter="url(#nodeGlowG)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="2s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="2s"/></circle><circle cx="302" cy="76" r="2" fill="#fff"/>
-          <circle cx="336" cy="72" r="5" fill="#34d399" filter="url(#nodeGlowG)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="2.25s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="2.25s"/></circle><circle cx="336" cy="72" r="2" fill="#fff"/>
-          <circle cx="369" cy="68" r="5" fill="#34d399" filter="url(#nodeGlowG)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="2.5s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="2.5s"/></circle><circle cx="369" cy="68" r="2" fill="#fff"/>
-          <circle cx="403" cy="64" r="5" fill="#34d399" filter="url(#nodeGlowG)" opacity="0.8"><animate attributeName="r" values="5;7;5" dur="3s" repeatCount="indefinite" begin="2.75s"/><animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite" begin="2.75s"/></circle><circle cx="403" cy="64" r="2" fill="#fff"/>
-        </g>
-        <!-- Marker: current budget value -->
-        <!-- X labels -->
-        <g fill="#8aabc0" font-size="9" text-anchor="middle">
-          <text x="34" y="140">1月</text><text x="68" y="140">2月</text><text x="101" y="140">3月</text>
-          <text x="135" y="140">4月</text><text x="168" y="140">5月</text><text x="202" y="140">6月</text>
-          <text x="235" y="140">7月</text><text x="269" y="140">8月</text><text x="302" y="140">9月</text>
-          <text x="336" y="140">10月</text><text x="369" y="140">11月</text><text x="403" y="140">12月</text>
-        </g>
-        <!-- Cursor line -->
-        <line id="trendCursor" x1="0" y1="12" x2="0" y2="110" stroke="rgba(255,255,255,.2)" stroke-dasharray="4 6" stroke-width="1" style="display:none"/>
+        <g id="trendDyn"></g>
       </svg>
     </div>
   </section>
 
-  <section id="donutPanel" class="panel"><div class="panel-title">采购方式分布 <span class="unit">（项目数占比）</span></div><div class="chart" style="display:flex;flex-direction:column;justify-content:center;gap:8px;padding:0 12px">
-    <div class="proc-bar"><span style="color:#38bdf8">竞价采购</span><div class="proc-bar-fill" style="background:#38bdf8;--pct:41"><em>7 个</em></div><b>41%</b></div>
-    <div class="proc-bar"><span style="color:#22d3ee">邀请招标</span><div class="proc-bar-fill" style="background:#22d3ee;--pct:18"><em>3 个</em></div><b>18%</b></div>
-    <div class="proc-bar"><span style="color:#34d399">谈判采购</span><div class="proc-bar-fill" style="background:#34d399;--pct:18"><em>3 个</em></div><b>18%</b></div>
-    <div class="proc-bar"><span style="color:#facc15">直接采购</span><div class="proc-bar-fill" style="background:#facc15;--pct:12"><em>2 个</em></div><b>12%</b></div>
-    <div class="proc-bar"><span style="color:#fb923c">询比采购</span><div class="proc-bar-fill" style="background:#fb923c;--pct:6"><em>1 个</em></div><b>6%</b></div>
-    <div class="proc-bar"><span style="color:#a78bfa">其他</span><div class="proc-bar-fill" style="background:#a78bfa;--pct:6"><em>1 个</em></div><b>6%</b></div>
-    <div class="proc-foot">总计 17 个项目 · 覆盖 6 种采购方式</div>
+  <section id="donutPanel" class="panel"><div class="panel-title">采购方式分布 <span class="unit">（轮次数占比）</span></div><div class="chart" style="display:flex;flex-direction:column;justify-content:center;gap:8px;padding:0 12px">
+    <div id="procBarsHost" style="display:flex;flex-direction:column;gap:6px"></div>
+    <div class="proc-foot" id="procFoot">总计 … 轮次</div>
     <div class="proc-budget-box" id="procBudgetBox">
       <div class="proc-budget-glow" id="procBudgetGlow"></div>
       <div class="proc-budget-item">
@@ -974,35 +894,23 @@
     </div>
   </div></section>
 
-  <!-- 采购类型 -->
-  <section id="notice" class="panel"><div class="panel-title">采购类型</div><div class="chart" style="display:flex;align-items:center;gap:8px;padding:0 8px 0 2px">
+  <!-- 采购部门分布（原「采购类型」位：2026-12-18 换真实数据源——台账按部门分布） -->
+  <section id="notice" class="panel"><div class="panel-title">采购部门分布</div><div class="chart" style="display:flex;align-items:center;gap:8px;padding:0 8px 0 2px">
     <div class="zone-donut" style="width:110px;height:110px;flex-shrink:0;position:relative">
       <div class="zone-sweep" style="inset:-6px"></div>
-      <svg viewBox="0 0 110 110"><circle class="zone-ring" cx="55" cy="55" r="38" fill="none" stroke="#38bdf8" stroke-width="14" stroke-dasharray="81.1 157.7" stroke-dashoffset="0"/><circle class="zone-ring" cx="55" cy="55" r="38" fill="none" stroke="#fbbf24" stroke-width="14" stroke-dasharray="59.7 179.1" stroke-dashoffset="-81.1"/><circle class="zone-ring" cx="55" cy="55" r="38" fill="none" stroke="#a78bfa" stroke-width="14" stroke-dasharray="33.5 205.3" stroke-dashoffset="-140.8"/><circle class="zone-ring" cx="55" cy="55" r="38" fill="none" stroke="#34d399" stroke-width="14" stroke-dasharray="50.3 188.6" stroke-dashoffset="-174.3"/><circle class="zone-ring" cx="55" cy="55" r="38" fill="none" stroke="#f472b6" stroke-width="14" stroke-dasharray="14.3 224.5" stroke-dashoffset="-224.5"/></svg>
-      <div class="zone-ctr" style="inset:33px"><div><b style="font-size:18px">24</b></div></div>
+      <svg viewBox="0 0 110 110"></svg>
+      <div class="zone-ctr" style="inset:33px"><div><b style="font-size:18px">0</b></div></div>
     </div>
-    <div class="zone-list" style="gap:12px;flex:1;min-width:0">
-      <div class="zone-lg"><i style="background:#38bdf8;box-shadow:0 0 4px #38bdf8"></i><span>生产技术类</span><b style="color:#38bdf8">8</b></div>
-      <div class="zone-lg"><i style="background:#fbbf24;box-shadow:0 0 4px #fbbf24"></i><span>科技研发类</span><b style="color:#fbbf24">6</b></div>
-      <div class="zone-lg"><i style="background:#a78bfa;box-shadow:0 0 4px #a78bfa"></i><span>EPC采购</span><b style="color:#a78bfa">3</b></div>
-      <div class="zone-lg"><i style="background:#34d399;box-shadow:0 0 4px #34d399"></i><span>公用集中采购</span><b style="color:#34d399">5</b></div>
-      <div class="zone-lg"><i style="background:#f472b6;box-shadow:0 0 4px #f472b6"></i><span>其他采购</span><b style="color:#f472b6">2</b></div>
-    </div>
+    <div class="zone-list" style="gap:12px;flex:1;min-width:0"></div>
   </div></section>
-  <!-- 项目分配 -->
-  <section id="archive" class="panel"><div class="panel-title">项目分配</div><div class="chart" style="display:flex;align-items:center;gap:8px;padding:0 8px 0 2px">
+  <!-- 采购结果分布（原「项目分配」位：2026-12-18 换真实数据源——台账轮次结果状态） -->
+  <section id="archive" class="panel"><div class="panel-title">采购结果分布</div><div class="chart" style="display:flex;align-items:center;gap:8px;padding:0 8px 0 2px">
     <div class="zone-donut" style="width:110px;height:110px;flex-shrink:0;position:relative">
       <div class="zone-sweep" style="inset:-6px"></div>
-      <svg viewBox="0 0 110 110"><circle class="zone-ring" cx="55" cy="55" r="38" fill="none" stroke="#06b6d4" stroke-width="14" stroke-dasharray="83.6 155.2" stroke-dashoffset="0"/><circle class="zone-ring" cx="55" cy="55" r="38" fill="none" stroke="#84cc16" stroke-width="14" stroke-dasharray="57.3 181.5" stroke-dashoffset="-83.6"/><circle class="zone-ring" cx="55" cy="55" r="38" fill="none" stroke="#f97316" stroke-width="14" stroke-dasharray="43.0 195.8" stroke-dashoffset="-140.9"/><circle class="zone-ring" cx="55" cy="55" r="38" fill="none" stroke="#6366f1" stroke-width="14" stroke-dasharray="43.0 195.8" stroke-dashoffset="-183.9"/><circle class="zone-ring" cx="55" cy="55" r="38" fill="none" stroke="#14b8a6" stroke-width="14" stroke-dasharray="14.3 224.5" stroke-dashoffset="-226.9"/></svg>
-      <div class="zone-ctr" style="inset:33px"><div><b style="font-size:18px">17</b></div></div>
+      <svg viewBox="0 0 110 110"></svg>
+      <div class="zone-ctr" style="inset:33px"><div><b style="font-size:18px">0</b></div></div>
     </div>
-    <div class="zone-list" style="gap:12px;flex:1;min-width:0">
-      <div class="zone-lg"><i style="background:#06b6d4;box-shadow:0 0 4px #06b6d4"></i><span>引大济岷</span><b style="color:#06b6d4">6</b></div>
-      <div class="zone-lg"><i style="background:#84cc16;box-shadow:0 0 4px #84cc16"></i><span>办公采购</span><b style="color:#84cc16">4</b></div>
-      <div class="zone-lg"><i style="background:#f97316;box-shadow:0 0 4px #f97316"></i><span>亭子口引水工程</span><b style="color:#f97316">3</b></div>
-      <div class="zone-lg"><i style="background:#6366f1;box-shadow:0 0 4px #6366f1"></i><span>向家坝引水工程</span><b style="color:#6366f1">3</b></div>
-      <div class="zone-lg"><i style="background:#14b8a6;box-shadow:0 0 4px #14b8a6"></i><span>其他</span><b style="color:#14b8a6">1</b></div>
-    </div>
+    <div class="zone-list" style="gap:12px;flex:1;min-width:0"></div>
   </div></section>
   <section id="mapPanel" class="panel">
     <div class="map-bg-wrap">
@@ -1010,7 +918,7 @@
     </div>
   </section>
 
-  <section id="stage" class="panel"><div class="panel-title">项目阶段分布 <span class="unit">（17 个项目 · 采购流程 9 阶段）</span></div>
+  <section id="stage" class="panel"><div class="panel-title">项目阶段分布 <span class="unit">（0 个项目 · 采购流程 9 阶段）</span></div>
     <div class="chart" style="top:34px;display:flex;flex-direction:column;gap:14px;padding:0 8px">
       <!-- Row 1: Badges —— PMI 采购流程九阶段 canon（2026-11-03 口径审计：原自造八阶段名称/数量/顺位全漂移） -->
       <div class="stage-badges">
@@ -1026,8 +934,8 @@
       </div>
       <!-- Bridge -->
       <div class="stage-bridge" style="margin-bottom:6px">
-        <div class="stage-bridge-fill" id="stageBridgeFill" style="--p:5.56%"></div>
-        <div class="stage-bridge-dot" id="stageBridgeDot" style="left:5.56%"></div>
+        <div class="stage-bridge-fill" id="stageBridgeFill" style="--p:0%"></div>
+        <div class="stage-bridge-dot" id="stageBridgeDot" style="left:0%"></div>
       </div>
       <!-- Row 3: Stat cards（演示口径：17 项在办，重心文件/评标段；第 10 阶段「直接采购备案表」仅直接采购项目终段取值，本演示集无此类项目故九格呈现） -->
       <div class="stage-cards">
@@ -1124,29 +1032,13 @@
   </section>
 
 
-  <section id="contract" class="panel"><div class="panel-title">合同履约 <span class="unit" id="coTitle">（85 项 · 总额 ¥865.34亿）</span></div>
+  <!-- 开评标动态（原「合同履约」位：2026-12-18 换真实数据源——投标项目阶段状态） -->
+  <section id="contract" class="panel"><div class="panel-title">开评标动态 <span class="unit" id="coTitle">（0 个投标项目）</span></div>
     <div class="co-ripple"></div><div class="co-ripple" style="animation-delay:1s"></div>
     <div class="chart" style="top:28px;padding:0 8px;display:flex;flex-direction:column;justify-content:center;gap:8px">
-      <!-- Three stat columns with data attrs -->
-      <div class="co-cols" id="coCols">
-        <div class="co-col co-col-ok" data-key="ok" data-count="50" data-amount="1.09">
-          <b>50 项</b><span>已完成</span><em>¥1.09亿</em>
-        </div>
-        <div class="co-col co-col-warn" data-key="warn" data-count="27" data-amount="0.59">
-          <b>27 项</b><span>履约中</span><em>¥0.59亿</em>
-        </div>
-        <div class="co-col co-col-danger" data-key="danger" data-count="8" data-amount="0.17">
-          <b>8 项</b><span>异常</span><em>¥0.17亿</em>
-        </div>
-      </div>
-      <!-- Proportion bar -->
-      <div class="co-bar-simple" id="coBar">
-        <i style="--w:59%;width:59%;background:#34d399" data-key="ok"></i>
-        <i style="--w:32%;width:32%;background:#fbbf24" data-key="warn"></i>
-        <i style="--w:9%;width:9%;background:#f87171" data-key="danger"></i>
-      </div>
-      <!-- Cycling detail row -->
-      <div class="co-detail" id="coDetail"><b>50 项</b> 已完成履约 · 占比 <b>59%</b></div>
+      <div class="co-cols" id="coCols"></div>
+      <div class="co-bar-simple" id="coBar"></div>
+      <div class="co-detail" id="coDetail"></div>
     </div>
   </section>
 
@@ -1173,56 +1065,12 @@
       </div>
       <!-- ═══ RIGHT: AI Terminal ═══ -->
       <div class="ai-terminal" id="aiTerminal">
-        <div class="ai-term-line"><span class="ai-tag tag-live">实时</span>系统运行正常 · 采购项目 <span class="ai-num info">17</span> 个（预算 <span class="ai-num up">¥2.38亿</span> · 签约 <span class="ai-num up">¥1.85亿</span> · 签约率 <span class="ai-num up">77.7%</span>） · 供应商 <span class="ai-num info">504</span> 家（批准 <span class="ai-num up">452</span> · 待审 <span class="ai-num warn">32</span> · A+B级 <span class="ai-num up">68%</span>） · 专家 <span class="ai-num info">186</span> 人（可用 <span class="ai-num up">167</span> · 可用率 <span class="ai-num up">90%</span>）</div>
-        <div class="ai-term-line"><span class="ai-tag tag-alert">异常</span>资质临期 <span class="ai-num down">3</span> 家（物料/工程/勘测 · <span class="ai-num warn">30</span>天到期） · 待审核 <span class="ai-num warn">32</span> 家积压超 <span class="ai-num warn">7</span> 个工作日 · 黑名单 <span class="ai-num down">8</span> 家未清理 · 解密异常 <span class="ai-num down">1</span> 起待核查 · 项目阶段停滞 <span class="ai-num warn">2</span> 项（超7天未推进） · 签到率 <span class="ai-num warn"><90%</span> 需重点关注</div>
-        <div class="ai-term-line"><span class="ai-tag tag-trend">趋势</span>节资率 <span class="ai-num up">22.3%</span>（环比 <span class="ai-num up">↑4.2</span> 个百分点 · 英雄项目领跑 <span class="ai-num up">31.5%</span>） · 签约 <span class="ai-num up">¥1.85亿</span>（签约率 <span class="ai-num up">77.7%</span> · 同比 <span class="ai-num up">↑6.8%</span>） · 年度预测 <span class="ai-num up">24.5%</span> · 均价 <span class="ai-num down">↓2.3%</span>（待复核 <span class="ai-num warn">12</span> 条） · 采购量走势 <span class="ai-num up">上行</span></div>
-        <div class="ai-term-line"><span class="ai-tag tag-action">建议</span>优先级一：催办 <span class="ai-num down">3</span> 家资质年审（物料/工程/勘测类 · <span class="ai-num warn">30</span>天到期 · 涉 <span class="ai-num warn">5</span> 个在建项目供方资质保障） · 优先级二：协调 <span class="ai-num info">5</span> 项目专家排期（亭子口引水 · 英雄项目 · 水泥采购 · 材料采购 · 引大济岷）避免开标时间冲突与专家超负荷</div>
-        <div class="ai-term-line"><span class="ai-tag tag-info">数据</span>开标中 <span class="ai-num info">5</span> 项（英雄签到 <span class="ai-num warn">5/7</span> · 水泥到位 <span class="ai-num warn">3/5</span> · 材料解密中 · 灌区改造待解密 · 泵站改造报名中） · 评标中 <span class="ai-num info">7</span> 项（亭子口引水 · 引大济岷 · 水库加固 · 防洪治理等） · 待归档 <span class="ai-num warn">3</span> 项 · 合同履约 <span class="ai-num info">85</span> 项（总额 <span class="ai-num up">¥865亿</span> · 异常 <span class="ai-num down">8</span>）</div>
+        <div class="ai-term-line">正在获取数据…</div>
       </div>
     </div>
     <!-- Bottom Ticker: 10 条差异化事件 + 首尾重复闭环 -->
     <div class="ai-ticker">
       <div class="ai-ticker-track" id="aiTickerTrack">
-        <span class="ai-ticker-item"><span class="ai-ticker-dot live"></span><b>英雄项目</b> · 开标阶段 · 专家签到 <b>5/7</b> · 正在进行</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot live"></span><b>水泥采购</b> · 开标阶段 · 供应商到位 <b>3/5</b> · 正在进行</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot warn"></span><b>材料采购</b> · 开标阶段 · 供应商解密中 · 剩余 <b>14分钟</b></span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot info"></span><b>亭子口引水</b> · 评标阶段 · 7家供应商评审中</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot info"></span><b>引大济岷</b> · 评标阶段 · 5家供应商技术评分</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot warn"></span><b>灌区配套改造</b> · 开标阶段 · 3家供应商签到 · 等待解密</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot info"></span><b>水库除险加固</b> · 评标阶段 · 专家评标进行中</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot success"></span><b>渠道衬砌工程</b> · 归档阶段 · 已完成评标 · 待归档</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot live"></span><b>泵站更新改造</b> · 开标阶段 · 供应商报名 <b>4</b> 家</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot info"></span><b>防洪治理工程</b> · 评标阶段 · 商务标评审中</span>
-        <!-- Duplicate set for seamless loop -->
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot live"></span><b>英雄项目</b> · 开标阶段 · 专家签到 <b>5/7</b> · 正在进行</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot live"></span><b>水泥采购</b> · 开标阶段 · 供应商到位 <b>3/5</b> · 正在进行</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot warn"></span><b>材料采购</b> · 开标阶段 · 供应商解密中 · 剩余 <b>14分钟</b></span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot info"></span><b>亭子口引水</b> · 评标阶段 · 7家供应商评审中</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot info"></span><b>引大济岷</b> · 评标阶段 · 5家供应商技术评分</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot warn"></span><b>灌区配套改造</b> · 开标阶段 · 3家供应商签到 · 等待解密</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot info"></span><b>水库除险加固</b> · 评标阶段 · 专家评标进行中</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot success"></span><b>渠道衬砌工程</b> · 归档阶段 · 已完成评标 · 待归档</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot live"></span><b>泵站更新改造</b> · 开标阶段 · 供应商报名 <b>4</b> 家</span>
-        <span class="ai-ticker-sep"></span>
-        <span class="ai-ticker-item"><span class="ai-ticker-dot info"></span><b>防洪治理工程</b> · 评标阶段 · 商务标评审中</span>
       </div>
     </div>
   </section>
@@ -1236,8 +1084,6 @@
     document.getElementById('timeOut').textContent=d.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
   }
   tick();setInterval(tick,1000);
-  const ease=t=>1-Math.pow(1-t,3);
-  document.querySelectorAll('.count').forEach(el=>{const to=parseFloat(el.dataset.to), isInt=el.dataset.int;el.textContent=isInt?Math.round(to).toLocaleString('zh-CN'):to.toFixed(2);let start=null;function step(ts){if(!start)start=ts;const p=Math.min((ts-start)/1800,1);const v=to*ease(p);el.textContent=isInt?Math.round(v).toLocaleString('zh-CN'):v.toFixed(2);if(p<1)requestAnimationFrame(step);else el.parentElement.classList.add('vpulse');}requestAnimationFrame(step);});
 
   // === KPI NUMBER PERIODIC FLASH ===
   const kpiVals=document.querySelectorAll('.kpi .val');
@@ -1250,91 +1096,6 @@
       kfi++;
     },4500);
   }
-  function selectOrg(name,el){
-    document.getElementById('currentOrg').textContent=name;
-    document.querySelectorAll('.dropdown-item').forEach(i=>i.classList.remove('active'));
-    el.classList.add('active');
-    document.getElementById('orgDropdown').classList.remove('show');
-    document.getElementById('orgSelector').classList.remove('open');
-  }
-  document.addEventListener('click',()=>{
-    document.getElementById('orgDropdown').classList.remove('show');
-    document.getElementById('orgSelector').classList.remove('open');
-  });
-  // === PATH DATA (pre-computed smooth curves already in HTML) ===
-  const ptsB=[[34,36],[68,42],[101,56],[135,44],[168,52],[202,60],[235,72],[269,66],[302,50],[336,48],[369,44],[403,40]];
-  const ptsG=[[34,82],[68,80],[101,92],[135,78],[168,84],[202,88],[235,98],[269,94],[302,76],[336,72],[369,68],[403,64]];
-  // Regenerate smooth curves for particle motion + shimmer
-  function cr(v){const n=v.length,d=[],t=0.4;function cp(i){return v[(i<0?0:i>=n?n-1:i)]}
-    for(let i=0;i<n-1;i++){const p0=cp(i-1),p1=v[i],p2=v[i+1],p3=cp(i+2);
-      d.push('C',(p1[0]+(p2[0]-p0[0])*t/2).toFixed(1),(p1[1]+(p2[1]-p0[1])*t/2).toFixed(1),(p2[0]-(p3[0]-p1[0])*t/2).toFixed(1),(p2[1]-(p3[1]-p1[1])*t/2).toFixed(1),p2[0].toFixed(1),p2[1].toFixed(1));}
-    return 'M'+v[0][0]+','+v[0][1]+' '+d.join(' ');}
-  const smoB=cr(ptsB), smoG=cr(ptsG);
-  document.getElementById('shimmerPath').setAttribute('d',smoB+' L403,124 L34,124Z');
-
-  // === FLOWING PARTICLES ===
-  const fp=document.getElementById('flowParticles');
-  const ns='http://www.w3.org/2000/svg';
-  // Budget line particles — increased density
-  for(let i=0;i<5;i++){
-    const c=document.createElementNS(ns,'circle');c.setAttribute('cx','0');c.setAttribute('cy','0');
-    c.setAttribute('r',i<2?'3.5':i<4?'2.5':'2');c.setAttribute('fill',i<2?'#fff':i<4?'#7dd3fc':'#bae6fd');
-    const am=document.createElementNS(ns,'animateMotion');
-    am.setAttribute('dur',(4+i*1.2)+'s');am.setAttribute('repeatCount','indefinite');
-    am.setAttribute('begin',(i*1.5)+'s');am.setAttribute('path',smoB);
-    c.appendChild(am);const ao=document.createElementNS(ns,'animate');
-    ao.setAttribute('attributeName','opacity');ao.setAttribute('values','0;0.9;0');
-    ao.setAttribute('dur','2.5s');ao.setAttribute('repeatCount','indefinite');c.appendChild(ao);fp.appendChild(c);
-  }
-  // Contract line particles — increased density
-  for(let i=0;i<4;i++){
-    const c=document.createElementNS(ns,'circle');c.setAttribute('cx','0');c.setAttribute('cy','0');
-    c.setAttribute('r',i<2?'2.5':'2');c.setAttribute('fill',i<2?'#34d399':'#a7f3d0');
-    const am=document.createElementNS(ns,'animateMotion');
-    am.setAttribute('dur',(5+i*1.5)+'s');am.setAttribute('repeatCount','indefinite');
-    am.setAttribute('begin',(2+i*2)+'s');am.setAttribute('path',smoG);
-    c.appendChild(am);const ao=document.createElementNS(ns,'animate');
-    ao.setAttribute('attributeName','opacity');ao.setAttribute('values','0;0.85;0');
-    ao.setAttribute('dur','3s');ao.setAttribute('repeatCount','indefinite');c.appendChild(ao);fp.appendChild(c);
-  }
-
-  // === DATA DROP LINES ===
-  const dl=document.getElementById('dropLines');
-  ptsB.forEach(p=>{
-    const l=document.createElementNS('http://www.w3.org/2000/svg','line');
-    l.setAttribute('x1',p[0]);l.setAttribute('y1',p[1]);l.setAttribute('x2',p[0]);l.setAttribute('y2','124');
-    dl.appendChild(l);
-  });
-
-  // === SAVINGS GAP BARS ===
-  const diffGroup=document.getElementById('diffBars');
-  for(let i=0;i<12;i++){
-    const x=ptsB[i][0], top=ptsB[i][1], bot=ptsG[i][1], h=bot-top, mid=(top+bot)/2;
-    const savingsPct=[45,36,44,29,31,33,35,33,24,18,26,38];
-    const saving=savingsPct[i];
-    const r=document.createElementNS('http://www.w3.org/2000/svg','rect');
-    r.setAttribute('x',x-6);r.setAttribute('y',top);r.setAttribute('width',12);r.setAttribute('height',h);
-    r.setAttribute('rx',2);r.setAttribute('fill','url(#diffGrad)');
-    r.setAttribute('opacity','0.6');
-    const ani=document.createElementNS('http://www.w3.org/2000/svg','animate');
-    ani.setAttribute('attributeName','opacity');ani.setAttribute('values','0.4;0.7;0.4');
-    ani.setAttribute('dur','3s');ani.setAttribute('repeatCount','indefinite');
-    ani.setAttribute('begin',(i*0.25)+'s');r.appendChild(ani);
-    const ani2=document.createElementNS('http://www.w3.org/2000/svg','animate');
-    ani2.setAttribute('attributeName','height');ani2.setAttribute('values',`${h};${h+4};${h}`);
-    ani2.setAttribute('dur','3s');ani2.setAttribute('repeatCount','indefinite');
-    ani2.setAttribute('begin',(i*0.25)+'s');r.appendChild(ani2);
-    diffGroup.appendChild(r);
-    const t=document.createElementNS('http://www.w3.org/2000/svg','text');
-    t.setAttribute('x',x);t.setAttribute('y',mid+3);
-    t.setAttribute('fill','#fbbf24');t.setAttribute('font-size','8');t.setAttribute('font-weight','700');
-    t.setAttribute('text-anchor','middle');t.textContent=saving+'%';
-    const ta=document.createElementNS('http://www.w3.org/2000/svg','animate');
-    ta.setAttribute('attributeName','opacity');ta.setAttribute('values','0.5;1;0.5');
-    ta.setAttribute('dur','3s');ta.setAttribute('repeatCount','indefinite');
-    ta.setAttribute('begin',(i*0.25)+'s');t.appendChild(ta);
-    diffGroup.appendChild(t);
-  }
 
   // === STAGGERED ENTRANCE ===
   const EL=['.kpi-row>.kpi', '#trend','#donutPanel','#notice','#archive','#mapPanel',
@@ -1346,70 +1107,7 @@
   })});
 
 
-  // === TREND HOVER TOOLTIP + CURSOR ===
-  const svgEl=document.getElementById('trendSvg');
-  if(svgEl){
-    const valuesB=[5800,5300,4500,5200,4800,4600,4000,4300,5000,5100,5400,5600];
-    const valuesG=[3200,3400,2800,3700,3300,3100,2600,2900,3800,4200,4000,3500];
-    const valuesD=[45,36,44,29,31,33,35,33,24,18,26,38];
-    const xPos=[34,68,101,135,168,202,235,269,302,336,369,403];
-    const cursor=document.getElementById('trendCursor');
-    let tip=document.createElement('div');
-    tip.style.cssText='position:absolute;background:rgba(4,28,64,.92);border:1px solid rgba(56,189,248,.35);border-radius:5px;padding:8px 12px;font-size:10px;color:#c8e0f0;pointer-events:none;z-index:20;display:none;white-space:nowrap;line-height:1.6';
-    svgEl.parentElement.appendChild(tip);
-    for(let i=0;i<12;i++){
-      const hb=document.createElementNS('http://www.w3.org/2000/svg','rect');
-      hb.setAttribute('x',xPos[i]-16);hb.setAttribute('y',10);hb.setAttribute('width',32);
-      hb.setAttribute('height',110);hb.setAttribute('fill','transparent');hb.setAttribute('cursor','crosshair');
-      hb.addEventListener('mouseenter',()=>{
-        tip.style.display='block';tip.innerHTML='<b style="color:#38bdf8">预算</b> '+valuesB[i]+'万<br><b style="color:#34d399">合同</b> '+valuesG[i]+'万<br><b style="color:#fbbf24">节资</b> '+valuesD[i]+'%';
-        cursor.setAttribute('x1',xPos[i]);cursor.setAttribute('x2',xPos[i]);cursor.style.display='';
-      });
-      hb.addEventListener('mouseleave',()=>{tip.style.display='none';cursor.style.display='none';});
-      hb.addEventListener('mousemove',e=>{const r=svgEl.getBoundingClientRect();const s=r.width/410;tip.style.left=(e.clientX-r.left+16)+'px';tip.style.top=(e.clientY-r.top-42)+'px';});
-      svgEl.appendChild(hb);
-    }
-  }
-  const style=document.createElement('style');style.textContent='@keyframes barRise{from{transform:scaleY(0);transform-origin:bottom;opacity:.2}to{transform:scaleY(1);transform-origin:bottom;opacity:1}}';document.head.appendChild(style);
 
-  // === DONUT SEGMENT + SWEEP SYNC (shared clock via rAF) ===
-  const donutSync=[];
-  ['#notice','#archive'].forEach(sel=>{
-    const p=document.querySelector(sel);if(!p)return;
-    const rings=p.querySelectorAll('.zone-ring');
-    if(rings.length)donutSync.push({rings,n:rings.length,last:-1});
-  });
-  donutSync.length&&requestAnimationFrame(function sync(ts){
-    const a=(ts%6000)/6000*360;
-    donutSync.forEach(d=>{
-      const segAngle=360/d.n;
-      const seg=Math.floor((a+segAngle/2)%360/segAngle);
-      if(seg!==d.last){
-        d.rings.forEach(r=>r.classList.remove('seg-hi'));
-        d.rings[seg]&&d.rings[seg].classList.add('seg-hi');
-        d.last=seg;
-      }
-    });
-    requestAnimationFrame(sync);
-  });
-
-  // === PROC-BAR SEGMENT BREATHING + BUDGET SYNC ===
-  const budgets=[{b:'¥0.98 亿',c:'¥0.76 亿',cb:'#38bdf8',cc:'#22d3ee'},{b:'¥0.43 亿',c:'¥0.33 亿',cb:'#22d3ee',cc:'#34d399'},{b:'¥0.43 亿',c:'¥0.33 亿',cb:'#34d399',cc:'#facc15'},{b:'¥0.29 亿',c:'¥0.22 亿',cb:'#facc15',cc:'#fb923c'},{b:'¥0.14 亿',c:'¥0.11 亿',cb:'#fb923c',cc:'#a78bfa'},{b:'¥0.14 亿',c:'¥0.11 亿',cb:'#a78bfa',cc:'#38bdf8'}];
-  const procBars=document.querySelectorAll('#donutPanel .proc-bar-fill');
-  const budgetVal=document.getElementById('procBudgetVal');
-  const contractVal=document.getElementById('procContractVal');
-  const budgetGlow=document.getElementById('procBudgetGlow');
-  if(procBars.length&&budgetVal){
-    let pb=0;setInterval(()=>{
-      procBars.forEach(b=>{b.style.opacity='0.72';b.style.filter='brightness(1)';});
-      if(procBars[pb]){procBars[pb].style.opacity='1';procBars[pb].style.filter='brightness(1.25) drop-shadow(0 0 6px currentColor)';}
-      const d=budgets[pb];budgetVal.textContent=d.b;budgetVal.style.color=d.cb;contractVal.textContent=d.c;contractVal.style.color=d.cc;
-      budgetGlow.style.boxShadow=`inset 0 0 20px ${d.cb}22, 0 0 12px ${d.cb}14`;
-      budgetVal.classList.add('bump');contractVal.classList.add('bump');
-      setTimeout(()=>{budgetVal.classList.remove('bump');contractVal.classList.remove('bump');},200);
-      pb=(pb+1)%budgets.length;
-    },1800);
-  }
 
   // === STAGE CYCLE ===
   const sBadges=document.querySelectorAll('#stage .s-badge');
@@ -1436,27 +1134,6 @@
   }
 
 
-  // === DONUT CENTER COUNT-UP ===
-  document.querySelectorAll('#notice .zone-ctr b, #archive .zone-ctr b').forEach(el=>{
-    const to=parseInt(el.textContent);if(!to)return;
-    el.textContent='0';let s=null;
-    function st(ts){if(!s)s=ts;const p=Math.min((ts-s)/800,1);el.textContent=Math.round(to*ease(p));if(p<1)requestAnimationFrame(st);}
-    setTimeout(()=>requestAnimationFrame(st),400);
-  });
-
-  // === ZONE TAGS hover (for notice/archive panels) ===
-  document.querySelectorAll('#notice .zone-lg, #archive .zone-lg').forEach(el=>{
-    el.addEventListener('mouseenter',()=>{
-      const ring=el.closest('section').querySelectorAll('.zone-ring');
-      const idx=Array.from(el.parentElement.children).indexOf(el);
-      if(ring[idx]){ ring[idx].style.opacity='1';ring[idx].style.filter='brightness(1.3) drop-shadow(0 0 6px rgba(150,220,255,.30))'; }
-    });
-    el.addEventListener('mouseleave',()=>{
-      const ring=el.closest('section').querySelectorAll('.zone-ring');
-      const idx=Array.from(el.parentElement.children).indexOf(el);
-      if(ring[idx]){ ring[idx].style.opacity='0.72';ring[idx].style.filter='brightness(0.9)'; }
-    });
-  });
   // === SUPPLIER PANEL: fetch + status filter ===
   // 公开端点 /api/supplier/bigscreen 仅返回 { total, approved, pending }（评价/分类属鉴权数据，大屏不依赖）
   (function(){
@@ -1789,198 +1466,9 @@
 
 
 
-  // === CONTRACT PANEL: 合同履约 — 交互+光影+动效 ===
-  (function(){
-    var coCols = document.querySelectorAll('#coCols .co-col');
-    var coBar = document.getElementById('coBar');
-    var coDetail = document.getElementById('coDetail');
-    var coTitle = document.getElementById('coTitle');
-    if (!coCols.length) return;
-
-    // Data sets for cycling (3 views)
-    var views = [
-      { title:'（85 项 · 总额 ¥865.34亿）', counts:['50','27','8'], amounts:['1.09','0.59','0.17'], pcts:[59,32,9],
-        detail:'<b>50 项</b> 已完成履约 · 占比 <b>59%</b>' },
-      { title:'（按合同类型）', counts:['38','35','12'], amounts:['0.72','0.63','0.22'], pcts:[45,41,14],
-        detail:'工程类 <b>38 项</b> · 货物类 <b>35 项</b> · 服务类 <b>12 项</b>' },
-      { title:'（按履约进度）', counts:['22','41','22'], amounts:['0.34','0.83','0.40'], pcts:[26,48,26],
-        detail:'按期 <b>22 项</b> · 提前 <b>41 项</b> · 滞后 <b>22 项</b>' }
-    ];
-    var vi = 0; // current view index
-
-    // ── Count-up helper ──
-    function countUpText(el, from, to, dur, fmt){
-      var start = performance.now();
-      function step(ts){
-        var p = Math.min((ts - start) / dur, 1);
-        var ease = 1 - Math.pow(1 - p, 3);
-        var v = from + (to - from) * ease;
-        el.textContent = fmt ? fmt(v) : Math.round(v);
-        if (p < 1) requestAnimationFrame(step);
-      }
-      requestAnimationFrame(step);
-    }
-
-    // ── Render a view ──
-    function renderView(v, animate){
-      var cols = document.querySelectorAll('#coCols .co-col');
-      var barSegs = document.querySelectorAll('#coBar i');
-      var labels = ['已完成','履约中','异常'];
-      var colors = ['#34d399','#fbbf24','#f87171'];
-      var emColors = ['#5eead4','#fde68a','#fca5a5'];
-
-      cols.forEach(function(col, i){
-        var b = col.querySelector('b');
-        var em = col.querySelector('em');
-        if (animate && b) {
-          var cur = parseInt(b.textContent) || 0;
-          var to = parseInt(v.counts[i]);
-          countUpText(b, cur, to, 600 + i * 150, function(x){ return Math.round(x) + ' 项'; });
-        } else if (b) {
-          b.textContent = v.counts[i] + ' 项';
-        }
-        if (em) em.textContent = '¥' + v.amounts[i] + '亿';
-        col.setAttribute('data-count', v.counts[i]);
-        col.setAttribute('data-amount', v.amounts[i]);
-      });
-
-      barSegs.forEach(function(seg, i){
-        seg.style.width = v.pcts[i] + '%';
-        seg.style.setProperty('--w', v.pcts[i] + '%');
-        if (animate) {
-          seg.style.animation = 'none';
-          seg.offsetHeight; // force reflow
-          seg.style.animation = 'coBarGrow 0.9s ease-out both';
-          seg.style.animationDelay = (i * 0.2) + 's';
-        }
-      });
-
-      if (coDetail) { coDetail.innerHTML = v.detail; coDetail.classList.add('show'); }
-      if (coTitle) coTitle.textContent = v.title;
-    }
-
-    // ── Highlight a column ──
-    function highlightCol(key){
-      coCols.forEach(function(col){ col.classList.remove('co-hi'); });
-      var barSegs = document.querySelectorAll('#coBar i');
-      barSegs.forEach(function(seg){ seg.style.filter = ''; seg.style.boxShadow = ''; });
-
-      if (!key) return;
-      var col = document.querySelector('#coCols .co-col[data-key="'+key+'"]');
-      if (col) col.classList.add('co-hi');
-      var seg = document.querySelector('#coBar i[data-key="'+key+'"]');
-      if (seg) { seg.style.filter = 'brightness(1.6)'; seg.style.boxShadow = '0 0 12px currentColor'; }
-    }
-
-    // ── INIT: staggered entrance + count-up ──
-    setTimeout(function(){
-      // 1. KPI number pop
-      coCols.forEach(function(col, i){
-        setTimeout(function(){
-          col.classList.add('co-pop');
-          setTimeout(function(){ col.classList.remove('co-pop'); }, 500);
-        }, 300 + i * 180);
-      });
-      // 2. Bar grow (already in CSS via .co-bar-simple i)
-      // 3. Detail fade-in
-      if (coDetail) {
-        coDetail.classList.add('co-fade-in');
-        setTimeout(function(){ coDetail.classList.add('show'); }, 400);
-      }
-
-      // ── Click on stat column → highlight ──
-      coCols.forEach(function(col){
-        col.addEventListener('click', function(e){
-          e.stopPropagation();
-          var key = col.getAttribute('data-key');
-          var currentlyHi = col.classList.contains('co-hi');
-          highlightCol(currentlyHi ? null : key);
-        });
-      });
-
-      // ── Click on bar segment → highlight corresponding column ──
-      var barSegs = document.querySelectorAll('#coBar i');
-      barSegs.forEach(function(seg){
-        seg.addEventListener('click', function(e){
-          e.stopPropagation();
-          var key = seg.getAttribute('data-key');
-          var currentlyHi = document.querySelector('#coCols .co-col.co-hi[data-key="'+key+'"]');
-          highlightCol(currentlyHi ? null : key);
-        });
-      });
-
-      // ── Hover on column ↔ bar sync ──
-      coCols.forEach(function(col){
-        col.addEventListener('mouseenter', function(){
-          var key = col.getAttribute('data-key');
-          var seg = document.querySelector('#coBar i[data-key="'+key+'"]');
-          if (seg && !col.classList.contains('co-hi')) {
-            seg.style.filter = 'brightness(1.5)'; seg.style.boxShadow = '0 0 8px currentColor';
-          }
-        });
-        col.addEventListener('mouseleave', function(){
-          var key = col.getAttribute('data-key');
-          var seg = document.querySelector('#coBar i[data-key="'+key+'"]');
-          if (seg && !col.classList.contains('co-hi')) {
-            seg.style.filter = ''; seg.style.boxShadow = '';
-          }
-        });
-      });
-
-      barSegs.forEach(function(seg){
-        seg.addEventListener('mouseenter', function(){
-          var key = seg.getAttribute('data-key');
-          var col = document.querySelector('#coCols .co-col[data-key="'+key+'"]');
-          if (col && !col.classList.contains('co-hi')) {
-            col.style.transform = 'translateY(-3px)';
-            col.style.borderColor = 'rgba(80,230,255,.45)';
-          }
-        });
-        seg.addEventListener('mouseleave', function(){
-          var key = seg.getAttribute('data-key');
-          var col = document.querySelector('#coCols .co-col[data-key="'+key+'"]');
-          if (col && !col.classList.contains('co-hi')) {
-            col.style.transform = '';
-            col.style.borderColor = '';
-          }
-        });
-      });
-
-      // ── Periodic danger pulse ──
-      var dangerCol = document.querySelector('#coCols .co-col-danger');
-      if (dangerCol) {
-        setInterval(function(){
-          dangerCol.classList.add('pulse');
-          setTimeout(function(){ dangerCol.classList.remove('pulse'); }, 2200);
-        }, 8000);
-        // Initial pulse after entrance
-        setTimeout(function(){
-          dangerCol.classList.add('pulse');
-          setTimeout(function(){ dangerCol.classList.remove('pulse'); }, 2200);
-        }, 3600);
-      }
-    }, 600); // delay for entrance animation
-
-    // ── View cycling (every 12s) ──
-    setInterval(function(){
-      vi = (vi + 1) % views.length;
-      renderView(views[vi], true);
-    }, 12000);
-
-    // ── Click on detail row → cycle view ──
-    if (coDetail) {
-      coDetail.style.cursor = 'pointer';
-      coDetail.title = '点击切换履约视图';
-      coDetail.addEventListener('click', function(){
-        vi = (vi + 1) % views.length;
-        renderView(views[vi], true);
-        // Brief flash on detail
-        coDetail.style.color = '#e8f4ff';
-        setTimeout(function(){ coDetail.style.color = ''; }, 300);
-      });
-    }
-  })();
 
 </script>
+<!-- 大屏真实数据模块（2026-12-18）：拉取 /api/bigscreen/overview 渲染全部面板，60 秒静默刷新 -->
+<script type="module" src="/bigscreen-data.js"></script>
 </body>
 </html>
