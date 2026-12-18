@@ -21,6 +21,7 @@ import { ATTACHMENT_ACCEPT, ATTACHMENT_HINT, validateAttachmentFile } from '@/li
 import { UploadProgressRow } from '../upload/upload-progress-row';
 import { uploadProjectStageAttachment, getPmBidProject, pmiBudgetDisplay, type UploadStageAttachmentResult } from '@/lib/api/project-management';
 import { getBidProjectDetail } from '@/lib/api/bid';
+import { diffWinnerMarks } from '@/lib/winning-notice-winner-match';
 import { generateFieldContent } from '@/lib/api/tender-sample';
 import { getSupplierList } from '@/lib/api/supplier';
 import { getObjectionContact } from '@/lib/api/system-config';
@@ -1578,6 +1579,47 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
         }
       } catch {
         /* 查重失败不阻断发布 */
+      }
+      // 中标公告发布软提醒（2026-12-18，spec 2026-12-18-winning-notice-import-winners）：
+      // 勾选中标行与定标事实 winner 集合不一致时确认一次，不拦截——联合体全称等如实填写
+      // 情形可继续；拉取失败/无关联项目/无评标结果跳过提醒，不阻塞发布。
+      if (category === 'winning_bid' && project?.id) {
+        try {
+          const bp = await getPmBidProject(project.id, project.currentRound ?? 1);
+          const detail = await getBidProjectDetail(bp.id);
+          const definitive = ((detail.evaluationResults ?? []) as Array<{
+            supplierName: string; rank: number; winner?: boolean;
+          }>)
+            .filter((r) => r.winner)
+            .sort((a, b) => a.rank - b.rank)
+            .map((r) => r.supplierName);
+          if (definitive.length > 0) {
+            const fd = draft as Record<string, string>;
+            const count = parseInt(fd.bidderCount || '0', 10);
+            const limit = count > 0 ? count : 3;
+            const checked: string[] = [];
+            for (let i = 1; i <= limit; i++) {
+              if (fd[`bidder${i}Winner`] === '1') checked.push(fd[`bidder${i}Name`] ?? '');
+            }
+            const diff = diffWinnerMarks(checked, definitive);
+            if (!diff.ok) {
+              const lines: string[] = [];
+              if (checked.length === 0) lines.push('未勾选中标行——第六点将按第一名生成。');
+              if (diff.onlyInNotice.length > 0) lines.push(`公告勾选但定标结果中没有：${diff.onlyInNotice.join('、')}`);
+              if (diff.onlyInDefinitive.length > 0) lines.push(`定标结果中有但公告未勾选：${diff.onlyInDefinitive.join('、')}`);
+              const okWinner = await confirmDialog({
+                title: '中标人与定标结果不一致提醒',
+                message: `${lines.join('\n')}\n\n若为联合体全称等如实填写情形，可继续发布。确认仍要发布？`,
+                confirmText: '仍要发布',
+                cancelText: '返回修改',
+                danger: true,
+              });
+              if (!okWinner) return;
+            }
+          }
+        } catch {
+          /* 定标结果拉取失败不阻断发布 */
+        }
       }
       // A3（GB/T 43711 7.2.2.5）：即时发布前做公告要素预检——警告不阻断，由经办确认放行。
       // 类型闸（2026-10-30）：要素清单是**采购公告**的法定要素，流标/中标公告不检
