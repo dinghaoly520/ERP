@@ -6,15 +6,16 @@ import { Lock, Upload } from 'lucide-react';
 import { uploadBidDocument, updateBidDocumentConfig, confirmBidDocPayment, removeBidDocument } from '@/lib/api/announcement';
 import type { BidDocumentManage } from '@/lib/api/announcement';
 import { UploadProgressRow } from '@/components/upload/upload-progress-row';
-import { getSupplierList } from '@/lib/api/supplier';
-import type { Supplier } from '@/lib/types';
 import { StatusBadge } from '@/components/workbench';
 import { useConfirm } from '@/components/workbench/use-confirm';
 import { userFacingMessage } from '@water-erp/client';
 
 /** 采购文件管理段（2026-11-06 自 notice/[id] 编辑页抽出共享）：
  *  采购公告（BID_NOTICE）与补遗公告（ADDENDUM 引用采购文件，2026-11-06 用户裁定）同链——
- *  加密上传 + 下载方式三卡（免费/解密/付费暂不支持）+ 邀请白名单 + 到账确认。
+ *  加密上传（恒公开）+ 下载方式三卡（免费/解密/付费暂不支持）+ 到账确认。
+ *  「可见范围」选择已删（2026-12-18 用户裁定）：公告级 2026-11-06 已固定全部可见、
+ *  邀请型项目的采购文件不经公告轨，此段上传恒 OPEN；存量 INVITED 文档保存配置时
+ *  不发送 accessScope——白名单与范围原样保留，不悄悄放宽受众。
  *  ensureAnnId：新建页未保存草稿时按需自动建草稿再上传（附件/采购文件均不再要求先手工存草稿）。 */
 
 /** 采购文件下载方式三卡（2026-11-05，与供应商邀请谈判配置同款设计）：
@@ -77,19 +78,14 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
   ensureAnnId?: () => Promise<string | null>;
   heading?: string;
 }) {
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [supplierSearch, setSupplierSearch] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [scope, setScope] = useState<"OPEN" | "INVITED">(bidDoc?.accessScope || "OPEN");
   const [dlMode, setDlMode] = useState<'free' | 'encrypted'>(bidDoc?.downloadMode === 'encrypted' ? 'encrypted' : 'free');
   const [dlPassword, setDlPassword] = useState(bidDoc?.downloadPassword || '');
-  const [selected, setSelected] = useState<string[]>(bidDoc?.allowedSupplierIds || []);
   const [busy, setBusy] = useState(false);
   const [docUpPct, setDocUpPct] = useState<number | null>(null); // 采购文件加密上传字节进度（2026-11-06）
-  // 配置区按需展开（2026-12-07 用户裁定：可见范围/下载方式不常驻，点「修改配置」才出现）
+  // 配置区按需展开（2026-12-07 用户裁定：下载方式不常驻，点「修改配置」才出现；可见范围已随 2026-12-18 裁定删除）
   const [cfgOpen, setCfgOpen] = useState(false);
   const { confirm, dialog } = useConfirm();
-  useEffect(() => { if (scope === "INVITED") getSupplierList({ status: "APPROVED", search: supplierSearch || undefined, pageSize: 50 }).then(r => setSuppliers(r.items)).catch(() => {}); }, [scope, supplierSearch]);
   // 外部配置刷新（onChanged 重拉 bidDoc）时回显下载方式
   useEffect(() => {
     setDlMode(bidDoc?.downloadMode === 'encrypted' ? 'encrypted' : 'free');
@@ -106,7 +102,7 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
     setBusy(true);
     setDocUpPct(0);
     try {
-      await uploadBidDocument(targetId, file, { title: file.name, accessScope: scope, requirePayment: false, allowedSupplierIds: scope === "INVITED" ? selected : undefined, downloadMode: dlMode, downloadPassword: dlMode === 'encrypted' ? dlPassword : undefined }, {
+      await uploadBidDocument(targetId, file, { title: file.name, accessScope: 'OPEN', requirePayment: false, downloadMode: dlMode, downloadPassword: dlMode === 'encrypted' ? dlPassword : undefined }, {
         onProgress: (l, t) => setDocUpPct(t > 0 ? Math.round((l / t) * 100) : 0),
       });
       toast.success("已加密上传"); setFile(null); setDocUpPct(null); onChanged();
@@ -115,10 +111,8 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
   };
   /** 展开配置区前从已保存值起改（bidDoc 为准）；收起即弃置未保存的改动 */
   const syncCfgFromDoc = () => {
-    setScope(bidDoc?.accessScope || 'OPEN');
     setDlMode(bidDoc?.downloadMode === 'encrypted' ? 'encrypted' : 'free');
     setDlPassword(bidDoc?.downloadPassword || '');
-    setSelected(bidDoc?.allowedSupplierIds || []);
   };
   const openCfg = () => { syncCfgFromDoc(); setCfgOpen(true); };
   const closeCfg = () => { syncCfgFromDoc(); setCfgOpen(false); };
@@ -126,7 +120,8 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
     if (!bidDoc || !annId) return;
     if (dlMode === 'encrypted' && !dlPassword) { toast.error("解密下载需先设置下载密码"); return; }
     setBusy(true);
-    try { await updateBidDocumentConfig(annId, { accessScope: scope, requirePayment: false, allowedSupplierIds: scope === "INVITED" ? selected : undefined, downloadMode: dlMode, downloadPassword: dlMode === 'encrypted' ? dlPassword : undefined }); toast.success("配置已保存"); setCfgOpen(false); onChanged(); }
+    // 不发送 accessScope/allowedSupplierIds：只改下载方式，存量 INVITED 文档的范围与白名单不动
+    try { await updateBidDocumentConfig(annId, { requirePayment: false, downloadMode: dlMode, downloadPassword: dlMode === 'encrypted' ? dlPassword : undefined }); toast.success("配置已保存"); setCfgOpen(false); onChanged(); }
     catch (e: any) { toast.error(userFacingMessage(e, "保存失败")); }
     finally { setBusy(false); }
   };
@@ -162,23 +157,10 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
               <button onClick={removeDoc} className="neu-btn-xs is-danger">删除</button>
             </div>
           </div>
-          {/* 配置区（不常驻，点「修改配置」展开）：可见范围 + 下载方式 + 保存 */}
+          {/* 配置区（不常驻，点「修改配置」展开）：下载方式 + 保存（可见范围已删，2026-12-18 裁定） */}
           {cfgOpen && (
             <>
-          {/* 可见范围：标签行 + 原生下拉（notice 域下拉保持原生，2026-11-24 裁定） */}
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[11px] font-semibold text-[var(--muted-foreground)]">可见范围</span>
-            <select value={scope} onChange={e => setScope(e.target.value as any)} className="neu-input !h-7 w-28 px-2 text-[11px]"><option value="OPEN">公开</option><option value="INVITED">邀请</option></select>
-          </div>
           <DownloadModePicker mode={dlMode} password={dlPassword} onMode={setDlMode} onPassword={setDlPassword} />
-          {scope === "INVITED" && (
-            <div>
-              <div className="flex items-center justify-between mb-1"><span className="text-[11px] text-[var(--muted-foreground)]">已选 {selected.length} 家</span><input value={supplierSearch} onChange={e => setSupplierSearch(e.target.value)} placeholder="搜索供应商" className="neu-input !h-7 w-32 px-2 text-[11px]" /></div>
-              <div className="max-h-32 overflow-y-auto rounded-lg bg-[var(--surface)] shadow-[inset_1px_1px_3px_oklch(0.55_0.03_258/0.08),inset_-1px_-1px_3px_oklch(1_0_0/0.5)]">
-                {suppliers.map(s => (<label key={s.id} className="flex items-center gap-2 px-3 py-1.5 text-[0.8rem] hover:bg-[var(--muted)] cursor-pointer"><input type="checkbox" checked={selected.includes(s.id)} onChange={() => setSelected(prev => prev.includes(s.id) ? prev.filter(x => x !== s.id) : [...prev, s.id])} className="accent-[var(--accent)]" /><span className="text-[var(--foreground)] truncate">{s.name}</span></label>))}
-              </div>
-            </div>
-          )}
           <div className="flex items-center gap-2">
             <button type="button" onClick={closeCfg} className="neu-btn-xs shrink-0">取消</button>
             <button onClick={saveConfig} disabled={busy} className="neu-btn-soft flex-1 justify-center disabled:opacity-50">{busy ? "保存中…" : "保存配置"}</button>
@@ -208,20 +190,7 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
             <input type="file" className="hidden" onChange={e => setFile(e.target.files?.[0] || null)} />
           </label>
 
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[11px] font-semibold text-[var(--muted-foreground)]">可见范围</span>
-            <select value={scope} onChange={e => setScope(e.target.value as any)} className="neu-input !h-7 w-28 px-2 text-[11px]"><option value="OPEN">公开</option><option value="INVITED">邀请</option></select>
-          </div>
           <DownloadModePicker mode={dlMode} password={dlPassword} onMode={setDlMode} onPassword={setDlPassword} />
-
-          {scope === "INVITED" && (
-            <div>
-              <div className="flex items-center justify-between mb-1"><span className="text-[11px] text-[var(--muted-foreground)]">已选 {selected.length} 家</span><input value={supplierSearch} onChange={e => setSupplierSearch(e.target.value)} placeholder="搜索供应商" className="neu-input !h-7 w-32 px-2 text-[11px]" /></div>
-              <div className="max-h-32 overflow-y-auto rounded-lg bg-[var(--surface)] shadow-[inset_1px_1px_3px_oklch(0.55_0.03_258/0.08),inset_-1px_-1px_3px_oklch(1_0_0/0.5)]">
-                {suppliers.map(s => (<label key={s.id} className="flex items-center gap-2 px-3 py-1.5 text-[0.8rem] hover:bg-[var(--muted)] cursor-pointer"><input type="checkbox" checked={selected.includes(s.id)} onChange={() => setSelected(prev => prev.includes(s.id) ? prev.filter(x => x !== s.id) : [...prev, s.id])} className="accent-[var(--accent)]" /><span className="text-[var(--foreground)] truncate">{s.name}</span></label>))}
-              </div>
-            </div>
-          )}
 
           <button onClick={doUpload} disabled={busy || !file} className="neu-btn-soft w-full justify-center disabled:opacity-40">{busy ? '加密上传中…' : '加密上传'}</button>
           {docUpPct != null && <UploadProgressRow pct={docUpPct} />}
