@@ -1733,7 +1733,7 @@ export class SupplierPortalService {
 
     // 富化 accessScope（来自 BidDocument）供前端分类
     const projectIds = items.map(i => i.id);
-    const [bidDocs, mySubmissions, myIntents] = projectIds.length > 0
+    const [bidDocs, mySubmissions, myIntents, announcedIds] = projectIds.length > 0
       ? await Promise.all([
           this.prisma.bidDocument.findMany({
             where: { bidProjectId: { in: projectIds } },
@@ -1751,8 +1751,10 @@ export class SupplierPortalService {
                 select: { projectId: true, confirmedAt: true },
               })
             : Promise.resolve([]),
+          // 公告腿（2026-12-18 稳健口径）：与可见性公告桥接同构，详见 resolveAnnouncedProjectIds
+          this.resolveAnnouncedProjectIds(items as { id: string; projectCode: string; projectManagementItemId: string | null }[]),
         ])
-      : [[], [], []];
+      : [[], [], [], new Set<string>()];
     const scopeMap: Record<string, string> = {};
     for (const d of bidDocs) {
       if (d.bidProjectId) scopeMap[d.bidProjectId] = d.accessScope;
@@ -1765,10 +1767,12 @@ export class SupplierPortalService {
       ...i,
       accessScope: scopeMap[i.id] || 'OPEN',
       mySubmissionStatus: submissionStatusMap.get(i.id) ?? null,
-      // 意向三态（2026-11-12 履约闭环）：intentApplicable 用严格等于判 scopeMap——
-      // 谈判项目无 BidDocument 行（scopeMap 无键）须为 false，不得沿用上面 || 'OPEN' 的展示默认，
-      // 否则列表显示按钮、点击确认却 400 INTENT_NOT_APPLICABLE。不返家数（口径裁定）。
-      intentApplicable: scopeMap[i.id] === 'OPEN',
+      // 意向三态（2026-11-12 履约闭环；2026-12-18 稳健口径）：适用 = OPEN 文件行 ∪ 已发布公告腿
+      // （与可见性同构）——编辑面删除/更换采购文件不再踢掉唯一一条腿；指定范围（INVITED/DESIGNATED，
+      // scopeMap 有键且非 OPEN）与无公告无文件的谈判存量项目仍为 false；确认端点闸门
+      // （isIntentApplicable）同尺，不会「显示按钮、点击却 400」。不返家数（口径裁定）。
+      intentApplicable: scopeMap[i.id] === 'OPEN'
+        || (scopeMap[i.id] === undefined && announcedIds instanceof Set && announcedIds.has(i.id)),
       myIntent: intentMap.has(i.id),
       // 可确认 / 可取消 / 取消截止（2026-12-09）：与两个写端点的闸门同源
       ...this.intentStateOf(i, intentMap.get(i.id) ?? null, submissionStatusMap.get(i.id) === 'submitted'),
@@ -2085,15 +2089,54 @@ export class SupplierPortalService {
     return result;
   }
 
-  /** 项目是否适用「确认参与意向」（2026-11-12 履约闭环）：公开公告项目（BidDocument.accessScope=OPEN）。
-   *  邀请制（INVITED/DESIGNATED）与无 BidDocument 的谈判项目不适用——其承诺=邀请回执。
-   *  判定与 listBidProjects 富化 scopeMap 同源同口径（都查 BidDocument.accessScope），防两处漂移。 */
+  /** 项目是否适用「确认参与意向」（2026-11-12 履约闭环；2026-12-18 稳健口径）：
+   *  挂本项目的公开采购文件（accessScope=OPEN）∪ 已发布采购公告（与 listBidProjects 可见性
+   *  公告腿同构）——编辑面删除/更换采购文件、发布时未引用文件都不再踢掉按钮；指定范围
+   *  （INVITED/DESIGNATED）与无公告无文件的谈判存量项目仍不适用（承诺=邀请回执）。
+   *  判定与 listBidProjects 富化同源同口径，防两处漂移。 */
   async isIntentApplicable(projectId: string): Promise<boolean> {
     const doc = await this.prisma.bidDocument.findFirst({
       where: { bidProjectId: projectId },
       select: { accessScope: true },
     });
-    return !!doc && doc.accessScope === 'OPEN';
+    if (doc) return doc.accessScope === 'OPEN';
+    // 无文件行（编辑面删过/发布未引用）→ 公告腿兜底（2026-12-18）
+    const project = await this.prisma.bidProject.findUnique({
+      where: { id: projectId },
+      select: { id: true, projectCode: true, projectManagementItemId: true },
+    });
+    if (!project) return false;
+    return (await this.resolveAnnouncedProjectIds([project])).has(projectId);
+  }
+
+  /** 「已发布采购公告桥接」判定（2026-12-18 拟参与稳健口径）：与 listBidProjects 可见性公告腿
+   *  同构——relatedProjectCode 存业务编号（PMI.projectCode）或直建项目的 BidProject.projectCode，
+   *  经 PMI 桥接回项目。列表富化（批量）与 isIntentApplicable（单个）共用，勿再各写一份。 */
+  private async resolveAnnouncedProjectIds(
+    items: { id: string; projectCode: string; projectManagementItemId: string | null }[],
+  ): Promise<Set<string>> {
+    const pmIds = items.map(i => i.projectManagementItemId).filter((x): x is string => !!x);
+    const pmis = pmIds.length
+      ? await this.prisma.projectManagementItem.findMany({
+          where: { id: { in: pmIds } },
+          select: { id: true, projectCode: true },
+        })
+      : [];
+    const pmCodeOf = new Map(pmis.map(p => [p.id, p.projectCode]));
+    const codes = [...new Set([
+      ...items.map(i => i.projectCode),
+      ...[...pmCodeOf.values()].filter((c): c is string => !!c),
+    ])];
+    if (codes.length === 0) return new Set();
+    const notices = await this.prisma.announcement.findMany({
+      where: { type: 'BID_NOTICE', status: 'PUBLISHED', relatedProjectCode: { in: codes } },
+      select: { relatedProjectCode: true },
+    });
+    const announcedCodes = new Set(notices.map(n => n.relatedProjectCode));
+    return new Set(items
+      .filter(i => announcedCodes.has(i.projectCode)
+        || (i.projectManagementItemId != null && announcedCodes.has(pmCodeOf.get(i.projectManagementItemId) ?? '')))
+      .map(i => i.id));
   }
 
   /** 意向可确认窗口派生（列表/详情 intentConfirmable 与确认端点闸门同源） */

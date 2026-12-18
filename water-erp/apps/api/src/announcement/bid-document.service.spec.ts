@@ -411,3 +411,103 @@ describe('BidDocumentService — attachFromObject 源键闸（审计 P1-2 后半
     expect(putSpy).not.toHaveBeenCalled();
   });
 });
+
+// 2026-12-18 拟参与稳健口径配套：编辑面删除后重新上传（upload）建出的 OPEN 文件行
+// bidProjectId 此前恒 null——拟参与按钮（按项目查 OPEN 文件行）随之断链。upload 现按公告
+// relatedProjectCode 回填项目关联（best-effort，失败仅告警）；attachFromObject（变更公告
+// 换源等不经 syncBidProject 的路径）同款回填。
+describe('BidDocumentService — upload/attachFromObject 项目关联回填（2026-12-18）', () => {
+  const minioMod = require('../upload/minio.client');
+  const readBuffer = readAttachmentBuffer as jest.Mock;
+  let putSpy: jest.SpyInstance;
+  let warnSpy: jest.SpyInstance;
+  let kmsPrev: string | undefined;
+
+  const mk = (prismaOverrides: Record<string, any> = {}, docOver: Record<string, any> = {}) => {
+    const doc = { id: 'doc-1', bidProjectId: null, accessScope: 'OPEN', ...docOver };
+    const prisma: any = {
+      announcement: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'a1', type: 'BID_NOTICE', relatedProjectCode: 'TP-1' }),
+        update: jest.fn(),
+      },
+      bidDocument: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue(doc),
+        update: jest.fn(),
+      },
+      fileAsset: { create: jest.fn().mockResolvedValue({ id: 'fa-1' }) },
+      projectManagementItem: { findUnique: jest.fn().mockResolvedValue(null) },
+      bidProject: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
+      bidDocumentAccess: { updateMany: jest.fn() },
+      ...prismaOverrides,
+    };
+    const svc: any = Object.create(BidDocumentService.prototype);
+    svc.prisma = prisma;
+    svc.logger = { log: jest.fn(), warn: jest.fn() };
+    svc.getForManagement = jest.fn().mockResolvedValue({ id: 'doc-1' });
+    return { svc, prisma, doc };
+  };
+  const pdfFile = { fieldname: 'file', originalname: '采购文件.pdf', encoding: '7bit', mimetype: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fake'), size: 20 } as unknown as Express.Multer.File;
+
+  beforeAll(() => {
+    kmsPrev = process.env.KMS_SECRET;
+    process.env.KMS_SECRET = kmsPrev ?? 'spec-kms-secret-0123456789abcdef-2026';
+  });
+  afterAll(() => { if (kmsPrev === undefined) delete process.env.KMS_SECRET; else process.env.KMS_SECRET = kmsPrev; });
+  beforeEach(() => {
+    readBuffer.mockReset();
+    putSpy = jest.spyOn(minioMod.minioClient, 'putObject').mockResolvedValue({} as any);
+    warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => { putSpy.mockRestore(); warnSpy.mockRestore(); });
+
+  it('OPEN 上传：公告业务编号命中 PMI 当前轮 → 回填 bidProjectId（编辑面换文件不再断链）', async () => {
+    const { svc, prisma } = mk({
+      projectManagementItem: { findUnique: jest.fn().mockResolvedValue({ id: 'pm-1', currentRound: 2 }) },
+      bidProject: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue({ id: 'p-round2' }),
+      },
+    });
+    await svc.upload('a1', pdfFile, { accessScope: 'OPEN' }, 'u1');
+    expect(prisma.bidProject.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { projectManagementItemId: 'pm-1', round: 2 },
+    }));
+    expect(prisma.bidDocument.update).toHaveBeenCalledWith({ where: { id: 'doc-1' }, data: { bidProjectId: 'p-round2' } });
+  });
+
+  it('OPEN 上传：PMI miss → 按 BidProject 编号直找回填（直建项目公告回写内部编号）', async () => {
+    const { svc, prisma } = mk({
+      bidProject: { findUnique: jest.fn().mockResolvedValue({ id: 'p-direct' }), findFirst: jest.fn().mockResolvedValue(null) },
+    });
+    await svc.upload('a1', pdfFile, { accessScope: 'OPEN' }, 'u1');
+    expect(prisma.bidProject.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { projectCode: 'TP-1' } }));
+    expect(prisma.bidDocument.update).toHaveBeenCalledWith({ where: { id: 'doc-1' }, data: { bidProjectId: 'p-direct' } });
+  });
+
+  it('解析不到项目 → 行保持 bidProjectId=null、上传不受影响（best-effort 不阻断）', async () => {
+    const { svc, prisma } = mk();
+    await expect(svc.upload('a1', pdfFile, { accessScope: 'OPEN' }, 'u1')).resolves.toEqual({ id: 'doc-1' });
+    expect(prisma.bidDocument.update).not.toHaveBeenCalled();
+  });
+
+  it('INVITED 显式带 bidProjectId → 沿用调用方指定、不触发回填', async () => {
+    const { svc, prisma } = mk({}, { bidProjectId: 'p-x', accessScope: 'INVITED' });
+    await svc.upload('a1', pdfFile, { accessScope: 'INVITED', bidProjectId: 'p-x', allowedSupplierIds: [] }, 'u1');
+    expect(prisma.projectManagementItem.findUnique).not.toHaveBeenCalled();
+    expect(prisma.bidDocument.update).not.toHaveBeenCalled();
+  });
+
+  it('attachFromObject（变更公告换源等不经 syncBidProject 的路径）：建行后同样回填', async () => {
+    readBuffer.mockResolvedValue(Buffer.from('docx-bytes'));
+    const { svc, prisma } = mk(
+      {
+        announcement: { findUnique: jest.fn().mockResolvedValue({ id: 'a1', type: 'CHANGE_NOTICE', relatedProjectCode: 'TP-1' }), update: jest.fn() },
+        projectManagementItem: { findUnique: jest.fn().mockResolvedValue({ id: 'pm-1', currentRound: 1 }) },
+        bidProject: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue({ id: 'p-1' }) },
+      },
+    );
+    await svc.attachFromObject('a1', { objectKey: 'project-management/1732452000000-tender-document-x.pdf', fileName: 'x.pdf', mimeType: 'application/pdf', title: 'x' });
+    expect(prisma.bidDocument.update).toHaveBeenCalledWith({ where: { id: 'doc-1' }, data: { bidProjectId: 'p-1' } });
+  });
+});

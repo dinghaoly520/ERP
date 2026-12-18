@@ -80,6 +80,7 @@ export class BidDocumentService {
         bidProjectId: accessScope === 'INVITED' ? config.bidProjectId : null,
       },
     });
+    await this.backfillProjectLink(doc, announcement);
 
     // INVITED 白名单 → 建 eligible access 记录
     if (accessScope === 'INVITED' && config.allowedSupplierIds?.length) {
@@ -167,7 +168,7 @@ export class BidDocumentService {
         uploaderId: input.uploaderId ?? null,
       },
     });
-    await this.prisma.bidDocument.create({
+    const doc = await this.prisma.bidDocument.create({
       data: {
         announcementId,
         fileAssetId: asset.id,
@@ -179,10 +180,55 @@ export class BidDocumentService {
         bidProjectId: input.bidProjectId ?? null,
       },
     });
+    // 采购公告发布链（attachFromObject → syncBidProject）会回填；变更公告换源等不经
+    // syncBidProject 的路径此前恒 null——统一在此 best-effort 回填（幂等：已有值不动）
+    await this.backfillProjectLink(doc, announcement);
     this.logger.log(
       `公告 ${announcementId} 已从对象 ${input.objectKey} 创建加密招标文件（${displayName}）`,
     );
     return this.getForManagement(announcementId);
+  }
+
+  /** 文件行项目关联回填（2026-12-18 拟参与稳健口径）：OPEN 文件行 bidProjectId 为 null 时按公告
+   *  relatedProjectCode 解析项目回填——编辑面「删除后重新上传」此前建出的行恒 null，供应商端
+   *  拟参与按钮（按项目查 OPEN 文件行）随之断链。best-effort：解析不到/失败仅告警，不影响上传。 */
+  private async backfillProjectLink(
+    doc: { id: string; bidProjectId: string | null },
+    announcement: { relatedProjectCode: string | null },
+  ): Promise<void> {
+    if (doc.bidProjectId) return;
+    try {
+      const linkedProjectId = await this.resolveProjectIdForAnnouncement(announcement);
+      if (linkedProjectId) {
+        await this.prisma.bidDocument.update({ where: { id: doc.id }, data: { bidProjectId: linkedProjectId } });
+        doc.bidProjectId = linkedProjectId;
+        this.logger.log(`公告采购文件 ${doc.id} 已回填项目关联 ${linkedProjectId}`);
+      }
+    } catch (e) {
+      this.logger.warn(`采购文件 ${doc.id} 项目关联回填失败（不阻断）: ${(e as Error).message}`);
+    }
+  }
+
+  /** 按公告 relatedProjectCode 解析投标项目（announcement.service syncBidProject 同口径的简化版）：
+   *  业务编号命中 PMI → 当前轮次项目（PMI 命中时不回退旧轮，同轮次收口）；miss 再按
+   *  BidProject 编号直找（直建项目公告回写 BidProject 编码）。 */
+  private async resolveProjectIdForAnnouncement(announcement: { relatedProjectCode: string | null }): Promise<string | null> {
+    const code = announcement.relatedProjectCode;
+    if (!code) return null;
+    const pmi = await this.prisma.projectManagementItem.findUnique({
+      where: { projectCode: code },
+      select: { id: true, currentRound: true },
+    });
+    if (pmi) {
+      const proj = await this.prisma.bidProject.findFirst({
+        where: { projectManagementItemId: pmi.id, round: pmi.currentRound ?? 1 },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      });
+      return proj?.id ?? null;
+    }
+    const direct = await this.prisma.bidProject.findUnique({ where: { projectCode: code }, select: { id: true } });
+    return direct?.id ?? null;
   }
 
   /* ── 管理端：更新访问配置 ── */

@@ -77,9 +77,11 @@ describe('submitBidV3（评审修复轮）', () => {
       supplier: { findUnique: jest.fn().mockResolvedValue({ id: 'sup-1', name: '测试供应商', userId: 'user-1', status: 'APPROVED', isTemporary: false }) },
       supplierBidSubmission: { findUnique: jest.fn().mockResolvedValue(null) },
       bidProject: { findUnique: jest.fn().mockResolvedValue({ id: 'proj-1', stage: 'SUBMIT', deadline: new Date(Date.now() + 86400000), procurementMethod: '公开招标', projectManagementItemId: null, bondRequired: false }) },
-      announcement: { findFirst: jest.fn().mockResolvedValue({ id: 'a-1' }) },
+      announcement: { findFirst: jest.fn().mockResolvedValue({ id: 'a-1' }), findMany: jest.fn().mockResolvedValue([]) },
+      // 2026-12-18 公告腿（isIntentApplicable 无文件行反查）：默认无 PMI 行
+      projectManagementItem: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn().mockResolvedValue(null) },
       bidSupplier: { findFirst: jest.fn().mockResolvedValue(null) },
-      // 投递前置意向闸（2026-11-12 Task 4）：submitBid 先经 isIntentApplicable——null=非公开项目→豁免（空桩先例同 T8/T9）
+      // 投递前置意向闸（2026-11-12 Task 4）：submitBid 先经 isIntentApplicable——null 文件行且无已发布公告→非公开项目→豁免（空桩先例同 T8/T9）
       bidDocument: { findFirst: jest.fn().mockResolvedValue(null) },
       fileAsset: {
         findMany: jest.fn().mockResolvedValue([{ id: 'fa-mine', uploaderId: 'user-1', category: 'bid_document' }]), // P3-4：category 闸用例化
