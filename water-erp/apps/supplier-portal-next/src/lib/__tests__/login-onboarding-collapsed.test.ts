@@ -39,12 +39,40 @@ function entryClasses(): string[] {
   return declared[1].split(/\s+/);
 }
 
-/** 取样式表里某个选择器的规则正文（第一处；规则里没有嵌套的花括号）。 */
-function cssRule(selector: string): string {
-  const start = css.indexOf(`${selector} {`);
-  assert.notEqual(start, -1, `样式表里找不到规则：${selector}`);
-  const open = css.indexOf('{', start);
-  return css.slice(open + 1, css.indexOf('}', open));
+/** 取样式表里某个选择器的**全部**规则正文，按先后顺序。
+ *  这本样式表里登录页这一族的规则前后有两份，只看第一处会漏掉后面那份（后写的照样生效）。规则里没有嵌套的花括号。 */
+function cssRules(selector: string): string[] {
+  const marker = `${selector} {`;
+  const rules: string[] = [];
+  for (let at = css.indexOf(marker); at !== -1; at = css.indexOf(marker, at + marker.length)) {
+    const open = css.indexOf('{', at);
+    rules.push(css.slice(open + 1, css.indexOf('}', open)));
+  }
+  assert.ok(rules.length > 0, `样式表里找不到规则：${selector}`);
+  return rules;
+}
+
+/** 规则正文里某个声明的值；这条规则没写返回 undefined。 */
+function declaration(rule: string, name: string): string | undefined {
+  return new RegExp(`(?:^|[;\\s])${name}:([^;]+);`).exec(rule)?.[1].trim();
+}
+
+/** 同一个选择器几处规则叠起来的最终值：后写的赢。 */
+function effective(rules: string[], name: string): string | undefined {
+  let value: string | undefined;
+  for (const rule of rules) value = declaration(rule, name) ?? value;
+  return value;
+}
+
+/** 规则里画了东西的那条声明（底色不是 none/transparent，或边框宽度不是 0）；没画返回 null。 */
+function painted(rule: string, kind: '底色' | '边框'): string | null {
+  const property = kind === '底色' ? /(?:^|[;\s])(background(?:-color|-image)?)\s*:\s*([^;]+);/g : /(?:^|[;\s])(border(?:-top|-right|-bottom|-left)?(?:-width)?)\s*:\s*([^;]+);/g;
+  for (const [, name, value] of rule.matchAll(property)) {
+    const shown = value.trim();
+    const blank = kind === '底色' ? /^(?:none|transparent)$/.test(shown) : shown === 'none' || parseFloat(shown) === 0;
+    if (!blank) return `${name}: ${shown}`;
+  }
+  return null;
 }
 
 test('登录页：首次使用那一段默认收起，入口是一行文字「首次使用此平台？」', () => {
@@ -55,15 +83,22 @@ test('登录页：首次使用那一段默认收起，入口是一行文字「�
   assert.match(tag, /aria-expanded=\{onboardingOpen\}/, '带展开状态');
   assert.match(tag, /aria-controls="lp-register-options"/, '指向两张卡所在的容器');
   assert.match(tag, /onClick=\{\(\) => setOnboardingOpen\(\(?v\) => !v\)?\)\}/, '再点一下收起');
+  // 这一块的名称取自入口：入口的 id 改了名、这里没跟着改，读屏就念不出这一块是什么
+  const start = src.indexOf('<section className="lp-onboarding"');
+  assert.notEqual(start, -1, '页面上找不到 lp-onboarding 这一段');
+  assert.match(src.slice(start, src.indexOf('>', start) + 1), /aria-labelledby="lp-onboarding-toggle"/, '这一块的名称取自入口');
 });
 
-test('登录页：入口不是胶囊——不带胶囊的类，它的类也不画底色和边框', () => {
+test('登录页：入口不是胶囊——不带胶囊的类，它的每个类、每一处规则都不画底色和边框', () => {
   const classes = entryClasses();
   assert.ok(!classes.includes('lp-foot-pill'), '入口带了 lp-foot-pill');
   for (const name of classes) {
-    const rule = cssRule(`.${name}`);
-    assert.match(rule, /background:\s*(none|transparent)/, `.${name} 画了底色`);
-    assert.match(rule, /border:\s*(0|none)/, `.${name} 画了边框`);
+    for (const rule of cssRules(`.${name}`)) {
+      for (const kind of ['底色', '边框'] as const) {
+        const shown = painted(rule, kind);
+        assert.equal(shown, null, `.${name} 画了${kind}：${shown}`);
+      }
+    }
   }
 });
 
@@ -77,7 +112,7 @@ test('登录页：两张卡在入口下方，收起时整块隐藏，链接目�
   );
   assert.ok(src.includes('<Link href="/register" className="lp-register-option">'), '正式注册');
   assert.ok(src.includes('<Link href="/register-temporary" className="lp-register-option">'), '临时注册');
-  assert.match(cssRule('.lp-register-options[hidden]'), /display:\s*none/, 'hidden 要压得过 display: grid');
+  assert.match(effective(cssRules('.lp-register-options[hidden]'), 'display') ?? '', /none/, 'hidden 要压得过 display: grid');
 });
 
 test('登录页：旧的小标题与副题不再出现', () => {
@@ -87,12 +122,40 @@ test('登录页：旧的小标题与副题不再出现', () => {
   }
 });
 
-test('登录页：文字入口平时没有下划线，悬停有下划线，键盘焦点有焦点环', () => {
-  const base = cssRule(`.${entryClasses()[0]}`);
-  assert.match(base, /text-decoration:\s*none/, '平时没有下划线');
-  assert.match(base, /cursor:\s*pointer/, '指针是手型');
-  assert.match(cssRule(`.${entryClasses()[0]}:hover`), /text-decoration:\s*underline/, '悬停有下划线');
-  assert.match(cssRule(`.${entryClasses()[0]}:focus-visible`), /outline:\s*[^;\s]/, '键盘焦点有焦点环');
+test('登录页：入口的点击区上下撑到至少 44px（触屏点得中）', () => {
+  // 外边距是负的、只管版面占位，不改变能点到的范围；能点到的范围 = 上下内边距 + 行高，另有 min-height 时取大者
+  const rules = cssRules(`.${entryClasses()[0]}`);
+  const padding = effective(rules, 'padding')?.split(/\s+/).map(parseFloat) ?? [];
+  assert.ok(padding.every(Number.isFinite), '入口规则里的 padding 写得认不出');
+  // padding 简写：1 个值四边同；2 个值是上下、左右；3 个值是上、左右、下；4 个值是上右下左
+  const vertical = padding.length === 0 ? 0 : padding.length === 1 ? padding[0] * 2 : padding.length === 2 ? padding[0] * 2 : padding[0] + padding[2];
+  const lineHeight = parseFloat(effective(rules, 'line-height') ?? '');
+  const minHeight = parseFloat(effective(rules, 'min-height') ?? '0');
+  const height = Math.max(minHeight || 0, vertical + (Number.isFinite(lineHeight) ? lineHeight : 0));
+  assert.ok(height >= 44, `点击区高度只有 ${height}px（上下内边距 ${vertical} + 行高 ${lineHeight}）`);
+});
+
+test('登录页：入口平时没有下划线、指针是手型；悬停有下划线；键盘焦点有看得见的焦点环', () => {
+  const entry = `.${entryClasses()[0]}`;
+  const base = cssRules(entry);
+  assert.match(effective(base, 'text-decoration') ?? '', /none/, '平时没有下划线');
+  assert.match(effective(base, 'cursor') ?? '', /pointer/, '指针是手型');
+  assert.match(effective(cssRules(`${entry}:hover`), 'text-decoration') ?? '', /underline/, '悬停有下划线');
+  const focus = cssRules(`${entry}:focus-visible`);
+  const outline = effective(focus, 'outline');
+  assert.ok(outline, '焦点规则没有写 outline');
+  // 写成 outline: none 或宽度 0 也算「写了 outline」——会把焦点环拆掉却照样通过
+  assert.ok(!/^(?:none|hidden)\b/.test(outline) && !/^0(?:\.0+)?(?:px|rem|em)?(?:\s|$)/.test(outline), `焦点环看不见：outline: ${outline}`);
+  // 焦点环整条画在点击区里面、不贴它的边：点击区上沿贴着分隔线、下沿贴着两张卡，画到外面会压到它们。
+  // 环的内沿离点击区边 |offset|，再往外画「环宽」那么宽——所以 |offset| 要大于环宽，取 -1px 配 2px 宽就有一半露在外面
+  const offset = effective(focus, 'outline-offset');
+  assert.ok(offset !== undefined && parseFloat(offset) < 0, `焦点环画到了点击区外面：outline-offset: ${offset}`);
+  // 环宽：写了像素取像素；没写取关键字 thin/medium/thick（1/3/5px，在简写里的位置不限）；都没写按浏览器默认 3px
+  const widthToken = /(?:^|\s)([\d.]+)px(?:\s|$)/.exec(outline);
+  const KEYWORD_WIDTH: Record<string, number> = { thin: 1, medium: 3, thick: 5 };
+  const keyword = outline.split(/\s+/).find((word) => word in KEYWORD_WIDTH);
+  const width = widthToken ? parseFloat(widthToken[1]) : KEYWORD_WIDTH[keyword ?? ''] ?? 3;
+  assert.ok(-parseFloat(offset) > width, `焦点环贴着点击区的边（会压到分隔线和两张卡）：outline: ${outline}，outline-offset: ${offset}`);
 });
 
 /** oklch 颜色的相对亮度（OKLab → 线性 sRGB 的标准换算；算出来的值与浏览器取色一致）。 */
@@ -109,10 +172,11 @@ function luminanceOfOklch(L: number, C: number, hue: number): number {
 }
 
 test('登录页：入口文字压在卡片最暗的那片底色上，对比度也不低于 4.5:1', () => {
-  // 登录卡下半部是半透明的，背景照片会透出来。2026-12-18 实测三张背景 × 四种视口，
-  // 文字正后方最暗的底色相对亮度是 0.483（第 3 张背景、1366×768）；品牌蓝 var(--brand) 在那里只有 3.09:1。
-  const darkestBackground = 0.483;
-  const declared = /color:\s*([^;]+);/.exec(cssRule(`.${entryClasses()[0]}`))?.[1].trim();
+  // 登录卡下半部是半透明的，背景照片会透出来。2026-12-18 实测文字正后方最暗的底色相对亮度：
+  // 默认收起时 0.483（第 3 张背景、1366×768）；查询面板打开、两张卡展开后卡片变高、文字落到更暗处，0.467（1280×720）。
+  // 这里取 0.43 再留一点余量。品牌蓝 var(--brand) 在 0.483 上就只有 3.09:1。
+  const darkestBackground = 0.43;
+  const declared = effective(cssRules(`.${entryClasses()[0]}`), 'color');
   assert.ok(declared, '入口规则里没有写 color');
   const token = /^var\(--([\w-]+)\)$/.exec(declared);
   const literal = token ? new RegExp(`--${token[1]}:\\s*([^;]+);`).exec(css)?.[1].trim() : declared;

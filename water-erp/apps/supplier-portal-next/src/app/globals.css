@@ -2914,7 +2914,9 @@ textarea.neu-input { height: auto; min-height: 88px; padding: 10px 14px; resize:
 }
 .lp-onboarding-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
 .lp-onboarding-toggle:active { color: oklch(0.3 0.1 258); }
-.lp-onboarding-toggle:focus-visible { outline: 2px solid oklch(0.5 0.16 258 / 0.55); outline-offset: 1px; border-radius: 8px; }
+/* 焦点环整条画在点击区里面、不贴它的边：点击区上沿贴着分隔线、下沿贴着两张卡，画到外面会压到它们。
+   环宽 2px，offset 取 -6px——环离分隔线和两张卡各留 4px，离文字 6–8px（2026-12-18 实测）。 */
+.lp-onboarding-toggle:focus-visible { outline: 2px solid oklch(0.5 0.16 258 / 0.55); outline-offset: -6px; border-radius: 8px; }
 .lp-onboarding-toggle + .lp-register-options { margin-top: 12px; }
 /* hidden 要显式压过 .lp-register-options 的 display: grid——样式表里的规则优先于浏览器默认的 [hidden] */
 .lp-register-options[hidden] { display: none; }
