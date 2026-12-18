@@ -18,6 +18,21 @@ import {
   tickerItems,
 } from "../../public/bigscreen-data.js";
 
+// allowJs 对无 JSDoc 的 .js 导出推断为 any——断言里要按属性取值的先钉形状
+type TrendGeom = {
+  n: number;
+  xs: number[];
+  nice: number;
+  ptsB: number[][];
+  ptsG: number[][];
+  pathB: string;
+  pathG: string;
+  labels: string[];
+};
+const trendGeom = (m: any): TrendGeom | null => (trendGeometry as any)(m) as TrendGeom | null;
+const donutSegs = (items: any): { dash: string; rest: string; offset: string; pct: number }[] =>
+  donutSegments(items) as { dash: string; rest: string; offset: string; pct: number }[];
+
 const kpi = (over: Record<string, any> = {}) => ({
   rounds: { total: 167, awarded: 154, pending: 8, cancelled: 5, budgetTotal: 197_271_840, awardTotal: 156_995_453 },
   savings: { amount: 27_971_389, ratePct: 15.1 },
@@ -96,12 +111,12 @@ test("catmullRomPath 输出以 M 开头、点数守恒", () => {
 });
 
 test("trendGeometry：单点居中、多等分、月份标签", () => {
-  const one = trendGeometry([{ month: "2026-02", budget: 100, award: 50 }]);
+  const one = trendGeom([{ month: "2026-02", budget: 100, award: 50 }])!;
   assert.equal(one.n, 1);
   assert.equal(one.xs[0], 218.5);
   assert.deepEqual(one.labels, ["26-02"]);
 
-  const g = trendGeometry(overview().monthly);
+  const g = trendGeom(overview().monthly)!;
   assert.equal(g.n, 2);
   assert.equal(g.xs[0], 34);
   assert.equal(g.xs[1], 403);
@@ -114,14 +129,14 @@ test("trendGeometry：单点居中、多等分、月份标签", () => {
 });
 
 test("donutSegments：合计=环长、offset 累进", () => {
-  const segs = donutSegments([
+  const segs = donutSegs([
     { name: "已成交", count: 154 },
     { name: "待处理", count: 8 },
     { name: "已取消", count: 5 },
   ]);
   assert.equal(segs.length, 3);
   assert.equal(segs[0].offset, "0.0");
-  const dashes = segs.reduce((s, x) => s + parseFloat(x.dash), 0);
+  const dashes = segs.reduce((s: number, x: { dash: string }) => s + parseFloat(x.dash), 0);
   assert.ok(Math.abs(dashes - (2 * Math.PI * 38)) < 0.2);
   // 各段起点接续上一段终点（offset₁ ≈ −dash₀）
   assert.ok(Math.abs(parseFloat(segs[1].offset) + parseFloat(segs[0].dash)) < 0.2);
