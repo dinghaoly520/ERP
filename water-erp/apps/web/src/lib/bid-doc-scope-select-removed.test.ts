@@ -30,19 +30,21 @@ test("「可见范围」下拉与邀请供应商勾选列表不再出现", () =>
 });
 
 test("上传恒公开（OPEN）", () => {
-  const doUpload = bidDocSection.slice(
-    bidDocSection.indexOf("const doUpload"),
-    bidDocSection.indexOf("/** 展开配置区前"),
-  );
+  // 区间标记用代码不用注释——stripComments 会把注释抹掉，注释标记 indexOf 得 -1、
+  // slice(start,-1) 切出超集，断言会在错误区间上静默通过
+  const start = bidDocSection.indexOf("const doUpload = async () => {");
+  const end = bidDocSection.indexOf("const syncCfgFromDoc");
+  assert.ok(start >= 0 && end > start, "doUpload 区间标记仍在（改动请同步用例）");
+  const doUpload = bidDocSection.slice(start, end);
   assert.ok(doUpload.includes("accessScope: 'OPEN'"), "上传载荷钉 OPEN");
   assert.ok(!doUpload.includes("allowedSupplierIds"), "上传不带白名单");
 });
 
 test("保存配置只改下载方式——不发送 accessScope/allowedSupplierIds", () => {
-  const saveConfig = bidDocSection.slice(
-    bidDocSection.indexOf("const saveConfig"),
-    bidDocSection.indexOf("const confirmPay"),
-  );
+  const start = bidDocSection.indexOf("const saveConfig = async () => {");
+  const end = bidDocSection.indexOf("const confirmPay");
+  assert.ok(start >= 0 && end > start, "saveConfig 区间标记仍在（改动请同步用例）");
+  const saveConfig = bidDocSection.slice(start, end);
   assert.ok(
     !saveConfig.includes("accessScope"),
     "不发送 accessScope（存量 INVITED 文档不动范围）",

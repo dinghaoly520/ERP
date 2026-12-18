@@ -66,7 +66,9 @@ test('添加入口的分区上下文：资质=34 类词表，企业信用=五类
   );
   assert.ok(page.includes('credit={qualAddCredit}'), 'QualAddPanel 收到 credit 上下文');
   assert.ok(
-    quals.includes('options={credit ? creditOptions : qualTypeSelectOptions(industry)}'),
+    // 非信用分支过滤掉词表内的信用类型（社保缴纳证明）：从「资质信息」入口添加的类型不能
+    // 落到「企业信用」分区渲染（跨分区跳卡）；信用分支收窄为五类候选
+    quals.includes('options={credit ? creditOptions : qualTypeSelectOptions(industry).filter((o) => !CREDIT_QUAL_TYPES.includes(o.label))}'),
     '类型候选按模式收窄',
   );
   assert.ok(

@@ -59,6 +59,7 @@ export const DEFAULT_EXCLUDE_PATHS: ExcludePattern[] = [
   { method: 'GET', path: /^\/api\/time\/?$/, storeOnly: true }, // 服务器标准时钟（截止预检 / 标准时钟组件校时）
   { method: 'GET', path: '/api/system-config/clarification-notice', storeOnly: true }, // 公开配置：投标详情页每次加载取一次；同路径 PUT 是管理员写操作
   { method: 'GET', path: '/api/system-config/objection-contact', storeOnly: true },
+  { method: 'GET', path: /^\/api\/bigscreen\/overview\/?$/, storeOnly: true }, // 大屏总览聚合（匿名公开读；大屏页 60 秒自刷——公开端点须留审计行，不进③不落库桶）
   // ② 会话与布局自检：每次进页面都带一遍、不表达业务动作
   { method: 'GET', path: /^\/api\/auth\/me\/?$/ }, // 各门户的会话闸门（中间件每次页面导航、外壳挂载各调一次；开发库近 14 天占全部行的 11.9%）。PATCH me、me/login-history 照常记
   { method: 'GET', path: '/api/user-settings' }, // 工作台布局级个人设置；同路径 PATCH 照常记

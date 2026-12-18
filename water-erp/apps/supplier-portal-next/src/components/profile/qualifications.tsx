@@ -436,14 +436,15 @@ export function QualAddPanel({ onAdded, onClose, industry, credit }: {
               <div className="add-panel-field">
                 <label className="add-panel-label">{credit ? "材料类型" : "资质类型"} <i>*</i></label>
                 {/* 2026-12-10 与注册同口径：可搜索 + 按本企业行业把相关类型顶前并标「推荐」（34 类词表单源）；
-                    credit 模式收窄为五类信用材料（2026-12-18 拆分） */}
+                    credit 模式收窄为五类信用材料（2026-12-18 拆分）；非信用分支滤掉词表内的
+                    信用类型（社保缴纳证明）——从这里添加的类型不能落进「企业信用」分区渲染 */}
                 <RegSearchSelect
                   value={form.type}
                   onChange={(v) => { setForm((f) => ({ ...f, type: v })); markDirty(); }}
                   placeholder={credit ? "请选择材料类型" : "请选择资质类型"}
                   searchPlaceholder={credit ? "搜索材料类型…" : "搜索资质类型…"}
                   ariaLabel={credit ? "选择材料类型" : "选择资质类型"}
-                  options={credit ? creditOptions : qualTypeSelectOptions(industry)}
+                  options={credit ? creditOptions : qualTypeSelectOptions(industry).filter((o) => !CREDIT_QUAL_TYPES.includes(o.label))}
                 />
               </div>
               <div className="add-panel-field">

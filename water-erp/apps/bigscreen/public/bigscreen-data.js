@@ -75,8 +75,10 @@ export function trendGeometry(monthly) {
   const maxV = Math.max(...arr.map((m) => Math.max(Number(m.budget) || 0, Number(m.award) || 0)), 0);
   const nice = niceAxisMax(maxV);
   const yOf = (v) => Y0 - ((Number(v) || 0) / nice) * PLOT_H;
-  const ptsB = xs.map((x, i) => [x, yOf(arr[i].budget)]);
-  const ptsG = xs.map((x, i) => [x, yOf(arr[i].award)]);
+  // 单月数据补一个重合点：平滑曲线/面积闭包需要 ≥2 点，否则 pathB 为空、面积画不出来
+  const pad = (p) => (p.length === 1 ? [p[0], p[0]] : p);
+  const ptsB = pad(xs.map((x, i) => [x, yOf(arr[i].budget)]));
+  const ptsG = pad(xs.map((x, i) => [x, yOf(arr[i].award)]));
   return {
     n, xs, nice, yOf,
     ptsB, ptsG,
@@ -146,6 +148,12 @@ export function momTrend(monthly) {
 
 const escHtml = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** YYYY-MM-DD → 'MM/DD'（如 2026-11-13 → '11/13'）；空值/短串返回空串，不产残串 */
+export const mmdd = (d) => {
+  const s = String(d ?? '');
+  return s.length >= 10 ? `${s.slice(5, 7)}/${s.slice(8, 10)}` : '';
+};
 
 // ═══ 顶部 KPI 八卡（顺序与 page.html .kpi-row 一致） ═══
 
@@ -219,7 +227,7 @@ export function aiTerminalLines(o) {
     html:
       `投标项目 ${num('info', k.bids.total)} 个（进行中 ${num('up', k.bids.inProgress)} · 已流标 ${num('down', k.bids.aborted)}）`
       + ` · 在办采购项目 ${num('info', k.pmi.active)} 个`
-      + (latestAnn ? ` · 最新公告 ${num('info', String(latestAnn.publishDate).slice(5).replace('-', '/'))}` : ''),
+      + (latestAnn ? ` · 最新公告 ${num('info', mmdd(latestAnn.publishDate))}` : ''),
   });
 
   return lines;
@@ -232,20 +240,32 @@ export function tickerItems(o) {
   for (const a of (o.awardedRecent || []).slice(0, 4)) {
     items.push({
       dot: 'success',
-      html: `<b>成交</b> ${escHtml(a.supplierName)} · ${String(a.date).slice(5).replace('-', '/')} · ${escHtml(moneyText(a.amount))}`,
+      html: `<b>成交</b> ${escHtml(a.supplierName)}${mmdd(a.date) ? ` · ${mmdd(a.date)}` : ''} · ${escHtml(moneyText(a.amount))}`,
     });
   }
   for (const b of (o.bids || []).slice(0, 2)) {
-    const open = b.openDate ? ` · ${String(b.openDate).slice(5).replace('-', '/')} 开标` : '';
+    const open = mmdd(b.openDate) ? ` · ${mmdd(b.openDate)} 开标` : '';
     items.push({ dot: 'live', html: `<b>${escHtml(b.name)}</b> · ${escHtml(b.stageLabel)}${escHtml(open)}` });
   }
   for (const a of (o.announcements || []).slice(0, 4)) {
     items.push({
       dot: 'info',
-      html: `<b>${escHtml(a.typeLabel)}</b> · ${escHtml(a.title)} · ${String(a.publishDate).slice(5).replace('-', '/')}`,
+      html: `<b>${escHtml(a.typeLabel)}</b> · ${escHtml(a.title)}${mmdd(a.publishDate) ? ` · ${mmdd(a.publishDate)}` : ''}`,
     });
   }
   return items;
+}
+
+// ═══ 响应形状闸（稳健：字段缺失按「数据未连接」降级，不渲染 NaN/undefined） ═══
+
+export function isValidOverviewPayload(o) {
+  return Boolean(
+    o && o.kpi && o.kpi.rounds && o.kpi.savings && o.kpi.pmi && o.kpi.announcements &&
+    o.kpi.bids && o.kpi.supplier && o.kpi.expert && o.stages &&
+    Array.isArray(o.monthly) && Array.isArray(o.methods) && Array.isArray(o.departments) &&
+    Array.isArray(o.resultStatus) && Array.isArray(o.bids) &&
+    Array.isArray(o.announcements) && Array.isArray(o.awardedRecent),
+  );
 }
 // ═══════════════════ 浏览器端装配（node:test 导入时无 document → 不执行） ═══════════════════
 
@@ -700,10 +720,7 @@ function renderBidActivity(o) {
   const detail = $('coDetail');
   if (!detail) return;
   const rows = (o.bids || []).map(
-    (b) =>
-      `<b>${escHtml(b.name)}</b> · ${escHtml(b.stageLabel)}${
-        b.openDate ? ` · ${String(b.openDate).slice(5).replace('-', '/')} 开标` : ''
-      }`,
+    (b) => `<b>${escHtml(b.name)}</b> · ${escHtml(b.stageLabel)}${mmdd(b.openDate) ? ` · ${mmdd(b.openDate)} 开标` : ''}`,
   );
   let i = 0;
   const renderRow = () => {
@@ -765,14 +782,22 @@ function renderOverview(o, first) {
   renderAiTerminal(o);
   renderTicker(o);
 }
+let overviewInflight = false;
 async function loadOverview(first) {
+  // 在途去重：60 秒自刷撞上慢响应会叠加渲染竞态（后到先至互相覆盖）
+  if (overviewInflight) return;
+  overviewInflight = true;
   try {
     const res = await fetch('/api/bigscreen/overview');
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    renderOverview(await res.json(), first);
+    const o = await res.json();
+    if (!isValidOverviewPayload(o)) throw new Error('大屏数据不完整');
+    renderOverview(o, first);
     setBadge(true);
   } catch (e) {
     setBadge(false);
+  } finally {
+    overviewInflight = false;
   }
 }
 if (typeof document !== 'undefined') {

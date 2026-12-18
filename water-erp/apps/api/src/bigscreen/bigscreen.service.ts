@@ -124,9 +124,16 @@ export class BigscreenService {
     pushStatus(ResultStatus.CANCELLED, RESULT_STATUS_LABEL.CANCELLED);
     if (abnormalCount > 0) resultStatus.push({ key: 'ABNORMAL', label: '未成交', count: abnormalCount });
 
-    // 最近成交：findMany 已按 procurementDate 倒序，无名/零额行剔除，取前 8
+    // 最近成交：findMany 已按 procurementDate 倒序（PG DESC 缺省 NULLS FIRST，空日期会排到最前），
+    // 无日期/无名/零额行一并剔除，取前 8
     const awardedRecent = rounds
-      .filter((r) => r.resultStatus === ResultStatus.AWARDED && r.awardedSupplierName && num(r.awardAmount) > 0)
+      .filter(
+        (r) =>
+          r.resultStatus === ResultStatus.AWARDED &&
+          r.procurementDate &&
+          r.awardedSupplierName &&
+          num(r.awardAmount) > 0,
+      )
       .slice(0, 8)
       .map((r) => ({
         date: r.procurementDate ? r.procurementDate.toISOString().slice(0, 10) : '',

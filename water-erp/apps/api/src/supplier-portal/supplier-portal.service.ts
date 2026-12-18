@@ -1571,6 +1571,9 @@ export class SupplierPortalService {
     const NOTICE_GATED_INVITED_METHODS = new Set<string>([]);
     let invitedIds: string[] = [];
     let openIds: string[] = [];
+    // 公告桥接腿命中的项目（无文件行的公告项目）——2026-12-18 稳健口径：scope=OPEN 筛选
+    // 与可见性同构（scopeCounts 的 open 计数本就含这条腿），筛选不得反把公告项目筛没
+    const bridgeIds: string[] = [];
     // 本人名册全集（BidSupplier 行，未按方式过滤）——谈判摘要富化闸用（136u）：与详情页
     // member 同口径，名册外不挂 negotiation（下载端点按名册拦，挂了必然 403）
     const rosterSet = new Set<string>();
@@ -1633,6 +1636,7 @@ export class SupplierPortalService {
           select: { id: true },
         });
         openIds = [...new Set([...openIds, ...byCode.map(p => p.id)])];
+        bridgeIds.push(...byCode.map(p => p.id));
       }
 
       // 公开分支只承载公告公开型方式：邀请域（邀请招标/直接采购）不得经 OPEN 文档
@@ -1661,6 +1665,9 @@ export class SupplierPortalService {
         select: { bidProjectId: true },
       });
       scopeIds = docs.map(d => d.bidProjectId!).filter(Boolean);
+      // 2026-12-18 稳健口径：公开筛选并入公告桥接腿（与可见性/open 计数同构）——
+      // 公告已发布但文件行缺失/断链的项目不因「公开」筛选消失
+      if (filters.scope === 'OPEN') scopeIds = [...new Set([...scopeIds, ...bridgeIds])];
       if (scopeIds.length === 0) {
         return { total: 0, page, pageSize, items: [], scopeCounts: { open: 0, invited: 0 } };
       }

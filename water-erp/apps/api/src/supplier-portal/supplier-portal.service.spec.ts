@@ -1356,6 +1356,12 @@ describe('SupplierPortalService', () => {
       expect(item.intentConfirmable).toBe(true); // 截标未到 + SUBMIT → 可确认（按钮可点）
     });
 
+    it('scope=OPEN 筛选与可见性同构：公告桥接无文件行的项目不因筛选消失（open 计数本就含公告腿）', async () => {
+      bridgeMocks();
+      const r = await service.listBidProjects(1, 20, { scope: 'OPEN' }, 's1');
+      expect(r.items.some((i: any) => i.id === 'p-ann')).toBe(true);
+    });
+
     it('列表：公告已发布但文件行为 INVITED（指定范围）→ 仍不适用', async () => {
       bridgeMocks();
       // 编辑面把获取范围改成指定供应商——定向获取是业务变更，按钮照旧不显示

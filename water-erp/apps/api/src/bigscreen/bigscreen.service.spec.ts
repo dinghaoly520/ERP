@@ -141,6 +141,7 @@ describe('BigscreenService.getOverview', () => {
     );
     rounds.push(round({ awardedSupplierName: '', procurementDate: new Date(2026, 10, 20) })); // 无名剔除
     rounds.push(round({ awardAmount: 0, procurementDate: new Date(2026, 10, 21) })); // 零额剔除
+    rounds.push(round({ procurementDate: null })); // 空采购日期剔除（PG DESC 缺省 NULLS FIRST 会排到最前）
     rounds.reverse(); // findMany 按日期 desc 返回
     const { service } = makeService(rounds);
     const o = await service.getOverview();
@@ -151,6 +152,8 @@ describe('BigscreenService.getOverview', () => {
       supplierName: '四川星海数创科技有限公司',
       amount: 900_000,
     });
+    // 空日期行不混进最近成交
+    expect(o.awardedRecent.every((r: any) => r.date)).toBe(true);
   });
 
   it('PMI 阶段分布只算在办、标签走共享包 canon', async () => {

@@ -6,6 +6,7 @@ import {
   formatYi,
   formatWan,
   moneyText,
+  mmdd,
   niceAxisMax,
   catmullRomPath,
   trendGeometry,
@@ -16,6 +17,7 @@ import {
   kpiCards,
   aiTerminalLines,
   tickerItems,
+  isValidOverviewPayload,
 } from "../../public/bigscreen-data.js";
 
 // allowJs 对无 JSDoc 的 .js 导出推断为 any——断言里要按属性取值的先钉形状
@@ -82,7 +84,7 @@ const overview = (over: Record<string, any> = {}) => ({
   ...over,
 });
 
-test("formatYi / formatWan / moneyText", () => {
+test("formatYi / formatWan / moneyText / mmdd", () => {
   assert.equal(formatYi(197_271_840), "1.97");
   assert.equal(formatYi(0), "0.00");
   assert.equal(formatWan(197_271_840), "19727");
@@ -90,6 +92,11 @@ test("formatYi / formatWan / moneyText", () => {
   assert.equal(moneyText(96_600), "9.7万");
   assert.equal(moneyText(156_995_453), "1.57亿");
   assert.equal(moneyText(0), "0元");
+  // mmdd：短串/空值防御，不产残串
+  assert.equal(mmdd("2026-11-13"), "11/13");
+  assert.equal(mmdd(""), "");
+  assert.equal(mmdd(null), "");
+  assert.equal(mmdd(undefined), "");
 });
 
 test("niceAxisMax：向上取整到 1/2/2.5/5×10ⁿ", () => {
@@ -115,6 +122,9 @@ test("trendGeometry：单点居中、多等分、月份标签", () => {
   assert.equal(one.n, 1);
   assert.equal(one.xs[0], 218.5);
   assert.deepEqual(one.labels, ["26-02"]);
+  // 单月补重合点：曲线/面积不空
+  assert.ok(one.pathB.startsWith("M218.5,"));
+  assert.ok(one.pathG.length > 10);
 
   const g = trendGeom(overview().monthly)!;
   assert.equal(g.n, 2);
@@ -247,4 +257,21 @@ test("PMI_STAGE_ORDER 九阶段 canon", () => {
   assert.equal(PMI_STAGE_ORDER.length, 9);
   assert.equal(PMI_STAGE_ORDER[0], "PROCUREMENT_DEMAND");
   assert.equal(PMI_STAGE_ORDER[8], "CONTRACT");
+});
+
+test("isValidOverviewPayload：完整载荷过闸、缺字段拦下", () => {
+  assert.ok(isValidOverviewPayload(overview()));
+  // 缺任一关键段 → 拦（渲染 NaN 的源头）
+  assert.ok(!isValidOverviewPayload(null));
+  assert.ok(!isValidOverviewPayload({ kpi: kpi() }));
+  const missingRounds = overview();
+  (missingRounds.kpi as Record<string, any>).rounds = undefined;
+  assert.ok(!isValidOverviewPayload(missingRounds));
+  const missingArrays = overview();
+  (missingArrays as Record<string, any>).monthly = undefined;
+  assert.ok(!isValidOverviewPayload(missingArrays));
+  const notArray = overview();
+  (notArray as Record<string, any>).stages = { total: 0, items: [] }; // stages 本就是对象，这里破坏 monthly 数组性
+  (notArray as Record<string, any>).awardedRecent = "not-array";
+  assert.ok(!isValidOverviewPayload(notArray));
 });
