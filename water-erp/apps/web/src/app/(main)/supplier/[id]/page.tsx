@@ -21,6 +21,7 @@ import { ApprovalChangeHistory } from '@/components/supplier/approval-change-his
 import { PortraitTab } from '@/components/supplier/portrait-tab';
 import { ParticipationTab } from '@/components/supplier/participation-tab';
 import { MediaThumb } from '@/components/supplier/media-thumb';
+import { CREDIT_QUAL_TYPES } from '@/components/supplier/registration-material-sections';
 import { normalizeEnterpriseType } from '@/lib/utils/enterprise-type';
 import { CopyIconButton } from '@/components/copy-icon-button';
 import { userFacingMessage } from '@water-erp/client';
@@ -28,9 +29,10 @@ import { summarizeChangeValue } from '@/lib/change-value-summary';
 
 // 2026-10-23 板块合并（11→5）+ 2026-11-23（6→5，用户裁定）：rsvp 邀请回执经历并入 participation
 // 参与情况（同域：受邀响应/意向/投递履约闭环）；旧深链键经 MERGED_TAB 归组映射
-type TabKey = 'info' | 'portrait' | 'qualifications' | 'evaluations' | 'participation';
+// 企业信用（2026-12-18 用户裁定）：按注册向导步骤划分，从「资质材料」拆出独立 tab
+type TabKey = 'info' | 'portrait' | 'qualifications' | 'credit' | 'evaluations' | 'participation';
 const MERGED_TAB: Record<string, TabKey> = {
-  info: 'info', portrait: 'portrait', qualifications: 'qualifications', evaluations: 'evaluations', participation: 'participation',
+  info: 'info', portrait: 'portrait', qualifications: 'qualifications', credit: 'credit', evaluations: 'evaluations', participation: 'participation',
   contacts: 'info', links: 'info', changes: 'info', records: 'evaluations', documents: 'qualifications',
   rsvp: 'participation', communications: 'participation',
 };
@@ -352,11 +354,18 @@ export default function SupplierDetailPage() {
   // 入库时间（2026-10-22 用户口径）：首次审批通过时刻（entryAt），无留痕回退注册时间
   const entryDate = new Date(supplier.entryAt ?? supplier.createdAt);
 
+  // 按注册步骤拆分资质行（2026-12-18 用户裁定）：五类信用材料归「企业信用」tab，
+  // 其余（含法定代表人身份证、营业执照等）留「资质材料」——名单与注册审批面同源
+  const creditQuals = qualifications.filter(q => (CREDIT_QUAL_TYPES as string[]).includes(q.type));
+  const regularQuals = qualifications.filter(q => !(CREDIT_QUAL_TYPES as string[]).includes(q.type));
+
   const tabs: { key: TabKey; label: string; count?: number }[] = [
     { key: 'info', label: '基本信息' },
     { key: 'portrait', label: '画像与动态' },
     // 合并计数（2026-10-23）：资质+文件 / 评价+奖惩；2026-11-23 邀请回执并入参与情况
-    { key: 'qualifications', label: '资质材料', count: qualifications.length },
+    // 角标随拆分各自计数（2026-12-18）：资质材料不含信用材料
+    { key: 'qualifications', label: '资质材料', count: regularQuals.length },
+    { key: 'credit', label: '企业信用', count: creditQuals.length },
     { key: 'participation', label: '参与情况', count: rsvpHistory?.stats.invited },
     { key: 'evaluations', label: '履约评价', count: evaluations.length },
   ];
@@ -379,11 +388,94 @@ export default function SupplierDetailPage() {
   let maxCount = 0;
   for (const [g, c] of Object.entries(evalLevelCounts)) { if (c > maxCount) { maxCount = c; mostCommonGrade = g; } }
 
+  // 统计口径随拆分（2026-12-18）：有效期健康度只按资质材料算——信用材料是截图/证明类、
+  // 无有效期语义，混入只会稀释；「资质概览」速览条与「资质材料」tab 统计条共用本组
   const qualStats = {
-    total: qualifications.length,
-    valid: qualifications.filter(q => getQualStatus(q).label === '有效').length,
-    expiring: qualifications.filter(q => getQualStatus(q).label === '即将到期').length,
-    expired: qualifications.filter(q => getQualStatus(q).label === '已过期').length,
+    total: regularQuals.length,
+    valid: regularQuals.filter(q => getQualStatus(q).label === '有效').length,
+    expiring: regularQuals.filter(q => getQualStatus(q).label === '即将到期').length,
+    expired: regularQuals.filter(q => getQualStatus(q).label === '已过期').length,
+  };
+
+  /** 资质卡片渲染（2026-12-18 拆 tab 时从内联 map 抽出）：「资质材料」与「企业信用」两 tab
+   *  共用同一份——多合一名称拆分 / 有效期进度条 / 材料原件平铺逻辑不分叉 */
+  const renderQualCard = (q: SupplierQualification, fileCaption = '证照原件') => {
+    const qs = getQualStatus(q);
+    const now = new Date();
+    const totalDays = q.validFrom && q.validTo
+      ? (new Date(q.validTo).getTime() - new Date(q.validFrom).getTime()) / (1000 * 60 * 60 * 24)
+      : 0;
+    const elapsedDays = q.validFrom
+      ? (now.getTime() - new Date(q.validFrom).getTime()) / (1000 * 60 * 60 * 24)
+      : 0;
+    const pct = totalDays > 0 ? Math.max(0, Math.min(100, (elapsedDays / totalDays) * 100)) : 0;
+    const barColor = qs.label === '已过期' ? 'var(--danger)' : qs.label === '即将到期' ? 'var(--warning)' : 'var(--success)';
+
+    return (
+      <div key={q.id} className="neu-card-static !rounded-xl p-5">
+        <div className="flex justify-between items-start mb-3">
+          <StatusBadge tone="blue">{q.type}</StatusBadge>
+          <span className="text-xs px-2.5 py-1 rounded font-semibold" style={{ color: qs.color, backgroundColor: `color-mix(in oklch, ${qs.color} 12%, transparent)` }}>{qs.label}</span>
+        </div>
+        {q.type !== '法定代表人身份证' && (() => {
+          // 多合一名称拆分（2026-11-09 用户裁定）：一条记录塞进多项资质/许可/认证时
+          // 按分类拆条目展示；单项/不可识别形态保持原文标题。
+          // 身份证型不渲染文件名标题（2026-11-20）——原实现把正面文件名当标题、
+          // 主文件图片整段漏渲染；现正反面直接平铺展示、自带说明 caption
+          const groups = splitQualificationItems(q.name);
+          if (!groups) return <p className="font-bold text-[var(--foreground)] text-sm mb-3">{q.name}</p>;
+          const total = groups.reduce((n, g) => n + g.items.length, 0);
+          return (
+            <div className="mb-3">
+              <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">共 {total} 项 · 已按条目拆分</p>
+              <div className="space-y-2">
+                {groups.map(g => (
+                  <div key={g.label || 'items'}>
+                    {g.label && <p className="mb-1 text-[10px] font-bold text-[var(--muted-foreground)]">{g.label}</p>}
+                    <div className="flex flex-wrap gap-1.5">
+                      {g.items.map((it, i) => <span key={i} className="biz-tag">{it}</span>)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+        {q.validFrom && q.validTo ? (
+          <div className="space-y-1.5">
+            <div className="flex justify-between text-[10px]">
+              <span className="text-[var(--muted-foreground)]">{new Date(q.validFrom).toLocaleDateString('zh-CN')}</span>
+              <span className="text-[var(--muted-foreground)]">{new Date(q.validTo).toLocaleDateString('zh-CN')}</span>
+            </div>
+            <div className="h-1.5 rounded-full bg-[var(--muted)]/30 overflow-hidden">
+              <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, backgroundColor: barColor }} />
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-[var(--success)] font-semibold">长期有效</p>
+        )}
+        {/* 材料原件平铺（2026-11-20 用户裁定）：主文件 + 附加材料直接展示——
+            图片缩略图点击放大（支持旋转/缩放），PDF 走窗口内预览。
+            修复：原实现主文件（身份证人像面/营业执照）整段漏渲染、附加材料只有
+            裸链接无图可看 */}
+        <div className="mt-3 border-t border-[var(--border)] pt-2.5">
+          {(q.fileUrl || (q.attachments ?? []).some(a => a?.url)) ? (
+            <div className="flex flex-wrap gap-2.5">
+              {q.fileUrl && (
+                <MediaThumb url={q.fileUrl} name={q.name}
+                  caption={q.type === '法定代表人身份证' ? '正面 · 人像面' : fileCaption} />
+              )}
+              {(q.attachments ?? []).filter(a => a?.url).map((att, i) => (
+                <MediaThumb key={`${q.id}-att-${i}`} url={att.url} name={att.name || `附件 ${i + 1}`}
+                  caption={q.type === '法定代表人身份证' && i === 0 ? '反面 · 国徽面' : (att.name || `附件 ${i + 1}`)} />
+              ))}
+            </div>
+          ) : (
+            <p className="text-[10px] text-[var(--muted-foreground)]">未上传材料文件</p>
+          )}
+        </div>
+      </div>
+    );
   };
 
   const primaryContact = supplier.contacts?.find(c => c.isPrimary);
@@ -567,7 +659,7 @@ export default function SupplierDetailPage() {
                 <div className="space-y-3 flex-1 pb-1">
                   <div>
                     <p className="text-sm font-semibold text-[var(--foreground)]">供应商注册申请</p>
-                    <p className="text-xs text-[var(--muted-foreground)] mt-0.5">{new Date(supplier.createdAt).toLocaleDateString('zh-CN')} · 提交 {qualifications.length} 份资质材料</p>
+                    <p className="text-xs text-[var(--muted-foreground)] mt-0.5">{new Date(supplier.createdAt).toLocaleDateString('zh-CN')} · 提交 {regularQuals.length} 份资质材料</p>
                   </div>
                   <div>
                     <p className="text-sm font-semibold text-[var(--warning)]">{supplier.status === 'RETURNED' ? '退回补正' : '等待审核'}</p>
@@ -893,11 +985,11 @@ export default function SupplierDetailPage() {
           </>
         )}
 
-        {/* 资质材料（奖惩记录已删 2026-11-06） */}
+        {/* 资质材料（奖惩记录已删 2026-11-06；2026-12-18 拆分：五类信用材料移「企业信用」tab） */}
         {activeTab === 'qualifications' && (
           <div>
             <SectionTitle icon={FolderOpen}>资质材料</SectionTitle>
-            {qualifications.length === 0 ? (
+            {regularQuals.length === 0 ? (
               <div className="neu-card-static !rounded-2xl py-10 text-center">
                 <FolderOpen size={28} className="mx-auto mb-3 text-[var(--muted-foreground)]/30" />
                 <p className="text-sm text-[var(--muted-foreground)]">暂无资质材料</p>
@@ -920,85 +1012,35 @@ export default function SupplierDetailPage() {
                 </div>
                 {/* 资质卡片 grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {qualifications.map(q => {
-                    const qs = getQualStatus(q);
-                    const now = new Date();
-                    const totalDays = q.validFrom && q.validTo
-                      ? (new Date(q.validTo).getTime() - new Date(q.validFrom).getTime()) / (1000 * 60 * 60 * 24)
-                      : 0;
-                    const elapsedDays = q.validFrom
-                      ? (now.getTime() - new Date(q.validFrom).getTime()) / (1000 * 60 * 60 * 24)
-                      : 0;
-                    const pct = totalDays > 0 ? Math.max(0, Math.min(100, (elapsedDays / totalDays) * 100)) : 0;
-                    const barColor = qs.label === '已过期' ? 'var(--danger)' : qs.label === '即将到期' ? 'var(--warning)' : 'var(--success)';
-
-                    return (
-                      <div key={q.id} className="neu-card-static !rounded-xl p-5">
-                        <div className="flex justify-between items-start mb-3">
-                          <StatusBadge tone="blue">{q.type}</StatusBadge>
-                          <span className="text-xs px-2.5 py-1 rounded font-semibold" style={{ color: qs.color, backgroundColor: `color-mix(in oklch, ${qs.color} 12%, transparent)` }}>{qs.label}</span>
-                        </div>
-                        {q.type !== '法定代表人身份证' && (() => {
-                          // 多合一名称拆分（2026-11-09 用户裁定）：一条记录塞进多项资质/许可/认证时
-                          // 按分类拆条目展示；单项/不可识别形态保持原文标题。
-                          // 身份证型不渲染文件名标题（2026-11-20）——原实现把正面文件名当标题、
-                          // 主文件图片整段漏渲染；现正反面直接平铺展示、自带说明 caption
-                          const groups = splitQualificationItems(q.name);
-                          if (!groups) return <p className="font-bold text-[var(--foreground)] text-sm mb-3">{q.name}</p>;
-                          const total = groups.reduce((n, g) => n + g.items.length, 0);
-                          return (
-                            <div className="mb-3">
-                              <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">共 {total} 项 · 已按条目拆分</p>
-                              <div className="space-y-2">
-                                {groups.map(g => (
-                                  <div key={g.label || 'items'}>
-                                    {g.label && <p className="mb-1 text-[10px] font-bold text-[var(--muted-foreground)]">{g.label}</p>}
-                                    <div className="flex flex-wrap gap-1.5">
-                                      {g.items.map((it, i) => <span key={i} className="biz-tag">{it}</span>)}
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          );
-                        })()}
-                        {q.validFrom && q.validTo ? (
-                          <div className="space-y-1.5">
-                            <div className="flex justify-between text-[10px]">
-                              <span className="text-[var(--muted-foreground)]">{new Date(q.validFrom).toLocaleDateString('zh-CN')}</span>
-                              <span className="text-[var(--muted-foreground)]">{new Date(q.validTo).toLocaleDateString('zh-CN')}</span>
-                            </div>
-                            <div className="h-1.5 rounded-full bg-[var(--muted)]/30 overflow-hidden">
-                              <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, backgroundColor: barColor }} />
-                            </div>
-                          </div>
-                        ) : (
-                          <p className="text-xs text-[var(--success)] font-semibold">长期有效</p>
-                        )}
-                        {/* 材料原件平铺（2026-11-20 用户裁定）：主文件 + 附加材料直接展示——
-                            图片缩略图点击放大（支持旋转/缩放），PDF 走窗口内预览。
-                            修复：原实现主文件（身份证人像面/营业执照）整段漏渲染、附加材料只有
-                            裸链接无图可看 */}
-                        <div className="mt-3 border-t border-[var(--border)] pt-2.5">
-                          {(q.fileUrl || (q.attachments ?? []).some(a => a?.url)) ? (
-                            <div className="flex flex-wrap gap-2.5">
-                              {q.fileUrl && (
-                                <MediaThumb url={q.fileUrl} name={q.name}
-                                  caption={q.type === '法定代表人身份证' ? '正面 · 人像面' : '证照原件'} />
-                              )}
-                              {(q.attachments ?? []).filter(a => a?.url).map((att, i) => (
-                                <MediaThumb key={`${q.id}-att-${i}`} url={att.url} name={att.name || `附件 ${i + 1}`}
-                                  caption={q.type === '法定代表人身份证' && i === 0 ? '反面 · 国徽面' : (att.name || `附件 ${i + 1}`)} />
-                              ))}
-                            </div>
-                          ) : (
-                            <p className="text-[10px] text-[var(--muted-foreground)]">未上传材料文件</p>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {regularQuals.map(q => renderQualCard(q))}
                 </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 企业信用（2026-12-18 拆分，注册第 5 步同构）：参保人数随材料出在本节——
+            注册填报时它就在企业信用这一步；「基本信息」tab 概览里的同名字段保留 */}
+        {activeTab === 'credit' && (
+          <div>
+            <SectionTitle icon={ShieldCheck}>企业信用</SectionTitle>
+            <div className="neu-card-static !rounded-2xl p-4 mb-4 flex items-center gap-5 flex-wrap">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-[var(--muted-foreground)]">社保参保人数</span>
+                <span className="text-lg font-black tabular-nums text-[var(--accent)]">
+                  {supplier.socialInsuranceHeadcount != null ? supplier.socialInsuranceHeadcount : '—'}
+                </span>
+              </div>
+              <span className="text-[10px] text-[var(--muted-foreground)]">信用中国截图、纳税证明、社保缴纳证明为注册必传项</span>
+            </div>
+            {creditQuals.length === 0 ? (
+              <div className="neu-card-static !rounded-2xl py-10 text-center">
+                <ShieldCheck size={28} className="mx-auto mb-3 text-[var(--muted-foreground)]/30" />
+                <p className="text-sm text-[var(--muted-foreground)]">暂无企业信用材料</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {creditQuals.map(q => renderQualCard(q, '材料原件'))}
               </div>
             )}
           </div>

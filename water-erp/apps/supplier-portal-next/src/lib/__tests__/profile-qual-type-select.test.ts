@@ -20,7 +20,8 @@ const searchSelect = flatOf(read("../../components/registration/unit-search-sele
 
 test("添加资质弹窗：可搜索 + 行业推荐顶前（industry 由资料页传入）", () => {
   assert.ok(qualPanel.includes("qualTypeSelectOptions(industry)"), "候选走单源构造（全量含营业执照）");
-  assert.ok(qualPanel.includes('searchPlaceholder="搜索资质类型…"'), "带搜索（占位符与注册同款）");
+  // 2026-12-18 拆分：占位符随 credit 模式分叉（企业信用=材料类型），资质分支仍是注册同款文案
+  assert.ok(qualPanel.includes('searchPlaceholder={credit ? "搜索材料类型…" : "搜索资质类型…"}'), "带搜索（占位符与注册同款）");
   assert.ok(qualPanel.includes("industry?: string | null"), "面板接收 industry 属性");
   assert.ok(profile.includes('industry={profile?.industry ?? ""}'), "资料页把本企业所属行业传给添加资质弹窗");
 });

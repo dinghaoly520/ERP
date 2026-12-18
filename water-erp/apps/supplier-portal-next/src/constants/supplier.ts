@@ -110,6 +110,9 @@ export function qualTypeSelectOptions(
  *  Supplier.socialInsuranceHeadcount 列（API 字段同名）。 */
 export const CREDIT_REQUIRED_QUAL_TYPES = ['信用中国截图', '纳税证明', '社保缴纳证明'] as const;
 export const CREDIT_OPTIONAL_QUAL_TYPES = ['失信及严重违法查询截图', '无重大违法承诺书'] as const;
+/** 企业信用材料类型全集（2026-12-18 拆分）：企业信息页与变更弹窗把资质行按此清单拆成
+ *  「资质信息」「企业信用」两部分展示（与注册向导步骤划分同构、与 :3005 详情页同口径） */
+export const CREDIT_QUAL_TYPES: readonly string[] = [...CREDIT_REQUIRED_QUAL_TYPES, ...CREDIT_OPTIONAL_QUAL_TYPES];
 
 /** 转正载荷版本（2026-12-10 用户裁定「转为正式供应商就必须提供完整数据」）：与后端
  *  CONVERT_PAYLOAD_VERSION 同值——服务端只对当前版本按完整口径校验；没有版本号的是转正弹窗时期的
