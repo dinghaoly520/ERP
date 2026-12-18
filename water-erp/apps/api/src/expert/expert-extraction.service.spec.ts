@@ -62,7 +62,7 @@ describe('ExpertExtractionService', () => {
       ),
     };
     extractionAi = {
-      analyzeAndScore: jest.fn(),
+      explainSelection: jest.fn().mockResolvedValue({ analysis: 'ok', reasons: [], degraded: false }),
       getMetrics: jest.fn().mockReturnValue({ llmCalls: 0, llmErrors: 0, fallbackCount: 0 }),
       recordFallback: jest.fn(),
     };
@@ -99,13 +99,15 @@ describe('ExpertExtractionService', () => {
       prisma.expertEvaluation.findMany.mockResolvedValue([]);
       prisma.bidExpert.findMany.mockResolvedValue([]);
       prisma.bidScoreRecord = { findMany: jest.fn().mockResolvedValue([]) };
-      extractionAi.analyzeAndScore.mockRejectedValue(new Error('AI 服务不可用'));
+      extractionAi.explainSelection.mockResolvedValue({ reasons: [], degraded: true, degradeReason: 'AI 服务不可用' });
 
       const res = await service.previewExtraction('p1', { projectId: 'p1', totalNeeded: 2, alternatives: 1, extractMode: 'merit_best' });
       expect(res.engine).toBe('rules');
       expect(extractionAi.recordFallback).toHaveBeenCalled();
       expect(res.selected.length).toBeGreaterThan(0);
       expect(res.model).toContain('Rules Engine');
+      expect(res.analysis).toContain('综合评分'); // 确定性择优摘要，不再「⚠ AI 服务暂不可用」
+      expect(res.analysis).not.toContain('⚠');
     });
 
     // A-129：配额区域/等级可选过滤——共享候选池 where 注入
@@ -120,7 +122,7 @@ describe('ExpertExtractionService', () => {
         { id: 'u2', displayName: '乙', isActive: true, expertProfile: { specialty: '地质', availability: '可用', entryStatus: 'ACTIVE', title: '工程师', employer: '设计院', regionCode: '510000', expertLevel: 'C' }, bidExperts: [], _count: { bidExperts: 1 } },
       ]);
       prisma.bidScoreRecord = { findMany: jest.fn().mockResolvedValue([]) };
-      extractionAi.analyzeAndScore.mockResolvedValue({ analysis: 'ok', requiredSpecialties: [], scoredExperts: [] });
+      extractionAi.explainSelection.mockResolvedValue({ analysis: 'ok', reasons: [], degraded: false });
     };
 
     it('A-129：配额带 regionCode/expertLevel → 候选过滤 where 注入 expertProfile 两字段', async () => {
@@ -161,7 +163,7 @@ describe('ExpertExtractionService', () => {
         { id: 'u4', displayName: '丁', isActive: true, companyId: 'c3', expertProfile: { specialty: '造价咨询', availability: '可用', entryStatus: 'ACTIVE', title: '工程师', employer: 'D公司' }, bidExperts: [], _count: { bidExperts: 0 } },
       ]);
       prisma.bidScoreRecord = { findMany: jest.fn().mockResolvedValue([]) };
-      extractionAi.analyzeAndScore.mockResolvedValue({ analysis: 'ok', requiredSpecialties: [], scoredExperts: [] });
+      extractionAi.explainSelection.mockResolvedValue({ analysis: 'ok', reasons: [], degraded: false });
     };
 
     it('多选专业：一行相近专业并桶，候选池=专业并集（跨专业抽满），requiredSpecialties 原样带数组', async () => {
@@ -492,7 +494,7 @@ describe('ExpertExtractionService', () => {
       prisma.expertEvaluation.findMany.mockResolvedValue([]);
       prisma.bidExpert.findMany.mockResolvedValue([]);
       prisma.bidScoreRecord = { findMany: jest.fn().mockResolvedValue([]) };
-      extractionAi.analyzeAndScore.mockRejectedValue(new Error('AI 不可用'));
+      extractionAi.explainSelection.mockResolvedValue({ reasons: [], degraded: true, degradeReason: 'AI 不可用' });
 
       const res = await service.previewExtraction('p1', {
         projectId: 'p1', totalNeeded: 2, alternatives: 0, extractMode: 'random',
@@ -524,7 +526,7 @@ describe('同日冲突硬排除（2026-11-16 用户裁定：同日已有评标�
     prisma.expertEvaluation.findMany.mockResolvedValue([]);
     prisma.bidExpert.findMany.mockResolvedValue([]);
     prisma.bidScoreRecord = { findMany: jest.fn().mockResolvedValue([]) };
-    extractionAi.analyzeAndScore.mockResolvedValue({ analysis: 'ok', requiredSpecialties: [], scoredExperts: [] });
+    extractionAi.explainSelection.mockResolvedValue({ analysis: 'ok', reasons: [], degraded: false });
   };
 
   it('preview：候选已有与本项目同日开标的在途项目 → 不入候选池（同日不同时段也排除）', async () => {
@@ -574,7 +576,7 @@ describe('同日冲突硬排除（2026-11-16 用户裁定：同日已有评标�
       prisma.expertEvaluation.findMany.mockResolvedValue([]);
       prisma.bidExpert.findMany.mockResolvedValue([]);
       prisma.bidScoreRecord = { findMany: jest.fn().mockResolvedValue([]) };
-      extractionAi.analyzeAndScore.mockResolvedValue({ analysis: 'ok', requiredSpecialties: [], scoredExperts: [] });
+      extractionAi.explainSelection.mockResolvedValue({ analysis: 'ok', reasons: [], degraded: false });
     };
 
     it('preview：候选池 where=ACTIVE+非停用（存量「占用」脏行不再被等值闸踢出池——在途冲突由闸1/闸2把关）', async () => {
@@ -641,6 +643,70 @@ describe('同日冲突硬排除（2026-11-16 用户裁定：同日已有评标�
       expect(out).toHaveLength(2);
       expect(out.find((q: any) => q.specialties[0] === '水利工程').companyIds).toEqual(['a']);
       expect(out.find((q: any) => q.specialties[0] === '地质勘查').companyIds).toEqual(['b']);
+    });
+  });
+
+  describe('previewExtraction（AI 解释与抽签解耦，2026-12-18）', () => {
+    const setupBasic = () => {
+      prisma.bidProject.findUnique.mockResolvedValue({
+        id: 'p1', name: '测试项目', procurementMethod: '公开招标',
+        scope: '水利枢纽施工', qualification: '', qualityRequirement: '', riskNote: '', budget: null,
+        suppliers: [],
+      });
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'u1', displayName: '甲', isActive: true, expertProfile: { specialty: '施工', availability: '可用', entryStatus: 'ACTIVE', title: '高级工程师', employer: '川西分公司' }, bidExperts: [], _count: { bidExperts: 3 } },
+        { id: 'u2', displayName: '乙', isActive: true, expertProfile: { specialty: '地质', availability: '可用', entryStatus: 'ACTIVE', title: '工程师', employer: '设计院' }, bidExperts: [], _count: { bidExperts: 1 } },
+        { id: 'u3', displayName: '丙', isActive: true, expertProfile: { specialty: '施工', availability: '可用', entryStatus: 'ACTIVE', title: '教授级高级工程师', employer: '乙院' }, bidExperts: [], _count: { bidExperts: 2 } },
+      ]);
+      prisma.bidScoreRecord = { findMany: jest.fn().mockResolvedValue([]) };
+      prisma.expertEvaluation.findMany.mockResolvedValue([
+        { expertUserId: 'u1', overallGrade: 'A', attendanceGrade: 'A', qualityGrade: 'A', disciplineGrade: 'A', createdAt: new Date() },
+      ]);
+    };
+
+    it('AI 在抽签后调用：explainSelection 收到的 people 恰为中选+候补、带角色与配额标签', async () => {
+      setupBasic();
+      extractionAi.explainSelection.mockResolvedValue({ analysis: 'a', reasons: [], degraded: false });
+      const res = await service.previewExtraction('p1', { projectId: 'p1', totalNeeded: 2, alternatives: 1, extractMode: 'merit_best', manualQuotas: [{ specialties: ['施工'], count: 2 }] } as any);
+      expect(extractionAi.explainSelection).toHaveBeenCalledTimes(1);
+      const people = extractionAi.explainSelection.mock.calls[0][2];
+      const drawnIds = [...res.selected.map((s: any) => s.userId), ...res.alternatives.map((s: any) => s.userId)];
+      expect(people.map((p: any) => p.id).sort()).toEqual([...drawnIds].sort());
+      expect(people.every((p: any) => p.role === '正选' || p.role === '候补')).toBe(true);
+      expect(people.every((p: any) => typeof p.quotaLabel === 'string')).toBe(true);
+    });
+
+    it('AI 理由全覆盖：engine=deepseek、理由写回中选行、aiReasons.covered=total', async () => {
+      setupBasic();
+      extractionAi.explainSelection.mockImplementation(async (_pj: any, _c: string, people: any[]) => ({
+        analysis: '组队分析',
+        reasons: people.map(p => ({ id: p.id, reason: `契合${p.specialty}` })),
+        degraded: false,
+      }));
+      const res = await service.previewExtraction('p1', { projectId: 'p1', totalNeeded: 2, alternatives: 1, extractMode: 'merit_best', manualQuotas: [{ specialties: ['施工'], count: 2 }] } as any);
+      expect(res.engine).toBe('deepseek');
+      expect(res.selected.every((s: any) => s.reason.startsWith('契合'))).toBe(true);
+      expect(res.aiReasons.covered).toBe(res.aiReasons.total);
+      expect(res.aiReasons.total).toBe(res.selected.length + res.alternatives.length);
+    });
+
+    it('部分理由：缺者行内兜底「契合说明暂缺」、engine 仍 deepseek、不整体降级', async () => {
+      setupBasic();
+      extractionAi.explainSelection.mockResolvedValue({ analysis: '组队分析', reasons: [], degraded: false });
+      const res = await service.previewExtraction('p1', { projectId: 'p1', totalNeeded: 2, alternatives: 1, extractMode: 'merit_best', manualQuotas: [{ specialties: ['施工'], count: 2 }] } as any);
+      expect(res.engine).toBe('deepseek');
+      expect(res.aiReasons.covered).toBe(0);
+      expect(res.selected.every((s: any) => s.reason.includes('契合说明暂缺'))).toBe(true);
+    });
+
+    it('随机模式降级：analysis 为随机公平口径（不带 ⚠ 与「请稍后重试」）', async () => {
+      setupBasic();
+      extractionAi.explainSelection.mockResolvedValue({ reasons: [], degraded: true, degradeReason: '超时' });
+      const res = await service.previewExtraction('p1', { projectId: 'p1', totalNeeded: 2, extractMode: 'random', manualQuotas: [{ specialties: [], count: 2 }] } as any);
+      expect(res.engine).toBe('rules');
+      expect(res.analysis).toContain('随机');
+      expect(res.analysis).not.toContain('⚠');
+      expect(res.analysis).not.toContain('请稍后重试');
     });
   });
 

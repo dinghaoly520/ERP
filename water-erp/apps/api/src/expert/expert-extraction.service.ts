@@ -13,7 +13,7 @@ import { ExpertExtractionAiService } from './expert-extraction-ai.service';
 import { ExpertCrossConflictService } from './expert-cross-conflict.service';
 import { CompanyScopeService, scopeCompanyIds } from '../company/company-scope';
 import type { AuthenticatedUser } from '../auth/auth.types';
-import type { LlmSpecialtyQuota, ExtractMode } from './expert-extraction-ai.service';
+import type { LlmSpecialtyQuota, ExtractMode, ExplainPersonRow } from './expert-extraction-ai.service';
 import type { ExtractPreviewDto } from './dto/extract-preview.dto';
 import type { ConfirmExtractionDto } from './dto/confirm-extraction.dto';
 
@@ -260,55 +260,19 @@ export class ExpertExtractionService {
     const scopeParts = [project.scope, project.qualification, project.qualityRequirement, project.riskNote].filter(Boolean) as string[];
     const scopeText = scopeParts.length > 0 ? scopeParts.join('；') : project.name;
 
-    let analysis: string;
-    let requiredSpecialties: LlmSpecialtyQuota[];
+    // 2026-12-18 AI 解释与抽签解耦：配额恒取调用方所传（全部调用方都带）；无配额的裸 API
+    // 调用走规则兜底——AI 不再承担配额推荐职责（旧路径 UI 流程里本就是死路径）。
+    const requiredSpecialties: LlmSpecialtyQuota[] = quotaRows.length
+      ? quotaRows
+      : this.ruleComposition(candidates, totalNeeded);
+    // 中选评分：择优=规则引擎，其余=中性 50（语义微调随后叠加）——与 AI 成败无关
     const scoreMap = new Map<string, { matchScore: number; fitSpecialty: string; reason: string }>();
-    // LLM 逐人契合理由（2026-10-27 选用理由改版）：matchScore 恒 0，评分仍由规则引擎做，此处只收 reason
-    const llmReasons = new Map<string, string>();
-    let engine: 'deepseek' | 'rules' = 'deepseek';
-
-    try {
-      const llm = await this.extractionAi.analyzeAndScore(
-        { name: project.name, procurementMethod: project.procurementMethod, scope: scopeText, budget: project.budget ? Number(project.budget) : undefined },
-        candidates,
-        totalNeeded,
-        extractMode,
-        quotaRows.length ? quotaRows.filter(q => !q.employer).map(q => `${q.specialties.join('、') || '不限专业'}×${q.count}`).join('、') : undefined,
-      );
-      analysis = llm.analysis;
-      requiredSpecialties = quotaRows.length
-        ? quotaRows.map(q => ({ ...q, reason: q.reason ?? '' }))
-        : llm.requiredSpecialties;
-      for (const s of llm.scoredExperts) llmReasons.set(s.id, s.reason);
-    } catch (err) {
-      // 规则降级：AI 不可用时如实告知原因，用规则引擎兜底
-      engine = 'rules';
-      this.extractionAi.recordFallback();
-      const errMsg = (err as Error)?.message ?? String(err);
-      new Logger(ExpertExtractionService.name).warn(`抽取 AI 降级规则引擎: ${errMsg}`);
-      requiredSpecialties = quotaRows.length
-        ? quotaRows.map(q => ({ ...q, reason: q.reason ?? '' }))
-        : this.ruleComposition(candidates, totalNeeded);
-      const isTimeout = errMsg.includes('超时') || errMsg.includes('timed out');
-      const is503 = errMsg.includes('503') || errMsg.includes('Service Unavailable');
-      analysis = `⚠ AI 服务暂不可用（${isTimeout ? '响应超时' : is503 ? '服务繁忙' : '连接异常'}），已使用规则引擎按履职等级、职称与负荷综合评分${extractMode === 'merit_best' ? '择优' : '随机'}组建。请稍后重试以获取 AI 分析。`;
-      for (const c of candidates) {
-        scoreMap.set(c.id, {
-          matchScore: this.extendedRuleScore(c),
-          fitSpecialty: c.specialty,
-          reason: this.fitReason(extractMode),
-        });
-      }
-    }
-
     for (const c of candidates) {
-      if (!scoreMap.has(c.id)) {
-        scoreMap.set(c.id, {
-          matchScore: extractMode === 'merit_best' ? this.extendedRuleScore(c) : 50,
-          fitSpecialty: c.specialty,
-          reason: llmReasons.get(c.id) || this.fitReason(extractMode),
-        });
-      }
+      scoreMap.set(c.id, {
+        matchScore: extractMode === 'merit_best' ? this.extendedRuleScore(c) : 50,
+        fitSpecialty: c.specialty,
+        reason: this.fitReason(extractMode),
+      });
     }
 
     // 拆分部门限定配额（需求方代表「选择部门」，按 employer 过滤）与常规专业配额
@@ -454,10 +418,73 @@ export class ExpertExtractionService {
       for (const c of alt) { usedIds.add(c.id); alternativeList.push(this.toSelection(c, quotaLabel, '候补', scoreMap)); }
     });
 
+    // AI 解释（2026-12-18 抽签后调用）：只送实际中选+候补——名单与 matchScore 已落定，AI 成败只影响文字
+    const explainPeople: ExplainPersonRow[] = [
+      ...selected.map((s: any) => ({ id: s.userId, specialty: s.specialty, title: s.title ?? undefined, evaluationLevel: s.evaluationLevel ?? undefined, scoreDeviation: undefined, currentLoadStatus: undefined, pastProjects: 0, role: '正选' as const, quotaLabel: s.specialty })),
+      ...alternativeList.map((s: any) => ({ id: s.userId, specialty: s.specialty, title: s.title ?? undefined, evaluationLevel: s.evaluationLevel ?? undefined, scoreDeviation: undefined, currentLoadStatus: undefined, pastProjects: 0, role: '候补' as const, quotaLabel: s.specialty })),
+    ];
+    // 富化解释行：从候选池回填偏离/负荷/经验（中选行不带这些列）
+    const candById = new Map(candidates.map(c => [c.id, c]));
+    for (const p of explainPeople) {
+      const c = candById.get(p.id);
+      if (c) {
+        p.scoreDeviation = c.scoreDeviation;
+        p.currentLoadStatus = c.currentLoadStatus;
+        p.pastProjects = c.pastProjects;
+        p.title = p.title || c.title;
+      }
+    }
+    const composition = [
+      ...quotas.map(q => `${q.specialties.length ? q.specialties.join('、') : '不限专业'}×${q.count}`),
+      ...employerQuotas.map(q => `${q.employer}·需求方代表×${q.count}`),
+    ].join('、') + `（正选 ${selected.length} 人、候补 ${alternativeList.length} 人）`;
+    let engine: 'deepseek' | 'rules' = 'deepseek';
+    let analysis: string;
+    const aiReasonsMap = new Map<string, string>();
+    if (explainPeople.length > 0) {
+      const explained = await this.extractionAi.explainSelection(
+        { name: project.name, procurementMethod: project.procurementMethod, scope: scopeText, budget: project.budget ? Number(project.budget) : undefined },
+        composition, explainPeople, extractMode,
+      );
+      for (const r of explained.reasons) aiReasonsMap.set(r.id, r.reason);
+      if (explained.degraded) {
+        engine = 'rules';
+        this.extractionAi.recordFallback();
+        new Logger(ExpertExtractionService.name).warn(`抽取 AI 未产出（${explained.degradeReason ?? '未知原因'}）——已按规则降级，理由覆盖 0/${explainPeople.length}`);
+        analysis = this.buildRuleAnalysis(explainPeople, extractMode);
+      } else {
+        analysis = explained.analysis || this.buildRuleAnalysis(explainPeople, extractMode);
+        const covered = explainPeople.filter(p => aiReasonsMap.has(p.id)).length;
+        if (covered < explainPeople.length) {
+          new Logger(ExpertExtractionService.name).warn(`抽取 AI 理由部分覆盖 ${covered}/${explainPeople.length}`);
+        }
+      }
+    } else {
+      engine = 'rules';
+      analysis = this.buildRuleAnalysis([], extractMode);
+    }
+    // 理由写回：中选/候补行 + candidatePool（scoreMap 供池行展示）。
+    // 分层补位注记（backfill 透明化）拼在基座理由之后——AI 理由只替换基座，注记保留
+    const fallbackReason = this.fitReason(extractMode);
+    for (const s of [...selected, ...alternativeList]) {
+      const ai = aiReasonsMap.get(s.userId);
+      let suffix = '';
+      if (s.reason && s.reason.startsWith(fallbackReason) && s.reason.length > fallbackReason.length) {
+        suffix = s.reason.slice(fallbackReason.length);
+      }
+      s.reason = (ai || fallbackReason) + suffix;
+    }
+    for (const [id, reason] of aiReasonsMap) {
+      const rec = scoreMap.get(id);
+      if (rec) rec.reason = reason;
+    }
+    const aiCovered = [...selected, ...alternativeList].filter(s => aiReasonsMap.has(s.userId)).length;
+
     return {
       engine,
       model: engine === 'deepseek' ? process.env.DEEPSEEK_MODEL ?? 'deepseek-v4-flash' : 'WaterERP Rules Engine',
       extractMode,
+      aiReasons: { covered: aiCovered, total: selected.length + alternativeList.length },
       analysis,
       backfills,
       requiredSpecialties: [
@@ -1083,13 +1110,47 @@ export class ExpertExtractionService {
     return Math.max(0, Math.round(s));
   }
 
-  /** 确定性选用理由（2026-10-27 选用理由改版二轮·LLM 不可用/漏配兜底）：只说明录取机制，
-   *  不复述结果表已展示的属性值（专业/职称/履职/偏离/负荷/参评次数）；契合分析属语义判断，规则模式不编造。 */
+  /** 确定性选用理由兜底（2026-12-18 解耦改版）：只说明录取机制与缺项，不复述表格字段值；
+   *  契合分析属语义判断，规则模式不编造。 */
   private fitReason(mode: 'specialty_match' | 'random' | 'merit_best'): string {
     if (mode === 'random') {
       return '随机抽定：专业配额池内等概率抽取，符合公平与回避要求。';
     }
-    return 'AI 契合分析暂缺：按专业配额与综合评分规则（履职/偏离/经验/负荷加权）录取，待 AI 可用后可重抽获取契合说明。';
+    return '按综合评分录取，契合说明暂缺。';
+  }
+
+  /** 降级时的确定性组队摘要（2026-12-18）：程序统计中选构成，替代「⚠ AI 服务暂不可用」——
+   *  评分本来就不靠 AI，如实陈述择优机制即可；random 模式仍说随机公平口径。 */
+  private buildRuleAnalysis(
+    people: Array<{ evaluationLevel?: string; title?: string }>,
+    mode: 'specialty_match' | 'random' | 'merit_best',
+  ): string {
+    if (people.length === 0) return '本专业配额可用候选人不足，未能组成完整评审组，请调整配额或补充专家库。';
+    if (mode === 'random') {
+      return `随机抽定 ${people.length} 人：专业配额池内等概率抽取，符合公平与回避要求。`;
+    }
+    const levelOrder = ['A', 'B', 'C', 'D', 'E'];
+    const levelParts: string[] = [];
+    for (const lv of levelOrder) {
+      const n = people.filter(p => (p.evaluationLevel ?? '') === lv).length;
+      if (n > 0) levelParts.push(`${lv} 级 ${n} 人`);
+    }
+    const ungraded = people.filter(p => !p.evaluationLevel).length;
+    if (ungraded > 0) levelParts.push(`未评级 ${ungraded} 人`);
+    const titleClass = (t?: string) => {
+      const s = t || '';
+      if (/教授|正高/.test(s)) return '正高级';
+      if (/高级|高工/.test(s)) return '高级';
+      if (/工程师|中级/.test(s)) return '中级';
+      return null;
+    };
+    const titleParts: string[] = [];
+    for (const cls of ['正高级', '高级', '中级'] as const) {
+      const n = people.filter(p => titleClass(p.title) === cls).length;
+      if (n > 0) titleParts.push(`${cls} ${n} 人`);
+    }
+    const verb = mode === 'merit_best' ? '择优录取' : '匹配录取';
+    return `按履职等级、偏离度、经验与负荷综合评分${verb} ${people.length} 人：履职 ${levelParts.join('、')}；职称 ${titleParts.join('、') || '未登记'}。`;
   }
 
   /** 组长推荐评分：职称(40)+履职等级(30)+偏离度(15)+经验(10)+负荷(5)，从正选中选最高分者 */
