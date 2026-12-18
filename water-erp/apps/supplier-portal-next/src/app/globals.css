@@ -2900,11 +2900,22 @@ textarea.neu-input { height: auto; min-height: 88px; padding: 10px 14px; resize:
 .lp-foot a { color: oklch(0.5 0.13 var(--hue)); font-weight: 700; text-decoration: none; cursor: pointer; }
 .lp-foot a:hover { text-decoration: underline; }
 
-/* 首次使用：同层级双入口，不与登录主按钮竞争 */
+/* 首次使用：同层级双入口，不与登录主按钮竞争。
+   入口是一行文字，默认收起（2026-12-18 用户裁定）：点一下才出现下面两张卡，再点一下收起。
+   点击区上下各撑开一些（整高 44px，方便触屏），用负外边距抵掉——版面占位与原先的小标题一行相同。 */
 .lp-onboarding { margin-top: 16px; padding-top: 14px; border-top: 1px solid oklch(0.89 0.018 258); }
-.lp-onboarding-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 9px; }
-.lp-onboarding-head h2 { margin: 0; color: oklch(0.35 0.045 258); font-size: 12px; font-weight: 800; }
-.lp-onboarding-head span { color: var(--muted); font-size: 10px; }
+.lp-onboarding-toggle {
+  display: flex; width: fit-content; align-items: center; justify-content: center;
+  margin: -14px auto -12px; padding: 14px 12px 12px; border: 0; background: none;
+  font: inherit; font-size: 13px; font-weight: 700; line-height: 18px;
+  color: var(--brand); text-decoration: none; cursor: pointer;
+}
+.lp-onboarding-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lp-onboarding-toggle:active { color: var(--brand-deep); }
+.lp-onboarding-toggle:focus-visible { outline: 2px solid oklch(0.5 0.16 258 / 0.55); outline-offset: 1px; border-radius: 8px; }
+.lp-onboarding-toggle + .lp-register-options { margin-top: 12px; }
+/* hidden 要显式压过 .lp-register-options 的 display: grid——样式表里的规则优先于浏览器默认的 [hidden] */
+.lp-register-options[hidden] { display: none; }
 .lp-register-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .lp-register-option {
   display: grid; grid-template-columns: 30px minmax(0, 1fr) 14px; align-items: center; gap: 8px;
@@ -4375,9 +4386,6 @@ main.reg { align-items: flex-start; }
   outline-offset: 2px;
 }
 .lp-subtitle { margin: 7px 0 0; color: var(--muted); font-size: 12px; letter-spacing: 0.03em; }
-.lp-onboarding-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 9px; }
-.lp-onboarding-head h2 { margin: 0; color: oklch(0.35 0.045 258); font-size: 12px; font-weight: 800; }
-.lp-onboarding-head span { color: var(--muted); font-size: 10px; }
 .lp-register-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .lp-register-option {
   display: grid; grid-template-columns: 30px minmax(0, 1fr) 14px; align-items: center; gap: 8px;
