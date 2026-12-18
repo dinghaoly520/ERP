@@ -95,6 +95,27 @@ export interface ExpertExtractionLlmResult {
   scoredExperts: LlmExpertScore[];
 }
 
+/** 抽签后送模型解释的人行（2026-12-18 解耦设计）——刻意不含姓名/单位（评委名单保密纪律，P1-9 口径） */
+export interface ExplainPersonRow {
+  id: string;
+  specialty: string;
+  title?: string;
+  evaluationLevel?: string;
+  scoreDeviation?: number;
+  currentLoadStatus?: string;
+  pastProjects: number;
+  role: '正选' | '候补';
+  quotaLabel: string;
+}
+
+export interface ExplainSelectionResult {
+  analysis?: string;
+  reasons: Array<{ id: string; reason: string }>;
+  /** true=本次 AI 未产出（模型/网络/解析任一环节失败），调用方按规则降级语义展示 */
+  degraded: boolean;
+  degradeReason?: string;
+}
+
 /** 抽取模式 */
 export type ExtractMode = 'specialty_match' | 'random' | 'merit_best';
 
@@ -233,6 +254,89 @@ export class ExpertExtractionAiService {
       requiredSpecialties,
       scoredExperts,
     };
+  }
+
+  /**
+   * 抽签后解释（2026-12-18 AI 解释与抽签解耦）：中选名单已由规则引擎落定，本方法只生成
+   * ①组队分析（≤60字）②每位中选/候补的选用理由（≤50字，2026-10-27 关联判断口径）。
+   * 永不抛错——一切失败返回 degraded:true，由调用方决定展示语义；逐条容错：回几条用几条。
+   * 预算 45s×1 重试（最坏 ~95s < :3005 代理慢档 120s，预算倒挂修复，勿回涨）。
+   */
+  async explainSelection(
+    project: { name: string; procurementMethod: string; scope: string; budget?: number | string },
+    composition: string,
+    people: ExplainPersonRow[],
+    mode: ExtractMode,
+  ): Promise<ExplainSelectionResult> {
+    if (!process.env.DEEPSEEK_API_KEY) {
+      return { reasons: [], degraded: true, degradeReason: 'AI 服务未配置（缺少 DEEPSEEK_API_KEY 环境变量）' };
+    }
+    if (people.length === 0) {
+      return { reasons: [], degraded: true, degradeReason: '无中选人员' };
+    }
+
+    const indexToId = new Map<string, string>();
+    const lines = people.map((p, i) => {
+      const key = `e${i}`;
+      indexToId.set(key, p.id);
+      const grade = p.evaluationLevel || '-';
+      const dev = p.scoreDeviation != null ? `${p.scoreDeviation > 0 ? '+' : ''}${p.scoreDeviation}` : '-';
+      return [key, `专业:${p.specialty}`, `职称:${p.title || '-'}`,
+        `履职:${grade} 偏离:${dev} 负荷:${p.currentLoadStatus || '-'} 经验:${p.pastProjects}次`,
+        `角色:${p.role} ${p.quotaLabel}`].join(' | ');
+    });
+
+    const modeHint = mode === 'random'
+      ? '随机模式：analysis 说明项目需覆盖的专业及随机抽取对公平的保障。'
+      : mode === 'merit_best'
+        ? '择优模式：analysis 概括组队的等级与职称结构，说明择优方向。'
+        : '匹配模式：analysis 说明专业对口逻辑。';
+    const system = [
+      '你是评标委员会组建助手。以下名单已按配额与评分规则抽定，你只负责解释，不负责选拔。',
+      `analysis：≤60字。${modeHint}`,
+      'reasons：为每位成员写一句选用理由——落到本项目具体评审要点（设备/工艺/技术内容，取自项目概况范围）与该成员专业方向的关联判断，说明其评审能力恰好覆盖本项目需要审什么（≤50字）；禁止罗列或复述表格字段值（专业名原样、职称、履职等级、偏离、负荷、参评次数）。',
+      '只输出 JSON：{"analysis":"…","reasons":[{"id":"e0","reason":"…"}]}',
+      '不得编造名单外成员。禁止输出 JSON 以外的任何文字。',
+    ].join('\n');
+    const userPrompt =
+      `项目名称：${project.name}\n` +
+      `采购方式：${project.procurementMethod}\n` +
+      `项目概况/范围：${project.scope}\n` +
+      (project.budget ? `预算：${project.budget}\n` : '') +
+      `已抽定构成：${composition}\n` +
+      `\n成员(编号|专业|职称|履职 偏离 负荷 经验|角色 配额)：\n${lines.join('\n')}`;
+
+    try {
+      const start = Date.now();
+      this.metrics.llmCalls += 1;
+      const raw = await this.llm.chat(system, userPrompt, mode === 'random' ? 0.5 : 0.2, undefined, undefined, { timeoutMs: 45_000, retries: 1 });
+      this.metrics.lastLatencyMs = Date.now() - start;
+      this.metrics.lastModel = this.llm.getModel();
+
+      // 三层解析：正则抓 JSON → 剥代码围栏再试 → 仍失败按未产出处理（不抛）
+      const parse = (text: string): any | undefined => {
+        const m = text.match(/\{[\s\S]*\}/);
+        if (!m) return undefined;
+        try { return JSON.parse(m[0]); } catch { return undefined; }
+      };
+      let parsed = parse(raw);
+      if (!parsed) parsed = parse(raw.replace(/```[a-zA-Z]*|```/g, '').trim());
+      if (!parsed) return { reasons: [], degraded: true, degradeReason: 'LLM 响应中未找到有效 JSON' };
+
+      const reasons = (Array.isArray(parsed.reasons) ? parsed.reasons : [])
+        .map((s: any) => ({ id: indexToId.get(String(s?.id)) ?? '', reason: String(s?.reason || '').slice(0, 200) }))
+        .filter((r: { id: string; reason: string }) => r.id && r.reason);
+      const analysis = String(parsed.analysis || '').trim().slice(0, 800) || undefined;
+      if (!analysis && reasons.length === 0) {
+        return { reasons: [], degraded: true, degradeReason: 'AI 未返回有效内容' };
+      }
+      return { analysis, reasons, degraded: false };
+    } catch (error) {
+      this.metrics.llmErrors += 1;
+      const msg = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`DeepSeek explainSelection error: ${msg}`);
+      return { reasons: [], degraded: true, degradeReason: msg };
+    }
   }
 
   /** 按抽取模式构建不同的 system prompt */

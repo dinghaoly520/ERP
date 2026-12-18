@@ -90,6 +90,84 @@ describe('ExpertExtractionAiService', () => {
     });
   });
 
+  describe('explainSelection — 抽签后解释（2026-12-18 解耦设计）', () => {
+    const people = [
+      { id: 'u1', specialty: '水利工程', title: '高级工程师', evaluationLevel: 'A', scoreDeviation: 1.2, currentLoadStatus: '空闲', pastProjects: 5, role: '正选' as const, quotaLabel: '水利工程' },
+      { id: 'u2', specialty: '地质勘察', title: '工程师', evaluationLevel: 'B', scoreDeviation: -2, currentLoadStatus: '正常', pastProjects: 2, role: '候补' as const, quotaLabel: '地质勘察' },
+    ];
+    const exProject = { name: '钻机采购', procurementMethod: '询比采购', scope: '全液压岩心钻机' };
+    const composition = '水利工程×1、地质勘察×1（正选 1 人、候补 1 人）';
+
+    it('围栏 JSON → 解析成功、e 编号映射回真实 id、llmCalls=1', async () => {
+      llm.chat.mockResolvedValue('```json\n' + JSON.stringify({
+        analysis: '组队覆盖钻机选型与地质适配',
+        reasons: [{ id: 'e0', reason: '覆盖钻机选型评审要点' }, { id: 'e1', reason: '覆盖地质适配评审要点' }],
+      }) + '\n```');
+      const res = await service.explainSelection(exProject, composition, people, 'merit_best');
+      expect(res.degraded).toBe(false);
+      expect(res.reasons.map(r => r.id)).toEqual(['u1', 'u2']);
+      expect(res.analysis).toContain('钻机');
+      expect(service.getMetrics().llmCalls).toBe(1);
+      expect(service.getMetrics().llmErrors).toBe(0);
+    });
+
+    it('预算钉死：timeoutMs 45s / retries 1（防回涨超代理 120s 档）', async () => {
+      llm.chat.mockResolvedValue('{"analysis":"a","reasons":[]}');
+      await service.explainSelection(exProject, composition, people, 'merit_best');
+      const opts = llm.chat.mock.calls[0][5];
+      expect(opts).toEqual({ timeoutMs: 45_000, retries: 1 });
+    });
+
+    it('chat 失败 → 不抛错、degraded:true 带原因、llmErrors=1', async () => {
+      llm.chat.mockRejectedValue(new Error('响应超时'));
+      const res = await service.explainSelection(exProject, composition, people, 'merit_best');
+      expect(res.degraded).toBe(true);
+      expect(res.reasons).toEqual([]);
+      expect(res.degradeReason).toContain('响应超时');
+      expect(service.getMetrics().llmErrors).toBe(1);
+    });
+
+    it('无 DEEPSEEK_API_KEY → degraded、不调模型', async () => {
+      const saved = process.env.DEEPSEEK_API_KEY;
+      delete process.env.DEEPSEEK_API_KEY;
+      try {
+        const res = await service.explainSelection(exProject, composition, people, 'merit_best');
+        expect(res.degraded).toBe(true);
+        expect(llm.chat).not.toHaveBeenCalled();
+      } finally { if (saved) process.env.DEEPSEEK_API_KEY = saved; }
+    });
+
+    it('纯文本无 JSON → degraded（三层解析兜底）', async () => {
+      llm.chat.mockResolvedValue('抱歉，我无法完成该任务。');
+      const res = await service.explainSelection(exProject, composition, people, 'merit_best');
+      expect(res.degraded).toBe(true);
+    });
+
+    it('部分理由：模型只回 e0 → 有一条用一条、degraded=false', async () => {
+      llm.chat.mockResolvedValue(JSON.stringify({ analysis: 'ok', reasons: [{ id: 'e0', reason: 'r' }] }));
+      const res = await service.explainSelection(exProject, composition, people, 'merit_best');
+      expect(res.degraded).toBe(false);
+      expect(res.reasons).toEqual([{ id: 'u1', reason: 'r' }]);
+    });
+
+    it('编造编号（e9 映射不到）被丢弃', async () => {
+      llm.chat.mockResolvedValue(JSON.stringify({ analysis: 'ok', reasons: [{ id: 'e9', reason: 'x' }, { id: 'e0', reason: 'r' }] }));
+      const res = await service.explainSelection(exProject, composition, people, 'merit_best');
+      expect(res.reasons.map(r => r.id)).toEqual(['u1']);
+    });
+
+    it('脱敏：prompt 不含姓名/单位（接口无 displayName/employer 字段，行格式带专业/职称/角色）', async () => {
+      llm.chat.mockResolvedValue('{"analysis":"a","reasons":[]}');
+      await service.explainSelection(exProject, composition, people, 'merit_best');
+      const userPrompt = llm.chat.mock.calls[0][1] as string;
+      expect(userPrompt).toContain('专业:水利工程');
+      expect(userPrompt).toContain('职称:高级工程师');
+      expect(userPrompt).toContain('角色:正选');
+      expect(userPrompt).toContain(composition);
+      expect(userPrompt).toMatch(/成员\(编号\|专业\|职称/);
+    });
+  });
+
   describe('generateNotification — 占位符兜底与缓存', () => {
     const params = {
       projectName: '测试项目', expertName: '甲', isLead: false,
