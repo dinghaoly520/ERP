@@ -713,13 +713,13 @@ export default function NotificationsPage() {
           </button>
         }
         footer={<button className="neu-btn-soft" onClick={() => setHistoryOpen(false)}>关闭</button>}>
-        {/* 筛选工具栏（2026-11-09 用户需求：操作历史统一配类型/时间筛选+搜索）——
+        {/* 筛选工具栏（2026-11-09 用户需求：操作历史统一配类型/时间筛选+搜索；2026-12-18 对齐
+            公告发布中心工具行设计——neu-input 搜索框带图标与 X 清空、标准档触发器、gap-3 节奏）——
             类型 SearchSelect（动作域名单长，≥9 项走可搜索瓷片面板）、日期范围原生
             date、关键词 Enter 提交（服务端 resourceName/details 串命中） */}
-        <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-3">
           <SearchSelect
-            compact
-            triggerClassName="!w-[150px]"
+            triggerClassName="!w-[150px] shrink-0"
             options={[
               { value: '', label: '全部类型' },
               ...Object.entries(ACTION_LABEL).map(([value, label]) => ({ value, label })),
@@ -732,15 +732,21 @@ export default function NotificationsPage() {
           <span className="text-[11px] text-[var(--muted-foreground)]">至</span>
           <input type="date" className="workbench-input workbench-input-sm !w-auto"
             value={histDateTo} onChange={e => applyHist({ dateTo: e.target.value })} aria-label="截止日期" />
-          <div className="relative">
-            <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]" />
+          <div className="relative w-[220px] shrink-0">
+            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)] z-10" />
             <input
-              className="workbench-input workbench-input-sm !w-[190px] !pl-8"
+              className="neu-input neu-input-sm !pl-9"
               placeholder="搜索对象 / 项目 / 明细，回车"
               value={histSearchDraft}
               onChange={e => setHistSearchDraft(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') applyHist({ search: histSearchDraft.trim() }); }}
             />
+            {histSearchDraft && (
+              <button onClick={() => applyHist({ search: '' })} aria-label="清空搜索"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md hover:bg-[rgba(96,139,239,0.1)] text-[var(--muted-foreground)] z-10">
+                <X size={14} />
+              </button>
+            )}
           </div>
           {histFiltered && (
             <button className="neu-btn-xs" onClick={clearHistFilters}>
