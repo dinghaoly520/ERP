@@ -13,3 +13,21 @@ test("公告优先链：loadWinnerOptions 先 getPublicityStatus（winners），
   assert.ok(/loadWinnerOptions[\s\S]{0,600}getPublicityStatus/.test(dialog), "先读公示状态（公告公示口径 winners）");
   assert.ok(/loadWinnerOptions[\s\S]{0,1200}evaluationResults[\s\S]{0,200}filter\(\(r\) => r\.winner\)/.test(dialog), "回退评标结果 winner 过滤");
 });
+
+test("字段选择化：winnerName 随 winnerOptions 出 select（原生）、选中联动金额；无集合回退文本；chip 块已删", () => {
+  assert.ok(/const fields = useMemo/.test(dialog), "fields 改为 useMemo（随 winnerOptions 计算）");
+  assert.ok(/winnerOptions\.length > 0\s*\?\s*\{\s*key: "winnerName"[\s\S]{0,200}type: "select"/.test(dialog), "有集合时 winnerName 为 select");
+  assert.ok(dialog.includes('placeholder: "中标人名称"'), "无集合回退文本输入（placeholder 仍在）");
+  assert.ok(/field\.key === "winnerName"[\s\S]{0,300}pickWinner/.test(dialog), "选中联动 pickWinner 回填金额");
+  assert.ok(!dialog.includes("多家并列中标（{winnerOptions.length} 家）"), "旧 chip 块锚点已删");
+});
+
+test("公告优先链守卫（Task 2 评审补充）：公告先于评标回退、非 winner 顶替已移除、家数文案", () => {
+  const fnStart = dialog.indexOf("const loadWinnerOptions");
+  assert.ok(fnStart >= 0, "loadWinnerOptions 存在");
+  const region = dialog.slice(fnStart, fnStart + 1500);
+  assert.ok(region.indexOf("getPublicityStatus") >= 0 && region.indexOf("getBidProjectDetail") >= 0, "两源都在函数域内");
+  assert.ok(region.indexOf("getPublicityStatus") < region.indexOf("getBidProjectDetail"), "公告先于评标回退");
+  assert.ok(!dialog.includes("evaluationResults?.[0]"), "非 winner 第一名顶替已移除");
+  assert.ok(dialog.includes("默认选中第一家"), "公告带入提示含家数语义");
+});
