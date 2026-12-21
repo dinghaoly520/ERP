@@ -365,4 +365,81 @@ describe('NotificationService', () => {
     await expect(service.resolveOwn('n5', 'u1'))
       .rejects.toMatchObject({ status: 404 });
   });
+
+  // 只建站内信的发法与按类型办结（2026-12-18 用户裁定「备份失败告警：只做站内通知」）：每日备份的告警用
+  describe('sendInAppToRole / resolveAllOfType / countOpenOfType（备份告警用）', () => {
+    const alert = { type: 'BACKUP_FAILED', title: '数据备份失败', content: '12月18日 04:10 的每日数据备份没有成功：备份盘没挂上。' };
+
+    beforeEach(() => {
+      jest.spyOn(service as any, 'pushRealtime').mockImplementation(() => {});
+      jest.spyOn(service as any, 'resolvePhones'); // 照常执行的探子：只为了能断言「没调过」
+      emailChannel.send.mockClear();
+      smsChannel.send.mockClear();
+      phoneChannel.send.mockClear();
+      (prisma.user.findUnique as jest.Mock).mockClear();
+      (prisma.user.findMany as jest.Mock).mockReset();
+      (prisma.notification.create as jest.Mock).mockReset().mockImplementation(async (args: { data: { userId: string } }) => ({ id: `n-${args.data.userId}`, ...args.data }));
+      (prisma.notificationDeliveryLog.create as jest.Mock).mockClear();
+    });
+
+    it('sendInAppToRole 只建站内信：邮件、短信、电话都不调，也不查联系方式', async () => {
+      prisma.user.findMany.mockResolvedValue([{ id: 'adm-1' }, { id: 'adm-2' }]);
+
+      const made = await service.sendInAppToRole('admin', alert);
+
+      expect(prisma.notification.create).toHaveBeenCalledTimes(2);
+      expect(prisma.notification.create).toHaveBeenCalledWith({
+        data: { userId: 'adm-1', type: 'BACKUP_FAILED', title: '数据备份失败', content: alert.content, link: undefined },
+      });
+      expect(made.map((n) => n.userId)).toEqual(['adm-1', 'adm-2']);
+      expect(emailChannel.send).not.toHaveBeenCalled();
+      expect(smsChannel.send).not.toHaveBeenCalled();
+      expect(phoneChannel.send).not.toHaveBeenCalled();
+      expect(prisma.user.findUnique).not.toHaveBeenCalled(); // 不查邮箱
+      expect((service as any).resolvePhones).not.toHaveBeenCalled(); // 不查手机号
+      const logs = (prisma.notificationDeliveryLog.create as jest.Mock).mock.calls.map((c) => c[0].data);
+      expect(logs).toEqual([
+        expect.objectContaining({ userId: 'adm-1', notificationId: 'n-adm-1', channel: 'in_app', status: 'sent' }),
+        expect.objectContaining({ userId: 'adm-2', notificationId: 'n-adm-2', channel: 'in_app', status: 'sent' }),
+      ]);
+    });
+
+    it('sendInAppToRole 只发给该角色在用的用户', async () => {
+      prisma.user.findMany.mockResolvedValue([]);
+
+      const made = await service.sendInAppToRole('admin', alert);
+
+      expect(prisma.user.findMany).toHaveBeenCalledWith({ where: { role: 'admin', isActive: true }, select: { id: true } });
+      expect(prisma.notification.create).not.toHaveBeenCalled();
+      expect(made).toEqual([]);
+    });
+
+    it('resolveAllOfType 办结这个类型全部没办结的，不看链接', async () => {
+      await service.resolveAllOfType('BACKUP_FAILED');
+
+      expect(prisma.notification.updateMany).toHaveBeenCalledWith({
+        where: { type: 'BACKUP_FAILED', resolvedAt: null },
+        data: { resolvedAt: expect.any(Date) },
+      });
+    });
+
+    it('resolveAllOfType 带时间界：只办结这之前建的', async () => {
+      const before = new Date('2026-12-21T02:00:00.000Z');
+
+      await service.resolveAllOfType('BACKUP_OVERDUE', before);
+
+      expect(prisma.notification.updateMany).toHaveBeenCalledWith({
+        where: { type: 'BACKUP_OVERDUE', resolvedAt: null, createdAt: { lt: before } },
+        data: { resolvedAt: expect.any(Date) },
+      });
+    });
+
+    it('countOpenOfType 数的是这个类型没办结的', async () => {
+      (prisma.notification.count as jest.Mock).mockReset().mockResolvedValue(3);
+
+      await expect(service.countOpenOfType('BACKUP_FAILED')).resolves.toBe(3);
+
+      expect(prisma.notification.count).toHaveBeenCalledWith({ where: { type: 'BACKUP_FAILED', resolvedAt: null } });
+    });
+  });
 });

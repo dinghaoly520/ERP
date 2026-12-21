@@ -169,6 +169,51 @@ describe('ExpertService', () => {
     bidService = module.get(BidService);
   });
 
+  describe('getProfile / updateProfile：不回账号行里的凭证与密文列', () => {
+    /** 行在用例里造——sealPii 要用 beforeAll 钉的测试密钥，describe 收集期还没有 */
+    const fullRow = () => ({
+      id: 'user-1',
+      username: '王建国',
+      displayName: '王建国',
+      role: 'bid_expert',
+      email: sealPii('wang@example.com'),
+      phone: sealPii('13800138000'),
+      passwordHash: 'hash',
+      // 2026-12-21 终审修复：账号行可能带着这些列——档案接口只应回本人资料，一个都不带出去
+      passwordVault: 'vault-cipher',
+      webSessionId: 'sid-1',
+      sessionMeta: { device: 'desktop' },
+      phoneIdx: 'phone-idx',
+      expertProfile: null,
+    });
+
+    it('getProfile：账号行带着口令副本、会话编号、盲索引时，响应里一个都不出现', async () => {
+      prisma.user.findUnique.mockResolvedValue(fullRow());
+      const result = await service.getProfile('user-1');
+      expect(result).not.toHaveProperty('passwordHash');
+      expect(result).not.toHaveProperty('passwordVault');
+      expect(result).not.toHaveProperty('webSessionId');
+      expect(result).not.toHaveProperty('sessionMeta');
+      expect(result).not.toHaveProperty('phoneIdx');
+      // 本人自视的明文拆封不受影响
+      expect(result.email).toBe('wang@example.com');
+      expect(result.phone).toBe('13800138000');
+    });
+
+    it('updateProfile：返回的账号行同样不带这些列', async () => {
+      prisma.user.update.mockResolvedValue(fullRow());
+      prisma.user.findUnique.mockResolvedValue(fullRow());
+      const result = await service.updateProfile('user-1', { displayName: '王建国' });
+      expect(result).not.toBeNull();
+      expect(result!).not.toHaveProperty('passwordHash');
+      expect(result!).not.toHaveProperty('passwordVault');
+      expect(result!).not.toHaveProperty('webSessionId');
+      expect(result!).not.toHaveProperty('sessionMeta');
+      expect(result!).not.toHaveProperty('phoneIdx');
+      expect(result!.email).toBe('wang@example.com');
+    });
+  });
+
   describe('getContactCheck / confirmContact', () => {
     it('未确认联系方式时 contactConfirmedAt 为 null', async () => {
       prisma.user.findUnique.mockResolvedValue({ displayName: '刘苡池', phone: null, email: null });

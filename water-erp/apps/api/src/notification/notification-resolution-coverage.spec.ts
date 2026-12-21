@@ -44,6 +44,7 @@ describe('通知消解覆盖守护', () => {
     'PROFILE_CHANGE_PENDING', 'PASSWORD_CHANGE_PENDING', 'PASSWORD_RESET_PENDING', // password-requests.service
     'CONTRACT_READY_TO_SIGN', 'BID_OPENING_HANDED_OVER', 'BID_DECRYPT_FAILED', // 合同/开标域动作
     'ARCHIVE_READY', 'ARCHIVE_TRANSFER_DUE', 'ARCHIVE_OVERDUE', // archive-flow.service 归档动作
+    'BACKUP_FAILED', 'BACKUP_OVERDUE', // 备份告警：backup-status-monitor.service 恢复时按类型办结、报新的之前办结旧的（创建与办结都不带链接，2026-12-18）
   ];
 
   /** 单收件人、真值=用户自身待办——本人 resolveOwn 即设计语义，无僵尸类（到期提醒类：底态不消解，待办长期在是事实） */
@@ -70,5 +71,22 @@ describe('通知消解覆盖守护', () => {
     for (const t of [...SWEEP_EXIT, ...HOOK_EXIT, ...PERSONAL_EXIT]) {
       expect(actionable.has(t)).toBe(true); // 删类型/改 actionable 时清清单，防僵尸声明
     }
+  });
+
+  // 备份告警（2026-12-18 用户裁定「备份失败告警：只做站内通知」；设计 2026-12-18-prod-backup-alerting-and-graceful-shutdown 第五节）
+  it('备份告警的两个类型：只走站内、进待办、收件人是管理员', () => {
+    const by = (code: string) => NOTIFICATION_REGISTRY.find((s) => s.code === code);
+    for (const code of ['BACKUP_FAILED', 'BACKUP_OVERDUE']) {
+      const spec = by(code);
+      expect(spec).toBeDefined(); // 没登记就是 undefined，后面几条不用看
+      expect(spec!.channels).toEqual(['in_app']);
+      expect(spec!.actionable).toBe(true);
+      expect(spec!.domain).toBe('system');
+      expect(spec!.audiences).toEqual([{ kind: 'ROLE', roles: ['admin'] }]);
+    }
+    expect(by('BACKUP_FAILED')!.label).toBe('数据备份失败');
+    expect(by('BACKUP_OVERDUE')!.label).toBe('数据备份没有按时运行');
+    // 门户按图标名取图：名字得是注册表里别处用过的同一种写法（Lucide 的导出名），缺了才回退成铃铛
+    expect(by('BACKUP_FAILED')!.icon).toMatch(/^[A-Z][A-Za-z0-9]+$/);
   });
 });

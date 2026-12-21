@@ -249,6 +249,37 @@ export class NotificationService {
     return notifications;
   }
 
+  /**
+   * 只建站内信、不走外部渠道分发（2026-12-18 用户裁定「备份失败告警：只做站内通知」；每日备份的告警用，
+   * 产生点在 scheduler/backup-status-monitor.service.ts）。
+   * 与 sendToRole 的区别：不查联系方式，邮件、短信、电话一律不碰——生产配没配邮件服务，都只有站内这一条。
+   */
+  async sendInAppToRole(role: string, dto: Omit<CreateNotificationDto, 'userId'>) {
+    this.assertRegisteredType(dto.type);
+    const users = await this.prisma.user.findMany({
+      where: { role, isActive: true },
+      select: { id: true },
+    });
+    const notifications = await Promise.all(
+      users.map(user =>
+        this.prisma.notification.create({
+          data: {
+            userId: user.id,
+            type: dto.type,
+            title: dto.title,
+            content: dto.content,
+            link: dto.link,
+          },
+        }),
+      ),
+    );
+    for (const n of notifications) {
+      this.pushRealtime(n.userId, n);
+      await this.logDelivery(n.userId, n.id, 'in_app', { status: 'sent' });
+    }
+    return notifications;
+  }
+
   async list(
     userId: string,
     page: number = 1,
@@ -350,6 +381,22 @@ export class NotificationService {
       where: { userId, type, link, resolvedAt: null },
       data: { resolvedAt: new Date() },
     });
+  }
+
+  /**
+   * 按类型办结全部没办结的通知，不看链接（2026-12-18，备份告警恢复时用——告警不带链接）。
+   * 带 `createdBefore` 时只办结这之前建的：报新的告警时先发、再办结旧的，发送失败旧的还在。
+   */
+  async resolveAllOfType(type: string, createdBefore?: Date) {
+    return this.prisma.notification.updateMany({
+      where: { type, resolvedAt: null, ...(createdBefore ? { createdAt: { lt: createdBefore } } : {}) },
+      data: { resolvedAt: new Date() },
+    });
+  }
+
+  /** 这个类型没办结的条数（备份告警恢复时先数一下，没有就不去写库）。 */
+  async countOpenOfType(type: string) {
+    return this.prisma.notification.count({ where: { type, resolvedAt: null } });
   }
 
   /**

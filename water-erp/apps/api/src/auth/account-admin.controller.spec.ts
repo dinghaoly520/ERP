@@ -136,11 +136,12 @@ describe('AccountAdminController — listSuppliers 下发 supplier.status', () =
 });
 
 /**
- * 口令副本只给供应商账号（审计第 6 处 P5-2）：passwordVault 的注释一直写「仅供应商」，实际
- * 建号、管理员重置、注册、改密与重置的审批对内部账号也写——admin 能原样查看工作人员的口令。
- * 现在非供应商账号一律不写、查看口 403。副本的密钥由这组用例自己给：不配时加密函数恒返回空，测不出「写了」。
+ * 口令副本归供应商与内部账号，专家账号不存（2026-12-21 用户裁定恢复）：建号、管理员重置都存，
+ * 查看口放行并写审计；改角色不动副本。12-15 审计整改（报告 P5-1）曾收窄成只给供应商——「改密」按钮
+ * 只在工作人员列表里有，窗口里的「原密码」从此对任何账号都到不了。副本的密钥由这组用例自己给：
+ * 不配时加密函数恒返回空，测不出「写了」。
  */
-describe('AccountAdminController — 口令副本仅限供应商账号', () => {
+describe('AccountAdminController — 口令副本：供应商与内部账号存、专家不存', () => {
   const ADMIN = { sub: 'admin1', username: 'admin', role: 'admin' } as any;
   const ORIGINAL_SECRET = process.env.PASSWORD_VIEW_SECRET;
   beforeAll(() => { process.env.PASSWORD_VIEW_SECRET = 'unit-test-view-secret'; });
@@ -169,24 +170,33 @@ describe('AccountAdminController — 口令副本仅限供应商账号', () => {
 
   const row = (over: Record<string, unknown>) => ({ id: 'u1', username: 'cgzx09', displayName: '张三', role: 'staff', ...over });
 
-  it('建号（只有采购中心角色）不存口令副本', async () => {
+  it('建号（采购中心角色）存口令副本', async () => {
     prisma.user.findFirst.mockResolvedValue(null);
     prisma.user.create.mockResolvedValue(row({}));
 
     await controller.create({ username: 'cgzx09', displayName: '张三', password: 'Passw0rd123', role: 'staff' }, ADMIN);
 
-    expect(prisma.user.create.mock.calls[0][0].data.passwordVault ?? null).toBeNull();
+    expect(decryptPasswordVault(prisma.user.create.mock.calls[0][0].data.passwordVault)).toBe('Passw0rd123');
   });
 
-  it.each(['admin', 'leader', 'staff', 'bid_host'])('管理员重置 %s 账号的密码 → 口令副本置空', async (role) => {
+  it.each(['admin', 'leader', 'staff', 'bid_host'])('管理员重置 %s 账号的密码 → 口令副本随新密码更新', async (role) => {
     prisma.user.findUnique.mockResolvedValue({ role });
     prisma.user.update.mockResolvedValue(row({ role }));
 
     await controller.resetPassword('u1', { password: 'NewPassw0rd123' }, ADMIN);
 
     const data = prisma.user.update.mock.calls[0][0].data;
-    expect(data.passwordVault).toBeNull();
+    expect(decryptPasswordVault(data.passwordVault)).toBe('NewPassw0rd123');
     expect(compareSync('NewPassw0rd123', data.passwordHash)).toBe(true); // 哈希照常写
+  });
+
+  it('管理员重置专家账号的密码 → 不存口令副本', async () => {
+    prisma.user.findUnique.mockResolvedValue({ role: 'bid_expert' });
+    prisma.user.update.mockResolvedValue(row({ role: 'bid_expert' }));
+
+    await controller.resetPassword('e1', { password: 'NewPassw0rd123' }, ADMIN);
+
+    expect(prisma.user.update.mock.calls[0][0].data.passwordVault).toBeNull();
   });
 
   it('管理员重置供应商账号的密码 → 存口令副本（供应商账号仍可查看）', async () => {
@@ -206,17 +216,35 @@ describe('AccountAdminController — 口令副本仅限供应商账号', () => {
     expect(prisma.user.update).not.toHaveBeenCalled();
   });
 
-  it.each(['admin', 'leader', 'staff', 'bid_host', 'bid_expert', 'internal_user'])(
-    '查看 %s 账号的密码 → 403 PASSWORD_VAULT_SUPPLIER_ONLY，不留「已查看」审计',
+  it.each(['admin', 'leader', 'staff', 'bid_host', 'internal_user'])(
+    '查看 %s 账号的密码 → 解密返回并写审计',
     async (role) => {
-      // 库里哪怕还留着发版前的副本，也不给看
       prisma.user.findUnique.mockResolvedValue({ id: 'u1', username: 'cgzx01', role, passwordVault: encryptPasswordVault('Passw0rd123') });
 
-      await expect(controller.revealPassword('u1', ADMIN))
-        .rejects.toMatchObject({ response: { code: 'PASSWORD_VAULT_SUPPLIER_ONLY' } });
-      expect(prisma.auditLog.create).not.toHaveBeenCalled();
+      await expect(controller.revealPassword('u1', ADMIN)).resolves.toEqual({ password: 'Passw0rd123', hasVault: true });
+      expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ action: '查看账号密码', resourceId: 'u1', details: { target: 'cgzx01', role, hit: true } }),
+      }));
     },
   );
+
+  it('查看没有副本的内部账号 → password 为空、hasVault 为 false，审计记没查到', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'u1', username: 'cgzx01', role: 'staff', passwordVault: null });
+
+    await expect(controller.revealPassword('u1', ADMIN)).resolves.toEqual({ password: null, hasVault: false });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ details: { target: 'cgzx01', role: 'staff', hit: false } }),
+    }));
+  });
+
+  it('查看专家账号的密码 → 403 PASSWORD_VAULT_NOT_STORED，不留「已查看」审计', async () => {
+    // 库里哪怕还留着副本，也不给看——专家账号不存副本，也没有查看入口
+    prisma.user.findUnique.mockResolvedValue({ id: 'e1', username: '某专家', role: 'bid_expert', passwordVault: encryptPasswordVault('Passw0rd123') });
+
+    await expect(controller.revealPassword('e1', ADMIN))
+      .rejects.toMatchObject({ response: { code: 'PASSWORD_VAULT_NOT_STORED' } });
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
 
   it('查看供应商账号的密码 → 解密返回并写审计', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'sup1', username: '某供应商', role: 'supplier', passwordVault: encryptPasswordVault('Supplier@2026') });
@@ -227,12 +255,13 @@ describe('AccountAdminController — 口令副本仅限供应商账号', () => {
     }));
   });
 
-  it('供应商账号改成内部角色 → 口令副本一并清空', async () => {
-    prisma.user.update.mockResolvedValue(row({ role: 'staff' }));
+  it('改角色不动口令副本——口令没变，旧副本仍是当前密码', async () => {
+    prisma.user.update.mockResolvedValue(row({ role: 'leader' }));
 
-    await controller.update('sup1', { role: 'staff' }, ADMIN);
+    await controller.update('u1', { role: 'leader' }, ADMIN);
 
-    expect(prisma.user.update.mock.calls[0][0].data).toMatchObject({ role: 'staff', passwordVault: null });
+    expect(prisma.user.update.mock.calls[0][0].data).toMatchObject({ role: 'leader' });
+    expect(prisma.user.update.mock.calls[0][0].data).not.toHaveProperty('passwordVault');
   });
 
   it('不改角色的资料修改不带 passwordVault（不动副本）', async () => {

@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, BellRing, Clock3, Eye, EyeOff, KeyRound, Lock, SearchCheck, ShieldCheck, Undo2, Usb, User } from "lucide-react";
+import { ArrowRight, ArrowUpRight, BadgeCheck, BellRing, Clock3, Eye, EyeOff, KeyRound, Lock, SearchCheck, ShieldCheck, Undo2, Usb, User } from "lucide-react";
 import { toast } from "sonner";
 import { SUPPLIER_WITHDRAW_LIMIT } from "@water-erp/shared";
 import { useAuth, type LoginResult } from "@/lib/auth-context";
@@ -567,8 +567,11 @@ function LoginForm() {
             </button>
           </div>
 
-          {/* 首次使用入口（2026-12-18 用户裁定）：默认收起，点一下才出现下面两张卡，再点一下收起。
-              不做胶囊；不与上面的面板互斥（这两张卡只是两个跳转链接）。 */}
+          {/* 首次使用入口（2026-12-18 用户裁定）：默认收起，点一下才出现下面三张卡，再点一下收起。
+              不做胶囊；不与上面的面板互斥（这三张卡只是三个跳转链接）。
+              「CA办理」（2026-12-21 用户提出）去四川CA 在线办证入口，新窗口打开。这个网址与分支
+              feat/ca-apply-entry 上 lib/ca-apply.ts 的 SCCA_APPLY_URL 是同一个——那个分支合回来后
+              这里改成引用它，页面里不留第二份。 */}
           <section className="lp-onboarding" aria-labelledby="lp-onboarding-toggle">
             <button
               id="lp-onboarding-toggle"
@@ -585,18 +588,31 @@ function LoginForm() {
                 <span className="lp-register-option__icon" aria-hidden="true"><ShieldCheck size={17} strokeWidth={1.8} /></span>
                 <span className="lp-register-option__copy">
                   <strong>正式注册</strong>
+                  <ArrowRight size={12} className="lp-register-option__arrow" aria-hidden="true" />
                   <small>长期合作，完成完整资料入库</small>
                 </span>
-                <ArrowRight size={15} aria-hidden="true" />
               </Link>
               <Link href="/register-temporary" className="lp-register-option">
                 <span className="lp-register-option__icon" aria-hidden="true"><Clock3 size={17} strokeWidth={1.8} /></span>
                 <span className="lp-register-option__copy">
                   <strong>临时注册</strong>
-                  <small>已获邀请，凭 8 位邀请码办理</small>
+                  <ArrowRight size={12} className="lp-register-option__arrow" aria-hidden="true" />
+                  <small>已获邀请，凭 8&nbsp;位邀请码办理</small>
                 </span>
-                <ArrowRight size={15} aria-hidden="true" />
               </Link>
+              <a
+                href="https://bss.scca.com.cn:8092/?p=SSYC#/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="lp-register-option"
+              >
+                <span className="lp-register-option__icon" aria-hidden="true"><BadgeCheck size={17} strokeWidth={1.8} /></span>
+                <span className="lp-register-option__copy">
+                  <strong>CA办理</strong>
+                  <ArrowUpRight size={12} className="lp-register-option__arrow" aria-hidden="true" />
+                  <small>办理平台专用<span className="whitespace-nowrap">四川</span>CA数字证书</small>
+                </span>
+              </a>
             </div>
           </section>
         </div>

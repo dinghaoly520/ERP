@@ -97,7 +97,14 @@ describe('Sealed Bid Backup (e2e)', () => {
   });
 
   it('供应商提交后生成未解密备份行（密文 + sha256 + wrappedDek）', async () => {
-    // legacy 投递已关闭（2026-10-14 用户裁定）——备份固化验证改走直建行（该 e2e 目标是核验链路）
+    // legacy 投递已关闭（2026-10-14 用户裁定）——备份固化验证改走直建行（该 e2e 目标是核验链路）。
+    // 履约闸（2026-11-12）先于既有闸门；本项目有发布公告，12-18 起公告腿计入意向适用——
+    // 没有「拟参与」确认会被 INTENT_REQUIRED 拦在旧轨闸之前，先直建意向行再验旧轨关闭
+    await prisma.supplierBidIntent.upsert({
+      where: { projectId_supplierId: { projectId, supplierId } },
+      create: { projectId, supplierId },
+      update: {},
+    });
     await request(app.getHttpServer())
       .post(`/api/supplier-portal/bid-submissions/${projectId}/submit`)
       .set('Cookie', supplierCookie).set('X-Portal', 'supplier')

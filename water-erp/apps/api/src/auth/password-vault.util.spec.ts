@@ -1,9 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { stripComments } from '../../test/helpers/strip-comments';
-import { decryptPasswordVault, encryptPasswordVaultFor } from './password-vault.util';
+import { INTERNAL_ROLES } from './auth-scope';
+import { decryptPasswordVault, encryptPasswordVaultFor, keepsPasswordVault } from './password-vault.util';
 
-/** 口令副本只给供应商账号（审计第 6 处 P5-2）：各写入点共用这一处判断，不在调用方各写一遍 */
+/**
+ * 口令副本归供应商与内部账号，专家账号不存（2026-12-21 用户裁定恢复；12-15 审计整改曾收窄成只给供应商）：
+ * 归谁只有 keepsPasswordVault 一处判断，各写入点经 encryptPasswordVaultFor 共用，不在调用方各写一遍
+ */
 
 describe('encryptPasswordVaultFor', () => {
   const ORIGINAL_SECRET = process.env.PASSWORD_VIEW_SECRET;
@@ -13,29 +17,37 @@ describe('encryptPasswordVaultFor', () => {
     else process.env.PASSWORD_VIEW_SECRET = ORIGINAL_SECRET;
   });
 
-  it.each(['admin', 'leader', 'staff', 'bid_host', 'bid_expert', 'internal_user', undefined])(
-    '非供应商账号（%s）→ 不存副本',
+  it.each(['admin', 'leader', 'staff', 'bid_host', 'internal_user', 'supplier'])(
+    '%s 账号 → 存密文，能解回原密码',
     (role) => {
-      expect(encryptPasswordVaultFor(role, 'Passw0rd123')).toBeNull();
+      const vault = encryptPasswordVaultFor(role, 'Passw0rd123');
+
+      expect(vault).toEqual(expect.any(String));
+      expect(vault).not.toContain('Passw0rd123');
+      expect(decryptPasswordVault(vault)).toBe('Passw0rd123');
     },
   );
 
-  it('供应商账号 → 存密文，能解回原密码', () => {
-    const vault = encryptPasswordVaultFor('supplier', 'Passw0rd123');
-
-    expect(vault).toEqual(expect.any(String));
-    expect(vault).not.toContain('Passw0rd123');
-    expect(decryptPasswordVault(vault)).toBe('Passw0rd123');
+  it.each(['bid_expert', undefined])('专家账号或缺角色（%s）→ 不存副本', (role) => {
+    expect(encryptPasswordVaultFor(role, 'Passw0rd123')).toBeNull();
   });
 
-  it('没配密钥 → 供应商账号也不存（与原加密函数的降级行为一致）', () => {
+  it('没配密钥 → 谁都不存（与原加密函数的降级行为一致）', () => {
     const saved = process.env.PASSWORD_VIEW_SECRET;
     delete process.env.PASSWORD_VIEW_SECRET;
     try {
       expect(encryptPasswordVaultFor('supplier', 'Passw0rd123')).toBeNull();
+      expect(encryptPasswordVaultFor('staff', 'Passw0rd123')).toBeNull();
     } finally {
       process.env.PASSWORD_VIEW_SECRET = saved;
     }
+  });
+});
+
+describe('keepsPasswordVault', () => {
+  it('供应商、四类内部角色、待审核的内部注册 → 存；专家、空、缺、未知角色 → 不存', () => {
+    expect(['supplier', ...INTERNAL_ROLES, 'internal_user'].every((role) => keepsPasswordVault(role))).toBe(true);
+    expect(['bid_expert', '', undefined, null, 'root'].map((role) => keepsPasswordVault(role))).toEqual([false, false, false, false, false]);
   });
 });
 

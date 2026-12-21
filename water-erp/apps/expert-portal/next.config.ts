@@ -1,7 +1,10 @@
 import type { NextConfig } from 'next';
-import { apiOrigin } from '@water-erp/config';
+import { apiOrigin, securityHeaderRules } from '@water-erp/config';
 
 const nextConfig: NextConfig = {
+  // 安全响应头（2026-12-21）：清单只有一份，见 packages/config/src/security-headers.ts；要改清单改那里，别改这里
+  poweredByHeader: false,
+  headers: async () => securityHeaderRules(),
   // 允许局域网（平板/外部设备）访问 dev 服务器：否则 HMR websocket 只信任 localhost，
   // 非 localhost 主机连不上 HMR → dev 客户端运行时不 hydrate → 页面是死 SSR（登录原生提交、
   // useEffect 不跑）。生产构建无此问题。

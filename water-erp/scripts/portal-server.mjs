@@ -59,8 +59,9 @@ function proxyHttp(req, res) {
     },
   );
   pr.on('error', (e) => {
+    console.error(`[portal-server] upstream ${upstream} unreachable (${e.code || e.message})`);
     if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain' });
-    res.end(`portal-server: upstream ${upstream} unreachable (${e.code || e.message})`);
+    res.end('服务暂不可用，请稍后重试');
   });
   req.pipe(pr);
 }

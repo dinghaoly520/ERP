@@ -6,6 +6,7 @@ import { JwtService } from '@nestjs/jwt';
 import { compareSync, hashSync } from 'bcryptjs';
 import { sealPii, openPii, openPiiForMask, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { assertPhoneNotUsed } from './phone-uniqueness.util';
+import { encryptPasswordVaultFor } from './password-vault.util';
 import { NotificationService } from '../notification/notification.service';
 import { NotificationGateway } from '../notification/notification.gateway';
 import { forwardRef } from '@nestjs/common';
@@ -119,7 +120,8 @@ export class AuthService {
         companyId: companyRecord.id,
         officeLocation: dto.officeLocation,
         passwordHash: hashSync(dto.password, 10),
-        // 不存口令副本（审计第 6 处 P5-2）：可恢复的副本只给供应商账号，工作人员口令只留哈希
+        // 口令副本随注册存（2026-12-21 用户裁定恢复）：待审核的内部注册也算，转正后「改密」窗口看得到初始密码
+        passwordVault: encryptPasswordVaultFor('internal_user', dto.password),
         role: 'internal_user',
         isActive: false,
         requestedRole: dto.requestedRole,
@@ -468,8 +470,8 @@ export class AuthService {
     try {
       updated = await this.prisma.user.update({
         where: { id: userId },
-        // 口令副本只给供应商账号：发版前注册的账号可能带着副本，转正时一并清空（审计第 6 处 P5-2）
-        data: { isActive: true, role: finalRole, passwordVault: null },
+        // 口令副本不动：注册时存的那份就是当前密码（2026-12-21 用户裁定恢复；12-15 审计整改曾在这里清空）
+        data: { isActive: true, role: finalRole },
         select: { id: true, username: true, role: true, company: true },
       });
     } catch (e: any) {

@@ -1,7 +1,10 @@
 import type { NextConfig } from 'next';
-import { apiOrigin } from '@water-erp/config';
+import { apiOrigin, securityHeaderRules } from '@water-erp/config';
 
 const nextConfig: NextConfig = {
+  // 安全响应头（2026-12-21）：清单只有一份，见 packages/config/src/security-headers.ts；要改清单改那里，别改这里
+  poweredByHeader: false,
+  headers: async () => securityHeaderRules(),
   allowedDevOrigins: ["192.168.1.*", "10.20.145.*", "localhost", "127.0.0.1"], // 裸 "*" 无效（66256e4e 同根），显式列表才能放行局域网 HMR
   rewrites: async () => [
     { source: '/api/:path*', destination: `${apiOrigin()}/api/:path*` },

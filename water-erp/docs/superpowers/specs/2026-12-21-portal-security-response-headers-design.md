@@ -18,16 +18,17 @@
 | 响应头 | 值 | 什么时候下发 |
 |---|---|---|
 | `X-Powered-By` | 不下发 | 恒 |
-| `X-Content-Type-Options` | `nosniff` | 除 `/api` 以外的全部路径 |
+| `X-Content-Type-Options` | `nosniff` | 除 `/api` 以外的全部路径（三类例外，见下） |
 | `X-Frame-Options` | `SAMEORIGIN` | 同上 |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | 同上 |
 | `Strict-Transport-Security` | `max-age=31536000` | 同上，且主机名在 `*.scsfjt.com` 下 |
 
 - **范围排除 `/api`**：那部分的头由接口出（含接口自己的 `Referrer-Policy: no-referrer`），门户不叠一份。
+- **「除 `/api` 以外的全部路径」说的是规则的范围，不等于每类响应都带头**（2026-12-21 终审小项 1，开发机实测）：`next.config.ts` 里 `redirects()` 发出的跳转（开评标管理端的 `/bid/open`）、`rewrites()` 改写到完整网址的响应（助手的 `/api/*`，专家门户与开评标管理端的 `/socket.io`）、连续斜杠归一化的 308——这三种响应不带门户加的头，是 Next 自身的行为，不是漏配（`next/dist/server/lib/router-utils/resolve-routes.js` 对前两种回 `resHeaders: null`，第三种在规则匹配之前就返回）。生产上 `/socket.io/*` 由 `scripts/portal-server.mjs` 在 Next 之外应答，也不带。页面、静态文件、路由处理程序、`proxy.ts` 发出的 307，以及 `proxy.ts` 转发的 `/socket.io`（开发与端口访问下的供应商门户、工作台）照常带。
 - **`Referrer-Policy` 不能用 `no-referrer`**：接口在没带门户标识头时，靠 `Referer` 判断请求来自哪个门户（`apps/api/src/auth/portal-cookie.ts`）。生产域名模式下页面里的直链下载、预览就是这么判的；设成不发，这些请求会回 401。`strict-origin-when-cross-origin` 与浏览器默认相同，行为不变。
 - **HSTS 按主机名判，不看 `x-forwarded-proto`**：生产开评标管理端未登录时跳的是 `http://expert-ssyc.scsfjt.com/login?forceLogin=1`，这个协议取自 `x-forwarded-proto`（`apps/bid-portal/src/proxy.ts`）。也就是说，用户走 https 进来，生产反代交给门户的很可能是 `http`（推断，见「另议」）。拿这个头当开关，生产上永远不会下发。按域名家族判没有这个问题：域名访问恒为 https，端口与 IP 访问是 http，不下发。
 - **HSTS 不带 `includeSubDomains`、不申报 preload**：这些主机名下没有更深的子域；有效期与接口下发的相同（一年）。
-- **本机按域名联调不受影响**：`http://<子域>:端口` 访问开发服务器也会收到这个头，浏览器对明文响应不记 HSTS。
+- **本机按域名联调不受影响**：`http://<子域>:端口` 访问开发服务器也会收到这个头，浏览器对明文响应不记 HSTS。这只对没有既有记录的浏览器成立——访问过生产的浏览器早已被接口的 helmet（`includeSubDomains`）把各子域钉了一年，域名模式联调（hosts 把 `*.scsfjt.com` 指到本机）时浏览器会把明文地址自动改成 https、页面打不开；用没访问过生产的浏览器配置，或在 `chrome://net-internals/#hsts` 删掉该域名记录。
 - **字体**：三处 `@import` 谷歌字体的行删掉，字体栈换成供应商门户已用的那套单一系统栈（`apps/supplier-portal-next/src/app/globals.css`）。能连上谷歌字体的网络上，数字和英文字母会从 Manrope／Poppins 变成系统字体；连不上的网络本来显示的就是系统字体。
 
 ## 现状里与改法有关的事实
@@ -78,7 +79,7 @@
 
    类型按 Next 的 `Header[]` 写成结构兼容的形状，`packages/config` 不引入 `next`。
 3. **8 个 `next.config.ts`**：各加两行——`poweredByHeader: false`，`headers: async () => securityHeaderRules()`。
-4. **样式表四处**：`apps/bid-portal/src/app/globals.css`、`apps/expert-portal/src/app/globals.css`、`apps/assistant/src/app/globals.css` 各删第 1 行的 `@import`；`--font-display`（前两处）、`--font-body`（`apps/expert-portal/src/app/login/login.css`）、`--font-sans` 与 `--font-heading`（助手）换成系统栈 `-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif`。
+4. **样式表四处**：`apps/bid-portal/src/app/globals.css`、`apps/expert-portal/src/app/globals.css`、`apps/assistant/src/app/globals.css` 各删第 1 行的 `@import`；`--font-display`（前两处）、`--font-body`（`apps/expert-portal/src/app/login/login.css`）、`--font-sans` 与 `--font-heading`（助手）换成系统栈 `-apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif`。
 5. **守卫用例**：`apps/web/src/lib/security-headers.test.ts`（:3005 的 node:test 一份，读全部门户）。
 6. **CLAUDE.md**：记下这套口径与两条不能踩的坑。
 
@@ -113,13 +114,15 @@
 
 **上线后（生产与第三方的测试环境，从外面只读）**
 
-对每个子域执行 `curl -sI https://<子域>/ | grep -i -E 'strict|x-frame|x-content|referrer|powered'`：四个头在、`X-Powered-By` 不在。
+对每个子域执行 `curl -sI https://<子域>/ | grep -i -E 'strict|x-frame|x-content|referrer|powered'`：四个头在、`X-Powered-By` 不在。**这一步是闸门**（2026-12-21 终审补）：`strict-transport-security` 每个子域都必须出一行；不出先查前置反代转交的 `Host`，处置见「部署与回退」。
 
 ## 部署与回退
 
 - 只动门户与共享包，接口不动，没有迁移，没有新增依赖。助手与大屏不在门户镜像里，在它们各自运行的地方生效。
 - `@water-erp/config` 改了源码，拉取后要先构建再起门户（既有要求）。
 - 回退：换回上一个门户镜像。只回退其中一项的话，改 `security-headers.ts` 里对应的那一行。
+- **HSTS 的前提（终审 I-1，2026-12-21 补）**：这条规则判的是门户进程收到的**原始 `Host` 头**（Next 的 `has: host` 只认它），前置反代必须原样转交。反代配置不在仓库里，从公网只读探测过生产：对 `https://bid-ssyc.scsfjt.com/bid` 带 `X-Forwarded-Host: probe.invalid`，未登录跳转变成 `http://probe.invalid:3006/login?forceLogin=1`（开评标管理端的跳转取「`x-forwarded-host || host`」）；不带、带空值时仍是 `http://expert-ssyc.scsfjt.com/login?forceLogin=1`——链路把客户端带的头原样透传、自己不写，原始 `Host` 带着子域（只剩「反代专在不带时才补这个头」这种罕见配置没排除，由下面的闸门兜住）。
+- **上线闸门**：发版后对六个子域逐个做下一节的核对，`strict-transport-security` 每个都必须出一行。不出，先查前置反代转交的 `Host`（请网络侧改成原样转交），**不要改成按 `X-Forwarded-Host` 判**——生产链路会把这个头原样透传，客户端可以自己填（探测时就是这样把跳转地址改掉的）。
 
 ## 不在范围
 
