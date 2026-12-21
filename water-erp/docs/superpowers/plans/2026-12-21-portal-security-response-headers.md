@@ -696,6 +696,11 @@ Expected: 记忆两处已改；临时目录已删。
 7. （细枝末节）外部导入绊线漏三种写法：`@import "https://…"`、`url(//…/)`、`@font-face` 的 `src`（同文件第 130 行）。
 8. （细枝末节）「每次调用回新数组」只比了外层数组（同文件第 45–47 行）。
 
+**2026-12-21 用户裁定「3 和 5 改掉，其余不动」，已改：**
+
+- **小项 3（`c2c8300ae`，只动守卫用例）**：门户发现认全部五种 Next 配置文件名（`next.config.{ts,mts,mjs,js,cjs}`）；字体扫描扩到整个应用目录的 CSS（含 `public/` 等 src 之外的位置）+ `src` 下 `.ts/.tsx/.js/.jsx/.mjs` 去注释后找字体服务主机名（信息门户 layout.tsx 第 11 行的注释里就写着 `fonts.googleapis.com`，不去注释会误红）；发布脚本绊线按名字认 `Dockerfile*`（原来按扩展名过滤，Dockerfile 没有扩展名）、收点开头的文件、加扫工作区根层的编排与 Dockerfile。六个探针文件（`next.config.mjs` 门户、`public/` 下的 CSS、页面代码里的 `<link>` 外链、`Dockerfile.probe`、`.probe.sh`、`docker-compose.probe.yml`）逐一证过新绊线能红后删掉，守卫 11/11 绿。
+- **小项 5（`36f97940a`）**：五处字体声明补 `system-ui`（专家正文与侧栏的字面同步，三应用里其余 `var(--font-display)` 消费点自动继承）；login.css 第 136、284 行的冗余链改成只走 `var(--font-body)`（守卫加了一条「login.css 不应再有 `--font-display` 消费链」的钉子）；CLAUDE.md 与规格书里的栈串同步。两道红都先看过（声明与常量对不上→login.css 消费链钉子）。「发版后看一眼开评标管理端登录后的页面」仍是发版后检查项。
+
 **评审者标为「不判断」的 15 条，我的裁定**（都维持现状）：
 
 - 生产前置反代：探测说明原始 `Host` 带子域、门户的响应头能到客户端；HTML 有没有被缓存不知道。以上线闸门为准。
