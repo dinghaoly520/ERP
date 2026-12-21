@@ -17,7 +17,6 @@ const preview = read("../components/tender-write/announcement-preview-document.t
 /** 注释里的过期说明另读原文核（上面 read 已去注释） */
 const previewRaw = readFileSync(new URL("../components/tender-write/announcement-preview-document.tsx", import.meta.url), "utf8");
 const letterDialog = read("../components/tender-write/notification-letter-dialog.tsx");
-const ledgerDialog = read("../components/tender-write/ledger-preview-dialog.tsx");
 const filingDialog = read("../components/projects/direct-filing-dialog.tsx");
 const templates = read("./tender-write/announcement-templates.ts");
 const dialog = read("../components/tender-write/announcement-dialog.tsx");
@@ -145,15 +144,11 @@ test("采购公告预览：现公告如下、供应商资格条件及采购文�
   assert.ok(!invitedPreview.includes("提交响应文件截止时间"), "「提交响应文件截止时间」不得出现在时间行（与平台截止＝开标前 10 分钟字面不符）");
 });
 
-test("中标通知书预览与台账表头：顺通语病、「最高限价」「中标金额（元）」", () => {
+test("中标通知书预览：顺通语病、「最高限价」（台账已删，2026-12-21 用户指令）", () => {
   assert.ok(letterDialog.includes("项目评标工作已结束，现确定贵单位为中标人。"), "通知书正文与模板同句");
   assert.ok(!letterDialog.includes("现通知贵单位中标"), "旧病句不得残留");
-  assert.ok(letterDialog.includes('"需求部门", "最高限价", "中标金额（元）"'), "台账预览表头");
-  assert.ok(letterDialog.includes('label: "最高限价（元）"'), "台账字段名");
+  assert.ok(letterDialog.includes('label: "最高限价（元）"'), "字段名");
   assert.ok(!letterDialog.includes("控制价"), "「控制价」不得残留");
-  assert.ok(ledgerDialog.includes('label: "最高限价"'), "台账预览弹窗表头「最高限价」");
-  assert.ok(ledgerDialog.includes('label: "中标金额（元）"'), "台账预览弹窗表头「中标金额（元）」");
-  assert.ok(!ledgerDialog.includes("控制价") && !ledgerDialog.includes("中标价（元）"), "旧表头不得残留");
 });
 
 test("直接采购备案表：成交金额、成交供应商确认单、成交通知书", () => {

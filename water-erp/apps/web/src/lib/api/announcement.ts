@@ -599,30 +599,6 @@ export async function exportNotificationLetter(
   };
 }
 
-export async function exportNotificationLedger(
-  draft: NotificationLetterDraft,
-) {
-  const response = await apiFetch(
-    `${API_BASE}/tender-write/export-notification-ledger`,
-    {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(draft),
-    },
-  );
-
-  if (!response.ok) {
-    throw await toApiError(response, '导出台账失败，请稍后重试。');
-  }
-
-  return {
-    blob: await response.blob(),
-    fileName:
-      parseFileName(response.headers.get("content-disposition")) ??
-      "中标通知书台账.xlsx",
-  };
-}
 
 // ─── 台账管理 ───
 

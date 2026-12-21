@@ -9,7 +9,6 @@ import {
   Loader2,
   UserCircle,
   Users,
-  Table,
   FileTextIcon,
   Wand2,
   ShieldCheck,
@@ -26,7 +25,6 @@ import type { ReadyTenderDraft, ReadyTenderDocumentType } from "@/lib/types/tend
 import { numberToChineseAmount } from "@/lib/tender-write/announcement-templates";
 import {
   exportNotificationLetter,
-  exportNotificationLedger,
   uploadFile,
   type NotificationLetterDraft,
 } from "@/lib/api/announcement";
@@ -94,7 +92,6 @@ function formatWinnerPriceContent(raw: string | number): string {
 }
 
 type Step = "upload" | "edit" | "publish" | "deliver";
-type PreviewMode = "letter" | "table";
 
 const CATEGORY_OPTIONS = [
   "生产技术类采购",
@@ -152,7 +149,6 @@ export function NotificationLetterDialog({
   onPublished?: () => void;
 }) {
   const [step, setStep] = useState<Step>("upload");
-  const [previewMode, setPreviewMode] = useState<PreviewMode>("letter");
   const [exporting, setExporting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -472,7 +468,6 @@ export function NotificationLetterDialog({
           // 与单家路径同条件同级别：「请手动补传」是需要动作的失败，按 error 提示（2026-12-21 终审）
           toast.error(`通知书已向 ${succeededIds.size} 家发出，但 ${attachNotes.length} 家回传「定标」阶段附件失败，请手动补传`);
         }
-        try { await exportNotificationLedger(draft); } catch {}
         onPublished?.();
         onClose();
         return;
@@ -515,9 +510,6 @@ export function NotificationLetterDialog({
       } catch (e) {
         toast.error(`通知书已发出供应商门户，但回传「定标」阶段附件失败：${userFacingMessage(e, '请手动补传')}`);
       }
-      // 4. 台账导出留档（R6-8②：后端仅内存加工模板返回下载流、不回写——此前此处
-      // 连返回的 blob 都丢弃，是纯浪费调用且"写入台账"承诺失实；真持久化待产品拍板后做）
-      try { await exportNotificationLedger(draft); } catch {}
       onPublished?.();
       onClose();
     } catch (error) {
@@ -538,7 +530,6 @@ export function NotificationLetterDialog({
   useEffect(() => {
     if (isOpen) {
       setStep("upload");
-      setPreviewMode("letter");
       setErrorMessage(null);
       setSuccessMessage(null);
       setFileName("");
@@ -682,34 +673,6 @@ export function NotificationLetterDialog({
             </>
           ) : step === "edit" ? (
             <>
-              <div className="flex items-center rounded-[14px] border border-[oklch(0.6_0.04_258_/_0.22)] bg-[oklch(1_0_0_/_0.4)] p-0.5 mr-auto">
-                <button
-                  type="button"
-                  onClick={() => setPreviewMode("letter")}
-                  className={[
-                    "flex items-center gap-1.5 rounded-[12px] px-3 py-1.5 text-xs font-medium transition-all",
-                    previewMode === "letter"
-                      ? "bg-[rgba(107,149,240,0.12)] text-[rgba(75,110,200,1)]"
-                      : "text-[color:var(--muted-foreground)] hover:text-[color:var(--foreground)]",
-                  ].join(" ")}
-                >
-                  <FileTextIcon size={12} />
-                  通知书
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewMode("table")}
-                  className={[
-                    "flex items-center gap-1.5 rounded-[12px] px-3 py-1.5 text-xs font-medium transition-all",
-                    previewMode === "table"
-                      ? "bg-[rgba(107,149,240,0.12)] text-[rgba(75,110,200,1)]"
-                      : "text-[color:var(--muted-foreground)] hover:text-[color:var(--foreground)]",
-                  ].join(" ")}
-                >
-                  <Table size={12} />
-                  台账
-                </button>
-              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -1233,16 +1196,12 @@ export function NotificationLetterDialog({
                   预览区
                 </div>
                 <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">
-                  {previewMode === "letter" ? "中标通知书 · 实时预览" : "台账记录 · 实时预览"}
+                  中标通知书 · 实时预览
                 </div>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto tender-scroll">
                 <div className="mx-3 my-2 px-2 py-2">
-                  {previewMode === "letter" ? (
-                    <NotificationPreview draft={draft} companyName={(project as ProjectManagementItem | null)?.companyName?.trim() || companyName || undefined} />
-                  ) : (
-                    <LedgerPreview draft={draft} />
-                  )}
+                  <NotificationPreview draft={draft} companyName={(project as ProjectManagementItem | null)?.companyName?.trim() || companyName || undefined} />
                 </div>
               </div>
             </aside>
@@ -1327,61 +1286,6 @@ function NotificationPreview({ draft, companyName }: { draft: NotificationLetter
   );
 }
 
-/** Table preview showing the ledger row */
-function LedgerPreview({ draft }: { draft: NotificationLetterDraft }) {
-  const formatDate = (dateStr: string) => {
-    if (!dateStr) return "";
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return dateStr;
-    return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
-  };
-
-  const headers = ["时间", "类别", "项目", "项目名称", "中标人", "需求部门", "最高限价", "中标金额（元）", "采购方式", "备注"];
-  const values = [
-    formatDate(draft.signatureDate),
-    draft.category,
-    draft.project,
-    draft.projectName,
-    draft.winnerName,
-    draft.department,
-    draft.controlPrice,
-    draft.winnerPrice,
-    draft.procurementMethod,
-    draft.remark,
-  ];
-
-  return (
-    <div>
-      <div className="mb-4 text-xs text-[color:var(--muted-foreground)]">新增台账记录预览：</div>
-      <div className="overflow-x-auto rounded-[14px] border border-[rgba(230,236,248,0.82)]">
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="border-b border-[rgba(230,236,248,0.82)] bg-[rgba(244,248,255,0.6)]">
-              {headers.map((h, i) => (
-                <th key={i} className="whitespace-nowrap px-3 py-2.5 text-left font-semibold text-[color:var(--foreground)]">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              {values.map((v, i) => (
-                <td key={i} className="whitespace-nowrap border-b border-white/40 px-3 py-2.5 text-[color:var(--foreground)]">
-                  {v ? (
-                    <span>{v}</span>
-                  ) : (
-                    <span className="text-[color-mix(in_oklch,var(--danger)_50%,transparent)]">—</span>
-                  )}
-                </td>
-              ))}
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
 
 function PreviewField({ value, placeholder }: { value: string; placeholder: string }) {
   if (value.trim()) {

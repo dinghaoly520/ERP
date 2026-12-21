@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { stripComments } from "./__tests__/helpers/strip-comments";
 
 /** 通知书入口两轨改造（spec 2026-12-21-notification-letter-delivery-modes-design）：
@@ -61,4 +61,13 @@ test("文件递送页列表化（2026-12-21 优化）：紧凑公示条＋单容
   assert.ok(dialog.includes("送达状态"), "表头含「送达状态」列");
   assert.ok(/grid-cols-\[minmax\(0,1fr\)/.test(dialog), "四列 grid 对齐（名称弹性列）");
   assert.ok(dialog.includes("tabular-nums"), "金额等数值 tabular-nums 对齐");
+});
+
+test("台账删除（2026-12-21 用户指令）：弹窗零台账痕迹＋两个死件文件已删＋lib 孤儿函数已删", () => {
+  assert.ok(!dialog.includes("台账"), "弹窗源码不含「台账」");
+  assert.ok(!dialog.includes("exportNotificationLedger"), "导出调用已删");
+  assert.ok(!dialog.includes("LedgerPreview"), "台账预览组件已删");
+  assert.ok(!announcementApi.includes("exportNotificationLedger"), "lib 孤儿函数已删");
+  assert.ok(!existsSync(new URL("../components/tender-write/ledger-preview-dialog.tsx", import.meta.url)), "台账预览弹窗文件已删");
+  assert.ok(!existsSync(new URL("../components/tender-write/notification-hub-dialog.tsx", import.meta.url)), "通知书 hub（台账中枢）文件已删");
 });
