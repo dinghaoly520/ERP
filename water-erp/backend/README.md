@@ -28,6 +28,7 @@ node_modules/.next/zhishiku 等全部排除（上下文实际只有几百 MB）�
 ├── Dockerfile.api                ← api 镜像构建文件（setup 会拷进仓库 docker/backend/）
 ├── .dockerignore                 ← 构建忽略清单（setup 会拷到仓库根；services/uploads 等已锚定为顶层）
 ├── setup_backend.sh              ← 一键部署脚本（幂等，可反复重跑；以 root 执行）
+├── backup-databak.sh             ← 生产每日备份（2026-12-17：拷到生产的部署目录，每天 04:10；见「五」第 10 条）
 └── .env.backend                  ← 运行时密钥（setup 自动从仓库 apps/api/.env 派生，勿手改密钥值）
 ```
 
@@ -108,12 +109,32 @@ docker compose -f docker-compose.backend-run.yml ps
 3. **密钥一致性**：`.env.backend` 从 A 机原样带过去（JWT/KMS 等沿用仓库原值），
    保证 B 机新 seed 的数据与密钥自洽。不要改密钥，除非打算重灌数据。
 4. 端口若与 B 机已有服务冲突，改 run 版文件里的 `15432/16380/19000/19001` 映射即可（4001 尽量保留，前端固化的是它）。
-5. **compose 是手工副本，改了仓库版要同步**：生产机部署目录（如 `/root/develop-back`）里的
-   `docker-compose.backend-run.yml` 不会随发布自动更新——仓库版新增了 `tools` profile 的
-   `score-template-backfill` 一次性任务（2026-12-16），生产机要用它补公共评分模板前，先把仓库版
-   compose 拷过去（diff 确认后覆盖）；不拷则 `--profile tools run --rm score-template-backfill`
-   会报 no such service。模板数据本身在镜像内（`apps/api/prisma/seed-data/ScoreTemplate.json`
-   随 `COPY apps/api/` 打包），换新版镜像即可。
+5. **compose 是手工副本，改了仓库版不要整份覆盖过去**：生产机部署目录（如 `/root/develop-back`）里的
+   `docker-compose.backend-run.yml` 不会随发布自动更新，上面是生产机逐项改过的——仓库版把连库地址写成
+   开发机的 postgres（`api` 的 `environment` 与一次性任务用的 `*task-env`），也没有生产上的 `ai-worker`
+   服务；拿仓库版整份覆盖，接口就连不上库，发版脚本的 `up -d api ai-worker` 也会因为没有这个服务而失败。
+   要用仓库版 `tools` profile 的 `score-template-backfill` 一次性任务（2026-12-16）补公共评分模板，不必拷
+   compose：两个脚本都在接口镜像里（`scripts/` 随 `COPY apps/api/` 打进去，`tsx` 装着），进接口容器直接跑，
+   库连接沿用接口容器的（2026-12-17 生产上就是这么做的）：
+
+   ```bash
+   # 补公共评分模板（幂等：按「名称 + 创建人为空」查重，只增不改不删，可重复执行）
+   docker exec water-erp-be-api npx tsx scripts/backfill-score-templates.ts
+   # 重灌水叮当的「系统操作指引」（--force：同名文件先删后传）
+   read -rp '管理员账号: ' KB_SEED_USER; export KB_SEED_USER
+   read -rsp '管理员口令（不回显）: ' KB_SEED_PASS; echo; export KB_SEED_PASS
+   docker exec -e API_ORIGIN=http://127.0.0.1:4001/api -e KB_SEED_USER -e KB_SEED_PASS \
+     water-erp-be-api npx tsx scripts/seed-assistant-kb.ts --force
+   unset KB_SEED_USER KB_SEED_PASS
+   ```
+
+   ①第二条走 HTTP 调接口，地址取 `API_ORIGIN`（缺省 `localhost:4001`，在接口容器里正好是它自己）——显式传，
+   不靠环境里有没有这个键。②第二条默认用种子管理员账号和种子口令，生产上登不上（2026-12-17 实录 401）：
+   要带上生产上的管理员账号与口令；`read` 进来的变量要 `export`，`-e` 只写名字才带得进容器（口令不进
+   shell 历史、不出现在命令行里）。它会顶掉该账号在工作台（:3005）的会话，挑没人在用的时候跑。
+   ③`--force` 传完是「解析中」，要等分析进程和向量服务处理完才生效（脚本打印的分块数是 `?` 属正常）。
+   模板数据本身在镜像内（`apps/api/prisma/seed-data/ScoreTemplate.json` 随 `COPY apps/api/` 打包），
+   换新版镜像即可。
 
 ## 四、日常运维
 
@@ -142,3 +163,22 @@ docker exec water-erp-be-postgres psql -U water_erp -d water_erp -c 'select coun
    同网络内走服务名 `minio:9000` 正常（实测 200）。影响面=文件上传/下载功能；若需要修复：
    把 .env.backend 的 `MINIO_ENDPOINT=minio`、`MINIO_PORT=9000`（上传即通，但 presigned 下载链接
    主机名是 minio，需在访问端 hosts 加 `192.168.3.114 minio`），或后续给 api 容器改 host 网络方案。
+10. **生产存储布局（2026-12-17 上线）**：生产机上接口容器的 `uploads/`（项目管理附件的本地主轨）和 MinIO 的数据
+    都挂在数据盘 `/data/water-erp/`（`api-uploads/`、`minio/`，vdc 7 TB）；备份盘 `/data-bak`（vdb 1 TB）由
+    `backend/backup-databak.sh` 每天 04:10 写一份（MinIO 镜像、管理方私钥目录、附件目录、编排与 env），日志在
+    `/var/log/water-erp-backup.log`。`/data` 没挂上时 Docker 不启动（`docker.service` 的 `RequiresMountsFor=/data`），
+    MinIO 不会对着系统盘上的空目录运行。设计与操作手册：
+    `docs/superpowers/specs/2026-12-16-prod-data-disks-minio-migration-design.md`、
+    `docs/superpowers/plans/2026-12-16-prod-data-disks-minio-migration.md`。几点提醒：
+    - **生产机上的编排以生产机上的文件为准**（`/home/develop-back/docker-compose.backend-run.yml`）。要加新服务，
+      只把那一段加进去，不拿仓库版整份覆盖（原因见「三」第 5 条）。仓库版里这两处数据盘挂载与生产上的逐字相同
+      （2026-12-17 同步；这两行上面那两行说明的措辞当天晚上改过，生产上要不要跟着改见手册 Task 4 步骤 7）；用仓库版编排新建的环境要先建好 `/data/water-erp/minio`、`/data/water-erp/api-uploads`。
+    - **回退 MinIO 的挂载分两种**（手册 Task 4 步骤 10、10b）：接口和分析进程没再起过时，编排里换回旧卷那一行、重建 MinIO 即可；起过以后（迁移后有过新上传）不能只换行——先停写入方和 MinIO，把数据盘上的内容原样搬回旧卷，两边一致了再切编排。旧数据卷 `water-erp-be-minio-data` 保留到 2026-12-24 以后；删它以前先把编排里旧卷那 5 行删掉（手册 Task 7）。
+    - 停、起、重建容器都在编排目录下做——编排项目名是 `develop-back`，`docker-compose` 的 `stop`、`up` 都按
+      「项目名 + 服务」找容器；`up` 会带出几行 `WARN … exists but was not created for project`，正常。
+    - `docker-compose stop api` 要等满 10 秒：接口进程没有接停机信号，等满宽限期被强制终止，容器显示
+      `Exited (137)`，属现状，不是卡住。
+    - 2026-12-17 起仓库根 `.dockerignore` 排除了 `apps/api/uploads`：那是运行时数据，此后构建的镜像不再带
+      开发机的上传文件（此前每版镜像带着约 1 GB）。`backend/.dockerignore` 是 `setup_backend.sh` 第 1 步拷到
+      仓库根用的副本，两份逐字相同（`scripts/release/release.selftest.sh` 守着）——改一处要两处一起改；
+      它曾落后仓库根那份（缺 11-10 加的 `*.tar` 那一块），2026-12-17 补齐。

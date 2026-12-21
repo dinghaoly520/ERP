@@ -198,6 +198,21 @@ check "dist" 排除 "$(ign packages/shared/dist/a.js)"
 check "日志" 排除 "$(ign x.log)"
 check "镜像包" 排除 "$(ign x.tar)"
 check "带空格的路径（说不准的一律按会进镜像算）" 进镜像 "$(ign "docs bugs/x.md")"
+check "接口的附件本地目录（.dockerignore 里的 apps/api/uploads，2026-12-17）" 排除 "$(ign apps/api/uploads/project-management/x.pdf)"
+check "附件本地目录下的深层路径" 排除 "$(ign apps/api/uploads/tender-doc-versions/a/b/c.docx)"
+check "附件本地目录里的路径带空格也算排除（docker 不看空格）" 排除 "$(ign "apps/api/uploads/需求 文件.pdf")"
+check "名字带前缀的别的目录不算" 进镜像 "$(ign apps/api/uploads-old/x.pdf)"
+check "别的模块下的 api/uploads 不算（只从仓库根算起）" 进镜像 "$(ign apps/web/api/uploads/x.ts)"
+check "接口上传模块的源码目录不算" 进镜像 "$(ign apps/api/src/upload/x.ts)"
+# backend/.dockerignore 是给 backend/setup_backend.sh 第 1 步拷到仓库根用的（整份覆盖）：两份要逐字相同。
+# 不相同的话，一跑那个脚本，仓库根这份的规则就被换回旧的（2026-12-17 核到：11-10 加的 *.tar 那一块只改了仓库根）
+if [ -f "$HERE/../../backend/.dockerignore" ]; then
+    if cmp -s "$HERE/../../.dockerignore" "$HERE/../../backend/.dockerignore"; then
+        pass "backend/.dockerignore 与仓库根那份逐字相同"
+    else
+        fail "backend/.dockerignore 与仓库根那份不一样——setup_backend.sh 会拿它盖掉仓库根的"
+    fi
+fi
 
 # ══ 5 编排文件：只改识别服务那一块 ═════════════════════════════════════════════
 say "5 编排文件：只改识别服务那一块，重复跑结果不变"
@@ -784,6 +799,14 @@ if have_cmd git && [ "$(free_bytes "$T")" -ge $((30 * 1024 * 1024 * 1024)) ]; th
     e10_repo 9.8.7; e10_oldtar 0123456789abcdef0123456789abcdef01234567; e10_run
     check "旧包的来源提交在本地找不到：判断不了，放行（退出码 0）" 0 "$rc10"
     case "$(cat "$T/e10.out")" in *"在本地找不到，判断不了"*) pass "来源提交找不到：提醒了一句判断不了" ;; *) fail "来源提交找不到：没有提醒判断不了" ;; esac
+
+    # 没提交的文件挡不挡预检（2026-12-17）：被 .dockerignore 排除的不算「会进镜像」；没被排除的照旧停、并点名
+    e10_repo 9.8.7; mkdir -p "$T/e10/repo/water-erp/apps/api/uploads/project-management"
+    printf 'x' >"$T/e10/repo/water-erp/apps/api/uploads/project-management/summary.json"; e10_run
+    check "没提交、但被 .dockerignore 排除的 apps/api/uploads 下的文件：不算会进镜像，放行（退出码 0）" 0 "$rc10"
+    e10_repo 9.8.7; mkdir -p "$T/e10/repo/water-erp/apps/api"; printf 'x' >"$T/e10/repo/water-erp/apps/api/notes.txt"; e10_run
+    check "没提交又没被排除的文件：停（退出码 1）" 1 "$rc10"
+    case "$(cat "$T/e10.out")" in *"apps/api/notes.txt"*) pass "停下时点名了那个没提交的文件" ;; *) fail "停下时没点名那个没提交的文件" ;; esac
 
     # 评审 Minor 7：git diff 没做成不能按「没有变化」放行——要说「比对没做成，往下走」（假 git 只弄失败 diff）
     e10_repo 9.8.7; e10_oldtar "$(git -C "$T/e10/repo" rev-parse HEAD)"

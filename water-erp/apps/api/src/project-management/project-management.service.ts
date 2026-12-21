@@ -5464,36 +5464,19 @@ ${JSON.stringify(algorithmResult, null, 2)}
   }
 
   private async generateArchiveFiles(project: any, stages: any[], archivedAt: Date, archiveHook: string) {
-    // Primary archive path: project local directory (uploads/archive)
+    // 归档目录只有本地这一处（uploads/archive），取件（locateArchiveProjectDir）也只认它。
+    // 原先还会往备份目录（环境变量 NAS_PATH，缺省 /home/swhi/nas_procurement）再写一份，是历史遗留，2026-12-18 删除。
     const localArchiveBasePath = resolve(process.cwd(), 'uploads', 'archive');
-    // Backup path: NAS storage
-    const nasArchiveBasePath = process.env.NAS_PATH || '/home/swhi/nas_procurement';
-    const nasArchivePath = join(nasArchiveBasePath, 'ProcurementData');
 
     const monthStr = `${archivedAt.getFullYear()}年${String(archivedAt.getMonth() + 1).padStart(2, '0')}月`;
 
     // 归档目录名先清洗（审计第 2 处 N5-1）：标题里的路径分隔符进不了目录名；为空回退项目编号
     const archiveTitle = safeDirSegment(project.title, project.projectCode ?? '');
 
-    // Archive to local first
     const localMonthDir = join(localArchiveBasePath, monthStr);
     const localProjectDir = await this.createUniqueProjectDir(localMonthDir, archiveTitle);
 
-    // Archive to NAS backup (if available)
-    const nasMonthDir = join(nasArchivePath, monthStr);
-    let nasProjectDir: string | null = null;
-    try {
-      await access(nasArchiveBasePath);
-      nasProjectDir = await this.createUniqueProjectDir(nasMonthDir, archiveTitle);
-    } catch {
-      this.logger.warn(`NAS path ${nasArchiveBasePath} not available, skipping backup`);
-    }
-
-    // Create directory structure in both locations
     await mkdir(localProjectDir, { recursive: true });
-    if (nasProjectDir) {
-      await mkdir(nasProjectDir, { recursive: true });
-    }
 
     // 文件分析与项目简报：共享层读取（2026-11-25）
     let summary = '';
@@ -5589,7 +5572,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
     for (let i = 0; i < stages.length; i++) {
       const stage = stages[i];
       const localStageDir = join(localProjectDir, `${i + 1}.${stage.stageName}`);
-      const nasStageDir = nasProjectDir ? join(nasProjectDir, `${i + 1}.${stage.stageName}`) : null;
       const analysisFiles = stageAnalysisMap.get(stage.stageKey) || [];
 
       lines.push('');
@@ -5599,11 +5581,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
       lines.push('');
 
       if (stage.attachments.length > 0) {
-        // Create stage directory and copy files to both locations
+        // Create stage directory and copy files into it
         await mkdir(localStageDir, { recursive: true });
-        if (nasStageDir) {
-          await mkdir(nasStageDir, { recursive: true });
-        }
 
         for (let j = 0; j < stage.attachments.length; j++) {
           const att = stage.attachments[j];
@@ -5629,11 +5608,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
           // 拷贝进本地归档（目的文件名先清洗，审计第 2 处 N5-1：说明文件里仍写库里的原名）
           const localDstPath = join(localStageDir, safeFileName(att.fileName));
           try { await copyFile(srcPath, localDstPath); } catch { /* skip if file missing */ }
-          // Copy to NAS backup
-          if (nasStageDir) {
-            const nasDstPath = join(nasStageDir, safeFileName(att.fileName));
-            try { await copyFile(srcPath, nasDstPath); } catch { /* skip if file missing */ }
-          }
         }
       } else {
         lines.push('  文件：（无）');
@@ -5652,11 +5626,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
     lines.push('');
     lines.push('═══════════════════════════════════════');
 
-    // Write archive description to both locations
+    // Write archive description
     await writeFile(join(localProjectDir, '项目归档说明.txt'), lines.join('\n'), 'utf8');
-    if (nasProjectDir) {
-      await writeFile(join(nasProjectDir, '项目归档说明.txt'), lines.join('\n'), 'utf8');
-    }
   }
 
   private async createUniqueProjectDir(monthDir: string, projectTitle: string): Promise<string> {
@@ -6609,17 +6580,13 @@ ${JSON.stringify(algorithmResult, null, 2)}
   }
 
   /**
-   * 按归档钩子在本地与 NAS 两个归档根下定位项目目录（审计第 2 处：封 N5-2 取件不比钩子、N5-3 取件拼附件名）。
+   * 按归档钩子在本地归档目录（uploads/archive）下定位项目目录（审计第 2 处：封 N5-2 取件不比钩子、N5-3 取件拼附件名）。
    * 候选目录名来自 archiveDirCandidates——清洗后的在前、原标题在后（存量归档按原标题落盘），各带同名后缀；
    * 每个候选拼出目录后先确认落在归档月份目录之内。归档详情与取件共用这一个结果。
    */
   private async locateArchiveProjectDir(pmItem: { title: string; projectCode: string | null; archivedAt: Date; archiveHook: string | null }):
     Promise<{ projectDir: string; txtPath: string } | null> {
-    // Primary path: local archive (uploads/archive)
     const localArchiveBasePath = resolve(process.cwd(), 'uploads', 'archive');
-    // Backup path: NAS storage
-    const nasArchiveBasePath = process.env.NAS_PATH || '/home/swhi/nas_procurement';
-    const nasArchivePath = join(nasArchiveBasePath, 'ProcurementData');
 
     const archivedAt = pmItem.archivedAt;
     const archiveHook = pmItem.archiveHook;
@@ -6633,23 +6600,21 @@ ${JSON.stringify(algorithmResult, null, 2)}
       }
     }
 
-    // Try local first, then NAS
-    for (const monthDir of [join(localArchiveBasePath, monthStr), join(nasArchivePath, monthStr)]) {
-      for (const dirName of searchDirs) {
-        const candidateDir = join(monthDir, dirName);
-        if (!isPathInside(monthDir, candidateDir)) continue;
-        const candidateTxt = join(candidateDir, '项目归档说明.txt');
-        try {
-          await access(candidateTxt);
-          const txtContent = await readFile(candidateTxt, 'utf8');
-          // If archiveHook exists, match by hook; otherwise fall back to name matching
-          if (archiveHook) {
-            if (!txtContent.includes(`归档标识：${archiveHook}`)) continue;
-          }
-          return { projectDir: candidateDir, txtPath: candidateTxt };
-        } catch {
-          // Directory doesn't exist, continue searching
+    const monthDir = join(localArchiveBasePath, monthStr);
+    for (const dirName of searchDirs) {
+      const candidateDir = join(monthDir, dirName);
+      if (!isPathInside(monthDir, candidateDir)) continue;
+      const candidateTxt = join(candidateDir, '项目归档说明.txt');
+      try {
+        await access(candidateTxt);
+        const txtContent = await readFile(candidateTxt, 'utf8');
+        // If archiveHook exists, match by hook; otherwise fall back to name matching
+        if (archiveHook) {
+          if (!txtContent.includes(`归档标识：${archiveHook}`)) continue;
         }
+        return { projectDir: candidateDir, txtPath: candidateTxt };
+      } catch {
+        // Directory doesn't exist, continue searching
       }
     }
     return null;

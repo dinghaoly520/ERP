@@ -69,6 +69,8 @@ function LoginForm() {
   const [showPasswordReset, setShowPasswordReset] = useState(false);
   // CA 证书登录面板（2026-10-14：入口收编为 lp-foot 胶囊，与查询进度/忘记密码并列互斥）
   const [caOpen, setCaOpen] = useState(false);
+  // 首次使用入口（2026-12-18 用户裁定）：那一段默认收起，只留一行文字；每次打开登录页都是收起态
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const passwordResetTriggerRef = useRef<HTMLButtonElement>(null);
   const shouldRestorePasswordResetFocusRef = useRef(false);
 
@@ -565,12 +567,20 @@ function LoginForm() {
             </button>
           </div>
 
-          <section className="lp-onboarding" aria-labelledby="lp-onboarding-title">
-            <div className="lp-onboarding-head">
-              <h2 id="lp-onboarding-title">首次使用平台？</h2>
-              <span>选择适合的注册方式</span>
-            </div>
-            <div className="lp-register-options">
+          {/* 首次使用入口（2026-12-18 用户裁定）：默认收起，点一下才出现下面两张卡，再点一下收起。
+              不做胶囊；不与上面的面板互斥（这两张卡只是两个跳转链接）。 */}
+          <section className="lp-onboarding" aria-labelledby="lp-onboarding-toggle">
+            <button
+              id="lp-onboarding-toggle"
+              type="button"
+              className="lp-onboarding-toggle"
+              aria-expanded={onboardingOpen}
+              aria-controls="lp-register-options"
+              onClick={() => setOnboardingOpen((v) => !v)}
+            >
+              首次使用此平台？
+            </button>
+            <div id="lp-register-options" className="lp-register-options" hidden={!onboardingOpen}>
               <Link href="/register" className="lp-register-option">
                 <span className="lp-register-option__icon" aria-hidden="true"><ShieldCheck size={17} strokeWidth={1.8} /></span>
                 <span className="lp-register-option__copy">

@@ -155,6 +155,8 @@ dockerignored() {
     local p="$1" first seg
     # .dockerignore 显式放行打入 API 镜像的国资监管接口说明
     [ "$p" = "docs/国资监管数据提取接口说明-V1.0.md" ] && return 1
+    case "$p" in apps/api/uploads/*) return 0 ;; esac
+    # ↑ 接口的附件本地目录（.dockerignore 里带斜杠的那一条，只从仓库根算起；2026-12-17）——docker 不看路径里有没有空格，所以排在下一行前面
     case "$p" in *[[:space:]]*) return 1 ;; esac      # 路径里带空白：说不准，按「会进镜像」算
     first="${p%%/*}"
     case "$first" in services|backups|uploads|outputs|zhishiku) return 0 ;; esac   # 只有带前导 / 的四五个顶层目录

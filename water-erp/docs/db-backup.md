@@ -37,6 +37,6 @@ docker exec -e PGPASSWORD=water_erp_dev water-erp-postgres dropdb -U water_erp w
 - 备份为纯 SQL 明文（gzip 压缩），含全部 DDL + 数据；`OperationLog` 分区表结构一并导出。
 - 恢复到已有库会先 DROP 全部业务表（`--clean --if-exists`），恢复期间该库不可用。
 - `backups/` 已 gitignore；生产环境建议再同步一份到异地（rsync/对象存储）。
-- MinIO 文件（投标文件/附件）不在本备份内——文件量大，需单独用 `mc mirror` 备份 `water-erp_minio-data`。
+- MinIO 文件（投标文件/附件）不在本备份内——文件量大，需单独用 `mc mirror` 备份 `water-erp_minio-data`。生产上另由 `backend/backup-databak.sh` 每天 04:10 把 MinIO 全部桶、管理方私钥目录、接口容器的附件目录镜像到备份盘 `/data-bak/water-erp/`（装在生产部署目录，日志 `/var/log/water-erp-backup.log`；见 `backend/README.md`「五」第 10 条）。这个脚本不备份数据库。
 
 另注：本开发库上 `migrate dev` 可能就 20260826122001（开标签字追赶迁移）提示迁移已被编辑（checksum 变化）——该迁移已幂等化修复（`ADD COLUMN IF NOT EXISTS`，e73d3579），按提示接受重放或用 `prisma migrate resolve` 处理即可。

@@ -5,7 +5,7 @@ import { readFile, writeFile, mkdir, unlink } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { stripComments } from '../../test/helpers/strip-comments';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { getTenderTextCachePath, buildStageAnalysisFingerprint, getProjectSummaryCachePath } from './docx/file-utils';
 import { ProjectManagementService } from './project-management.service';
@@ -3993,6 +3993,7 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
     const ARCHIVED_AT = new Date('2026-12-02T10:00:00+08:00');
     let tmp: string;
     let monthDir: string;
+    /** 进这组用例前清掉 NAS_PATH、出去时还原：末尾两条用例自己把它指到真实存在的目录上 */
     let prevNas: string | undefined;
     const exists = (p: string) => real.access(p).then(() => true, () => false);
     /** 归档要走真实的建目录、写文件、拷贝 */
@@ -4041,9 +4042,8 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
       // Linux /tmp 无符号链接恒绿、本地恒红的假信号）。建临时目录前先 realpath 同源。
       tmp = await real.mkdtemp(join(await real.realpath(tmpdir()), 'pmi-archive-'));
       process.chdir(tmp);
-      // 归档还会往备份目录写一份：指到临时目录下一个不存在的位置，哪台机器上跑都不会碰真的备份目录
       prevNas = process.env.NAS_PATH;
-      process.env.NAS_PATH = join(tmp, 'nas-本用例不建');
+      delete process.env.NAS_PATH;
       await real.mkdir(resolve(tmp, 'uploads/project-management'), { recursive: true });
       monthDir = resolve(tmp, 'uploads/archive', `${ARCHIVED_AT.getFullYear()}年${String(ARCHIVED_AT.getMonth() + 1).padStart(2, '0')}月`);
     });
@@ -4234,6 +4234,43 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
         [{ ...STAGE, attachments: [{ id: 'att-1', fileName: '采购文件.pdf', objectKey: 'project-management/1-src.pdf' }] }],
         'ARCHIVE-pm-err-1',
       )).rejects.toThrow('disk down');
+    });
+
+    // 归档目录的备份目录（原 NAS 备份）是历史遗留，2026-12-18 删掉：归档只落本地归档目录，取件也只认它。
+    // 两条用例都把 NAS_PATH 指到真实存在的目录上——设了、而且指得到，也不生效
+    it('归档只写本地归档目录：备份目录设了、而且真实存在，也不往里写', async () => {
+      const { service } = makeArchiveService();
+      const backupDir = join(tmp, 'backup-存在');
+      await real.mkdir(backupDir, { recursive: true });
+      process.env.NAS_PATH = backupDir;
+      const src = resolve(tmp, 'uploads/project-management/1-src.pdf');
+      await real.writeFile(src, 'SRC');
+      jest.spyOn(service as unknown as { ensureAttachmentLocal: (k: string) => Promise<string | null> }, 'ensureAttachmentLocal').mockResolvedValue(src);
+
+      await generate(
+        service,
+        { id: 'pm-local', title: '只落本地', projectCode: 'GB-LOCAL' },
+        [{ ...STAGE, attachments: [{ fileName: '采购文件.pdf', objectKey: 'project-management/1-src.pdf' }] }],
+        'ARCHIVE-pm-local-1',
+      );
+
+      expect(await real.readFile(resolve(monthDir, '只落本地', '1.采购文件', '采购文件.pdf'), 'utf8')).toBe('SRC');
+      expect(await real.readFile(resolve(monthDir, '只落本地', '项目归档说明.txt'), 'utf8')).toContain('归档标识：ARCHIVE-pm-local-1');
+      expect(await real.readdir(backupDir)).toEqual([]);
+    });
+
+    it('归档取件只认本地归档目录：归档只存在于备份目录时取不到', async () => {
+      const backupDir = join(tmp, 'backup-有归档');
+      process.env.NAS_PATH = backupDir;
+      const backupProjectDir = join(backupDir, 'ProcurementData', basename(monthDir), '同名项目');
+      await real.mkdir(join(backupProjectDir, '1.采购文件'), { recursive: true });
+      await real.writeFile(join(backupProjectDir, '项目归档说明.txt'), '归档标识：ARCHIVE-B\n');
+      await real.writeFile(join(backupProjectDir, '1.采购文件', '采购文件.pdf'), 'B-FILE');
+      const { service, prisma } = makeArchiveService();
+      prisma.projectManagementItem.findFirst.mockResolvedValue(archivedItem());
+
+      await expect(collect((res) => service.serveArchiveFile('round-b', 'TENDER_DOCUMENT', 0, res as never)))
+        .rejects.toMatchObject({ status: 404 });
     });
   });
 

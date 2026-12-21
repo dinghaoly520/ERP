@@ -54,6 +54,10 @@ dist
 *.log
 **/*.log
 
+# 项目管理附件的本地主轨（开发机上近 1GB 真实文件）：运行时数据，不进镜像（2026-12-17）
+# ⚠ 只排除这一层：apps/api/src 下的上传模块源码不受影响（带斜杠的写法只从仓库根算起）
+apps/api/uploads
+
 # Docker 产物与文档
 # ⚠ 不要排除 **/Dockerfile —— compose 需要在上下文内找到 docker/frontend/Dockerfile
 # ⚠ 不要排除 docker-compose*.yml —— portal.sh 与宿主机 up --no-build 都依赖它
