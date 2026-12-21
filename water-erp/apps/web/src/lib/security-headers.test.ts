@@ -140,7 +140,7 @@ test("三个应用不再引用外部字体名，五处字体声明都是同一�
   for (const name of FONT_APPS) {
     for (const file of walk(join(WORKSPACE, "apps", name, "src"))) {
       if (!file.endsWith(".css")) continue;
-      assert.doesNotMatch(readFileSync(file, "utf8"), /Manrope|Open Sans|Poppins/, `${file.slice(WORKSPACE.length)} 不应再出现外部字体名`);
+      assert.doesNotMatch(readFileSync(file, "utf8"), /Manrope|Open Sans|Poppins|Plus Jakarta Sans/, `${file.slice(WORKSPACE.length)} 不应再出现外部字体名`);
     }
   }
   const declarations: Array<[app: string, file: string, variable: string]> = [

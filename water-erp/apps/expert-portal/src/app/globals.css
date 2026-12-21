@@ -25,7 +25,7 @@
 }
 
 body {
-  font-family: 'Plus Jakarta Sans', var(--font-body, inherit), -apple-system, BlinkMacSystemFont, 'SF Pro SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   font-size: 0.875rem;
   color: var(--color-text);
   background:
@@ -1070,8 +1070,8 @@ select.neu-select {
 .sp-collapse-zone .sidebar-nav-item { margin-bottom: 0; }
 .sp-collapse-zone .sidebar-nav-item:focus-visible { outline: 3px solid color-mix(in oklab, var(--brand, oklch(0.5 0.16 258)) 35%, transparent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .sp-collapse-zone .sidebar-nav-item { transition: none; } }
-/* 侧栏字体栈对齐 :3005（Plus Jakarta Sans 优先） */
-.sidebar-card { font-family: 'Plus Jakarta Sans', var(--font-body, inherit), 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+/* 侧栏字体栈：系统字体（2026-12-21 与正文一同切换） */
+.sidebar-card { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
 
 /* ── HelpTip「?」悬停说明（2026-09-21 文案收敛改造：长说明移入 hover 气泡）── */
 .help-tip { position: relative; display: inline-flex; vertical-align: middle; }
