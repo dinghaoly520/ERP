@@ -610,7 +610,7 @@ function LoginForm() {
                 <span className="lp-register-option__copy">
                   <strong>CA办理</strong>
                   <ArrowUpRight size={12} className="lp-register-option__arrow" aria-hidden="true" />
-                  <small>投标要用，先办CA证书</small>
+                  <small>办理平台专用<span className="whitespace-nowrap">四川</span>CA数字证书</small>
                 </span>
               </a>
             </div>

@@ -56,6 +56,14 @@ function thirdEntry(): string {
   return all[2];
 }
 
+/** 入口里 <small> 的可见文字：去掉标记、`&nbsp;` 还原成空格。 */
+function smallText(entry: string): string {
+  const at = entry.indexOf('<small>');
+  const end = entry.indexOf('</small>', at);
+  assert.ok(0 <= at && at < end, '入口里没有 <small> 说明');
+  return entry.slice(at + '<small>'.length, end).replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim();
+}
+
 /** 某个选择器不带条件的规则；一条都没有就报找不到。 */
 function rules(selector: string) {
   const found = rulesFor(selector);
@@ -97,11 +105,14 @@ test('登录页：「CA办理」去四川CA 在线办证入口，新窗口打开
   assert.ok(rel.includes('noopener') && rel.includes('noreferrer'), `rel 里要有 noopener 和 noreferrer，实际「${rel.join(' ')}」`);
 });
 
-test('登录页：「CA办理」的标题按用户原话；说明不带技术细节，「CA证书」不带空格', () => {
+test('登录页：「CA办理」的标题按用户原话；说明按用户定的原文，不带技术细节，「CA证书」不带空格', () => {
   const ca = thirdEntry();
   assert.equal(/<strong>([^<]*)<\/strong>/.exec(ca)?.[1], 'CA办理', '标题');
-  const desc = /<small>([^<]*)<\/small>/.exec(ca)?.[1] ?? '';
-  assert.ok(desc.trim().length > 0, '没有说明');
+  // 说明是用户 2026-12-21 定的原文
+  assert.equal(smallText(ca), '办理平台专用四川CA数字证书', '说明');
+  // 「四川」包成不断行的整体：68.7px 宽里 10 个字要折两行，不包会断成「办理平台专用四／川CA数字证书」
+  assert.match(ca, /<span className="whitespace-nowrap">四川<\/span>/, '「四川」两个字要不断行');
+  const desc = smallText(ca);
   // 网址、端口是技术细节，不该出现在给使用者看的句子里
   assert.doesNotMatch(desc, /wss?:\/\/|https?:\/\/|localhost|\b:\d{2,5}\b|端口/i, `说明里带了技术细节：${desc}`);
   // 术语基线：「U盾」「CA证书」不带空格
@@ -281,7 +292,7 @@ test('登录页：三张并排后标题放得进一行、说明不超过两行�
   assert.equal(all.length, count_, '入口的个数与这一排的列数对得上');
   for (const entry of all) {
     const title = /<strong>([^<]*)<\/strong>/.exec(entry)?.[1] ?? '';
-    const desc = /<small>([^<]*)<\/small>/.exec(entry)?.[1] ?? '';
+    const desc = smallText(entry);
     const textWidth = [...title].reduce((sum, ch) => sum + charEm(ch) * titleSize, 0);
     assert.ok(textWidth <= titleWidth, `「${title}」约 ${textWidth.toFixed(1)}px，标题那一行只有 ${titleWidth.toFixed(1)}px——会折成两行`);
     const wrapped = wrap(tokenize(desc, descSize), copyWidth);
