@@ -176,8 +176,9 @@ docker exec water-erp-be-postgres psql -U water_erp -d water_erp -c 'select coun
     - **回退 MinIO 的挂载分两种**（手册 Task 4 步骤 10、10b）：接口和分析进程没再起过时，编排里换回旧卷那一行、重建 MinIO 即可；起过以后（迁移后有过新上传）不能只换行——先停写入方和 MinIO，把数据盘上的内容原样搬回旧卷，两边一致了再切编排。旧数据卷 `water-erp-be-minio-data` 保留到 2026-12-24 以后；删它以前先把编排里旧卷那 5 行删掉（手册 Task 7）。
     - 停、起、重建容器都在编排目录下做——编排项目名是 `develop-back`，`docker-compose` 的 `stop`、`up` 都按
       「项目名 + 服务」找容器；`up` 会带出几行 `WARN … exists but was not created for project`，正常。
-    - `docker-compose stop api` 要等满 10 秒：接口进程没有接停机信号，等满宽限期被强制终止，容器显示
-      `Exited (137)`，属现状，不是卡住。
+    - 停接口：带上 2026-12-18 那次改动（接口接停机信号）的镜像，`docker-compose stop api` 几秒内就返回，容器显示
+      `Exited (0)`——正在处理的请求最多再等 8 秒，8 秒没关完是 `Exited (1)`。更早的镜像没有接信号，要等满 10 秒
+      被强制终止、显示 `Exited (137)`，不是卡住。
     - 2026-12-17 起仓库根 `.dockerignore` 排除了 `apps/api/uploads`：那是运行时数据，此后构建的镜像不再带
       开发机的上传文件（此前每版镜像带着约 1 GB）。`backend/.dockerignore` 是 `setup_backend.sh` 第 1 步拷到
       仓库根用的副本，两份逐字相同（`scripts/release/release.selftest.sh` 守着）——改一处要两处一起改；

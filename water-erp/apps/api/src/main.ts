@@ -1,5 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import * as cookieParser from 'cookie-parser';
 import { json, urlencoded } from 'express';
@@ -11,6 +12,7 @@ import { ensurePortFree } from './common/port-preflight';
 import { assertKmsSecretForProduction } from './common/crypto/envelope-crypto';
 import { parseFlexibleDate } from './common/parse-date.util';
 import { markRequestArrival } from './common/request-arrival.middleware';
+import { createShutdownHandler, installGracefulShutdown } from './common/graceful-shutdown';
 import {
   configureHttpServerTimeouts,
   parseTrustProxy,
@@ -31,6 +33,17 @@ process.on('uncaughtException', (err) => {
 process.on('unhandledRejection', (reason) => {
   crashLogger.error(`未处理的 Promise 拒绝: ${reason}`, (reason as Error)?.stack);
 });
+
+// 停机信号（2026-12-18）：容器里的接口是 1 号进程，不接信号的话 docker stop 每次都要等满宽限期再强杀。
+// 在创建应用之前就接上——启动途中被停也直接退出；应用建出来后先关服务再退，超过 8 秒没关完就直接退。
+let currentApp: INestApplication | null = null;
+installGracefulShutdown(
+  process,
+  createShutdownHandler({
+    close: async () => { await currentApp?.close(); },
+    logger: new Logger('Shutdown'),
+  }),
+);
 
 function corsOrigins(): string[] {
   // 生产通过 CORS_ORIGINS 逗号分隔配置真实域名；未设置时回退到本地门户端口
@@ -54,6 +67,7 @@ async function bootstrap() {
   // 关闭 NestJS 内置 bodyParser（默认 json 上限仅 100kb），改用显式上限，
   // 否则 OCR 证件识别等 base64 图片请求（>75KB 原图即超限）会在进入 handler 前被 413 拒绝。
   const app = await NestFactory.create(AppModule, { bodyParser: false, logger: appLogger });
+  currentApp = app; // 停机处理关的是它（见文件顶部）
   const logger = new Logger('Bootstrap');
   const bodyLimit = process.env.HTTP_BODY_LIMIT || '10mb';
   // 请求到达打点（2026-11-25）：项目管理慢接口的等待预算从请求头到达起算，须早于一切请求体解析
