@@ -3,6 +3,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
+import { decryptPasswordVault } from './password-vault.util';
 
 /**
  * 管理端注册账号/口令规则（2026-11-09 注册页口径统一；口令 2026-12-04 升级）：
@@ -67,11 +68,11 @@ describe('AuthService.register 口令与用户名相同 → 拦截', () => {
 });
 
 /**
- * 管理端注册不存口令副本（审计第 6 处 P5-2：副本仅限供应商账号）。
- * 注册落库的 internal_user 此前也写 passwordVault；审核通过转成 leader/staff 时把发版前留下的副本清空。
+ * 管理端注册存口令副本，审核通过时不动（2026-12-21 用户裁定恢复：口令副本归供应商与内部账号）。
+ * 12-15 审计整改（报告 P5-1）曾改成不存、转正时清空。
  * 副本的密钥由这组用例自己给：不配时加密函数恒返回空，测不出「写了」。
  */
-describe('管理端注册不存口令副本', () => {
+describe('管理端注册存口令副本；审核通过不动副本', () => {
   const ORIGINAL_SECRET = process.env.PASSWORD_VIEW_SECRET;
   beforeAll(() => { process.env.PASSWORD_VIEW_SECRET = 'unit-test-view-secret'; });
   afterAll(() => {
@@ -97,18 +98,18 @@ describe('管理端注册不存口令副本', () => {
     return { prisma, service };
   };
 
-  it('register：账号落库不带口令副本', async () => {
+  it('register：账号落库带口令副本', async () => {
     const { prisma, service } = mkService();
 
     await service.register({ ...dtoPayload } as RegisterDto);
 
     const data = prisma.user.create.mock.calls[0][0].data;
     expect(data.role).toBe('internal_user');
-    expect(data.passwordVault ?? null).toBeNull();
+    expect(decryptPasswordVault(data.passwordVault)).toBe('Passw0rd123');
     expect(data.passwordHash).toEqual(expect.any(String));
   });
 
-  it('approveUser：激活时把发版前留下的口令副本清空', async () => {
+  it('approveUser：激活时不动口令副本', async () => {
     const { prisma, service } = mkService();
     prisma.user.findUnique.mockResolvedValue({
       id: 'u1', username: 'cgzx01a', displayName: '张三', company: '某公司', departmentName: '计划部',
@@ -117,6 +118,7 @@ describe('管理端注册不存口令副本', () => {
 
     await service.approveUser('u1', { id: 'adm-1' });
 
-    expect(prisma.user.update.mock.calls[0][0].data).toMatchObject({ isActive: true, role: 'staff', passwordVault: null });
+    expect(prisma.user.update.mock.calls[0][0].data).toMatchObject({ isActive: true, role: 'staff' });
+    expect(prisma.user.update.mock.calls[0][0].data).not.toHaveProperty('passwordVault');
   });
 });
