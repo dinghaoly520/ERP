@@ -18,12 +18,13 @@
 | 响应头 | 值 | 什么时候下发 |
 |---|---|---|
 | `X-Powered-By` | 不下发 | 恒 |
-| `X-Content-Type-Options` | `nosniff` | 除 `/api` 以外的全部路径 |
+| `X-Content-Type-Options` | `nosniff` | 除 `/api` 以外的全部路径（三类例外，见下） |
 | `X-Frame-Options` | `SAMEORIGIN` | 同上 |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | 同上 |
 | `Strict-Transport-Security` | `max-age=31536000` | 同上，且主机名在 `*.scsfjt.com` 下 |
 
 - **范围排除 `/api`**：那部分的头由接口出（含接口自己的 `Referrer-Policy: no-referrer`），门户不叠一份。
+- **「除 `/api` 以外的全部路径」说的是规则的范围，不等于每类响应都带头**（2026-12-21 终审小项 1，开发机实测）：`next.config.ts` 里 `redirects()` 发出的跳转（开评标管理端的 `/bid/open`）、`rewrites()` 改写到完整网址的响应（助手的 `/api/*`，专家门户与开评标管理端的 `/socket.io`）、连续斜杠归一化的 308——这三种响应不带门户加的头，是 Next 自身的行为，不是漏配（`next/dist/server/lib/router-utils/resolve-routes.js` 对前两种回 `resHeaders: null`，第三种在规则匹配之前就返回）。生产上 `/socket.io/*` 由 `scripts/portal-server.mjs` 在 Next 之外应答，也不带。页面、静态文件、路由处理程序、`proxy.ts` 发出的 307，以及 `proxy.ts` 转发的 `/socket.io`（开发与端口访问下的供应商门户、工作台）照常带。
 - **`Referrer-Policy` 不能用 `no-referrer`**：接口在没带门户标识头时，靠 `Referer` 判断请求来自哪个门户（`apps/api/src/auth/portal-cookie.ts`）。生产域名模式下页面里的直链下载、预览就是这么判的；设成不发，这些请求会回 401。`strict-origin-when-cross-origin` 与浏览器默认相同，行为不变。
 - **HSTS 按主机名判，不看 `x-forwarded-proto`**：生产开评标管理端未登录时跳的是 `http://expert-ssyc.scsfjt.com/login?forceLogin=1`，这个协议取自 `x-forwarded-proto`（`apps/bid-portal/src/proxy.ts`）。也就是说，用户走 https 进来，生产反代交给门户的很可能是 `http`（推断，见「另议」）。拿这个头当开关，生产上永远不会下发。按域名家族判没有这个问题：域名访问恒为 https，端口与 IP 访问是 http，不下发。
 - **HSTS 不带 `includeSubDomains`、不申报 preload**：这些主机名下没有更深的子域；有效期与接口下发的相同（一年）。

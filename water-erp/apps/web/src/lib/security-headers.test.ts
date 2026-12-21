@@ -46,14 +46,17 @@ test("安全响应头：每次调用回新数组", () => {
   assert.notEqual(securityHeaderRules(), securityHeaderRules());
 });
 
-test("范围：页面路径都带，接口路径都不带（Next 的路由不分大小写）", () => {
+test("范围：规则覆盖页面路径、不覆盖接口路径（Next 的路由不分大小写）", () => {
   const source = securityHeaderRules()[0].source;
   const pagePath = new RegExp(`^${source}$`, "i");
+  // 比的是规则的范围（正则），不是「这类响应一定带头」。/socket.io/ 在正则内，
+  // 但专家门户与开评标管理端把它改写到接口地址、生产上由 scripts/portal-server.mjs
+  // 在 Next 之外应答，响应里没有门户加的头（2026-12-21 实测，Next 自身如此）。
   for (const path of ["/", "/login", "/bid/project/x", "/_next/static/chunks/a.css", "/rsvp", "/socket.io/", "/apidocs", "/api-docs"]) {
-    assert.ok(pagePath.test(path), `${path} 应带头`);
+    assert.ok(pagePath.test(path), `${path} 在规则的范围内`);
   }
   for (const path of ["/api", "/api/", "/api/time", "/API/time"]) {
-    assert.ok(!pagePath.test(path), `${path} 不带头`);
+    assert.ok(!pagePath.test(path), `${path} 不在规则的范围内`);
   }
 });
 

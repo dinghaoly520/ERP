@@ -17,7 +17,7 @@
 - 清单里不得出现 `Content-Security-Policy`、`Permissions-Policy`（CSP 不做；专家签到拍照要用摄像头）。
 - `Referrer-Policy` 的值恒为 `strict-origin-when-cross-origin`，不得为 `no-referrer`。
 - HSTS 只按主机名判，值恒为 `max-age=31536000`（不带 `includeSubDomains`、不带 `preload`），不读 `x-forwarded-proto`。
-- 范围是除 `/api`、`/api/*` 外的全部路径，路径正则 `/((?!api(?:/|$)).*)`（Next 的路由不分大小写，`/API/time` 同样排除）。
+- 规则的范围是除 `/api`、`/api/*` 外的全部路径，路径正则 `/((?!api(?:/|$)).*)`（Next 的路由不分大小写，`/API/time` 同样排除）。这是规则的范围；有三类响应在范围内却不带头（配置里的跳转、改写到完整网址的响应、连续斜杠的 308），见文末「终审记录」第 1 条。
 - 主机名正则 `.*\\.scsfjt\\.com`（Next 把 `has: host` 的值当正则用）。
 - 五行字体声明（开评标管理端一行、专家门户两行、助手两行）的值逐字相同：`-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif`。
 - 样式表里不再出现 `fonts.googleapis.com`、`fonts.gstatic.com`、指向 http(s) 的 `@import url(…)`；三个应用（开评标管理端、专家门户、助手）的样式表里不再出现 `Manrope`、`Open Sans`、`Poppins`。
@@ -131,14 +131,17 @@ test("安全响应头：每次调用回新数组", () => {
   assert.notEqual(securityHeaderRules(), securityHeaderRules());
 });
 
-test("范围：页面路径都带，接口路径都不带（Next 的路由不分大小写）", () => {
+test("范围：规则覆盖页面路径、不覆盖接口路径（Next 的路由不分大小写）", () => {
   const source = securityHeaderRules()[0].source;
   const pagePath = new RegExp(`^${source}$`, "i");
+  // 比的是规则的范围（正则），不是「这类响应一定带头」。/socket.io/ 在正则内，
+  // 但专家门户与开评标管理端把它改写到接口地址、生产上由 scripts/portal-server.mjs
+  // 在 Next 之外应答，响应里没有门户加的头（2026-12-21 实测，Next 自身如此）。
   for (const path of ["/", "/login", "/bid/project/x", "/_next/static/chunks/a.css", "/rsvp", "/socket.io/", "/apidocs", "/api-docs"]) {
-    assert.ok(pagePath.test(path), `${path} 应带头`);
+    assert.ok(pagePath.test(path), `${path} 在规则的范围内`);
   }
   for (const path of ["/api", "/api/", "/api/time", "/API/time"]) {
-    assert.ok(!pagePath.test(path), `${path} 不带头`);
+    assert.ok(!pagePath.test(path), `${path} 不在规则的范围内`);
   }
 });
 
@@ -682,10 +685,10 @@ Expected: 记忆两处已改；临时目录已删。
 
 **重要 1 条，已修（`c6047b009`，只动文档）**：HSTS 判的是门户进程收到的原始 `Host` 头，开发机上看不出生产前置反代有没有原样转交它，发版后拿不到也没人知道。修法：CLAUDE.md 与规格书写明这个前提，把上线后的核对升成闸门（HSTS 那一行不出，就是前置反代没转交 `Host`——找网络侧，不动规则）。**没有改成按 `x-forwarded-host` 判**：当天从公网只读探测生产，链路会把客户端自带的 `x-forwarded-host`、`x-forwarded-proto` 原样透传，按它判等于让客户端自己决定。探测同时说明原始 `Host` 带着子域（只剩「反代专在不带时才补这个头」的罕见配置没有排除，闸门盖得住）。这一条是纯文档，没有自动化用例可表达，也没有重跑全量套件——该提交只动两份 Markdown，没有用例、闸或构建读它们，代码与上一遍 28 步全绿时逐字节相同（收尾时那遍隔离副本的全量校验把它一并覆盖了）。
 
-**没改的 8 条小项（留给用户定）**：
+**终审的 8 条小项（第 1 条已按用户指示改掉，其余 7 条留给用户定）**：
 
-1. 「除 `/api` 外的全部路径」说过头了。Next 在三类响应上不带这些头：配置里的跳转、改写到外部地址、斜杠归一化的 308；生产上 `/socket.io/` 由 `scripts/portal-server.mjs` 在 Next 之外应答。本计划 Task 2 里的「`/socket.io/` 应带头」只对正则成立。这几类都不是浏览器会渲染的门户页面。
-2. 两条范围用例（`security-headers.test.ts:49-71`）是自己照着 Next 的语义写的匹配，没有调 `buildCustomRoute`／`matchHas`——Next 升级改了行为，用例还会绿。
+1. 「除 `/api` 外的全部路径」说过头了。Next 在三类响应上不带这些头：配置里的跳转、改写到外部地址、斜杠归一化的 308；生产上 `/socket.io/` 由 `scripts/portal-server.mjs` 在 Next 之外应答。本计划 Task 2 里的「`/socket.io/` 应带头」只对正则成立。这几类都不是浏览器会渲染的门户页面。**已于 2026-12-21 按用户指示改掉**：CLAUDE.md 与规格书补了这三类例外，用例与计划里的说法改成「在规则的范围内」。动手前又实测了一遍——配置跳转的 307、斜杠归一化的 308、专家门户与开评标管理端经改写的 `/socket.io` 都不带头；门户中间件发出的 307、供应商门户与工作台转发的 `/socket.io` 带。
+2. 两条范围用例（`security-headers.test.ts:49-74`）是自己照着 Next 的语义写的匹配，没有调 `buildCustomRoute`／`matchHas`——Next 升级改了行为，用例还会绿。
 3. 守卫的盲区：只认 `next.config.ts`（不认 `.mjs`／`.js`／`.mts`）；样式只扫 `apps/*/src/**/*.css`（不含 `public/`，不看页面里 `<link>` 到字体服务的写法）；发布脚本绊线不扫 `Dockerfile*`、点开头的文件、工作区根的 compose 文件。
 4. 主机名带尾点（`supplier-ssyc.scsfjt.com.`）拿不到 HSTS——方向上是「宁可少给」，与 `domains.ts` 去尾点的做法不一致（`security-headers.ts:16`）。
 5. 换字体后没看过任何登录后的页面（开评标管理端没有免登录的页面）；`--font-display` 少了 `system-ui`；`apps/expert-portal/src/app/login/login.css` 第 136、284 行有一段现在多余的 `var(--font-display), var(--font-body)` 链。发版后看一眼开评标管理端的页面。
