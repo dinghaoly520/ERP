@@ -7,7 +7,7 @@
 
 :root {
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
-  --font-body: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
 }
 
 /* ── 场景画布 ── */
@@ -133,7 +133,7 @@
 .login-slogan {
   position: relative;
   display: inline-block;
-  font-family: var(--font-display), var(--font-body), "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: var(--font-body);
   color: transparent;
   background: linear-gradient(102deg, rgba(66, 107, 191, 0.96) 0%, rgba(111, 176, 203, 0.9) 24%, rgba(241, 195, 108, 0.94) 52%, rgba(102, 187, 159, 0.92) 76%, rgba(73, 123, 197, 0.96) 100%);
   background-size: 185% 100%;
@@ -281,7 +281,7 @@
 .login-credit {
   position: relative;
   display: inline-block;
-  font-family: var(--font-display), var(--font-body), "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-family: var(--font-body);
   color: transparent;
   background: linear-gradient(90deg, rgba(84, 107, 150, 0.78), rgba(186, 146, 72, 0.8));
   background-clip: text;

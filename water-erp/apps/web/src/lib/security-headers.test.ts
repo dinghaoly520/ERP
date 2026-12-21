@@ -150,7 +150,7 @@ test("发布脚本与流水线不靠组件标识头认门户（这个头已经�
 
 /** 三个曾从外部字体服务导入字体的应用 */
 const FONT_APPS = ["bid-portal", "expert-portal", "assistant"];
-const SYSTEM_FONT_STACK = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
+const SYSTEM_FONT_STACK = '-apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
 
 test("门户的样式表与页面代码：不再从外部导入字体", () => {
   const offenders: string[] = [];
@@ -189,4 +189,7 @@ test("三个应用不再引用外部字体名，五处字体声明都是同一�
     const css = readFileSync(join(WORKSPACE, "apps", app, file), "utf8");
     assert.ok(css.includes(`${variable}: ${SYSTEM_FONT_STACK};`), `apps/${app}/${file} 的 ${variable} 应是系统字体栈`);
   }
+  // 登录样式表的消费点只走 --font-body（2026-12-21 终审小项：两个变量指向同一套栈，var(--font-display), var(--font-body), … 的链是冗余）
+  const loginCss = readFileSync(join(WORKSPACE, "apps", "expert-portal", "src/app/login/login.css"), "utf8");
+  assert.doesNotMatch(loginCss, /var\(--font-display\)/, "apps/expert-portal/src/app/login/login.css 不应再有 --font-display 消费链");
 });

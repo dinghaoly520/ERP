@@ -79,7 +79,7 @@
 
    类型按 Next 的 `Header[]` 写成结构兼容的形状，`packages/config` 不引入 `next`。
 3. **8 个 `next.config.ts`**：各加两行——`poweredByHeader: false`，`headers: async () => securityHeaderRules()`。
-4. **样式表四处**：`apps/bid-portal/src/app/globals.css`、`apps/expert-portal/src/app/globals.css`、`apps/assistant/src/app/globals.css` 各删第 1 行的 `@import`；`--font-display`（前两处）、`--font-body`（`apps/expert-portal/src/app/login/login.css`）、`--font-sans` 与 `--font-heading`（助手）换成系统栈 `-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif`。
+4. **样式表四处**：`apps/bid-portal/src/app/globals.css`、`apps/expert-portal/src/app/globals.css`、`apps/assistant/src/app/globals.css` 各删第 1 行的 `@import`；`--font-display`（前两处）、`--font-body`（`apps/expert-portal/src/app/login/login.css`）、`--font-sans` 与 `--font-heading`（助手）换成系统栈 `-apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif`。
 5. **守卫用例**：`apps/web/src/lib/security-headers.test.ts`（:3005 的 node:test 一份，读全部门户）。
 6. **CLAUDE.md**：记下这套口径与两条不能踩的坑。
 
