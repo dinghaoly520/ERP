@@ -7,7 +7,7 @@
 
 :root {
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
-  --font-body: 'Manrope', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
 }
 
 /* ── 场景画布 ── */

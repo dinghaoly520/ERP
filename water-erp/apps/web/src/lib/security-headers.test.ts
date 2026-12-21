@@ -116,3 +116,39 @@ test("发布脚本与流水线不靠组件标识头认门户（这个头已经�
   }
   assert.deepEqual(hits, []);
 });
+
+/** 三个曾从外部字体服务导入字体的应用 */
+const FONT_APPS = ["bid-portal", "expert-portal", "assistant"];
+const SYSTEM_FONT_STACK = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
+
+test("门户的样式表：不再从外部导入字体", () => {
+  const offenders: string[] = [];
+  for (const name of portalNames()) {
+    for (const file of walk(join(WORKSPACE, "apps", name, "src"))) {
+      if (!file.endsWith(".css")) continue;
+      const css = readFileSync(file, "utf8");
+      if (/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(css) || /@import\s+url\(\s*["']?https?:/i.test(css)) offenders.push(file.slice(WORKSPACE.length));
+    }
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test("三个应用不再引用外部字体名，五处字体声明都是同一套系统字体", () => {
+  for (const name of FONT_APPS) {
+    for (const file of walk(join(WORKSPACE, "apps", name, "src"))) {
+      if (!file.endsWith(".css")) continue;
+      assert.doesNotMatch(readFileSync(file, "utf8"), /Manrope|Open Sans|Poppins/, `${file.slice(WORKSPACE.length)} 不应再出现外部字体名`);
+    }
+  }
+  const declarations: Array<[app: string, file: string, variable: string]> = [
+    ["bid-portal", "src/app/globals.css", "--font-display"],
+    ["expert-portal", "src/app/globals.css", "--font-display"],
+    ["expert-portal", "src/app/login/login.css", "--font-body"],
+    ["assistant", "src/app/globals.css", "--font-sans"],
+    ["assistant", "src/app/globals.css", "--font-heading"],
+  ];
+  for (const [app, file, variable] of declarations) {
+    const css = readFileSync(join(WORKSPACE, "apps", app, file), "utf8");
+    assert.ok(css.includes(`${variable}: ${SYSTEM_FONT_STACK};`), `apps/${app}/${file} 的 ${variable} 应是系统字体栈`);
+  }
+});

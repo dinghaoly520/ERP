@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
+/* 2026-12-21：不再从外部字体服务导入字体，统一用系统字体（与供应商门户同一套）。 */
 
 @import "tailwindcss";
 
@@ -104,7 +104,7 @@ select.workbench-input {
   --success: oklch(0.71 0.112 164);
   --warning: oklch(0.78 0.122 83);
   --danger: oklch(0.66 0.175 27);
-  --font-display: 'Manrope', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   /* 新拟态阴影令牌 */
   --neu-light: oklch(1 0 0);
   --neu-dark: oklch(0.55 0.03 258);
