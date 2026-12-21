@@ -13,8 +13,8 @@ import { PasswordRequestsService } from '../src/auth/password-requests.service';
 import { blindIndexPii, isSealedFieldSm, openPii, sealPii } from '../src/common/crypto/sm-field-crypto';
 import { encryptPasswordVaultFor } from '../src/auth/password-vault.util';
 
-// 口令副本的密钥：CI 的 env 不给这一项时副本功能是关着的（加密回 null），「供应商查看存档密码」只拿得到空。
-// 这里显式给一把，才能端到端钉住「供应商拿得到明文、工作人员哪怕库里留着副本也 403」；必须在启动应用之前设
+// 口令副本的密钥：CI 的 env 不给这一项时副本功能是关着的（加密回 null），「查看存档密码」只拿得到空。
+// 这里显式给一把，才能端到端钉住「供应商与内部账号拿得到明文、专家账号哪怕库里留着副本也 403」；必须在启动应用之前设
 process.env.PASSWORD_VIEW_SECRET ??= 'e2e-dummy-password-view-secret-0123456789abcdef';
 
 /**
@@ -35,6 +35,8 @@ const COMPANY_A = 'E2E-A06-甲公司';
 const COMPANY_B = 'E2E-A06-乙公司';
 const OLD_PASSWORD = 'Old#a06Pass1';
 const NEW_PASSWORD = 'New#a06Pass2';
+/** 「库里没有副本的账号、管理员重置一次密码后可查」那条用的新密码 */
+const RESET_PASSWORD = 'Reset#a06Pass1';
 /** 开发万能码（SMS_DEBUG_BYPASS）；与 verification.service 的常量同值 */
 const DEBUG_CODE = '123456';
 /** 给夹具账号造的审计行带的标记：账号删掉后这一行无主留存，清理函数按它认领 */
@@ -543,9 +545,13 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
       const fresh = await loginAs(app, `${PREFIX}staff-c`, NEW_PASSWORD, 'web');
       expect(fresh.status).toBe(200);
 
-      const row = await prisma.user.findUnique({ where: { id: staffCId } });
-      // 工作人员口令只存哈希：重置通过后也不留副本
-      expect(row?.passwordVault).toBeNull();
+      // 内部账号也存口令副本（2026-12-21 用户裁定恢复）：申请提交时按账号角色存了新密码的副本，批准后存档密码跟着换——
+      // 管理员查到的是新密码，不是旧密码
+      const revealed = await request(app.getHttpServer())
+        .get(`/api/auth/admin/accounts/${staffCId}/password`)
+        .set('Cookie', adminCookie).set('X-Portal', 'web');
+      expect({ status: revealed.status, password: revealed.body.password, hasVault: revealed.body.hasVault })
+        .toEqual({ status: 200, password: NEW_PASSWORD, hasVault: true });
     });
   });
 
@@ -693,26 +699,74 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
     }, 30000);
   });
 
-  describe('口令副本只给供应商；个人资料密封', () => {
-    it('查看存档密码：工作人员哪怕库里还留着副本也 403 PASSWORD_VAULT_SUPPLIER_ONLY；供应商拿到明文', async () => {
-      // 两家都先写上副本：工作人员那份模拟升级前留下的存量——查看口按角色拒，不看有没有副本
+  describe('口令副本：供应商与内部账号存、专家不存；个人资料密封', () => {
+    const revealPassword = (id: string) =>
+      request(app.getHttpServer()).get(`/api/auth/admin/accounts/${id}/password`).set('Cookie', adminCookie).set('X-Portal', 'web');
+
+    /** 给夹具账号写上存档密码再做事，用完清掉——夹具账号默认不带副本，别的用例别受影响 */
+    async function withStoredPassword(ids: string[], run: () => Promise<void>): Promise<void> {
       const vault = encryptPasswordVaultFor('supplier', OLD_PASSWORD);
       expect(vault).toBeTruthy();
-      await prisma.user.update({ where: { id: staffAId }, data: { passwordVault: vault } });
-      await prisma.user.update({ where: { id: supplierAId }, data: { passwordVault: vault } });
+      await prisma.user.updateMany({ where: { id: { in: ids } }, data: { passwordVault: vault } });
       try {
-        const denied = await request(app.getHttpServer()).get(`/api/auth/admin/accounts/${staffAId}/password`).set('Cookie', adminCookie).set('X-Portal', 'web');
-        expect({ status: denied.status, code: denied.body.code }).toEqual({ status: 403, code: 'PASSWORD_VAULT_SUPPLIER_ONLY' });
+        await run();
+      } finally {
+        await prisma.user.updateMany({ where: { id: { in: ids } }, data: { passwordVault: null } });
+      }
+    }
 
-        const allowed = await request(app.getHttpServer()).get(`/api/auth/admin/accounts/${supplierAId}/password`).set('Cookie', adminCookie).set('X-Portal', 'web');
-        expect({ status: allowed.status, password: allowed.body.password, hasVault: allowed.body.hasVault }).toEqual({ status: 200, password: OLD_PASSWORD, hasVault: true });
+    it('查看存档密码：工作人员与供应商都拿到明文，各留一条审计', async () => {
+      await withStoredPassword([staffAId, supplierAId], async () => {
+        for (const [id, role] of [[staffAId, 'staff'], [supplierAId, 'supplier']] as const) {
+          const res = await revealPassword(id);
+          expect({ status: res.status, password: res.body.password, hasVault: res.body.hasVault })
+            .toEqual({ status: 200, password: OLD_PASSWORD, hasVault: true });
+
+          // 谁查了谁的存档密码要留痕；口令本身不进审计
+          const rows = await eventually(
+            () => prisma.auditLog.findMany({ where: { userId: adminId, action: '查看账号密码', resourceId: id } }),
+            (list) => list.length >= 1,
+            '查看存档密码的审计',
+          );
+          expect(rows[0].details).toMatchObject({ role, hit: true });
+          expect(JSON.stringify(rows[0].details)).not.toContain(OLD_PASSWORD);
+        }
 
         // 供应商列表只下发「有没有副本」，不带密文
         const list = await request(app.getHttpServer()).get('/api/auth/admin/accounts/suppliers').set('Cookie', adminCookie).set('X-Portal', 'web');
         const me = list.body.find((u: { id: string }) => u.id === supplierAId);
         expect({ hasVault: me.hasVault, leaked: 'passwordVault' in me }).toEqual({ hasVault: true, leaked: false });
+      });
+    });
+
+    it('查看存档密码：专家账号哪怕库里还留着副本也 403，不留查看审计', async () => {
+      // 专家那份模拟升级前留下的存量——查看口按角色拒，不看有没有副本
+      await withStoredPassword([expertId], async () => {
+        const denied = await revealPassword(expertId);
+        expect({ status: denied.status, code: denied.body.code }).toEqual({ status: 403, code: 'PASSWORD_VAULT_NOT_STORED' });
+        expect(await prisma.auditLog.count({ where: { userId: adminId, action: '查看账号密码', resourceId: expertId } })).toBe(0);
+      });
+    });
+
+    it('库里没有副本的账号：管理员重置一次密码后就能查看', async () => {
+      // 2026-12-15 收窄时内部账号的副本清过，升级后这些账号查不到——重置一次密码，存档密码随之可查
+      const id = await mkUser(`${PREFIX}reset-staff`, 'staff', { companyId: companyAId, company: COMPANY_A });
+      try {
+        const before = await revealPassword(id);
+        expect({ status: before.status, password: before.body.password, hasVault: before.body.hasVault })
+          .toEqual({ status: 200, password: null, hasVault: false });
+
+        const reset = await request(app.getHttpServer())
+          .post(`/api/auth/admin/accounts/${id}/reset-password`)
+          .set('Cookie', adminCookie).set('X-Portal', 'web')
+          .send({ password: RESET_PASSWORD });
+        expect(reset.status).toBe(201);
+
+        const after = await revealPassword(id);
+        expect({ status: after.status, password: after.body.password, hasVault: after.body.hasVault })
+          .toEqual({ status: 200, password: RESET_PASSWORD, hasVault: true });
       } finally {
-        await prisma.user.update({ where: { id: staffAId }, data: { passwordVault: null } });
+        await prisma.user.deleteMany({ where: { id } });
       }
     });
 
@@ -750,6 +804,11 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
         .send({ username: `${PREFIX}managed`, displayName: 'e2e-a06-被管理账号', password: OLD_PASSWORD, role: 'staff', company: COMPANY_A, phone: PHONE.managed });
       expect(created.status).toBe(201);
       accountId = created.body.id;
+      const reveal = () => request(app.getHttpServer()).get(`/api/auth/admin/accounts/${accountId}/password`).set('Cookie', adminCookie).set('X-Portal', 'web');
+      // 建号即存口令副本（内部账号同样存，2026-12-21 用户裁定恢复）：建完马上能查看
+      const atCreate = await reveal();
+      expect({ status: atCreate.status, password: atCreate.body.password, hasVault: atCreate.body.hasVault })
+        .toEqual({ status: 200, password: OLD_PASSWORD, hasVault: true });
 
       const patched = await request(app.getHttpServer())
         .patch(`/api/auth/admin/accounts/${accountId}`)
@@ -763,6 +822,9 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
         .send({ password: NEW_PASSWORD });
       expect(reset.status).toBe(201);
       expect(compareSync(NEW_PASSWORD, (await prisma.user.findUnique({ where: { id: accountId } }))?.passwordHash ?? '')).toBe(true);
+      // 存档密码跟着重置换——查到的是新密码
+      const afterReset = await reveal();
+      expect({ status: afterReset.status, password: afterReset.body.password }).toEqual({ status: 200, password: NEW_PASSWORD });
 
       const frozen = await request(app.getHttpServer()).post(`/api/auth/admin/accounts/${accountId}/freeze`).set('Cookie', adminCookie).set('X-Portal', 'web').send({});
       expect(frozen.status).toBe(200);
