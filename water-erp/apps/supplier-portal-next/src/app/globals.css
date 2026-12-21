@@ -4423,6 +4423,21 @@ main.reg { align-items: flex-start; }
 .lp-register-option__copy strong { display: block; color: var(--brand-deep); font-size: 12px; font-weight: 800; }
 .lp-register-option__copy small { display: block; margin-top: 3px; color: #6c7e8f; font-size: 9px; line-height: 1.35; }
 .lp-eye:focus-visible, .lp-register-option:focus-visible, .lp-primary:focus-visible, .lp-secondary:focus-visible, .lp-foot-pill:focus-visible { outline: 3px solid color-mix(in oklab, var(--brand) 24%, transparent); outline-offset: 2px; }
+/* 大屏加大留白（2026-12-21 用户从两种做法里选定，设计 2026-12-21-supplier-login-input-corners-and-tall-screen-spacing-design.md）：
+   双列布局（宽 861px 起）且窗口可用高度 820px 起时，登录卡上下留白拉开、输入框和登录按钮加高，卡片 606 → 675px；
+   矮屏幕和窄屏（单列布局的手机、竖屏平板）不变。
+   820 = 卡片 675 + 面板上下内边距 136（96 + 40）+ 9：够到这条线的窗口，默认收起时卡片一定放得下。
+   这一块盖掉的属性在样式表里前后有两份规则（.lp-foot、.lp-onboarding），必须排在它们之后才生效；往前挪要连着看。 */
+@media (min-width: 861px) and (min-height: 820px) {
+  .lp-card { padding: 48px 32px 40px; }
+  .lp-head { margin-bottom: 34px; }
+  .lp-divider { margin: 22px auto 6px; }
+  .lp-field { margin-bottom: 24px; }
+  .lp-input-wrap { height: 60px; }
+  .lp-form .lp-primary { margin-top: 8px; height: 60px; }
+  .lp-foot { margin-top: 20px; }
+  .lp-onboarding { margin-top: 20px; }
+}
 /* 段落式连线：节点之间的独立凹槽，间距隔出段落感。 未达段 = 内凹槽（与节点井同语言）；已过段 = 品牌渐变凸起光带 + 流光。 */ .reg-seg {
   position: relative;
   flex: 1 1 0;
