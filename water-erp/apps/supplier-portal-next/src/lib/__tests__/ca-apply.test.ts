@@ -19,16 +19,16 @@ test('网址：办证与证书助手下载都是蜀水云采专属入口，专�
 
 test('文案：字面钉住（设计 §5.2、§5.3）', () => {
   assert.equal(APPLY_GUIDE.title, '还没有U盾？');
-  assert.equal(APPLY_GUIDE.lead, '投标须使用四川CA签发的CA证书（存于U盾）。尚未办理的，请先在线办理。');
+  // 两句合并成一段（2026-12-21 用户裁定「合并到一排」）：为什么办、办完之后要做什么连成一句，字段只剩 lead
+  assert.equal(APPLY_GUIDE.lead, '投标须使用四川CA签发的CA证书（存于U盾）。尚未办理的，请先在线办理；办理完成后，打开证书助手、插入U盾，再返回本页绑定。');
   assert.equal(APPLY_GUIDE.applyLabel, '前往四川CA在线办理');
   assert.equal(APPLY_GUIDE.helperLabel, '证书助手下载');
-  assert.equal(APPLY_GUIDE.next, '办理完成后，请打开证书助手、插入U盾，再返回本页绑定。');
   assert.equal(RENEW_HINT.text, '请先到四川CA办理「证书更新」，拿到新证书后回到本页点「更换证书（换绑）」。');
   assert.equal(RENEW_HINT.linkLabel, '前往四川CA在线办理');
 });
 
 test('文案：不带技术细节；「U盾」「CA证书」按术语基线不带空格', () => {
-  const sentences = [APPLY_GUIDE.title, APPLY_GUIDE.lead, APPLY_GUIDE.applyLabel, APPLY_GUIDE.helperLabel, APPLY_GUIDE.next, RENEW_HINT.text, RENEW_HINT.linkLabel];
+  const sentences = [APPLY_GUIDE.title, APPLY_GUIDE.lead, APPLY_GUIDE.applyLabel, APPLY_GUIDE.helperLabel, RENEW_HINT.text, RENEW_HINT.linkLabel];
   for (const s of sentences) {
     assert.doesNotMatch(s, TECHNICAL, s);
     assert.doesNotMatch(s, /U 盾|CA 证书/, s);

@@ -4,8 +4,8 @@
  * 四川CA 在线办证入口的两个提示（2026-12-18 用户裁定）。网址与文案都取自 lib/ca-apply.ts，这里只管画出来。
  *
  * - CaApplyGuide：没绑定时面板里的办理指引，默认收起（2026-12-21 用户裁定）——「还没有U盾？」这一行是开关，
- *   点一下展开下面的内容，再点一下收起。展开的内容先说为什么，再说办完之后要做什么（这句上移到链接上面，
- *   同日再裁定），最后是办证、证书助手下载两个链接。开关放在面板头的最右侧、用红字（同日再裁定）；检测到已绑定就不出。
+ *   点一下展开下面的内容，再点一下收起。展开的内容只有一段说明（为什么办、办完之后要做什么合并成一句，
+ *   同日再裁定），下面收着办证、证书助手下载两个链接。开关放在面板头的最右侧、用红字（同日再裁定）；检测到已绑定就不出。
  * - CaRenewHint：已绑定但证书过期时，黄色框里的一句话加一个链接。
  *
  * 链接都在浏览器新窗口打开，带外链图标；图标对读屏隐藏，链接的名字就是那行字。
@@ -57,9 +57,8 @@ export function CaApplyGuideView({ open, onToggle }: { open: boolean; onToggle: 
         <span>{APPLY_GUIDE.title}</span>
       </button>
       <div id={GUIDE_BODY_ID} role="region" aria-labelledby={GUIDE_TOGGLE_ID} hidden={!open} className="ca-carved-box basis-full rounded-xl px-4 py-3.5" data-testid="ca-apply-guide-body">
+        {/* 为什么办、办完之后要做什么合并成一段（2026-12-21 用户裁定），入口链接收在最后 */}
         <div className="text-xs leading-relaxed text-[var(--fg-2)]">{APPLY_GUIDE.lead}</div>
-        {/* 办完之后要做什么上移到链接上面（2026-12-21 用户裁定）：先交代完整流程，入口链接收在最后 */}
-        <div className="mt-2.5 text-xs leading-relaxed text-[var(--fg-2)]">{APPLY_GUIDE.next}</div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <CaExternalLink href={SCCA_APPLY_URL} className="neu-link">{APPLY_GUIDE.applyLabel}</CaExternalLink>
           <CaExternalLink href={SCCA_HELPER_DOWNLOAD_URL} className="neu-link">{APPLY_GUIDE.helperLabel}</CaExternalLink>

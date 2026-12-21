@@ -92,12 +92,13 @@ test('换发提示的链接：文字带下划线，压过门户对链接的默�
   assert.ok(textClass.includes('!underline') && textClass.includes('underline-offset-2'), `下划线要带 !：${textClass.join(' ')}`);
 });
 
-test('办理指引：先说为什么，再说办完之后做什么，最后是办证入口（两个链接）；窄屏时链接换行', () => {
+test('办理指引：为什么办与办完之后要做什么合并成一段，办证入口两个链接收在最后；窄屏时链接换行', () => {
   const at = (text: string) => { const i = GUIDE.indexOf(text); assert.ok(i >= 0, text); return i; };
   const firstLink = GUIDE.indexOf('<a ');
   assert.ok(at(APPLY_GUIDE.title) < at(APPLY_GUIDE.lead));
-  // 「办理完成后…」上移到链接上面（2026-12-21 用户裁定）：先交代办完之后要做什么，入口链接收在最后
-  assert.ok(at(APPLY_GUIDE.lead) < at(APPLY_GUIDE.next) && at(APPLY_GUIDE.next) < firstLink);
+  // 两句合并到一排（2026-12-21 用户裁定）：说明是一段、没有单独的第二句，入口链接在它下面
+  assert.ok(at(APPLY_GUIDE.lead) < firstLink);
+  assert.ok(!GUIDE.includes('办理完成后，请打开证书助手'), '不再有单独的第二句——「办理完成后…」已并进说明里');
   assert.ok(GUIDE.includes('flex-wrap'), '链接那一行要能换行');
 });
 

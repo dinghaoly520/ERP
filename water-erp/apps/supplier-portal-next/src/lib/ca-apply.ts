@@ -13,10 +13,10 @@ export const SCCA_HELPER_DOWNLOAD_URL = 'https://bss.scca.com.cn:8092/?p=SSYC#/d
 /** 没绑定时的办理指引 */
 export const APPLY_GUIDE = {
   title: '还没有U盾？',
-  lead: '投标须使用四川CA签发的CA证书（存于U盾）。尚未办理的，请先在线办理。',
+  // 两句合并成一段（2026-12-21 用户裁定「合并到一排」）：为什么办、办完之后要做什么连成一句
+  lead: '投标须使用四川CA签发的CA证书（存于U盾）。尚未办理的，请先在线办理；办理完成后，打开证书助手、插入U盾，再返回本页绑定。',
   applyLabel: '前往四川CA在线办理',
   helperLabel: '证书助手下载',
-  next: '办理完成后，请打开证书助手、插入U盾，再返回本页绑定。',
 } as const;
 
 /** 已绑定但证书过期时的换发提示 */
