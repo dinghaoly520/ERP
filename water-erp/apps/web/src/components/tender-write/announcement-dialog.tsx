@@ -674,10 +674,21 @@ function AnnouncementFieldEditor({
           {field.key === "announcementStart" && category != null && PUBLICITY_QUICK_CATEGORIES.has(category) && field.rangeEndKey && (() => {
             const startVal = (draftRecord[field.key] ?? '').trim();
             const base = /^\d{4}-\d{2}-\d{2}/.test(startVal) ? `${startVal.length <= 10 ? `${startVal}T00:00` : startVal}` : '';
+            // 选中值按当前起止推导（2026-12-21 用户裁定「选择后按钮要显示所选天数」）：
+            // 止点日期 − 起点日期 恰为快捷档位之一 → 按钮显示「+N天」；手改任一侧使间隔
+            // 不再落在档位上即回到「+N天」占位——赋值器语义不变，选中态不另存 state（起止即唯一事实源）
+            const endVal = (field.rangeEndKey ? draftRecord[field.rangeEndKey] : '').trim();
+            const selectedDays = (() => {
+              if (!base || !/^\d{4}-\d{2}-\d{2}/.test(endVal)) return '';
+              const diffDays = Math.round(
+                (new Date(endVal.slice(0, 10)).getTime() - new Date(base.slice(0, 10)).getTime()) / 86400000,
+              );
+              return PUBLICITY_QUICK_DAYS.includes(diffDays) ? String(diffDays) : '';
+            })();
             return (
               <select
                 aria-label="公示期天数快捷选择"
-                value=""
+                value={selectedDays}
                 disabled={!base}
                 title={base ? `按起点推算止点（起点 + N 天）` : '请先填写公示期（起）'}
                 onChange={(e) => {
@@ -689,7 +700,7 @@ function AnnouncementFieldEditor({
               >
                 <option value="">+N天</option>
                 {PUBLICITY_QUICK_DAYS.map((n) => (
-                  <option key={n} value={n}>{`${n}天`}</option>
+                  <option key={n} value={n}>{`+${n}天`}</option>
                 ))}
               </select>
             );
