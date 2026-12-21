@@ -31,7 +31,8 @@ test("文件递送页：公示状态＋逐家行＋「校验→FileAsset→挂�
   assert.ok(dialog.includes("uploadFile(file, 'contract_document')"), "登记发出用 FileAsset");
   assert.ok(/uploadProjectStageAttachment\(p\.id, 'AWARD_DECISION'/.test(dialog), "挂定标步骤附件");
   assert.ok(/deliverAwardLetter\(bp\.id,[\s\S]{0,300}letterAssetId: asset\.id/.test(dialog), "定向发出带文件");
-  assert.ok(/disabled=\{r\.disabled\}/.test(dialog), "已签收行置灰");
+  assert.ok(/disabled=\{r\.disabled \|\| deliverBusyId !== null\}/.test(dialog), "已签收或任一行发出中时输入锁闭（防同文件双发）");
+  assert.ok(dialog.includes("winnersLoaded"), "winner 集合加载落定标记（空态防加载窗口误报）");
 });
 
 test("工具栏独立入口下线：tender-write 页不再有公告/通知书两枚按钮与挂载", () => {

@@ -196,6 +196,8 @@ export function NotificationLetterDialog({
 
   // ── 多家中标（2026-12-08）：定标事实 winner 集合——通知书每家一份，选择器切换当前编制家 ──
   const [winnerOptions, setWinnerOptions] = useState<Array<{ supplierId: string; supplierName: string; bidPrice?: string | null }>>([]);
+  /** winner 集合是否已完成一次加载（含失败）——文件递送空态区分「读取中」与「确无定标记录」，防加载窗口误报 */
+  const [winnersLoaded, setWinnersLoaded] = useState(false);
   /** 公告优先（2026-12-21，spec §4）：公示载体已发布且带 winners → 公告公示口径的中标人全集；
    *  否则回退评标结果 filter(winner)（现行口径）。选择器与批量清单共用。 */
   const loadWinnerOptions = async (bpId: string): Promise<{
@@ -222,13 +224,13 @@ export function NotificationLetterDialog({
   };
 
   useEffect(() => {
-    if (!isOpen || !project?.id) { setWinnerOptions([]); return; }
+    if (!isOpen || !project?.id) { setWinnerOptions([]); setWinnersLoaded(false); return; }
     let alive = true;
     const p = project as ProjectManagementItem;
     getPmBidProject(project.id, p.currentRound ?? 1)
       .then((bp) => loadWinnerOptions(bp.id))
-      .then(({ rows }) => { if (alive) setWinnerOptions(rows); })
-      .catch(() => { if (alive) setWinnerOptions([]); });
+      .then(({ rows }) => { if (alive) { setWinnerOptions(rows); setWinnersLoaded(true); } })
+      .catch(() => { if (alive) { setWinnerOptions([]); setWinnersLoaded(true); } });
     return () => { alive = false; };
   }, [isOpen, project]);
 
@@ -785,10 +787,10 @@ export function NotificationLetterDialog({
                         type="file"
                         className="hidden"
                         accept=".pdf,.doc,.docx"
-                        disabled={r.disabled}
+                        disabled={r.disabled || deliverBusyId !== null}
                         onChange={(e) => void deliverFile(r, e)}
                       />
-                      <span className={`tender-btn text-xs px-3 py-1.5 ${r.disabled ? 'cursor-not-allowed opacity-60' : ''}`}>
+                      <span className={`tender-btn text-xs px-3 py-1.5 ${r.disabled || deliverBusyId !== null ? 'cursor-not-allowed opacity-60' : ''}`}>
                         {deliverBusyId === r.supplierId ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
                         {deliverBusyId === r.supplierId ? '发出中…' : '选择文件并发出'}
                       </span>
@@ -801,7 +803,7 @@ export function NotificationLetterDialog({
               ))}
               {batchRows.length === 0 && (
                 <div className="py-4 text-center text-xs text-[color:var(--muted-foreground)]">
-                  {winnerOptions.length === 0 && project?.id ? '缺少定标记录（中标人），请先在开评标管理端生成评标结果' : '正在读取中标人与送达状态…'}
+                  {winnerOptions.length === 0 && project?.id && winnersLoaded ? '缺少定标记录（中标人），请先在开评标管理端生成评标结果' : '正在读取中标人与送达状态…'}
                 </div>
               )}
             </div>
