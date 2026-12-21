@@ -113,13 +113,15 @@
 
 **上线后（生产与第三方的测试环境，从外面只读）**
 
-对每个子域执行 `curl -sI https://<子域>/ | grep -i -E 'strict|x-frame|x-content|referrer|powered'`：四个头在、`X-Powered-By` 不在。
+对每个子域执行 `curl -sI https://<子域>/ | grep -i -E 'strict|x-frame|x-content|referrer|powered'`：四个头在、`X-Powered-By` 不在。**这一步是闸门**（2026-12-21 终审补）：`strict-transport-security` 每个子域都必须出一行；不出先查前置反代转交的 `Host`，处置见「部署与回退」。
 
 ## 部署与回退
 
 - 只动门户与共享包，接口不动，没有迁移，没有新增依赖。助手与大屏不在门户镜像里，在它们各自运行的地方生效。
 - `@water-erp/config` 改了源码，拉取后要先构建再起门户（既有要求）。
 - 回退：换回上一个门户镜像。只回退其中一项的话，改 `security-headers.ts` 里对应的那一行。
+- **HSTS 的前提（终审 I-1，2026-12-21 补）**：这条规则判的是门户进程收到的**原始 `Host` 头**（Next 的 `has: host` 只认它），前置反代必须原样转交。反代配置不在仓库里，从公网只读探测过生产：对 `https://bid-ssyc.scsfjt.com/bid` 带 `X-Forwarded-Host: probe.invalid`，未登录跳转变成 `http://probe.invalid:3006/login?forceLogin=1`（开评标管理端的跳转取「`x-forwarded-host || host`」）；不带、带空值时仍是 `http://expert-ssyc.scsfjt.com/login?forceLogin=1`——链路把客户端带的头原样透传、自己不写，原始 `Host` 带着子域（只剩「反代专在不带时才补这个头」这种罕见配置没排除，由下面的闸门兜住）。
+- **上线闸门**：发版后对六个子域逐个做下一节的核对，`strict-transport-security` 每个都必须出一行。不出，先查前置反代转交的 `Host`（请网络侧改成原样转交），**不要改成按 `X-Forwarded-Host` 判**——生产链路会把这个头原样透传，客户端可以自己填（探测时就是这样把跳转地址改掉的）。
 
 ## 不在范围
 
