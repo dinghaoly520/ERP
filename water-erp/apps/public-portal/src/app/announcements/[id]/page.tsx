@@ -194,6 +194,13 @@ export default function AnnouncementDetailPage() {
                     )}
                   </div>
                 )}
+                {/* AI 摘要（2026-12-21 用户裁定）：置于关键信息芯片下方、段落型字段（功能变化/操作指引等）上方 */}
+                {item.aiSummary && (
+                  <div className="mt-3 neu-card p-5">
+                    <div className="mb-2 text-sm font-bold text-[#064ea2]">AI 摘要</div>
+                    <p className="text-[15px] leading-8 text-[#26364e]">{item.aiSummary}</p>
+                  </div>
+                )}
                 {areaFields.map(f => (
                   <div key={f.key} className="announce-note-tint mt-3 rounded-lg px-4 py-3">
                     <span className="text-[11px] font-bold tracking-wide" style={{ color: '#064ea2' }}>{f.label}</span>
@@ -204,7 +211,10 @@ export default function AnnouncementDetailPage() {
             );
           })()}
 
-          {item.aiSummary && (
+          {/* AI 摘要兜底（2026-12-21 移位）：主体位置已上移进关键信息区（芯片下方、段落字段上方）；
+              仅当该区缺席（标题壳/无结构化字段）时独立成块居正文上方——口径与原位置一致 */}
+          {item.aiSummary && (item.titleOnly || (ANNOUNCEMENT_TYPE_META[item.type] || [])
+            .every(f => f.key === 'projectCode' || !(withAddendumTimeFallback(item.type, item.metadata || {})[f.key]))) && (
             <div className="mb-6 neu-card p-5">
               <div className="mb-2 text-sm font-bold text-[#064ea2]">AI 摘要</div>
               <p className="text-[15px] leading-8 text-[#26364e]">{item.aiSummary}</p>

@@ -226,6 +226,11 @@ export function PortalAnnouncementPreview({
                   })}
                 </div>
               )}
+              {/* AI 摘要占位（2026-12-21 用户裁定随门户详情移位：芯片下方、段落字段上方；发布后由后端生成） */}
+              <div className="neu-card mt-3 p-5 opacity-70">
+                <div className="mb-2 text-sm font-bold text-[#064ea2]">AI 摘要</div>
+                <p className="text-[15px] leading-8 text-[#8a96aa]">发布后由 AI 自动生成，此处为占位预览。</p>
+              </div>
               {areaFields.map((f) => (
                 <div
                   key={f.key}
@@ -241,11 +246,13 @@ export function PortalAnnouncementPreview({
             </div>
           )}
 
-          {/* AI 摘要占位（发布后由后端生成，预览提示该区块将存在） */}
-          <div className="neu-card mb-6 p-5 opacity-70">
-            <div className="mb-2 text-sm font-bold text-[#064ea2]">AI 摘要</div>
-            <p className="text-[15px] leading-8 text-[#8a96aa]">发布后由 AI 自动生成，此处为占位预览。</p>
-          </div>
+          {/* AI 摘要占位兜底：关键信息区缺席（无结构化字段）时独立成块——与门户详情同口径 */}
+          {shortFields.length === 0 && areaFields.length === 0 && (
+            <div className="neu-card mb-6 p-5 opacity-70">
+              <div className="mb-2 text-sm font-bold text-[#064ea2]">AI 摘要</div>
+              <p className="text-[15px] leading-8 text-[#8a96aa]">发布后由 AI 自动生成，此处为占位预览。</p>
+            </div>
+          )}
 
           {/* 正文（渲染前归一——2026-10-30 纵深：兜生成端旧码/异常形态） */}
           <div
