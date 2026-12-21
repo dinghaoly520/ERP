@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PORTAL_DOMAINS, securityHeaderRules } from "@water-erp/config";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { stripComments } from "./__tests__/helpers/strip-comments";
 
 /**
  * 门户安全响应头（2026-12-21，第三方测试「安全响应头基线核查」整改）。
@@ -63,4 +67,52 @@ test("范围：主机名在平台域名下才加 HSTS（按 Next 的做法：去
   for (const host of ["localhost", "localhost:3002", "127.0.0.1", "10.10.7.20", "192.168.1.9:3005", "scsfjt.com", "evil-scsfjt.com", "scsfjt.com.evil.example", ""]) {
     assert.ok(!hostMatches(host), `${host} 不加`);
   }
+});
+
+/** water-erp/ */
+const WORKSPACE = fileURLToPath(new URL("../../../../", import.meta.url));
+
+/** 一层层找出目录下的全部文件，跳过 node_modules 与点开头的名字 */
+function walk(dir: string, out: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) walk(full, out);
+    else if (entry.isFile()) out.push(full);
+  }
+  return out;
+}
+
+/** 门户不写死名单：apps/ 下凡是带 next.config.ts 的目录都算，日后新加门户自动纳入 */
+function portalNames(): string[] {
+  return readdirSync(join(WORKSPACE, "apps"), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && existsSync(join(WORKSPACE, "apps", entry.name, "next.config.ts")))
+    .map((entry) => entry.name)
+    .sort();
+}
+
+test("门户的 next.config.ts：都关了组件标识头、都引了头清单", () => {
+  const portals = portalNames();
+  assert.ok(portals.length >= 8, `应至少有 8 个门户，实际 ${portals.length}`);
+  for (const name of portals) {
+    const config = stripComments(readFileSync(join(WORKSPACE, "apps", name, "next.config.ts"), "utf8"));
+    assert.match(config, /\bpoweredByHeader:\s*false/, `apps/${name}/next.config.ts 应关 X-Powered-By`);
+    assert.match(config, /import\s*\{[^}]*\bsecurityHeaderRules\b[^}]*\}\s*from\s*["']@water-erp\/config["']/, `apps/${name}/next.config.ts 应从 @water-erp/config 引 securityHeaderRules`);
+    assert.match(config, /\bheaders:\s*async\s*\(\s*\)\s*=>\s*securityHeaderRules\(\s*\)/, `apps/${name}/next.config.ts 应把 securityHeaderRules() 交给 headers`);
+  }
+});
+
+test("发布脚本与流水线不靠组件标识头认门户（这个头已经关了）", () => {
+  const REPO = fileURLToPath(new URL("../../../../../", import.meta.url));
+  const textFile = /\.(sh|mjs|cjs|js|ts|py|yml|yaml|json|ps1)$/;
+  const hits: string[] = [];
+  for (const rel of ["water-erp/scripts", "water-erp/backend", ".github"]) {
+    const root = join(REPO, rel);
+    // 目录不在就报错，不悄悄跳过：跳过的话这条用例永远空过
+    assert.ok(existsSync(root), `目录不在：${rel}（目录挪了要跟着改这条用例）`);
+    for (const file of walk(root)) {
+      if (textFile.test(file) && /x-powered-by/i.test(readFileSync(file, "utf8"))) hits.push(file.slice(REPO.length));
+    }
+  }
+  assert.deepEqual(hits, []);
 });
