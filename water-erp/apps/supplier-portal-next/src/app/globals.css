@@ -3065,8 +3065,12 @@ textarea.neu-input { height: auto; min-height: 88px; padding: 10px 14px; resize:
 .lp-field { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; }
 .lp-label { font-size: 13px; font-weight: 800; letter-spacing: 0.06em; color: color-mix(in oklch, var(--ink) 82%, #000); transition: color 0.2s var(--ease); }
 .lp-field:focus-within .lp-label { color: oklch(0.5 0.14 252); }
+/* 输入框右侧两个角跟外框同一个圆角（2026-12-21 用户提出「右侧不是圆角」）：半径只写在 --lp-input-radius 这一处。
+   平时输入框是透明的，看不出角来；浏览器自动填了保存的账号密码时，输入框自己被刷上底色，直角会露到外框的圆角外面。
+   左侧贴着图标那一头保持直角。 */
 .lp-input-wrap {
-  position: relative; display: flex; align-items: center; height: 56px; border-radius: 14px;
+  --lp-input-radius: 14px;
+  position: relative; display: flex; align-items: center; height: 56px; border-radius: var(--lp-input-radius);
   background: var(--surface, oklch(0.965 0.012 252));
   box-shadow: inset 3px 3px 7px oklch(0.55 0.03 258 / 0.12), inset -3px -3px 7px oklch(1 0 0 / 0.85);
   transition: box-shadow 0.2s var(--ease);
@@ -3078,7 +3082,19 @@ textarea.neu-input { height: auto; min-height: 88px; padding: 10px 14px; resize:
 }
 .lp-input-wrap input {
   flex: 1; height: 100%; border: none; outline: none; background: transparent; padding: 0 42px 0 4px;
+  border-radius: 0 var(--lp-input-radius) var(--lp-input-radius) 0;
   color: var(--ink); font-family: inherit; font-size: 16px;
+}
+/* 浏览器自动填充时给的浅蓝底色和黑色文字是浏览器内置样式，作者样式写了 !important 也盖不掉；
+   把底色裁到文字笔画里、再用门户自己的文字颜色把笔画填满，底色就看不见了，外框的内凹阴影也还在。
+   悬停、聚焦、按下三个状态各写一遍——浏览器在每个状态下都会再刷一次。 */
+.lp-input-wrap input:-webkit-autofill,
+.lp-input-wrap input:-webkit-autofill:hover,
+.lp-input-wrap input:-webkit-autofill:focus,
+.lp-input-wrap input:-webkit-autofill:active {
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: var(--ink);
+  caret-color: var(--ink);
 }
 .lp-input-wrap input::placeholder { color: oklch(0.66 0.02 252); }
 .lp-prefix { display: inline-flex; color: oklch(0.55 0.1 252); margin: 0 6px 0 14px; transition: color 0.2s var(--ease), transform 0.2s var(--ease); }
