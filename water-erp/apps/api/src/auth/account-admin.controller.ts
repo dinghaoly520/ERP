@@ -6,7 +6,7 @@ import { hashSync } from 'bcryptjs';
 import { sealPii, openPiiForMask, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { maskPhone, maskEmail } from '../common/pii-mask';
 import { PASSWORD_PATTERN, PASSWORD_POLICY_MESSAGE } from '../common/validators/password-strength';
-import { decryptPasswordVault, encryptPasswordVaultFor } from './password-vault.util';
+import { decryptPasswordVault, encryptPasswordVaultFor, keepsPasswordVault } from './password-vault.util';
 import { assertPhoneNotUsed } from './phone-uniqueness.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -29,8 +29,9 @@ import { DELETE_BEFORE_ACCOUNT_REFS, UNLINK_BEFORE_DELETE_REFS, findUserBusiness
  * （passwordVault AES 解密+审计留痕）/ 归属公司调整；密码修改仍归供应商门户自助。
  * 2026-11-04 归属公司多选：归属=APPROVED SupplierCompanyLink 集合（与 :3004 隔离
  * 引擎同口径），多选保存=替换集（直批/移出），Supplier.companyId 快照同步主归属。
- * 2026-12-15 口令副本只给供应商账号（审计第 6 处 P5-2）：建号、重置、改成内部角色都不留副本，
- * 查看口对非供应商账号 403；供应商列表只下发「有没有副本」，密文不出接口。
+ * 2026-12-21 口令副本归供应商与内部账号（用户裁定恢复；12-15 审计整改曾收窄成只给供应商——「改密」按钮
+ * 只在工作人员列表里有，窗口里的「原密码」从此对任何账号都到不了）：建号、重置都存副本，改角色不动，
+ * 查看口放行；专家账号不存、查看口 403。供应商列表只下发「有没有副本」，密文不出接口（12-15 起，照旧）。
  * 2026-12-15 删号与留痕（审计第 6 处 P6-3）：删号在事务里先查业务数据（有就 409）、
  * 再断审计链、再删；六个写操作都落 AuditLog（口令与口令哈希永不进审计）。
  */
@@ -294,17 +295,17 @@ export class AccountAdminController {
   }
 
   @Get(':id/password')
-  @ApiOperation({ summary: '查看供应商账号密码（非供应商账号不存副本，403）' })
+  @ApiOperation({ summary: '查看账号存档密码（专家账号不存副本，403）' })
   async revealPassword(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     const account = await this.prisma.user.findUnique({
       where: { id },
       select: { id: true, username: true, role: true, passwordVault: true },
     });
     if (!account) throw new BadRequestException({ error: '账号不存在', code: 'NOT_FOUND' });
-    // 可恢复的口令副本是给供应商账号的产品决策；工作人员口令只存哈希——
-    // 库里哪怕还留着发版前的副本，也不从这里出（存量由订正脚本清掉）
-    if (account.role !== 'supplier') {
-      throw new ForbiddenException({ error: '仅供应商账号支持查看存档密码', code: 'PASSWORD_VAULT_SUPPLIER_ONLY' });
+    // 口令副本归供应商与内部账号（2026-12-21 用户裁定恢复），专家账号不存——
+    // 库里哪怕还留着副本，也不从这里出
+    if (!keepsPasswordVault(account.role)) {
+      throw new ForbiddenException({ error: '这类账号不保存密码副本，无法查看', code: 'PASSWORD_VAULT_NOT_STORED' });
     }
     const password = decryptPasswordVault(account.passwordVault);
     // 敏感操作留痕（审计失败不阻断，但不静默——日志兜底）
@@ -421,8 +422,9 @@ export class AccountAdminController {
       data: {
         username: dto.username,
         displayName: dto.displayName,
-        // 只存哈希：这里建的只有采购中心角色，口令副本只给供应商账号（审计第 6 处 P5-2）
         passwordHash: hashSync(dto.password, 10),
+        // 口令副本随建号存（2026-12-21 用户裁定恢复）：这里建的只有采购中心角色，都在存档范围内
+        passwordVault: encryptPasswordVaultFor(dto.role, dto.password),
         role: dto.role,
         company: companyRec?.name ?? null,
         companyId: companyRec?.id ?? null,
@@ -474,8 +476,6 @@ export class AccountAdminController {
         data: {
           ...(dto.displayName !== undefined && { displayName: dto.displayName }),
           ...(dto.role !== undefined && { role: dto.role }),
-          // 改成非供应商角色 → 口令副本一并清空（副本只给供应商账号；只在带了角色时写，不动别的修改）
-          ...(dto.role !== undefined && dto.role !== 'supplier' && { passwordVault: null }),
           ...(dto.company !== undefined && (dto.company
             ? { company: companyRec!.name, companyId: companyRec!.id }
             : { company: null, companyId: null })),
@@ -502,7 +502,7 @@ export class AccountAdminController {
   @Post(':id/reset-password')
   @ApiOperation({ summary: '重置密码（并吊销该账号全部工作台会话）' })
   async resetPassword(@Param('id') id: string, @Body() dto: ResetPasswordDto, @CurrentUser() user: AuthenticatedUser) {
-    // 先取角色：口令副本只给供应商账号（审计第 6 处 P5-2），其余角色显式置空
+    // 先取角色：口令副本归供应商与内部账号（2026-12-21 用户裁定恢复），专家账号置空
     const account = await this.prisma.user.findUnique({ where: { id }, select: { role: true } });
     if (!account) throw new NotFoundException({ error: '账号不存在', code: 'ACCOUNT_NOT_FOUND' });
     const updated = await this.prisma.user.update({
@@ -510,8 +510,7 @@ export class AccountAdminController {
       data: {
         passwordHash: hashSync(dto.password, 10),
         // 密码副本同步（2026-09-18 根因修复）：改密弹窗「原密码」读 vault 解密，
-        // 此前重置只写 hash → 弹窗回显的是重置前的旧密码。供应商账号照旧；
-        // 内部账号置空——发版前留下的副本在这次重置时一并清掉
+        // 此前重置只写 hash → 弹窗回显的是重置前的旧密码。供应商与内部账号随新密码更新；专家账号置空
         passwordVault: encryptPasswordVaultFor(account.role, dto.password),
         passwordChangedAt: new Date(), // R6-5①：全命名空间旧 token 立即失效
         webSessionId: null,
