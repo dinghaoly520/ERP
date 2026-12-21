@@ -139,7 +139,7 @@ model User {
   avatar            String?
   passwordHash      String?
   passwordChangedAt DateTime? // 密码变更时点（R6-5①）：AuthGuard 校验 JWT iat 早于它即 401——重置/改密后全命名空间旧 token 立即失效（token_bid 无 sid 此前不拦，UI 承诺与实现不符）
-  passwordVault     String? // 2026-09-14 admin 密码查看：AES-256-GCM 加密副本（仅供应商账号，改密同步更新；工作人员密码仍仅 bcrypt 哈希）
+  passwordVault     String? // 存档密码副本：AES-256-GCM 加密，改密同步更新；供应商与内部账号存、专家账号只存哈希（2026-12-21 用户裁定，归谁只看 auth/password-vault.util.ts 的 keepsPasswordVault）
   role              String      @default("internal_user")
   isActive          Boolean     @default(true)
   webSessionId      String? // 单设备登录（web 2026-08 / supplier 2026-09）：每次登录轮换；JWT 里的 sid 与之不符即拒绝（旧设备被顶下线）。角色↔门户互斥，两门户共用一列

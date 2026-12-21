@@ -1,12 +1,14 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { INTERNAL_ROLES } from './auth-scope';
 
 /**
- * 2026-09-14 admin 密码查看：供应商账号的可恢复密码副本（User.passwordVault）。
+ * 存档密码副本（User.passwordVault）。
  * AES-256-GCM（key = sha256(PASSWORD_VIEW_SECRET)）；密钥未配置时不写入也不可读（退化为纯 bcrypt，功能静默降级）。
- * 注意：这是用户拍板的产品决策（admin 可查看供应商最新密码），非默认安全形态——工作人员密码仍仅存哈希。
- * 「仅供应商」此前只是注释：建号、管理员重置、注册、改密与重置的审批对内部账号也写（审计第 6 处 P5-2）。
- * 2026-12-15 起写入点一律走 encryptPasswordVaultFor，查看口限供应商账号，存量内部副本由
- * scripts/purge-internal-password-vault.ts 订正。
+ *
+ * 归谁存、谁能看 = 供应商账号与内部账号（四类内部角色、待审核的内部注册），专家账号不存。
+ * 这是用户拍板的产品决策（admin 可查看工作人员的存档密码），不是默认安全形态：2026-09-14 上线时对内部账号也写；
+ * 审计报告 2026-11-23 的 P5-1 据此在 12-15 收窄成只给供应商——:3005「改密」窗口从此对任何账号都不再显示原密码；
+ * 2026-12-21 用户裁定恢复。审计再提，改口径须用户裁定，别当成漏洞「修」掉。
  */
 export function encryptPasswordVault(plain: string): string | undefined {
   const secret = process.env.PASSWORD_VIEW_SECRET;
@@ -18,10 +20,16 @@ export function encryptPasswordVault(plain: string): string | undefined {
   return `${iv.toString('base64')}.${cipher.getAuthTag().toString('base64')}.${enc.toString('base64')}`;
 }
 
-/** 口令副本只给供应商账号：其余角色（含待审核的 internal_user、专家）一律返回 null（不存副本）。
- *  各写入点共用这一处判断；本来就只服务供应商账号的注册链路仍直接用 encryptPasswordVault。 */
+/** 口令副本归谁，只在这一处判断：供应商账号、四类内部角色、待审核的内部注册；专家账号不存
+ *  （没有查看入口，口令又是身份证号）。各写入点经 encryptPasswordVaultFor 共用这一处判断。 */
+export function keepsPasswordVault(role: string | null | undefined): boolean {
+  return role === 'supplier' || role === 'internal_user' || (INTERNAL_ROLES as readonly string[]).includes(role ?? '');
+}
+
+/** 带角色存副本：归不归它存看 keepsPasswordVault；不存的账号（专家、缺角色）返回 null。
+ *  本来就只服务供应商账号的注册链路仍直接用 encryptPasswordVault。 */
 export function encryptPasswordVaultFor(role: string | null | undefined, plain: string): string | null {
-  return role === 'supplier' ? encryptPasswordVault(plain) ?? null : null;
+  return keepsPasswordVault(role) ? encryptPasswordVault(plain) ?? null : null;
 }
 
 export function decryptPasswordVault(vault: string | null | undefined): string | null {
