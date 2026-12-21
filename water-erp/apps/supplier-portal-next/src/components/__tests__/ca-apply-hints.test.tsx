@@ -49,8 +49,8 @@ test('两个提示：链接都在浏览器新窗口打开，不带着门户页�
 });
 
 test('外链图标对读屏隐藏：链接的名字就是那行字', () => {
-  // 办理指引里对读屏隐藏的图标三个：两个链接上的外链图标，加开关上的箭头
-  assert.equal(count(GUIDE, 'aria-hidden="true"'), 3);
+  // 办理指引里对读屏隐藏的图标两个：两个链接上的外链图标（开关上已经没有箭头，2026-12-21 用户裁定）
+  assert.equal(count(GUIDE, 'aria-hidden="true"'), 2);
   const links = anchors(RENEW);
   assert.equal(links.length, 1);
   assert.ok(links[0].includes('aria-hidden="true"'));
@@ -125,14 +125,6 @@ function guideBodyTag(html: string): string {
   return tag;
 }
 
-/** 开关上的箭头图标，从开始标签到收尾 */
-function guideChevron(html: string): string {
-  const toggle = guideToggle(html);
-  const at = toggle.indexOf('<svg');
-  assert.ok(at >= 0, '开关上没有箭头');
-  return toggle.slice(at, toggle.indexOf('>', at) + 1);
-}
-
 test('办理指引默认收起：只看得到「还没有U盾？」一行，没有框', () => {
   const toggle = guideToggle(GUIDE_COLLAPSED);
   const body = guideBodyTag(GUIDE_COLLAPSED);
@@ -144,6 +136,7 @@ test('办理指引默认收起：只看得到「还没有U盾？」一行，没�
   );
   assert.equal(linkName(toggle), APPLY_GUIDE.title);
   assert.ok(!toggle.includes('<a '), '开关里不放链接');
+  assert.ok(!toggle.includes('<svg'), '开关上没有图标（箭头已按用户裁定去掉，2026-12-21）');
   assert.equal(linkName(GUIDE_COLLAPSED.slice(0, bodyStart)), APPLY_GUIDE.title, '内容前面只有开关这一行字');
   assert.ok(!GUIDE_COLLAPSED.slice(0, bodyStart).includes('ca-carved-box'), '收起时没有内凹框');
   assert.ok(hasAttr(body, 'hidden'), `收起时内容不显示：${body}`);
@@ -185,15 +178,6 @@ test('开关与内容互相指得着：读屏说得出这一行管的是哪一�
     assert.deepEqual(['id', 'aria-expanded', 'aria-controls'].map((name) => attrValue(toggle, name)), ['ca-apply-guide-toggle', state === '收起' ? 'false' : 'true', 'ca-apply-guide-body'], `${state}：开关`);
     assert.deepEqual(['id', 'role', 'aria-labelledby'].map((name) => attrValue(body, name)), ['ca-apply-guide-body', 'region', 'ca-apply-guide-toggle'], `${state}：内容`);
   }
-});
-
-test('箭头：收起时朝右，展开后转成朝下；系统要求减少动效时不转动画', () => {
-  const closed = classesIn(guideChevron(GUIDE_COLLAPSED));
-  const open = classesIn(guideChevron(GUIDE));
-  assert.ok(closed.includes('lucide-chevron-right') && open.includes('lucide-chevron-right'), '两处是同一个图标');
-  assert.ok(!closed.includes('rotate-90'), `收起时箭头朝右：${closed.join(' ')}`);
-  assert.ok(open.includes('rotate-90'), `展开后箭头转成朝下：${open.join(' ')}`);
-  for (const cls of [closed, open]) assert.ok(cls.includes('motion-reduce:transition-none'), `减少动效时没有过渡：${cls.join(' ')}`);
 });
 
 test('开关：点得到的地方够高，悬停加下划线，按下红更深，键盘焦点有环（画在字的外面）', () => {

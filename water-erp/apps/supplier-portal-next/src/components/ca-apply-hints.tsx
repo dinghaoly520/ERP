@@ -11,7 +11,7 @@
  * 链接都在浏览器新窗口打开，带外链图标；图标对读屏隐藏，链接的名字就是那行字。
  */
 import { useState } from 'react';
-import { ChevronRight, ExternalLink } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { APPLY_GUIDE, RENEW_HINT, SCCA_APPLY_URL, SCCA_HELPER_DOWNLOAD_URL } from '@/lib/ca-apply';
 
 /**
@@ -26,7 +26,7 @@ const GUIDE_BODY_ID = 'ca-apply-guide-body';
  * 高度凑到 28 像素，与面板头的图标井一样高
  */
 const GUIDE_TOGGLE_CLASS = [
-  'ml-auto flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 -mr-1.5',
+  'ml-auto flex shrink-0 cursor-pointer items-center rounded-md px-1.5 py-1 -mr-1.5',
   'text-sm font-semibold text-[var(--danger)]',
   'hover:underline hover:underline-offset-4',
   'active:text-[color:color-mix(in_oklch,var(--danger)_80%,black)]',
@@ -55,12 +55,6 @@ export function CaApplyGuideView({ open, onToggle }: { open: boolean; onToggle: 
     <>
       <button id={GUIDE_TOGGLE_ID} type="button" className={GUIDE_TOGGLE_CLASS} aria-expanded={open} aria-controls={GUIDE_BODY_ID} onClick={onToggle} data-testid="ca-apply-guide-toggle">
         <span>{APPLY_GUIDE.title}</span>
-        <ChevronRight
-          size={14}
-          strokeWidth={1.9}
-          aria-hidden="true"
-          className={`transition-transform duration-200 motion-reduce:transition-none${open ? ' rotate-90' : ''}`}
-        />
       </button>
       <div id={GUIDE_BODY_ID} role="region" aria-labelledby={GUIDE_TOGGLE_ID} hidden={!open} className="ca-carved-box basis-full rounded-xl px-4 py-3.5" data-testid="ca-apply-guide-body">
         <div className="text-xs leading-relaxed text-[var(--fg-2)]">{APPLY_GUIDE.lead}</div>
