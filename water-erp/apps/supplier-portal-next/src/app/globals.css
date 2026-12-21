@@ -2900,8 +2900,8 @@ textarea.neu-input { height: auto; min-height: 88px; padding: 10px 14px; resize:
 .lp-foot a { color: oklch(0.5 0.13 var(--hue)); font-weight: 700; text-decoration: none; cursor: pointer; }
 .lp-foot a:hover { text-decoration: underline; }
 
-/* 首次使用：同层级双入口，不与登录主按钮竞争。
-   入口是一行文字，默认收起（2026-12-18 用户裁定）：点一下才出现下面两张卡，再点一下收起。
+/* 首次使用：同层级三入口，不与登录主按钮竞争。
+   入口是一行文字，默认收起（2026-12-18 用户裁定）：点一下才出现下面三张卡，再点一下收起。
    点击区上下各撑开一些（整高 44px，方便触屏），用负外边距抵掉——版面占位与原先的小标题一行相同。
    文字颜色不用 var(--brand)：卡片下半部是半透明的，背景照片会透出来，
    品牌蓝压在上面最暗处只有 2.84:1；这个深蓝在卡片放得下屏幕的各种状态里最暗处 4.68:1、默认收起时 4.92:1
@@ -2916,15 +2916,15 @@ textarea.neu-input { height: auto; min-height: 88px; padding: 10px 14px; resize:
 }
 .lp-onboarding-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
 .lp-onboarding-toggle:active { color: oklch(0.3 0.1 258); }
-/* 焦点环整条画在点击区里面、不贴它的边：点击区上沿贴着分隔线、下沿贴着两张卡，画到外面会压到它们。
-   环宽 2px，offset 取 -6px——环离分隔线和两张卡各留 4px，离文字 6–8px（2026-12-18 实测）。 */
+/* 焦点环整条画在点击区里面、不贴它的边：点击区上沿贴着分隔线、下沿贴着那排卡，画到外面会压到它们。
+   环宽 2px，offset 取 -6px——环离分隔线和那排卡各留 4px，离文字 6–8px（2026-12-18 实测）。 */
 .lp-onboarding-toggle:focus-visible { outline: 2px solid oklch(0.5 0.16 258 / 0.55); outline-offset: -6px; border-radius: 8px; }
 .lp-onboarding-toggle + .lp-register-options { margin-top: 12px; }
 /* hidden 要显式压过 .lp-register-options 的 display: grid——样式表里的规则优先于浏览器默认的 [hidden] */
 .lp-register-options[hidden] { display: none; }
-.lp-register-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lp-register-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .lp-register-option {
-  display: grid; grid-template-columns: 30px minmax(0, 1fr) 14px; align-items: center; gap: 8px;
+  display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; gap: 8px;
   min-height: 70px; padding: 10px 9px; border: none; border-radius: 12px;
   color: oklch(0.43 0.1 258); text-decoration: none;
   background: linear-gradient(105deg, oklch(1 0 0 / 0.92) 0%, oklch(0.99 0.003 258 / 0.6) 45%, oklch(1 0 0 / 0.2) 85%);
@@ -2933,9 +2933,11 @@ textarea.neu-input { height: auto; min-height: 88px; padding: 10px 14px; resize:
 }
 .lp-register-option:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.85), 3px 4px 9px oklch(0.45 0.06 258 / 0.14), -2px -2px 6px oklch(1 0 0 / 0.9); }
 .lp-register-option__icon { display: inline-flex; width: 30px; height: 30px; align-items: center; justify-content: center; border-radius: 9px; color: var(--brand-deep); background: color-mix(in oklab, var(--brand) 9%, white); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.8); }
-.lp-register-option__copy { min-width: 0; }
-.lp-register-option__copy strong { display: block; color: var(--brand-deep); font-size: 12px; font-weight: 800; }
-.lp-register-option__copy small { display: block; margin-top: 3px; color: #6c7e8f; font-size: 9px; line-height: 1.35; }
+.lp-register-option__copy { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 12px; column-gap: 5px; align-items: center; }
+.lp-register-option__copy strong { display: block; color: var(--brand-deep); font-size: 12px; font-weight: 800; grid-column: 1; grid-row: 1; }
+.lp-register-option__copy small { display: block; margin-top: 3px; color: #6c7e8f; font-size: 9px; line-height: 1.35; grid-column: 1 / -1; }
+/* 箭头挪到标题那一行的右端（2026-12-21，三张并排后卡里放不下原来那一列箭头） */
+.lp-register-option__arrow { grid-column: 2; grid-row: 1; }
 
 /* Staggered entrance (motion only; no glass) */
 .lp-head, .lp-field, .lp-primary, .lp-foot { animation: lp-up 0.5s var(--ease) backwards; }
@@ -4318,7 +4320,7 @@ main.reg { align-items: flex-start; }
 /* CA 登录展开面板 — 胶囊入口替代原分隔线+大卡片（2026-10-14） */
 .lp-ca-panel { margin-top: 16px; }
 
-/* 首次使用：同层级双入口，不与登录主按钮竞争 */
+/* 首次使用：同层级三入口，不与登录主按钮竞争 */
 .lp-onboarding { margin-top: 16px; padding-top: 14px; border-top: 1px solid oklch(0.89 0.018 258); }
 .neu-tab-bar.sp-tabs-line {
   display: flex;
@@ -4408,9 +4410,9 @@ main.reg { align-items: flex-start; }
   outline-offset: 2px;
 }
 .lp-subtitle { margin: 7px 0 0; color: var(--muted); font-size: 12px; letter-spacing: 0.03em; }
-.lp-register-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lp-register-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .lp-register-option {
-  display: grid; grid-template-columns: 30px minmax(0, 1fr) 14px; align-items: center; gap: 8px;
+  display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; gap: 8px;
   min-height: 70px; padding: 10px 9px; border: 1px solid oklch(0.87 0.025 258); border-radius: 12px;
   color: oklch(0.43 0.1 258); text-decoration: none;
   background: linear-gradient(145deg, oklch(0.992 0.006 258), oklch(0.962 0.014 258));
@@ -4419,9 +4421,11 @@ main.reg { align-items: flex-start; }
 }
 .lp-register-option:hover { transform: translateY(-1px); border-color: oklch(0.68 0.09 258); box-shadow: 3px 5px 11px oklch(0.45 0.06 258 / 0.14), -2px -2px 6px oklch(1 0 0 / 0.88); }
 .lp-register-option__icon { display: inline-flex; width: 30px; height: 30px; align-items: center; justify-content: center; border-radius: 9px; color: var(--brand-deep); background: color-mix(in oklab, var(--brand) 9%, white); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.8); }
-.lp-register-option__copy { min-width: 0; }
-.lp-register-option__copy strong { display: block; color: var(--brand-deep); font-size: 12px; font-weight: 800; }
-.lp-register-option__copy small { display: block; margin-top: 3px; color: #6c7e8f; font-size: 9px; line-height: 1.35; }
+.lp-register-option__copy { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 12px; column-gap: 5px; align-items: center; }
+.lp-register-option__copy strong { display: block; color: var(--brand-deep); font-size: 12px; font-weight: 800; grid-column: 1; grid-row: 1; }
+.lp-register-option__copy small { display: block; margin-top: 3px; color: #6c7e8f; font-size: 9px; line-height: 1.35; grid-column: 1 / -1; }
+/* 箭头挪到标题那一行的右端（2026-12-21，三张并排后卡里放不下原来那一列箭头） */
+.lp-register-option__arrow { grid-column: 2; grid-row: 1; }
 .lp-eye:focus-visible, .lp-register-option:focus-visible, .lp-primary:focus-visible, .lp-secondary:focus-visible, .lp-foot-pill:focus-visible { outline: 3px solid color-mix(in oklab, var(--brand) 24%, transparent); outline-offset: 2px; }
 /* 大屏加大留白（2026-12-21 用户从两种做法里选定，设计 2026-12-21-supplier-login-input-corners-and-tall-screen-spacing-design.md）：
    双列布局（宽 861px 起）且窗口可用高度 820px 起时，登录卡上下留白拉开、输入框和登录按钮加高，卡片 606 → 675px；
