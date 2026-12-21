@@ -29,7 +29,7 @@ import { useConfirm } from '@/components/workbench/use-confirm';
 import { SearchSelect } from '@/components/workbench/search-select';
 import {
   Bell, CheckCheck, Clock, History, Inbox, ClipboardList, CircleCheck, BookOpen, Loader2, CheckCircle2, XCircle, RotateCcw, UserPlus, IdCard,
-  RefreshCw, Undo2,
+  RefreshCw, Undo2, CalendarDays,
   ChevronLeft, ChevronRight, Download, Search, X,
 } from 'lucide-react';
 import { downloadHistoryTxt } from '@/lib/history-export';
@@ -713,12 +713,14 @@ export default function NotificationsPage() {
           </button>
         }
         footer={<button className="neu-btn-soft" onClick={() => setHistoryOpen(false)}>关闭</button>}>
-        {/* 筛选工具栏（2026-11-09 用户需求：操作历史统一配类型/时间筛选+搜索；2026-12-18 对齐
-            公告发布中心工具行设计——neu-input 搜索框带图标与 X 清空、标准档触发器、gap-3 节奏）——
-            类型 SearchSelect（动作域名单长，≥9 项走可搜索瓷片面板）、日期范围原生
-            date、关键词 Enter 提交（服务端 resourceName/details 串命中） */}
-        <div className="mb-3 flex flex-wrap items-center gap-3">
+        {/* 筛选工具栏（2026-11-09 用户需求：操作历史统一配类型/时间筛选+搜索；2026-12-21 对齐
+            公告发布中心「公告历史」弹窗筛选行设计——wb-toolbar 容器+操作类型/日期字段标签+
+            28px 紧凑控件+flex-1 搜索框；类型 SearchSelect（动作域名单长，≥9 项走可搜索瓷片面板，
+            公告历史为 10 项短枚举用原生 select）、关键词 Enter 提交（服务端 resourceName/details 串命中） */}
+        <div className="wb-toolbar mb-3 !px-3 !py-2 flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-semibold text-[var(--muted-foreground)]">操作类型</span>
           <SearchSelect
+            compact
             triggerClassName="!w-[150px] shrink-0"
             options={[
               { value: '', label: '全部类型' },
@@ -727,33 +729,44 @@ export default function NotificationsPage() {
             value={histAction}
             onPick={o => applyHist({ action: o.value })}
           />
-          <input type="date" className="workbench-input workbench-input-sm !w-auto"
-            value={histDateFrom} onChange={e => applyHist({ dateFrom: e.target.value })} aria-label="起始日期" />
+
+          <span className="text-[11px] font-semibold text-[var(--muted-foreground)] flex items-center gap-1">
+            <CalendarDays size={12} />日期
+          </span>
+          <input
+            type="date"
+            value={histDateFrom}
+            onChange={e => applyHist({ dateFrom: e.target.value })}
+            className="workbench-input !w-auto !h-7 !text-[11px]"
+            aria-label="起始日期"
+          />
           <span className="text-[11px] text-[var(--muted-foreground)]">至</span>
-          <input type="date" className="workbench-input workbench-input-sm !w-auto"
-            value={histDateTo} onChange={e => applyHist({ dateTo: e.target.value })} aria-label="截止日期" />
-          <div className="relative w-[220px] shrink-0">
-            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)] z-10" />
+          <input
+            type="date"
+            value={histDateTo}
+            onChange={e => applyHist({ dateTo: e.target.value })}
+            className="workbench-input !w-auto !h-7 !text-[11px]"
+            aria-label="截止日期"
+          />
+
+          <div className="relative min-w-[120px] flex-1">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]" />
             <input
-              className="neu-input neu-input-sm !pl-9"
+              type="text"
               placeholder="搜索对象 / 项目 / 明细，回车"
               value={histSearchDraft}
               onChange={e => setHistSearchDraft(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') applyHist({ search: histSearchDraft.trim() }); }}
+              className="workbench-input !h-7 !text-[11px] !pl-8"
             />
-            {histSearchDraft && (
-              <button onClick={() => applyHist({ search: '' })} aria-label="清空搜索"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md hover:bg-[rgba(96,139,239,0.1)] text-[var(--muted-foreground)] z-10">
-                <X size={14} />
-              </button>
-            )}
           </div>
+
           {histFiltered && (
-            <button className="neu-btn-xs" onClick={clearHistFilters}>
+            <button className="neu-btn-xs shrink-0" onClick={clearHistFilters}>
               <X size={12} /> 清除筛选
             </button>
           )}
-          <span className="ml-auto text-[11px] tabular-nums text-[var(--muted-foreground)]">共 {actTotal} 条</span>
+          <span className="shrink-0 text-[11px] tabular-nums text-[var(--muted-foreground)]">共 {actTotal} 条</span>
         </div>
         <div className="max-h-[60vh] overflow-y-auto pr-1">
           {(() => {
