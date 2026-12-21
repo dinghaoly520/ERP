@@ -399,4 +399,59 @@ describe('Auth (e2e)', () => {
       expect(after.body.error).toBe('登录已失效，请重新登录');
     });
   });
+
+  describe('长时间未操作自动下线（2026-12-21）', () => {
+    const loginWith = (username: string, portal: string) =>
+      request(app.getHttpServer())
+        .post('/api/auth/login')
+        .set('X-Portal', portal)
+        .send({ username, password: 'Single@2026' });
+
+    it('web：闲置达 3 小时心跳 401 SESSION_IDLE_TIMEOUT，业务请求同口径，重新登录自愈；阈值内/不带 idleMs 行为不变', async () => {
+      const res = await loginWith('e2e-single-staff', 'web').expect(200);
+      const token = res.body.access_token as string;
+      const authed = (path: string) =>
+        request(app.getHttpServer()).get(path).set('Cookie', `token_web=${token}`).set('X-Portal', 'web');
+
+      // 阈值以内与旧客户端（不带 idleMs）→ 心跳照常 200
+      await authed(`/api/auth/heartbeat?idleMs=${3 * 3600 * 1000 - 1}`).expect(200);
+      await authed('/api/auth/heartbeat').expect(200);
+
+      // 闲置达 3 小时 → 吊销 + 专用业务码
+      const kicked = await authed(`/api/auth/heartbeat?idleMs=${3 * 3600 * 1000}`);
+      expect(kicked.status).toBe(401);
+      expect(kicked.body.code).toBe('SESSION_IDLE_TIMEOUT');
+      expect(kicked.body.error).toBe('您已长时间未操作，系统已自动退出登录');
+
+      // 后续业务请求（AuthGuard 失配路径 + Redis 标记）→ 同口径文案
+      const after = await authed('/api/auth/me');
+      expect(after.status).toBe(401);
+      expect(after.body.code).toBe('SESSION_IDLE_TIMEOUT');
+
+      // 重新登录自愈
+      await loginWith('e2e-single-staff', 'web').expect(200);
+    });
+
+    it('supplier 命名空间同样生效；expert 心跳携带超大 idleMs 不判定（范围外，会话照活）', async () => {
+      const sup = await loginWith('e2e-single-supplier', 'supplier').expect(200);
+      const kicked = await request(app.getHttpServer())
+        .get(`/api/auth/heartbeat?idleMs=${30 * 24 * 3600 * 1000}`)
+        .set('Cookie', `token_supplier=${sup.body.access_token}`)
+        .set('X-Portal', 'supplier');
+      expect(kicked.status).toBe(401);
+      expect(kicked.body.code).toBe('SESSION_IDLE_TIMEOUT');
+
+      const exp = await loginWith('e2e-single-expert', 'expert').expect(200);
+      await request(app.getHttpServer())
+        .get(`/api/auth/heartbeat?idleMs=${30 * 24 * 3600 * 1000}`)
+        .set('Cookie', `token_expert=${exp.body.access_token}`)
+        .set('X-Portal', 'expert')
+        .expect(200);
+      await request(app.getHttpServer())
+        .get('/api/auth/me')
+        .set('Cookie', `token_expert=${exp.body.access_token}`)
+        .set('X-Portal', 'expert')
+        .expect(200);
+    });
+  });
 });

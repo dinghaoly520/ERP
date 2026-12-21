@@ -21,6 +21,7 @@ import { checkPortRole } from './port-roles';
 import { ROLE_PORTAL } from '@water-erp/config';
 import { normalizeCompanyName } from '../company/company-scope';
 import { ExpertPairingRegistry } from './expert-pairing.registry';
+import { SESSION_IDLE_TIMEOUT_MS, parseIdleMs } from './session-idle-timeout';
 
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
@@ -343,13 +344,25 @@ export class AuthController {
 
   @Get('heartbeat')
   @AnyRole()
-  @ApiOperation({ summary: '单设备登录心跳：会话被顶替/账号冻结/供应商零归属时返回 401，由前端踢回登录页' })
-  async heartbeat(@CurrentUser() user: AuthenticatedUser) {
+  @ApiOperation({ summary: '单设备登录心跳：会话被顶替/账号冻结/供应商零归属/长时间未操作（三小时）时返回 401，由前端踢回登录页' })
+  async heartbeat(@CurrentUser() user: AuthenticatedUser, @Req() req: Request, @Query('idleMs') idleMs?: string) {
     // 实际校验在全局 AuthGuard；本端点仅为前端提供轻量轮询目标（操作日志已排除）。
     // 零归属闸的会话面兜底（2026-11-10）：登录闸只拦「登录时」，已登录供应商在归属全部
     // 退光后借 15s 心跳即时失效——仅供应商会话多一次索引计数（频率=心跳节奏，不入全局守卫）。
     if (user?.role === 'supplier') {
       await this.authService.assertSupplierHasCompany(user.sub);
+    }
+    // 长时间未操作自动下线（2026-12-21）：仅 web/supplier 门户参与（专家/开评标心跳走同一端点
+    // 但跳过判定）；idleMs 缺失（旧客户端/e2e/curl）或非法不判定，行为与历史完全一致。
+    // 吊销后本端点与后续一切请求经 AuthGuard 失配路径回 401 SESSION_IDLE_TIMEOUT。
+    const portal = portalFromRequest(req);
+    const idle = parseIdleMs(idleMs);
+    if ((portal === 'web' || portal === 'supplier') && idle !== null && idle >= SESSION_IDLE_TIMEOUT_MS) {
+      await this.authService.revokeSessionForIdle(user.sub, {
+        ip: getClientIp(req),
+        userAgent: (req.headers['user-agent'] as string) ?? null,
+      });
+      throw new UnauthorizedException({ error: '您已长时间未操作，系统已自动退出登录', code: 'SESSION_IDLE_TIMEOUT' });
     }
     return { ok: true };
   }
