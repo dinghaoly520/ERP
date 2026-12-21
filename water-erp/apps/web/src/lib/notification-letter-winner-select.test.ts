@@ -31,3 +31,13 @@ test("公告优先链守卫（Task 2 评审补充）：公告先于评标回退�
   assert.ok(!dialog.includes("evaluationResults?.[0]"), "非 winner 第一名顶替已移除");
   assert.ok(dialog.includes("默认选中第一家"), "公告带入提示含家数语义");
 });
+
+test("批量连发：清单状态规则接入 mergeDeliveryState；逐家循环失败续发＋结束汇总；已签收不可选", () => {
+  assert.ok(dialog.includes("mergeDeliveryState"), "接入清单合并纯函数");
+  assert.ok(dialog.includes("getAwardLetterStatus"), "拉取送达/签收记录");
+  assert.ok(/deliverOne[\s\S]{0,800}exportNotificationLetter/.test(dialog), "逐家函数含生成 docx");
+  assert.ok(/for \(const .+ of .*\) \{[\s\S]{0,600}try \{[\s\S]{0,600}deliverOne/.test(dialog), "循环逐家、每家独立 try");
+  assert.ok(dialog.includes("失败续发"), "失败继续下一家的注释/语义存在");
+  assert.ok(/成功 \$\{.*\} 家/.test(dialog), "结束汇总（成功 N 家）");
+  assert.ok(dialog.includes("已签收，不可重发"), "已签收行置灰说明");
+});

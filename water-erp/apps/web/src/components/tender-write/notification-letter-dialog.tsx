@@ -9,6 +9,7 @@ import {
   FileText,
   Loader2,
   UserCircle,
+  Users,
   Table,
   FileTextIcon,
   Sparkles,
@@ -32,7 +33,8 @@ import {
 } from "@/lib/api/announcement";
 import { fetchProjectAttributions, updateProjectExtractedInfo, getPmBidProject, uploadProjectStageAttachment, type ProjectAttribution } from "@/lib/api/project-management";
 import { aiIdentifyField } from "@/lib/api/project-management";
-import { getBidProjectDetail, getPublicityStatus, deliverAwardLetter, type PublicityStatus } from "@/lib/api/bid";
+import { getBidProjectDetail, getPublicityStatus, deliverAwardLetter, getAwardLetterStatus, type PublicityStatus } from "@/lib/api/bid";
+import { mergeDeliveryState, type WinnerOptionRow } from "@/lib/notification-letter-batch";
 import type { FieldCandidate, ProjectManagementItem } from "@/lib/types/project-management";
 import { ANNOUNCEMENT_TYPE_LABELS } from "@water-erp/shared";
 import { PurchaserPickerDialog } from "./purchaser-picker-dialog";
@@ -287,6 +289,28 @@ export function NotificationLetterDialog({
   const [publicity, setPublicity] = useState<PublicityStatus | null>(null);
   const [publishError, setPublishError] = useState<string | null>(null);
 
+  // 批量连发（2026-12-21，spec §3）：送达/签收记录 + 逐家勾选（默认规则见 mergeDeliveryState）
+  const [deliveries, setDeliveries] = useState<Array<{ supplierName: string; deliveredAt: string | null; signedAt: string | null }>>([]);
+  const [batchChecks, setBatchChecks] = useState<Record<string, boolean>>({});
+  const [batchRows, setBatchRows] = useState<Array<WinnerOptionRow & { status: 'undelivered' | 'delivered' | 'signed'; checked: boolean; disabled: boolean }>>([]);
+
+  useEffect(() => {
+    if (step !== 'publish' || !project?.id || winnerOptions.length === 0) { setBatchRows([]); setBatchChecks({}); return; }
+    let alive = true;
+    const p = project as ProjectManagementItem;
+    getPmBidProject(project.id, p.currentRound ?? 1)
+      .then((bp) => getAwardLetterStatus(bp.id))
+      .then((rows) => {
+        if (!alive) return;
+        setDeliveries(rows);
+        const merged = mergeDeliveryState(winnerOptions, rows);
+        setBatchRows(merged);
+        setBatchChecks(Object.fromEntries(merged.map((r) => [r.supplierId, r.checked])));
+      })
+      .catch(() => { if (alive) { setBatchRows(mergeDeliveryState(winnerOptions, [])); setBatchChecks(Object.fromEntries(mergeDeliveryState(winnerOptions, []).map((r) => [r.supplierId, r.checked]))); } });
+    return () => { alive = false; };
+  }, [step, project, winnerOptions]);
+
   useEffect(() => {
     if (step !== 'publish' || !project?.id) return;
     setPublishError(null);
@@ -295,6 +319,37 @@ export function NotificationLetterDialog({
       .then(setPublicity)
       .catch(() => setPublicity(null));
   }, [step, project]);
+
+  /** 逐家发出（2026-12-21，spec §3）：克隆当前草稿、覆盖该家中标人三字段（金额取集合该家价），
+   *  生成 docx → 上传 → 定向发出 → 回传定标附件（非阻塞）。 */
+  const deliverOne = async (w: WinnerOptionRow, bpId: string): Promise<void> => {
+    const perDraft = {
+      ...draft,
+      winnerName: w.supplierName,
+      ...(w.bidPrice != null ? { winnerPrice: String(w.bidPrice), winnerPriceChinese: numberToChineseAmount(String(w.bidPrice)) } : {}),
+    };
+    const docxResult = await exportNotificationLetter(perDraft, { pmiProjectId: project?.id || undefined });
+    const file = new File([docxResult.blob], docxResult.fileName, {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    });
+    const asset = await uploadFile(file, 'contract_document', {
+      onProgress: (l, t) => setDocxUpPct(t > 0 ? Math.round((l / t) * 100) : 0),
+    });
+    await deliverAwardLetter(bpId, {
+      winnerName: w.supplierName,
+      winnerSupplierId: w.supplierId,
+      letterAssetId: asset.id,
+      content: {
+        winnerName: w.supplierName,
+        ...(w.bidPrice != null ? { winnerPrice: `¥${Number(w.bidPrice).toLocaleString('zh-CN')}` } : {}),
+      },
+    });
+    try {
+      await uploadProjectStageAttachment((project as ProjectManagementItem).id, 'AWARD_DECISION', file, (project as ProjectManagementItem).currentRound ?? 1);
+    } catch {
+      /* 回传失败不阻断（门户发出已成事实） */
+    }
+  };
 
   const handlePublish = async () => {
     // R6-8①（2026-09-30 审计①）：独立页无项目上下文——此前静默 return（按钮点了无反应）
@@ -307,6 +362,29 @@ export function NotificationLetterDialog({
     try {
       const p = project as ProjectManagementItem;
       const bp = await getPmBidProject(project.id, p.currentRound ?? 1);
+      // 批量连发（2026-12-21）：有 winner 集合走清单循环；无集合维持原单家链（含手输名校验）
+      // 每家各出一份通知书（抬头/金额各自；勾选清单逐家定向发出）
+      if (winnerOptions.length > 0) {
+        const targets = batchRows.filter((r) => batchChecks[r.supplierId] && !r.disabled);
+        if (targets.length === 0) {
+          throw new Error(batchRows.some((r) => !r.disabled) ? '请至少勾选一家中标人' : '全部中标人已签收，不可重发');
+        }
+        const failures: Array<{ name: string; reason: string }> = [];
+        for (const t of targets) {
+          try {
+            await deliverOne(t, bp.id);
+          } catch (e) {
+            failures.push({ name: t.supplierName, reason: userFacingMessage(e, '发出失败') }); // 失败续发：该家记原因，继续下一家（已成功的不回滚）
+          }
+        }
+        if (failures.length > 0) {
+          throw new Error(`成功 ${targets.length - failures.length} 家，失败 ${failures.length} 家：${failures.map((f) => `${f.name}（${f.reason}）`).join('；')}——失败家可重试`);
+        }
+        try { await exportNotificationLedger(draft); } catch {}
+        onPublished?.();
+        onClose();
+        return;
+      }
       const detail = await getBidProjectDetail(bp.id);
       // 2026-12-08 多家中标：定标事实 winner 集合（生成默认 rank1，并列经 :3007 标记）——
       // 当前编制家按名称在集合内匹配；每家一份，逐家发出
@@ -742,6 +820,35 @@ export function NotificationLetterDialog({
                   </div>
                 )}
               </div>
+              {/* 逐家发出清单（2026-12-21，spec §3）：每家一份、金额各自；已签收置灰、已发默认不勾（手勾=重发）、未发默认全勾 */}
+              {winnerOptions.length > 0 && (
+                <div className="rounded-[16px] px-5 py-4" style={{ background: 'oklch(1 0 0 / 0.48)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7)' }}>
+                  <div className="flex items-center gap-2">
+                    <Users size={15} className="text-[color:var(--accent)]" />
+                    <span className="text-xs font-bold text-[color:var(--muted-foreground)] uppercase tracking-[0.1em]">逐家发出（{winnerOptions.length} 家中标人）</span>
+                  </div>
+                  <div className="mt-2 space-y-1.5">
+                    {batchRows.map((r) => (
+                      <label key={r.supplierId} className={`flex items-center gap-2 rounded-[10px] px-3 py-2 text-sm ${r.disabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'}`} style={{ background: 'oklch(1 0 0 / 0.5)' }}>
+                        <input
+                          type="checkbox"
+                          className="neu-checkbox"
+                          checked={batchChecks[r.supplierId] ?? false}
+                          disabled={r.disabled || publishing}
+                          onChange={(e) => setBatchChecks((prev) => ({ ...prev, [r.supplierId]: e.target.checked }))}
+                        />
+                        <span className="flex-1 text-[color:var(--foreground)]">{r.supplierName}</span>
+                        {r.bidPrice != null && <span className="text-xs text-[color:var(--muted-foreground)]">¥{Number(r.bidPrice).toLocaleString('zh-CN')}</span>}
+                        <span className="text-[11px] text-[color:var(--muted-foreground)]">
+                          {r.status === 'signed' ? '已签收，不可重发' : r.status === 'delivered' ? '已发未签收（勾选=重发换文件）' : '未发'}
+                        </span>
+                      </label>
+                    ))}
+                    {batchRows.length === 0 && <div className="text-xs text-[color:var(--muted-foreground)]">正在读取送达状态…</div>}
+                  </div>
+                  <p className="mt-2 text-[11px] leading-relaxed text-[color:var(--muted-foreground)]">勾选多家将逐家生成并定向发出（每家一份、抬头与金额各自）；某家失败会继续下一家，结束后汇总。</p>
+                </div>
+              )}
               {publishError && (
                 <div className="rounded-[10px] px-4 py-3 text-sm text-[color:var(--danger)]" style={{ background: 'color-mix(in oklch, var(--danger) 7%, transparent)' }}>
                   {publishError}
