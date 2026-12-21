@@ -924,11 +924,28 @@ export function NotificationLetterDialog({
         ) : step === "publish" ? (
           /* ── 发布步骤：左预览右配置（2026-12-21 用户裁定，与公告向导「预览确认」步同构）── */
           <div className="flex flex-row gap-4">
-            {/* 左：通知书发布预览（按当前编制家） */}
+            {/* 左：通知书发布预览（多家可切换查看，2026-12-21 用户指令；批量发出不受影响——逐家金额取集合行） */}
             <aside className="flex min-h-0 flex-[1.1] flex-col overflow-hidden rounded-[24px] wb-panel">
-              <div className="shrink-0 border-b border-[oklch(0.6_0.04_258_/_0.16)] px-5 py-3">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color-mix(in_oklch,var(--accent)_50%,transparent)]">预览区</div>
-                <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">中标通知书 · 发布预览{multiWinnerCard ? '（按当前编制家）' : ''}</div>
+              <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[oklch(0.6_0.04_258_/_0.16)] px-5 py-3">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color-mix(in_oklch,var(--accent)_50%,transparent)]">预览区</div>
+                  <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">中标通知书 · 发布预览{multiWinnerCard ? '（可切换查看各家）' : ''}</div>
+                </div>
+                {winnerOptions.length > 1 && (
+                  <select
+                    value={draft.winnerName}
+                    onChange={(e) => {
+                      const w = winnerOptions.find((o) => o.supplierName === e.target.value);
+                      if (w) pickWinner(w);
+                    }}
+                    className="workbench-input !h-[30px] max-w-[220px] shrink-0 text-xs"
+                    aria-label="切换预览的中标人"
+                  >
+                    {winnerOptions.map((w) => (
+                      <option key={w.supplierId} value={w.supplierName}>{w.supplierName}</option>
+                    ))}
+                  </select>
+                )}
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto tender-scroll">
                 <div className="mx-3 my-2 px-2 py-2">

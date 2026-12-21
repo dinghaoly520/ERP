@@ -77,3 +77,8 @@ test("所属项目下拉化（2026-12-21 用户指令）：combo 退场、原生
   assert.ok(dialog.includes("projectSelectOptions"), "选项=归属项目∪当前值");
   assert.ok(!dialog.includes('"combo"'), "combo 类型已退场");
 });
+
+test("发布预览多家切换（2026-12-21 用户指令）：预览栏头下拉切换当前编制家", () => {
+  assert.ok(dialog.includes('aria-label="切换预览的中标人"'), "切换器存在");
+  assert.ok(/winnerOptions\.length > 1 && \([\s\S]{0,400}<select/.test(dialog), "多家才出下拉");
+});
