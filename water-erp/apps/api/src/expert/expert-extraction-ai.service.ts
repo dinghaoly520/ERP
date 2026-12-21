@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ExpertLevel } from '@prisma/client';
 import { LlmService } from '../local-ai/llm.service';
 
 /**
@@ -28,39 +27,10 @@ export const rsvpTtlLabel = (): string => {
 };
 
 /*
-   专家智能抽取 — LLM 分析引擎（统一走 LlmService 网关）
-   AI 负责"理解项目 + 评估专家匹配度 + 推荐专家组构成"，
-   "谁中选"由调用方的确定层决定（模式驱动：专业匹配/随机/综合择优）。
-   无 key / 失败时抛错，调用方（previewExtraction）降级到规则评分。
+   专家智能抽取 — LLM 解释引擎（统一走 LlmService 网关，2026-12-18 AI 解释与抽签解耦）
+   中选名单由调用方的确定层（规则评分+模式驱动抽签）落定后，AI 只负责解释：
+   组队分析 + 每位中选/候补的选用理由（explainSelection，永不抛错，逐条容错）。
  */
-
-/** 送入 LLM 的合规候选专家（含多维度履职数据） */
-export interface ExtractionCandidate {
-  id: string;
-  displayName: string;
-  specialty: string;
-  title?: string;
-  employer?: string;
-  /** 行政区域代码（GB/T 2260，A-129 档案维度） */
-  regionCode?: string;
-  /** 专家库档案等级 A-E（A-129，区别于履职评价等级） */
-  expertLevel?: string;
-  pastProjects: number;
-  /** 最新履职评价等级 A/B/C/D/E */
-  evaluationLevel?: string;
-  /** 出勤纪律等级 A/B/C/D/E */
-  attendanceGrade?: ExpertLevel;
-  /** 评审质量等级 A/B/C/D/E */
-  qualityGrade?: ExpertLevel;
-  /** 廉洁纪律等级 A/B/C/D/E */
-  disciplineGrade?: ExpertLevel;
-  /** 评分偏离度（正=偏高，负=偏低） */
-  scoreDeviation?: number;
-  /** 近12月参与项目数 */
-  recentProjects12m?: number;
-  /** 当前负荷状态 */
-  currentLoadStatus?: string;
-}
 
 export interface LlmSpecialtyQuota {
   /** 主专业（= specialties 首位镜像；单选时代的字符串字段，展示/兼容用，流程读 specialties） */
@@ -82,17 +52,25 @@ export interface LlmSpecialtyQuota {
   expertLevel?: string;
 }
 
-export interface LlmExpertScore {
+/** 抽签后送模型解释的人行（2026-12-18 解耦设计）——刻意不含姓名/单位（评委名单保密纪律，P1-9 口径） */
+export interface ExplainPersonRow {
   id: string;
-  matchScore: number;
-  fitSpecialty: string;
-  reason: string;
+  specialty: string;
+  title?: string;
+  evaluationLevel?: string;
+  scoreDeviation?: number;
+  currentLoadStatus?: string;
+  pastProjects: number;
+  role: '正选' | '候补';
+  quotaLabel: string;
 }
 
-export interface ExpertExtractionLlmResult {
-  analysis: string;
-  requiredSpecialties: LlmSpecialtyQuota[];
-  scoredExperts: LlmExpertScore[];
+export interface ExplainSelectionResult {
+  analysis?: string;
+  reasons: Array<{ id: string; reason: string }>;
+  /** true=本次 AI 未产出（模型/网络/解析任一环节失败），调用方按规则降级语义展示 */
+  degraded: boolean;
+  degradeReason?: string;
 }
 
 /** 抽取模式 */
@@ -125,135 +103,87 @@ export class ExpertExtractionAiService {
     this.metrics.fallbackCount += 1;
   }
 
-  /** 给任意 Promise 套超时：到点即 reject，避免 LLM 挂起拖垮整条降级路径 */
-
-  async analyzeAndScore(
-    project: { name: string; procurementMethod: string; procurementType?: string; scope: string; budget?: number | string },
-    candidates: ExtractionCandidate[],
-    totalNeeded: number,
-    extractMode: ExtractMode = 'specialty_match',
-    manualSpecs?: string,
-  ): Promise<ExpertExtractionLlmResult> {
-    const apiKey = process.env.DEEPSEEK_API_KEY;
-    if (!apiKey) throw new Error('AI 服务未配置（缺少 DEEPSEEK_API_KEY 环境变量）');
-    if (candidates.length === 0) throw new Error('无合规候选专家，请检查专家库状态');
-
-    // 预筛选：AI 推理模型对大量候选会耗尽 token，限制到 top 30
-    const MAX_AI_CANDIDATES = 15;
-    const ranked = [...candidates].sort((a, b) => {
-      const levelRank = (l?: string) => (l === 'A' ? 4 : l === 'B' ? 3 : l === 'C' ? 2 : l === 'D' ? 1 : 0);
-      return levelRank(b.evaluationLevel) - levelRank(a.evaluationLevel);
-    });
-    const aiCandidates = ranked.slice(0, MAX_AI_CANDIDATES);
+  /**
+   * 抽签后解释（2026-12-18 AI 解释与抽签解耦）：中选名单已由规则引擎落定，本方法只生成
+   * ①组队分析（≤60字）②每位中选/候补的选用理由（≤50字，2026-10-27 关联判断口径）。
+   * 永不抛错——一切失败返回 degraded:true，由调用方决定展示语义；逐条容错：回几条用几条。
+   * 预算 45s×1 重试（最坏 ~95s < :3005 代理慢档 120s，预算倒挂修复，勿回涨）。
+   */
+  async explainSelection(
+    project: { name: string; procurementMethod: string; scope: string; budget?: number | string },
+    composition: string,
+    people: ExplainPersonRow[],
+    mode: ExtractMode,
+  ): Promise<ExplainSelectionResult> {
+    if (!process.env.DEEPSEEK_API_KEY) {
+      return { reasons: [], degraded: true, degradeReason: 'AI 服务未配置（缺少 DEEPSEEK_API_KEY 环境变量）' };
+    }
+    if (people.length === 0) {
+      return { reasons: [], degraded: true, degradeReason: '无中选人员' };
+    }
 
     const indexToId = new Map<string, string>();
-    // 候选行精简到核心6项（减少 token、降低 LLM 耗时、避免超时触发代理 500）
-    // 脱敏出境——姓名/单位不送外部 LLM（条例第46条评委名单保密纪律），打分所需字段保留
-    const lines = aiCandidates.map((c, i) => {
+    const lines = people.map((p, i) => {
       const key = `e${i}`;
-      indexToId.set(key, c.id);
-      const grade = c.evaluationLevel || '-';
-      const dev = c.scoreDeviation != null ? `${c.scoreDeviation > 0 ? '+' : ''}${c.scoreDeviation}` : '-';
-      return [key, `专业:${c.specialty}`, `职称:${c.title || '-'}`, `履职:${grade} 偏离:${dev} 负荷:${c.currentLoadStatus || '-'} 经验:${c.pastProjects}次`].join(' | ');
+      indexToId.set(key, p.id);
+      const grade = p.evaluationLevel || '-';
+      const dev = p.scoreDeviation != null ? `${p.scoreDeviation > 0 ? '+' : ''}${p.scoreDeviation}` : '-';
+      return [key, `专业:${p.specialty}`, `职称:${p.title || '-'}`,
+        `履职:${grade} 偏离:${dev} 负荷:${p.currentLoadStatus || '-'} 经验:${p.pastProjects}次`,
+        `角色:${p.role} ${p.quotaLabel}`].join(' | ');
     });
 
-    const system = this.buildSystemPrompt(extractMode, totalNeeded);
-    // 随机模式分数无区分度(恒70)，提高温度让结构分析更自然；择优/匹配需稳定打分，保持低温
-    const temperature = extractMode === 'random' ? 0.5 : 0.2;
-
+    const modeHint = mode === 'random'
+      ? '随机模式：analysis 说明项目需覆盖的专业及随机抽取对公平的保障。'
+      : mode === 'merit_best'
+        ? '择优模式：analysis 概括组队的等级与职称结构，说明择优方向。'
+        : '匹配模式：analysis 说明专业对口逻辑。';
+    const system = [
+      '你是评标委员会组建助手。以下名单已按配额与评分规则抽定，你只负责解释，不负责选拔。',
+      `analysis：≤60字。${modeHint}`,
+      'reasons：为每位成员写一句选用理由——落到本项目具体评审要点（设备/工艺/技术内容，取自项目概况范围）与该成员专业方向的关联判断，说明其评审能力恰好覆盖本项目需要审什么（≤50字）；禁止罗列或复述表格字段值（专业名原样、职称、履职等级、偏离、负荷、参评次数）。',
+      '只输出 JSON：{"analysis":"…","reasons":[{"id":"e0","reason":"…"}]}',
+      '不得编造名单外成员。禁止输出 JSON 以外的任何文字。',
+    ].join('\n');
     const userPrompt =
       `项目名称：${project.name}\n` +
-      `采购方式：${project.procurementMethod}${project.procurementType ? '（' + project.procurementType + '）' : ''}\n` +
+      `采购方式：${project.procurementMethod}\n` +
       `项目概况/范围：${project.scope}\n` +
       (project.budget ? `预算：${project.budget}\n` : '') +
-      (manualSpecs ? `已指定专业配额：${manualSpecs}。requiredSpecialties 请直接用这些专业，analysis 围绕它们分析。\n` : '') +
-      `\n候选(编号|专业|职称|履职 偏离 负荷 经验)：\n${lines.join('\n')}`;
+      `已抽定构成：${composition}\n` +
+      `\n成员(编号|专业|职称|履职 偏离 负荷 经验|角色 配额)：\n${lines.join('\n')}`;
 
-    let parsed: any;
     try {
-      // v4-flash 不支持 response_format:json_object → 走 LlmService.chat() 纯文本 + 手动提取 JSON
-      // 不套外层 timeout（LlmService 内部有信号量排队，外层 timeout 会在排队期间提前 reject）
-      // 改用 options.timeoutMs 控制单次 HTTP 请求超时
       const start = Date.now();
       this.metrics.llmCalls += 1;
-      // 240s/次：长 prompt（全候选列表+多维评分）生成耗时长于普通调用（实测 DeepSeek 可达但 30s 不够）；
-      // 内网 CPU 小模型更慢一个量级（10K token prefill ≈ 3 分钟），故 90s→240s（设计 §6.3，2026-10-30）；
-      // 低频操作可等待，超时仍有规则引擎兜底。前端直连 :4001 绕过代理超时。
-      const raw = await this.llm.chat(system, userPrompt, temperature, undefined, undefined, { timeoutMs: 240_000, retries: 1 });
+      const raw = await this.llm.chat(system, userPrompt, mode === 'random' ? 0.5 : 0.2, undefined, undefined, { timeoutMs: 45_000, retries: 1 });
       this.metrics.lastLatencyMs = Date.now() - start;
       this.metrics.lastModel = this.llm.getModel();
-      // 防御性 JSON 提取：优先匹配完整 JSON 块，失败则尝试去掉代码围栏重试
-      const json = raw.match(/\{[\s\S]*\}/);
-      if (!json) throw new Error('LLM 响应中未找到 JSON');
-      parsed = JSON.parse(json[0]);
+
+      // 三层解析：正则抓 JSON → 剥代码围栏再试 → 仍失败按未产出处理（不抛）
+      const parse = (text: string): any | undefined => {
+        const m = text.match(/\{[\s\S]*\}/);
+        if (!m) return undefined;
+        try { return JSON.parse(m[0]); } catch { return undefined; }
+      };
+      let parsed = parse(raw);
+      if (!parsed) parsed = parse(raw.replace(/```[a-zA-Z]*|```/g, '').trim());
+      if (!parsed) return { reasons: [], degraded: true, degradeReason: 'LLM 响应中未找到有效 JSON' };
+
+      const reasons = (Array.isArray(parsed.reasons) ? parsed.reasons : [])
+        .map((s: any) => ({ id: indexToId.get(String(s?.id)) ?? '', reason: String(s?.reason || '').slice(0, 200) }))
+        .filter((r: { id: string; reason: string }) => r.id && r.reason);
+      const analysis = String(parsed.analysis || '').trim().slice(0, 800) || undefined;
+      if (!analysis && reasons.length === 0) {
+        return { reasons: [], degraded: true, degradeReason: 'AI 未返回有效内容' };
+      }
+      return { analysis, reasons, degraded: false };
     } catch (error) {
       this.metrics.llmErrors += 1;
       const msg = error instanceof Error ? error.message : String(error);
-      this.logger.warn(`DeepSeek expert-extraction error: ${msg}`);
-      throw new Error(`AI 抽取失败：${msg}`);
+      this.logger.warn(`DeepSeek explainSelection error: ${msg}`);
+      return { reasons: [], degraded: true, degradeReason: msg };
     }
-    if (!parsed) throw new Error('AI 返回数据解析失败（非 JSON 格式）');
-
-      const scoredExperts: LlmExpertScore[] = Array.isArray(parsed.scoredExperts)
-        ? parsed.scoredExperts
-            .map((s: any) => ({
-              id: indexToId.get(String(s.id)) ?? '',
-              matchScore: Math.max(0, Math.min(100, Math.round(Number(s.matchScore) || 0))),
-              fitSpecialty: String(s.fitSpecialty || '').slice(0, 50),
-              reason: String(s.reason || '').slice(0, 200),
-            }))
-            .filter((s: LlmExpertScore) => s.id)
-        : [];
-
-      const requiredSpecialties: LlmSpecialtyQuota[] = Array.isArray(parsed.requiredSpecialties)
-        ? parsed.requiredSpecialties
-            .map((q: any) => {
-              // LLM 行可能带 specialties 相近专业组（有则逐项截长、去重），否则回落单专业
-              const primary = String(q.specialty || '').slice(0, 50);
-              const list = [...new Set(
-                (Array.isArray(q.specialties) ? [primary, ...q.specialties.map((s: any) => String(s || ''))] : [primary])
-                  .map(s => s.slice(0, 50).trim())
-                  .filter(Boolean),
-              )];
-              return {
-                specialty: list[0] ?? '',
-                specialties: list,
-                count: Math.max(0, Math.round(Number(q.count) || 0)),
-                reason: String(q.reason || '').slice(0, 200),
-                companyIds: [] as string[],
-              };
-            })
-            .filter((q: LlmSpecialtyQuota) => q.specialty && q.count > 0)
-        : [];
-
-    if (scoredExperts.length === 0 && requiredSpecialties.length === 0) throw new Error('AI 未返回有效评分数据');
-
-    return {
-      analysis: String(parsed.analysis || '').slice(0, 800),
-      requiredSpecialties,
-      scoredExperts,
-    };
-  }
-
-  /** 按抽取模式构建不同的 system prompt */
-  private buildSystemPrompt(mode: ExtractMode, totalNeeded: number): string {
-    const isRandom = mode === 'random';
-    const base = [
-      '你是评标委员会组建助手。本次需抽 ' + totalNeeded + ' 人。',
-      'requiredSpecialties：推荐专业构成（各专业人数合计≈' + totalNeeded + '），含 specialty/count/reason(≤15字)。',
-      // 2026-10-27 选用理由改版（二轮）：理由=「项目评审要点 ↔ 专家专业方向」的关联判断；
-      // 专业/职称/履职/偏离/负荷/经验等字段值已在结果表展示——reason 中复述即无效，明令禁止
-      'scoredExperts：为每位候选写一句 reason——落到本项目具体评审要点（设备/工艺/技术内容，取自项目概况范围）与该候选专业方向的关联判断，说明其评审能力恰好覆盖本项目需要审什么（≤50字）；禁止罗列或复述表格字段值（专业名原样、职称、履职等级、偏离、负荷、参评次数）；matchScore 恒填 0、fitSpecialty 填其专业。',
-      '只输出 JSON：{"analysis":"≤60字","requiredSpecialties":[...],"scoredExperts":[{"id":"e0","matchScore":0,"fitSpecialty":"...","reason":"..."}]}',
-    ];
-
-    const modeHint = isRandom
-      ? '随机模式：只分析专业结构，不评人优劣；analysis 说明项目需覆盖哪些专业及人数配比，引述"随机抽取保障公平"。'
-      : mode === 'merit_best'
-        ? '择优模式：分析项目专业需求+候选专家的等级分布与职称结构，说明择优方向；系统将按履职等级/偏离度/经验/负荷综合评分择优录取。'
-        : '匹配模式：按专业对口度分析。';
-
-    return [...base, modeHint, '不得编造清单外专家。禁止输出 JSON 以外的任何文字。'].join('\n');
   }
 
   /** AI 生成通知模板（正选/候补分别生成，简短精炼） */

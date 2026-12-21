@@ -1308,6 +1308,88 @@ describe('SupplierPortalService', () => {
     });
   });
 
+  // 2026-12-18 稳健口径：拟参与按钮的适用性与可见性同构（OPEN 文件行 ∪ 已发布采购公告），
+  // 编辑面删除/更换采购文件不再踢掉唯一一条腿；指定范围（INVITED/DESIGNATED）仍不适用。
+  describe('意向适用稳健口径（2026-12-18：编辑/更换采购文件不影响拟参与按钮）', () => {
+    /** 公告桥接、无 BidDocument 行的底座：p-ann 挂 PMI pm-1（业务编号 TP-1），公告已发布。 */
+    const bridgeMocks = () => {
+      const future = new Date(Date.now() + 3600_000);
+      const openAt = new Date(Date.now() + 48 * 3600_000);
+      prisma.bidSupplier.findMany.mockResolvedValue([]);
+      // 「断链」现状：全库查不到任何挂项目的 BidDocument 行（编辑面删过/发布时未建）
+      prisma.bidDocument.findMany.mockResolvedValue([]);
+      // 公告腿：已发布采购公告按业务编号桥接（可见性查询与新富化查询共用同一 mock）
+      prisma.announcement.findMany.mockResolvedValue([{ relatedProjectCode: 'TP-1' }]);
+      // PMI 查询两形态：可见性按 projectCode.in（pmByCode）；富化按 id.in（编号反查）
+      prisma.projectManagementItem.findMany.mockImplementation(async ({ where }: any) => {
+        if (where?.projectCode?.in) return [{ id: 'pm-1' }];
+        if (where?.id?.in) return [{ id: 'pm-1', projectCode: 'TP-1' }];
+        return [];
+      });
+      prisma.bidProject.findMany.mockImplementation(async ({ where }: any) => {
+        // 主列表查询（OR 分支带 id.in + deadline + stage）
+        if (where?.OR?.some((b: any) => b.id)) {
+          return [{
+            id: 'p-ann', projectCode: 'BID-9', projectManagementItemId: 'pm-1',
+            name: '公告桥接无文件项目', procurementMethod: '询比采购', stage: 'SUBMIT',
+            deadline: future, openTime: openAt, createdAt: new Date(),
+          }];
+        }
+        // 可见性 byCode 桥接（OR: projectCode in / projectManagementItemId in）
+        if (where?.OR) return [{ id: 'p-ann' }];
+        // 公开分支公司隔离+方式过滤
+        if (where?.id?.in) return [{ id: 'p-ann', procurementMethod: '询比采购' }];
+        return [];
+      });
+      prisma.bidProject.count.mockResolvedValue(1);
+      prisma.supplierBidIntent.findMany.mockResolvedValue([]);
+      return { future, openAt };
+    };
+
+    it('列表：公告已发布但无 BidDocument 行 → intentApplicable=true、可确认（按钮恢复）', async () => {
+      bridgeMocks();
+      const r = await service.listBidProjects(1, 20, {}, 's1');
+      const item: any = r.items.find((i: any) => i.id === 'p-ann');
+      expect(item).toBeTruthy();
+      expect(item.intentApplicable).toBe(true);
+      expect(item.myIntent).toBe(false);
+      expect(item.intentConfirmable).toBe(true); // 截标未到 + SUBMIT → 可确认（按钮可点）
+    });
+
+    it('scope=OPEN 筛选与可见性同构：公告桥接无文件行的项目不因筛选消失（open 计数本就含公告腿）', async () => {
+      bridgeMocks();
+      const r = await service.listBidProjects(1, 20, { scope: 'OPEN' }, 's1');
+      expect(r.items.some((i: any) => i.id === 'p-ann')).toBe(true);
+    });
+
+    it('列表：公告已发布但文件行为 INVITED（指定范围）→ 仍不适用', async () => {
+      bridgeMocks();
+      // 编辑面把获取范围改成指定供应商——定向获取是业务变更，按钮照旧不显示
+      prisma.bidDocument.findMany.mockResolvedValue([{ bidProjectId: 'p-ann', accessScope: 'INVITED' }]);
+      const r = await service.listBidProjects(1, 20, {}, 's1');
+      const item: any = r.items.find((i: any) => i.id === 'p-ann');
+      expect(item.intentApplicable).toBe(false);
+    });
+
+    it('isIntentApplicable（详情/确认闸门同尺）：无文件行 → 按公告腿判定', async () => {
+      // 无文件 + 已发布公告 → 适用（确认端点不再 400 INTENT_NOT_APPLICABLE）
+      prisma.bidDocument.findFirst.mockResolvedValue(null);
+      prisma.bidProject.findUnique.mockResolvedValue({ id: 'p-ann', projectCode: 'BID-9', projectManagementItemId: 'pm-1' });
+      prisma.projectManagementItem.findMany.mockResolvedValue([{ id: 'pm-1', projectCode: 'TP-1' }]);
+      prisma.announcement.findMany.mockResolvedValue([{ relatedProjectCode: 'TP-1' }]);
+      await expect(service.isIntentApplicable('p-ann')).resolves.toBe(true);
+      // 无文件 + 无已发布公告（存量谈判等）→ 仍不适用
+      prisma.announcement.findMany.mockResolvedValue([]);
+      await expect(service.isIntentApplicable('p-ann')).resolves.toBe(false);
+      // 指定范围文件行 → 不适用（既有行为）
+      prisma.bidDocument.findFirst.mockResolvedValue({ accessScope: 'INVITED' });
+      await expect(service.isIntentApplicable('p-ann')).resolves.toBe(false);
+      // OPEN 文件行 → 适用（既有行为不回归）
+      prisma.bidDocument.findFirst.mockResolvedValue({ accessScope: 'OPEN' });
+      await expect(service.isIntentApplicable('p-ann')).resolves.toBe(true);
+    });
+  });
+
   describe('getBidProject', () => {
     it('返回项目详情含澄清答疑，但不暴露投标方/开标记录/专家评分', async () => {
       prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '项目一', clarifications: [] });
@@ -3652,10 +3734,12 @@ describe('SupplierPortalService P1-7 — 澄清答疑仅本项目成员可见', 
     prisma = {
       bidProject: { findUnique: jest.fn() },
       bidSupplier: { findFirst: jest.fn() },
-      announcement: { findFirst: jest.fn().mockResolvedValue(null) },
+      announcement: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
+      // 2026-12-18 公告腿（isIntentApplicable 无文件行时反查）：默认无 PMI 行、无已发布公告
+      projectManagementItem: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn().mockResolvedValue(null) },
       fileAsset: { findFirst: jest.fn().mockResolvedValue(null) },
       invitationRsvp: { findFirst: jest.fn().mockResolvedValue(null) },
-      // 意向富化（2026-11-12）：getBidProject 读闸后追加三查（默认无文档=不适用、未确认、未投递；测试只断言澄清口径）
+      // 意向富化（2026-11-12）：getBidProject 读闸后追加三查（默认无文档 → 走公告腿=不适用、未确认、未投递；测试只断言澄清口径）
       bidDocument: { findFirst: jest.fn().mockResolvedValue(null) },
       supplierBidIntent: { findUnique: jest.fn().mockResolvedValue(null) },
       supplierBidSubmission: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -4335,9 +4419,10 @@ describe('SupplierPortalService — getBidProject 谈判采购适应性', () => 
       bidProject: { findUnique: jest.fn().mockResolvedValue(structuredClone(project)) },
       // 本人为投标成员（澄清记录不剥离）
       bidSupplier: { findFirst: jest.fn().mockResolvedValue({ id: 'member-1' }) },
-      // PMI 编号查询与 resolveDisplayCode 均查 projectManagementItem.findUnique → 无 PMI 行则原样返回
-      projectManagementItem: { findUnique: jest.fn().mockResolvedValue(null) },
-      announcement: { findFirst: jest.fn().mockResolvedValue(null) },
+      // PMI 编号查询与 resolveDisplayCode 均查 projectManagementItem.findUnique → 无 PMI 行则原样返回；
+      // findMany 为 2026-12-18 公告腿（isIntentApplicable 无文件行反查）——默认无 PMI 行/无已发布公告
+      projectManagementItem: { findUnique: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
+      announcement: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
       fileAsset: { findFirst: jest.fn().mockResolvedValue(null) },
       invitationRsvp: { findFirst: jest.fn().mockResolvedValue(null) },
       // 意向富化（2026-11-12）：谈判项目无 BidDocument 行 → findFirst(null)=不适用（真实口径）；
@@ -4833,7 +4918,9 @@ describe('供应商侧唱标字段配置下发与草稿 customFields（2026-12-1
         findUnique: jest.fn().mockResolvedValue({ id: 'sup-1', userId: 'u-1', status: 'APPROVED', isTemporary: false }),
       },
       bidDocument: { findFirst: jest.fn().mockResolvedValue(null) },
-      announcement: { findFirst: jest.fn().mockResolvedValue({ id: 'ann-1', title: '招标公告' }) },
+      announcement: { findFirst: jest.fn().mockResolvedValue({ id: 'ann-1', title: '招标公告' }), findMany: jest.fn().mockResolvedValue([]) },
+      // 2026-12-18 公告腿（isIntentApplicable 无文件行反查）：默认无 PMI 行、无已发布公告
+      projectManagementItem: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn().mockResolvedValue(null) },
       fileAsset: { findMany: jest.fn().mockResolvedValue([]) },
       ...prismaOverrides,
     };

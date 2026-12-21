@@ -25,6 +25,7 @@ import { ExpertModule } from './expert/expert.module';
 import { AiModule } from './ai';
 import { ProcurementModule } from './procurement/procurement.module';
 import { ProcurementsModule } from './procurements/procurements.module';
+import { BigscreenModule } from './bigscreen/bigscreen.module';
 import { SasacModule } from './sasac/sasac.module';
 import { AuditModule } from './audit/audit.module';
 import { OperationLogModule } from './operation-log/operation-log.module';
@@ -96,6 +97,7 @@ import { RequestMetaGuard } from './logging/request-meta.guard';
     AiModule,
     ProcurementModule,
     ProcurementsModule,
+    BigscreenModule,
     SasacModule,
     AuditModule,
     OperationLogModule,

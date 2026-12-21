@@ -66,5 +66,6 @@ test("入驻必传材料：信用三样进删除保护清单，词表取 constan
   for (const t of CREDIT_REQUIRED_QUAL_TYPES) {
     assert.ok(qualPanel.includes("...CREDIT_REQUIRED_QUAL_TYPES"), "引用单源");
   }
-  assert.ok(qualPanel.includes('import { QUAL_TYPE_OPTIONS, qualTypeSelectOptions, CREDIT_REQUIRED_QUAL_TYPES } from "@/constants/supplier";'), "从 constants 引入");
+  // 2026-12-18 拆分：import 增列 CREDIT_OPTIONAL_QUAL_TYPES/CREDIT_QUAL_TYPES（企业信用分段判定与添加候选）
+  assert.ok(qualPanel.includes('import { QUAL_TYPE_OPTIONS, qualTypeSelectOptions, CREDIT_REQUIRED_QUAL_TYPES, CREDIT_OPTIONAL_QUAL_TYPES, CREDIT_QUAL_TYPES } from "@/constants/supplier";'), "从 constants 引入");
 });

@@ -99,7 +99,7 @@ describe('ExpertAdminService', () => {
       ),
     };
     extractionAi = {
-      analyzeAndScore: jest.fn(),
+      explainSelection: jest.fn(),
       getMetrics: jest.fn().mockReturnValue({ llmCalls: 0, llmErrors: 0, fallbackCount: 0 }),
       recordFallback: jest.fn(),
     };

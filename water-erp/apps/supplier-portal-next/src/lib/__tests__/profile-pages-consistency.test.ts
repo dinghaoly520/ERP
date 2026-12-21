@@ -50,7 +50,9 @@ test("资质信息 tab：有直接的「添加资质」入口（与联系人 tab
   );
   assert.ok(quals.includes("点击上方「添加资质」按钮，上传企业资质证照"), "空态指路文案");
   assert.ok(
-    profile.includes("<QualsTab qualifications={qualifications} onDelete={(id) => void qHandleDelete(id)} onAdd={(profile as any)?.isTemporary ? undefined : () => setQualDialogOpen(true)} />"),
+    // 2026-12-18 拆分：五类信用材料移「企业信用」分段，QualsTab 收过滤后的 regularQuals；
+    // 入口按钮增设分区上下文（false=34 类资质词表）
+    profile.includes('<QualsTab qualifications={regularQuals} onDelete={(id) => void qHandleDelete(id)} onAdd={(profile as any)?.isTemporary ? undefined : () => { setQualAddCredit(false); setQualDialogOpen(true); }} />'),
     "资料页接上入口；临时供应商不开放（添加面板对临时供应商本就不挂载，B3-2）",
   );
 });

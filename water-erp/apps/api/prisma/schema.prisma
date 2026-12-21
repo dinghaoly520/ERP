@@ -546,8 +546,9 @@ model BidSupplier {
   @@index([supplierId])
 }
 
-/// 供应商参与意向（2026-11-12 履约闭环）：公开项目（BidDocument.accessScope=OPEN）供应商「拟参与」确认。
-/// 邀请制（INVITED/DESIGNATED/谈判无文档）不适用——其承诺=InvitationRsvp 回执。单向确认不可撤回。
+/// 供应商参与意向（2026-11-12 履约闭环；2026-12-18 稳健口径）：公开项目（挂项目的 OPEN 采购文件
+/// ∪ 已发布采购公告，与项目机会可见性同构）供应商「拟参与」确认——编辑/更换采购文件不断链。
+/// 邀请制（INVITED/DESIGNATED/谈判无公告无文档）不适用——其承诺=InvitationRsvp 回执。单向确认不可撤回。
 model SupplierBidIntent {
   id          String     @id @default(cuid())
   projectId   String

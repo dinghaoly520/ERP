@@ -24,6 +24,7 @@ import {
   PenLine,
   Phone,
   Plus,
+  ShieldCheck,
   Star,
   Trash2,
   TriangleAlert,
@@ -47,7 +48,7 @@ import { cn } from "@/lib/utils";
 import { EmptyState, LoadingBlock, SpButton, SpDialog } from "@/components/ui";
 import { useConfirm } from "@/components/use-confirm";
 import { SpPageHero } from "@/components/sp-page-hero";
-import { QualAddPanel, QualCompactCard, QualsTab } from "@/components/profile/qualifications";
+import { CreditQualsTab, isCreditQual, QualAddPanel, QualCompactCard, QualsTab } from "@/components/profile/qualifications";
 import { BusinessTagField, type BusinessTagOption } from "@/components/registration/business-tag-field";
 import { authApi } from "@/lib/api/auth";
 import "@/styles/pages/register2.css";
@@ -92,7 +93,7 @@ const CR_TEXTAREA_FIELDS = new Set(["registeredAddress", "businessScope", "detai
 /** logoUrl 走「上传后取 url」的专用控件，不走通用文本输入 */
 const CR_BASIC_INPUT_FIELDS = CR_FIELDS.filter((k) => k !== "logoUrl");
 
-type CrMode = "basic" | "quals" | "contacts" | "bank" | "perf";
+type CrMode = "basic" | "quals" | "credit" | "contacts" | "bank" | "perf";
 
 /** 非 APPROVED 状态禁改提示（与后端「只有已入库供应商可以提交变更」对齐） */
 function changeLockHint(st: string): string {
@@ -133,13 +134,19 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [profile, setProfile] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState<"info" | "quals" | "contacts" | "bank" | "perf">("info");
+  const [activeTab, setActiveTab] = useState<"info" | "quals" | "credit" | "contacts" | "bank" | "perf">("info");
 
   // 资质与证照
   const [qualifications, setQualifications] = useState<any[]>([]);
   const [qualsLoading, setQualsLoading] = useState(false);
   const [qualsErr, setQualsErr] = useState(false);
   const [qualDialogOpen, setQualDialogOpen] = useState(false);
+  /** 添加材料弹窗的分区上下文（2026-12-18 拆分）：true=从「企业信用」打开——类型候选收窄为
+   *  五类信用材料；false=「资质信息」，走 34 类资质词表 */
+  const [qualAddCredit, setQualAddCredit] = useState(false);
+  // 按注册步骤拆分（2026-12-18）：五类信用材料归「企业信用」，其余留「资质信息」
+  const creditQuals = qualifications.filter(isCreditQual);
+  const regularQuals = qualifications.filter((q) => !isCreditQual(q));
 
   // 联系人
   const [contacts, setContacts] = useState<any[]>([]);
@@ -307,7 +314,7 @@ export default function ProfilePage() {
   const crHasBankChanges = useMemo(() => JSON.stringify(crBanks.map(normBank)) !== crBanksOrig, [crBanks, crBanksOrig]);
   const crHasPerfChanges = useMemo(() => JSON.stringify(crPerfs.map(normPerf)) !== crPerfsOrig, [crPerfs, crPerfsOrig]);
   const crHasChanges = crMode === "basic" ? crHasBasicChanges
-    : crMode === "quals" ? crHasQualChanges
+    : crMode === "quals" || crMode === "credit" ? crHasQualChanges
     : crMode === "contacts" ? crHasContactChanges
     : crMode === "bank" ? crHasBankChanges
     : crHasPerfChanges;
@@ -368,7 +375,7 @@ export default function ProfilePage() {
 
   const crSwitch = (m: CrMode) => {
     setCrMode(m);
-    if (m === "quals" && !crQualSnapDone.current) {
+    if ((m === "quals" || m === "credit") && !crQualSnapDone.current) {
       setQualsLoading(true);
       supplierApi.listQualifications()
         .then((list) => { setQualifications(list); setCrOrigQualCount(list.length); })
@@ -617,14 +624,15 @@ export default function ProfilePage() {
         </div>
       )}
 
-      {/* 五段切换（cgzxui .neu-segment：内凹轨道+滑动白拇指，与「我的投标」状态切换同款） */}
+      {/* 六段切换（cgzxui .neu-segment：内凹轨道+滑动白拇指，与「我的投标」状态切换同款；
+          2026-12-18 拆分：资质信息后新增「企业信用」段，与注册向导步骤划分同构） */}
       <div className="mb-view-seg">
         <div
           className="neu-segment"
           role="group"
           aria-label="企业信息分区"
-          data-count="5"
-          data-index={{ info: "0", quals: "1", contacts: "2", bank: "3", perf: "4" }[activeTab]}
+          data-count="6"
+          data-index={{ info: "0", quals: "1", credit: "2", contacts: "3", bank: "4", perf: "5" }[activeTab]}
         >
           <span className="neu-segment-thumb" aria-hidden="true" />
           <button type="button" className="neu-segment-btn" aria-pressed={activeTab === "info"} onClick={() => setActiveTab("info")}>
@@ -632,6 +640,9 @@ export default function ProfilePage() {
           </button>
           <button type="button" className="neu-segment-btn" aria-pressed={activeTab === "quals"} onClick={() => { setActiveTab("quals"); void loadQualifications(); }}>
             <Award size={13} strokeWidth={1.9} aria-hidden="true" />资质信息
+          </button>
+          <button type="button" className="neu-segment-btn" aria-pressed={activeTab === "credit"} onClick={() => { setActiveTab("credit"); void loadQualifications(); }}>
+            <ShieldCheck size={13} strokeWidth={1.9} aria-hidden="true" />企业信用
           </button>
           <button type="button" className="neu-segment-btn" aria-pressed={activeTab === "contacts"} onClick={() => { setActiveTab("contacts"); void loadContacts(); }}>
             <Users size={13} strokeWidth={1.9} aria-hidden="true" />联系人信息
@@ -829,7 +840,7 @@ export default function ProfilePage() {
             </>
           )}
 
-          {/* 资质与证照 Tab */}
+          {/* 资质与证照 Tab（2026-12-18 拆分：五类信用材料移「企业信用」段，健康面板随拆分只按资质算） */}
           {activeTab === "quals" && (
             <div>
               {qualsLoading ? <LoadingBlock /> : qualsErr ? (
@@ -839,7 +850,28 @@ export default function ProfilePage() {
                   <SpButton variant="primary" onClick={() => void loadQualifications()}>刷新</SpButton>
                 </div>
               ) : (
-                <QualsTab qualifications={qualifications} onDelete={(id) => void qHandleDelete(id)} onAdd={(profile as any)?.isTemporary ? undefined : () => setQualDialogOpen(true)} />
+                <QualsTab qualifications={regularQuals} onDelete={(id) => void qHandleDelete(id)} onAdd={(profile as any)?.isTemporary ? undefined : () => { setQualAddCredit(false); setQualDialogOpen(true); }} />
+              )}
+            </div>
+          )}
+
+          {/* 企业信用 Tab（2026-12-18 拆分，注册第 5 步同构）：参保人数随材料出在本段，
+              修改参保人数走「申请资料变更 → 基本资料」（变更审批域） */}
+          {activeTab === "credit" && (
+            <div>
+              {qualsLoading ? <LoadingBlock /> : qualsErr ? (
+                <div className="sp-error-block">
+                  <div className="sp-error-icon"><TriangleAlert size={22} strokeWidth={1.75} /></div>
+                  <div className="sp-error-text">企业信用材料加载失败</div>
+                  <SpButton variant="primary" onClick={() => void loadQualifications()}>刷新</SpButton>
+                </div>
+              ) : (
+                <CreditQualsTab
+                  qualifications={creditQuals}
+                  headcount={profile?.socialInsuranceHeadcount ?? null}
+                  onDelete={(id) => void qHandleDelete(id)}
+                  onAdd={(profile as any)?.isTemporary ? undefined : () => { setQualAddCredit(true); setQualDialogOpen(true); }}
+                />
               )}
             </div>
           )}
@@ -877,7 +909,7 @@ export default function ProfilePage() {
         </div>
       )}
 
-      {/* 资质弹窗（挂载即重置；B3-2：临时供应商不挂载） */}
+      {/* 资质弹窗（挂载即重置；B3-2：临时供应商不挂载；credit=企业信用分区的五类候选） */}
       {qualDialogOpen && !(profile as any)?.isTemporary && (
         <QualAddPanel
           onAdded={async () => {
@@ -886,6 +918,7 @@ export default function ProfilePage() {
           }}
           onClose={() => setQualDialogOpen(false)}
           industry={profile?.industry ?? ""}
+          credit={qualAddCredit}
         />
       )}
 
@@ -921,6 +954,7 @@ export default function ProfilePage() {
                 <button type="button" className={cn("neu-tab", crMode === "bank" && "active", crMode === "bank" && "is-active")} onClick={() => crSwitch("bank")}>银行账户</button>
                 <button type="button" className={cn("neu-tab", crMode === "perf" && "active", crMode === "perf" && "is-active")} onClick={() => crSwitch("perf")}>主体业绩</button>
                 <button type="button" className={cn("neu-tab", crMode === "quals" && "active", crMode === "quals" && "is-active")} onClick={() => crSwitch("quals")}>资质信息</button>
+                <button type="button" className={cn("neu-tab", crMode === "credit" && "active", crMode === "credit" && "is-active")} onClick={() => crSwitch("credit")}>企业信用</button>
                 <button type="button" className={cn("neu-tab", crMode === "contacts" && "active", crMode === "contacts" && "is-active")} onClick={() => crSwitch("contacts")}>联系人信息</button>
               </div>
 
@@ -1300,11 +1334,11 @@ export default function ProfilePage() {
                   {qualsLoading ? <LoadingBlock /> : (
                     <>
                       <div className="mb-3">
-                        <SpButton variant="primary" water icon={Plus} className="!h-[38px] !px-5" onClick={() => setQualDialogOpen(true)}>添加资质</SpButton>
+                        <SpButton variant="primary" water icon={Plus} className="!h-[38px] !px-5" onClick={() => { setQualAddCredit(false); setQualDialogOpen(true); }}>添加资质</SpButton>
                       </div>
-                      {qualifications.length > 0 ? (
+                      {regularQuals.length > 0 ? (
                         <div className="qual-grid-sm">
-                          {qualifications.map((q) => (
+                          {regularQuals.map((q) => (
                             <QualCompactCard key={q.id} q={q} onDelete={(id) => void qHandleDelete(id)} onQualAttach={onQualAttach} />
                           ))}
                         </div>
@@ -1312,6 +1346,35 @@ export default function ProfilePage() {
                         <div className="qc-e">
                           <div className="sp-empty-icon"><Folder size={22} strokeWidth={1.75} /></div>
                           <p>暂无资质材料</p>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* 企业信用（2026-12-18 拆分，注册第 5 步同构）：信用材料管理与资质同一条
+                  立即生效通道；参保人数修改走「基本资料」变更审批，不在此 */}
+              {crMode === "credit" && (
+                <div>
+                  {qualsLoading ? <LoadingBlock /> : (
+                    <>
+                      <div className="mb-3 flex items-center gap-4 flex-wrap">
+                        <SpButton variant="primary" water icon={Plus} className="!h-[38px] !px-5" onClick={() => { setQualAddCredit(true); setQualDialogOpen(true); }}>添加信用材料</SpButton>
+                        <span className="text-xs text-[var(--muted-foreground)]">
+                          社保参保人数：<strong className="tabular-nums text-[var(--foreground)]">{profile?.socialInsuranceHeadcount != null ? `${profile.socialInsuranceHeadcount} 人` : "未填写"}</strong>（在「基本资料」页签修改）
+                        </span>
+                      </div>
+                      {creditQuals.length > 0 ? (
+                        <div className="qual-grid-sm">
+                          {creditQuals.map((q) => (
+                            <QualCompactCard key={q.id} q={q} onDelete={(id) => void qHandleDelete(id)} onQualAttach={onQualAttach} />
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="qc-e">
+                          <div className="sp-empty-icon"><Folder size={22} strokeWidth={1.75} /></div>
+                          <p>暂无企业信用材料</p>
                         </div>
                       )}
                     </>
@@ -1382,8 +1445,8 @@ export default function ProfilePage() {
               ) : (
                 <span className="crp-ft-h ok">检测到变更</span>
               )}
-              {(crMode === "quals" || crMode === "contacts") && (
-                <span className="ml-auto text-[11px] font-semibold text-[#895700]">资质与联系人修改保存后立即生效（不走审核）</span>
+              {(crMode === "quals" || crMode === "credit" || crMode === "contacts") && (
+                <span className="ml-auto text-[11px] font-semibold text-[#895700]">资质、企业信用材料与联系人修改保存后立即生效（不走审核）</span>
               )}
               <div className="neu-btn-group">
                 <button type="button" className="neu-btn-soft" onClick={() => setCrDlg(false)}>取消</button>

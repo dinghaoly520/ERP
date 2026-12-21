@@ -29,7 +29,7 @@ import { cn } from "@/lib/utils";
 import { SpButton } from "@/components/ui";
 import "@/styles/pages/profile.css";
 
-import { QUAL_TYPE_OPTIONS, qualTypeSelectOptions, CREDIT_REQUIRED_QUAL_TYPES } from "@/constants/supplier";
+import { QUAL_TYPE_OPTIONS, qualTypeSelectOptions, CREDIT_REQUIRED_QUAL_TYPES, CREDIT_OPTIONAL_QUAL_TYPES, CREDIT_QUAL_TYPES } from "@/constants/supplier";
 import { RegSearchSelect } from '@/components/registration/unit-search-select';
 
 /* ═══ 资质类型（B3-1：收敛至 constants/supplier 单一来源，三处口径一致）═══ */
@@ -38,6 +38,10 @@ export const QUAL_TYPES = [...QUAL_TYPE_OPTIONS];
 /** 入驻必传材料（B4-2）：后端删除保护同款——前端直接不渲染删除按钮。
  *  2026-12-10 企业信用步的信用中国截图/纳税证明/社保缴纳证明同款纳入（词表取 constants 单源） */
 export const REQUIRED_QUAL_TYPES = new Set(["营业执照", "法定代表人身份证", ...CREDIT_REQUIRED_QUAL_TYPES]);
+
+/** 企业信用材料判定（2026-12-18 拆分，与注册向导步骤划分同构）：五类信用行归「企业信用」
+ *  分区，其余留「资质信息」——企业信息页分段、变更弹窗页签与 :3005 详情页同口径 */
+export const isCreditQual = (q: { type: string }) => CREDIT_QUAL_TYPES.includes(q.type);
 
 /** text＝类型名文字色（136v：value 与浅令牌同值的两类白底 2.55/3.15:1，文字另取深色）；
  *  缺省回落 value（达标类与 danger/中性兜底不 text 化——danger 族按 136s 裁定范围外、
@@ -117,6 +121,87 @@ export function qualRingDash(quals: any[]): string {
   return `${d} ${r - d}`;
 }
 
+/* ═══ 资质卡片（2026-12-18 拆分时从 QualsTab 内联抽出）：「资质信息」与「企业信用」
+   两分区共用同一份卡片渲染，不另写一套 ═══ */
+function QualCard({ q, onDelete }: { q: any; onDelete: (id: string) => void }) {
+  const meta = qualTypeMeta(q.type);
+  const TypeIcon = meta.icon;
+  return (
+    <article className="qual-card">
+      <div className="qual-card-head">
+        <div className="qual-card-head-left" style={{ "--c": meta.value, "--ct": meta.text } as React.CSSProperties}>
+          <span className="qual-type-dot"><TypeIcon size={12} /></span>
+          <span className="qual-type-label">{q.type}</span>
+        </div>
+        <div className="qual-card-head-right">
+          <span className={cn("qual-status-badge", qualStatusInfo(q).cls)}>{qualStatusInfo(q).label}</span>
+          {!REQUIRED_QUAL_TYPES.has(q.type) && (
+            <button type="button" className="neu-btn-xs qual-delete-btn" onClick={() => onDelete(q.id)} title="删除">
+              <Trash2 size={14} />
+            </button>
+          )}
+        </div>
+      </div>
+      <h3 className="qual-name">{q.name}</h3>
+      {q.validFrom ? (
+        <div className="qual-timeline">
+          <div className="qual-timeline-bar">
+            <div
+              className="qual-timeline-fill"
+              style={{
+                width: q.validTo ? `${qualExpiryPct(q)}%` : "100%",
+                "--c": meta.value,
+                opacity: 0.35 + (qualExpiryPct(q) / 100) * 0.65,
+              } as React.CSSProperties}
+            />
+          </div>
+          <div className="qual-timeline-labels">
+            <span className="qual-timeline-date">{dayjs(q.validFrom).format("YYYY-MM-DD")}</span>
+            {q.validTo
+              ? <span className="qual-timeline-date">{dayjs(q.validTo).format("YYYY-MM-DD")}</span>
+              : <span className="qual-timeline-date qual-timeline-date--inf">长期</span>}
+          </div>
+        </div>
+      ) : (
+        <div className="qual-timeline qual-timeline--longterm"><span className="qual-timeline-label">长期有效</span></div>
+      )}
+      {q.fileUrl ? (
+        <div className="qual-file-row" onClick={() => window.open(q.fileUrl, "_blank", "noopener")}>
+          <span className="qual-file-icon"><FileText size={16} /></span>
+          <span className="qual-file-name">{qualExtractFileName(q.fileUrl)}</span>
+          <span className="qual-file-cta">查看</span>
+        </div>
+      ) : (
+        <div className="qual-file-row qual-file-row--empty">
+          <span className="qual-file-icon qual-file-icon--muted"><FileText size={14} /></span>
+          <span className="qual-file-name qual-file-name--muted">暂未上传附件</span>
+        </div>
+      )}
+      {/* 附加材料（注册 2.0：attachments [{name,url}]） */}
+      {Array.isArray(q.attachments) && q.attachments.length > 0 && (
+        <div className="qual-attach">
+          <span className="qual-attach-label">附加材料</span>
+          {q.attachments.map((a: { name?: string; url?: string }, i: number) => (
+            a.url ? (
+              <a
+                key={`att-${i}`}
+                className="qual-attach-link"
+                href={a.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <Paperclip size={13} />
+                <span>{a.name || `附件${i + 1}`}</span>
+              </a>
+            ) : null
+          ))}
+        </div>
+      )}
+    </article>
+  );
+}
+
 /* ═══ 资质与证照 Tab（CompanyInfo 内联版 — 健康面板 + 卡片 + 空态）═══ */
 export function QualsTab({ qualifications, onDelete, onAdd }: {
   qualifications: any[];
@@ -183,84 +268,7 @@ export function QualsTab({ qualifications, onDelete, onAdd }: {
       )}
       {qualifications.length > 0 ? (
         <div className="qual-grid">
-          {qualifications.map((q) => {
-            const meta = qualTypeMeta(q.type);
-            const TypeIcon = meta.icon;
-            return (
-              <article key={q.id} className="qual-card">
-                <div className="qual-card-head">
-                  <div className="qual-card-head-left" style={{ "--c": meta.value, "--ct": meta.text } as React.CSSProperties}>
-                    <span className="qual-type-dot"><TypeIcon size={12} /></span>
-                    <span className="qual-type-label">{q.type}</span>
-                  </div>
-                  <div className="qual-card-head-right">
-                    <span className={cn("qual-status-badge", qualStatusInfo(q).cls)}>{qualStatusInfo(q).label}</span>
-                    {!REQUIRED_QUAL_TYPES.has(q.type) && (
-                      <button type="button" className="neu-btn-xs qual-delete-btn" onClick={() => onDelete(q.id)} title="删除">
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <h3 className="qual-name">{q.name}</h3>
-                {q.validFrom ? (
-                  <div className="qual-timeline">
-                    <div className="qual-timeline-bar">
-                      <div
-                        className="qual-timeline-fill"
-                        style={{
-                          width: q.validTo ? `${qualExpiryPct(q)}%` : "100%",
-                          "--c": meta.value,
-                          opacity: 0.35 + (qualExpiryPct(q) / 100) * 0.65,
-                        } as React.CSSProperties}
-                      />
-                    </div>
-                    <div className="qual-timeline-labels">
-                      <span className="qual-timeline-date">{dayjs(q.validFrom).format("YYYY-MM-DD")}</span>
-                      {q.validTo
-                        ? <span className="qual-timeline-date">{dayjs(q.validTo).format("YYYY-MM-DD")}</span>
-                        : <span className="qual-timeline-date qual-timeline-date--inf">长期</span>}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="qual-timeline qual-timeline--longterm"><span className="qual-timeline-label">长期有效</span></div>
-                )}
-                {q.fileUrl ? (
-                  <div className="qual-file-row" onClick={() => window.open(q.fileUrl, "_blank", "noopener")}>
-                    <span className="qual-file-icon"><FileText size={16} /></span>
-                    <span className="qual-file-name">{qualExtractFileName(q.fileUrl)}</span>
-                    <span className="qual-file-cta">查看</span>
-                  </div>
-                ) : (
-                  <div className="qual-file-row qual-file-row--empty">
-                    <span className="qual-file-icon qual-file-icon--muted"><FileText size={14} /></span>
-                    <span className="qual-file-name qual-file-name--muted">暂未上传附件</span>
-                  </div>
-                )}
-                {/* 附加材料（注册 2.0：attachments [{name,url}]） */}
-                {Array.isArray(q.attachments) && q.attachments.length > 0 && (
-                  <div className="qual-attach">
-                    <span className="qual-attach-label">附加材料</span>
-                    {q.attachments.map((a: { name?: string; url?: string }, i: number) => (
-                      a.url ? (
-                        <a
-                          key={`att-${i}`}
-                          className="qual-attach-link"
-                          href={a.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <Paperclip size={13} />
-                          <span>{a.name || `附件${i + 1}`}</span>
-                        </a>
-                      ) : null
-                    ))}
-                  </div>
-                )}
-              </article>
-            );
-          })}
+          {qualifications.map((q) => <QualCard key={q.id} q={q} onDelete={onDelete} />)}
         </div>
       ) : (
         <div className="qual-empty">
@@ -273,14 +281,73 @@ export function QualsTab({ qualifications, onDelete, onAdd }: {
   );
 }
 
+/* ═══ 企业信用分区（2026-12-18 拆分，注册第 5 步同构）：社保参保人数随材料出在本节
+   ——注册填报时它就在企业信用这一步（修改走「申请资料变更 → 基本资料」的变更审批）═══ */
+export function CreditQualsTab({ qualifications, headcount, onDelete, onAdd }: {
+  qualifications: any[];
+  /** 社保参保人数（存量供应商未填为 null，显示 —） */
+  headcount?: number | null;
+  onDelete: (id: string) => void;
+  onAdd?: () => void;
+}) {
+  return (
+    <>
+      {/* 概览条：与「资质信息」健康面板同视觉（渐变瓷面 + 内嵌高光），左参保人数｜右材料计数
+          ——不用四列 KPI 网格（单卡会占一列留三列空） */}
+      <div className="qual-health-dashboard">
+        <div className="qual-health-lead">
+          <div className="qual-health-lead-text">
+            <span className="qual-health-lead-label">社保参保人数</span>
+            <span className="qual-health-message" style={{ "--c": "var(--accent)", "--ct": "var(--accent)" } as React.CSSProperties}>
+              {headcount != null ? `${headcount} 人` : "未填写"}
+            </span>
+          </div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center" }}>
+          <div className="qual-health-lead-text">
+            <span className="qual-health-lead-label">信用材料</span>
+            <span className="qual-health-message" style={{ "--c": "var(--muted-foreground)", "--ct": "var(--muted-foreground)" } as React.CSSProperties}>
+              {qualifications.length} 份
+            </span>
+          </div>
+        </div>
+      </div>
+      {onAdd && (
+        <div className="mb-3">
+          <SpButton variant="primary" water icon={Plus} className="!h-[38px] !px-5" onClick={onAdd}>添加信用材料</SpButton>
+        </div>
+      )}
+      {qualifications.length > 0 ? (
+        <div className="qual-grid">
+          {qualifications.map((q) => <QualCard key={q.id} q={q} onDelete={onDelete} />)}
+        </div>
+      ) : (
+        <div className="qual-empty">
+          <div className="sp-empty-icon"><Folder size={22} strokeWidth={1.75} /></div>
+          <p className="qual-empty-title">暂无企业信用材料</p>
+          <p className="qual-empty-desc">点击上方「添加信用材料」按钮，上传信用中国截图、纳税证明等材料</p>
+        </div>
+      )}
+    </>
+  );
+}
+
 /* ═══ 添加资质弹窗（add-panel — Teleport 等价）═══
-   挂载即重置表单（对应 Vue 打开前 qualForm 置空）；dirty 时关闭需确认（createDialogLeaveGuard 等价）。 */
-export function QualAddPanel({ onAdded, onClose, industry }: {
+   挂载即重置表单（对应 Vue 打开前 qualForm 置空）；dirty 时关闭需确认（createDialogLeaveGuard 等价）。
+   credit 模式（2026-12-18 拆分）：从「企业信用」分区进入——类型候选收窄为五类信用材料
+   （前三类注册必传），不再走 34 类资质词表。 */
+export function QualAddPanel({ onAdded, onClose, industry, credit }: {
   onAdded: () => void;
   onClose: () => void;
   /** 本企业所属国民经济行业（2026-12-10 与注册同口径）：资质类型候选按行业把相关类型顶前分组 */
   industry?: string | null;
+  /** 企业信用材料模式：类型候选=信用五类（后端 type 收自由串，与注册第 5 步同一落库轨） */
+  credit?: boolean;
 }) {
+  const creditOptions = [
+    ...CREDIT_REQUIRED_QUAL_TYPES.map((label) => ({ label, badge: "注册必传" })),
+    ...CREDIT_OPTIONAL_QUAL_TYPES.map((label) => ({ label })),
+  ];
   const [form, setForm] = useState({ type: "", name: "", fileUrl: "", validFrom: "", validTo: "" });
   const [uploadedMeta, setUploadedMeta] = useState<FileAssetResponse | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -325,8 +392,8 @@ export function QualAddPanel({ onAdded, onClose, industry }: {
   };
 
   const qHandleAdd = async () => {
-    if (!form.type || !form.name) { toast.warning("请填写资质类型和名称"); return; }
-    if (!uploadedMeta || !form.fileUrl) { toast.warning("请先上传资质文件"); return; }
+    if (!form.type || !form.name) { toast.warning(credit ? "请填写材料类型和名称" : "请填写资质类型和名称"); return; }
+    if (!uploadedMeta || !form.fileUrl) { toast.warning(credit ? "请先上传材料文件" : "请先上传资质文件"); return; }
     // 有效期选填：空串不出门（直传会被后端 IsDateString 误报「该项应为有效日期 string」）；
     // 填了起止则校验顺序（2026-10-22 报错语句优化）
     if (form.validFrom && form.validTo && form.validFrom > form.validTo) {
@@ -340,7 +407,7 @@ export function QualAddPanel({ onAdded, onClose, industry }: {
         validFrom: form.validFrom || undefined,
         validTo: form.validTo || undefined,
       });
-      toast.success("资质添加成功");
+      toast.success(credit ? "信用材料添加成功" : "资质添加成功");
       onAdded();
     } catch {
       /* 错误提示已由 API 层统一弹出 */
@@ -356,8 +423,8 @@ export function QualAddPanel({ onAdded, onClose, industry }: {
           <div className="add-panel-head-left">
             <div className="add-panel-head-icon"><Medal size={20} /></div>
             <div>
-              <h2 className="add-panel-title">添加资质材料</h2>
-              <p className="add-panel-sub">上传证照文件并填写有效期信息</p>
+              <h2 className="add-panel-title">{credit ? "添加企业信用材料" : "添加资质材料"}</h2>
+              <p className="add-panel-sub">{credit ? "上传信用材料文件（信用中国截图、纳税证明等）" : "上传证照文件并填写有效期信息"}</p>
             </div>
           </div>
           <button type="button" className="add-panel-close" onClick={closePanel}><X size={18} /></button>
@@ -367,25 +434,27 @@ export function QualAddPanel({ onAdded, onClose, industry }: {
             <div className="add-panel-sec-label"><span className="add-panel-sec-dot" />基本信息</div>
             <div className="add-panel-row">
               <div className="add-panel-field">
-                <label className="add-panel-label">资质类型 <i>*</i></label>
-                {/* 2026-12-10 与注册同口径：可搜索 + 按本企业行业把相关类型顶前并标「推荐」（34 类词表单源） */}
+                <label className="add-panel-label">{credit ? "材料类型" : "资质类型"} <i>*</i></label>
+                {/* 2026-12-10 与注册同口径：可搜索 + 按本企业行业把相关类型顶前并标「推荐」（34 类词表单源）；
+                    credit 模式收窄为五类信用材料（2026-12-18 拆分）；非信用分支滤掉词表内的
+                    信用类型（社保缴纳证明）——从这里添加的类型不能落进「企业信用」分区渲染 */}
                 <RegSearchSelect
                   value={form.type}
                   onChange={(v) => { setForm((f) => ({ ...f, type: v })); markDirty(); }}
-                  placeholder="请选择资质类型"
-                  searchPlaceholder="搜索资质类型…"
-                  ariaLabel="选择资质类型"
-                  options={qualTypeSelectOptions(industry)}
+                  placeholder={credit ? "请选择材料类型" : "请选择资质类型"}
+                  searchPlaceholder={credit ? "搜索材料类型…" : "搜索资质类型…"}
+                  ariaLabel={credit ? "选择材料类型" : "选择资质类型"}
+                  options={credit ? creditOptions : qualTypeSelectOptions(industry).filter((o) => !CREDIT_QUAL_TYPES.includes(o.label))}
                 />
               </div>
               <div className="add-panel-field">
-                <label className="add-panel-label">资质名称 <i>*</i></label>
+                <label className="add-panel-label">{credit ? "材料名称" : "资质名称"} <i>*</i></label>
                 <div className="add-panel-input-wrap">
                   <input
                     className="add-panel-input"
                     value={form.name}
                     onChange={(e) => { setForm((f) => ({ ...f, name: e.target.value })); markDirty(); }}
-                    placeholder="如：企业法人营业执照"
+                    placeholder={credit ? "如：2026 年度纳税证明" : "如：企业法人营业执照"}
                     maxLength={50}
                   />
                   {form.name && <span className="add-panel-count">{form.name.length}/50</span>}
@@ -469,7 +538,7 @@ export function QualAddPanel({ onAdded, onClose, industry }: {
           </div>
         </div>
         <div className="add-panel-foot">
-          {!uploadedMeta ? <span className="add-panel-hint">请上传资质文件</span> : <span className="add-panel-hint ready">已准备好提交</span>}
+          {!uploadedMeta ? <span className="add-panel-hint">{credit ? "请上传材料文件" : "请上传资质文件"}</span> : <span className="add-panel-hint ready">已准备好提交</span>}
           <div className="add-panel-foot-actions">
             <button type="button" className="add-panel-btn-cancel" onClick={closePanel}>取消</button>
             <button

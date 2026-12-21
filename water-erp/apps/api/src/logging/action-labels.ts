@@ -99,6 +99,7 @@ export const ROUTE_MODULE_LABELS: Readonly<Record<string, string>> = {
   auth: '登录与账号',
   badge: '未读角标',
   bid: '开评标',
+  bigscreen: '大屏',
   ca: '数字证书',
   chat: '在线交流',
   companies: '公司',
