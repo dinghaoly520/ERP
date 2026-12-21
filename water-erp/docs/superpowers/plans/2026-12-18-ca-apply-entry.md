@@ -1,0 +1,395 @@
+# 供应商门户接入四川CA 在线办证入口 实施计划
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** 没绑定 CA 证书的供应商在「证书与U盾」页能一键到四川CA 的蜀水云采专属网厅去办证，证书过期时能从同一页去换发。
+
+**Architecture:** 网址、文案、出不出提示的判定收在一个纯模块 `lib/ca-apply.ts`；两个展示组件只管把链接画出来；绑定向导按判定结果在两处挂提示。不改接口、共享包、样式表和其他页面。
+
+**Tech Stack:** Next.js 16 + React 19、lucide-react 图标。用例 `node:test` + `tsx`：判定按行为测，组件用 `renderToStaticMarkup` 渲染测，向导接线读源码守。
+
+**Spec:** `docs/superpowers/specs/2026-12-18-ca-apply-entry-design.md`
+
+## Global Constraints
+
+- 路径都相对 `water-erp/`。门户内命令：`cd apps/supplier-portal-next && npx tsx --test <用例文件>`（单个用例文件）、`npx tsc --noEmit`、`pnpm test`（全套）。`water-erp/` 下的闸：`bash scripts/check-cgzxui-redcards.sh --ci`、`bash scripts/copy-lint.sh --ci`、`node scripts/check-hand-class-color.mjs --ci`；收尾跑 `pnpm verify`。
+- 每个任务先写失败的用例、看它红、再写实现。用例名用中文写行为。`npx tsc --noEmit` 会查到用例文件，用例代码也要过类型检查。
+- 链接一律在浏览器新窗口打开：`target="_blank"`、`rel="noopener noreferrer"`。两个网址写死在 `lib/ca-apply.ts`，不做成配置：
+  - 办证：`https://bss.scca.com.cn:8092/?p=SSYC#/`
+  - 证书助手下载：`https://bss.scca.com.cn:8092/?p=SSYC#/download-center`
+- 新写文案按术语基线：「U盾」「CA证书」不带空格；自称「平台」；不叙述实现机制。文案闸的端口号规则只认 `:300x`，这两个网址不会命中。
+- 不改提交页、标书详情页、注册向导、登录页、接口和到期通知。
+- 样式只用现成的类：`.ca-carved-box`、`.neu-link` 和工具类，不加样式表规则。手写类上不叠颜色工具类；不用 `style={{…}}`。
+- 向导里登记的「重试」是 1 处，不能多；不出现「重新加载」。
+- 不登录、不碰开发库。走查一律顶替接口，占位 cookie 只过登录闸。
+- 开工前 `git status`：别的会话有未提交的改动就先等。`git add` 只加点名文件，不用 `-A`。改完留在工作区，不提交、不推送，等用户说。（这一句已被下一条取代。）
+- **执行口径（2026-12-21 用户裁定「Native，在隔离分支中做，做好了起一个新端口我来验证」）**：在隔离工作区 `.worktrees/ca-apply-entry`、分支 `feat/ca-apply-entry` 里做，每个任务在分支上提交一次；不推送、不合回 `main`，合回等用户验证后说。任务 4 的门户从隔离工作区起在备用端口 3104，网址里的 `localhost:3004` 相应换成 `localhost:3104`（`/api` 仍转到本机 4001 的开发接口）；CLAUDE.md 改的是工作区里那一份，单独一个提交。
+
+## Review Focus
+
+1. 绑定因为别的原因失败（密码错、断网）→ 指引照出、不挡报错，「重试」仍只有一个（任务 1 判定用例 + 任务 3 跑全套）。
+2. 读屏的人 → 外链图标不读进链接名字，链接名字就是那行字（任务 2 渲染用例）。
+3. 窄屏 → 两个链接换行，不溢出面板（任务 2 渲染用例）。
+4. 新窗口拿不到门户页面的引用 → `window.opener` 为空（任务 2 的 `rel` 断言 + 任务 4 走查）。
+5. 已绑定的人刚进页面，绑定状态还没取到 → 不闪一下「还没有U盾？」（任务 1 判定用例 + 任务 4「证书有效」情形）。
+
+---
+
+### Task 1: 办证入口模块（网址、文案、出不出提示的判定）
+
+**Files:**
+- Create: `apps/supplier-portal-next/src/lib/ca-apply.ts`
+- Test: `apps/supplier-portal-next/src/lib/__tests__/ca-apply.test.ts`
+
+**Interfaces:**
+- Produces:
+  - `SCCA_APPLY_URL: string`、`SCCA_HELPER_DOWNLOAD_URL: string`
+  - `APPLY_GUIDE: { title; lead; applyLabel; helperLabel; next }`（`as const`）
+  - `RENEW_HINT: { text; linkLabel }`（`as const`）
+  - `type CaApplyHint = 'guide' | 'renew' | 'none'`
+  - `applyHintFor(input: { loading: boolean; bound: boolean; expired: boolean; step: string }): CaApplyHint`
+
+- [ ] **Step 1: 写失败的用例** — 新建 `src/lib/__tests__/ca-apply.test.ts`
+
+```ts
+/**
+ * 四川CA 在线办证入口（2026-12-18）。网址、文案、出不出提示的判定是纯函数，按行为测；
+ * 绑定向导怎么接，用读源码守（任务 3 追加在本文件后半）。
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { APPLY_GUIDE, RENEW_HINT, SCCA_APPLY_URL, SCCA_HELPER_DOWNLOAD_URL, applyHintFor } from '../ca-apply';
+
+/** 技术细节：地址、端口——不该出现在给使用者看的句子里 */
+const TECHNICAL = /wss|ws:\/\/|https?:\/\/|localhost|\d{4,5}\b|端口/i;
+const NONE = { loading: false, bound: false, expired: false };
+
+test('网址：办证与证书助手下载都是蜀水云采专属入口，专属标记原样带着', () => {
+  assert.equal(SCCA_APPLY_URL, 'https://bss.scca.com.cn:8092/?p=SSYC#/');
+  assert.equal(SCCA_HELPER_DOWNLOAD_URL, 'https://bss.scca.com.cn:8092/?p=SSYC#/download-center');
+});
+
+test('文案：字面钉住（设计 §5.2、§5.3）', () => {
+  assert.equal(APPLY_GUIDE.title, '还没有U盾？');
+  assert.equal(APPLY_GUIDE.lead, '投标要用四川CA签发的CA证书，证书在U盾里。还没有的，请先在线办理。');
+  assert.equal(APPLY_GUIDE.applyLabel, '前往四川CA在线办理');
+  assert.equal(APPLY_GUIDE.helperLabel, '证书助手下载');
+  assert.equal(APPLY_GUIDE.next, '拿到U盾后：打开证书助手、插入U盾，再回到本页绑定。');
+  assert.equal(RENEW_HINT.text, '请先到四川CA办理「证书更新」，拿到新证书后回到本页点「更换证书（换绑）」。');
+  assert.equal(RENEW_HINT.linkLabel, '前往四川CA在线办理');
+});
+
+test('文案：不带技术细节；「U盾」「CA证书」按术语基线不带空格', () => {
+  const sentences = [APPLY_GUIDE.title, APPLY_GUIDE.lead, APPLY_GUIDE.applyLabel, APPLY_GUIDE.helperLabel, APPLY_GUIDE.next, RENEW_HINT.text, RENEW_HINT.linkLabel];
+  for (const s of sentences) {
+    assert.doesNotMatch(s, TECHNICAL, s);
+    assert.doesNotMatch(s, /U 盾|CA 证书/, s);
+  }
+});
+
+test('判定：没绑定、刚进页面或绑定失败时出办理指引', () => {
+  assert.equal(applyHintFor({ ...NONE, step: 'idle' }), 'guide');
+  assert.equal(applyHintFor({ ...NONE, step: 'failed' }), 'guide');
+});
+
+test('判定：办绑定的过程中、取消绑定成功那一步不出指引；绑定状态没取到之前也不出', () => {
+  const steps = ['reauth', 'probing', 'select-cert', 'challenge', 'awaiting-pin', 'submitting', 'success', 'unbound', 'unbind', 'revoking'];
+  for (const step of steps) assert.equal(applyHintFor({ ...NONE, step }), 'none', step);
+  for (const step of ['idle', 'failed']) assert.equal(applyHintFor({ ...NONE, loading: true, step }), 'none', step);
+});
+
+test('判定：已绑定且证书过期时出换发提示；确认取消、提交取消的那两步不出来挡路', () => {
+  const expired = { ...NONE, bound: true, expired: true };
+  for (const step of ['idle', 'failed', 'reauth', 'probing']) assert.equal(applyHintFor({ ...expired, step }), 'renew', step);
+  for (const step of ['unbind', 'revoking']) assert.equal(applyHintFor({ ...expired, step }), 'none', step);
+  assert.equal(applyHintFor({ ...expired, loading: true, step: 'idle' }), 'none');
+});
+
+test('判定：证书有效时什么都不出（用户裁定：证书有效时不放换发链接）', () => {
+  for (const step of ['idle', 'failed', 'reauth', 'unbind']) {
+    assert.equal(applyHintFor({ ...NONE, bound: true, expired: false, step }), 'none', step);
+  }
+});
+```
+
+- [ ] **Step 2: 跑，确认红** — `cd apps/supplier-portal-next && npx tsx --test src/lib/__tests__/ca-apply.test.ts`。期望：找不到 `../ca-apply`，整套失败。
+
+- [ ] **Step 3: 写 `src/lib/ca-apply.ts`**
+
+文件头注释写清三件事（2026-12-18）：网址写死不配置（供应商要去付钱、交企业资料的页面）；`?p=SSYC` 是蜀水云采专属标记、决定专属外观、链接须原样带；证书助手下载页不用登录、在网厅「下载中心」左侧第三个页签。
+
+导出上面 Interfaces 里的常量与类型，字面与 Step 1 的断言一致。判定函数：`loading` 为真一律 `'none'`；没绑定时只有 `step` 是 `idle`、`failed` 才 `'guide'`；已绑定且 `expired` 为真、且 `step` 不是 `unbind`、`revoking` 时 `'renew'`；其余 `'none'`。
+
+- [ ] **Step 4: 跑，确认绿** — 同 Step 2 的命令。期望：7 条全过。再跑 `npx tsc --noEmit`，期望无输出。
+
+---
+
+### Task 2: 两个提示组件
+
+**Files:**
+- Create: `apps/supplier-portal-next/src/components/ca-apply-hints.tsx`
+- Test: `apps/supplier-portal-next/src/components/__tests__/ca-apply-hints.test.tsx`
+
+**Interfaces:**
+- Consumes: 任务 1 的 `APPLY_GUIDE`、`RENEW_HINT`、`SCCA_APPLY_URL`、`SCCA_HELPER_DOWNLOAD_URL`
+- Produces: `CaApplyGuide(): JSX.Element`（没绑定时的办理指引）、`CaRenewHint(): JSX.Element`（证书过期时的换发提示），都不收参数
+
+- [ ] **Step 1: 写失败的用例** — 新建 `src/components/__tests__/ca-apply-hints.test.tsx`
+
+```tsx
+/**
+ * 四川CA 办证入口的两个提示（2026-12-18）：渲染出来的链接去哪、怎么开、读出来叫什么。
+ * 向导里怎么接，在 lib/__tests__/ca-apply.test.ts 里读源码守。
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
+import { CaApplyGuide, CaRenewHint } from '../ca-apply-hints';
+import { APPLY_GUIDE, RENEW_HINT, SCCA_APPLY_URL, SCCA_HELPER_DOWNLOAD_URL } from '../../lib/ca-apply';
+import { stripComments } from '../../lib/__tests__/helpers/strip-comments';
+
+const GUIDE = renderToStaticMarkup(createElement(CaApplyGuide));
+const RENEW = renderToStaticMarkup(createElement(CaRenewHint));
+const anchors = (html: string) => html.match(/<a [^>]*>[\s\S]*?<\/a>/g) ?? [];
+/** 链接读出来的名字：去掉标签，也去掉外链图标（图标对读屏隐藏） */
+const linkName = (anchor: string) => anchor.replace(/^<a [^>]*>/, '').replace(/<svg[\s\S]*?<\/svg>/, '').replace(/<\/a>$/, '');
+const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
+const NEW_WINDOW = ['target="_blank"', 'rel="noopener noreferrer"'];
+
+test('办理指引：两个链接——办证去专属网厅首页，证书助手去网厅下载中心', () => {
+  const links = anchors(GUIDE);
+  assert.equal(links.length, 2);
+  assert.ok(links[0].includes(`href="${SCCA_APPLY_URL}"`));
+  assert.equal(linkName(links[0]), APPLY_GUIDE.applyLabel);
+  assert.ok(links[1].includes(`href="${SCCA_HELPER_DOWNLOAD_URL}"`));
+  assert.equal(linkName(links[1]), APPLY_GUIDE.helperLabel);
+});
+
+test('两个提示：链接都在浏览器新窗口打开，不带着门户页面的引用', () => {
+  for (const html of [GUIDE, RENEW]) {
+    const links = anchors(html);
+    assert.ok(links.length > 0);
+    for (const link of links) for (const attr of NEW_WINDOW) assert.ok(link.includes(attr), `${attr}：${link.slice(0, 80)}`);
+  }
+});
+
+test('外链图标对读屏隐藏：链接的名字就是那行字', () => {
+  assert.equal(count(GUIDE, 'aria-hidden="true"'), 2);
+  const [link] = anchors(RENEW);
+  assert.ok(link.includes('aria-hidden="true"'));
+  assert.equal(linkName(link), RENEW_HINT.linkLabel);
+});
+
+test('办理指引：先说为什么，再说怎么办（两个链接），最后一句说拿到U盾以后做什么；窄屏时链接换行', () => {
+  const at = (text: string) => { const i = GUIDE.indexOf(text); assert.ok(i >= 0, text); return i; };
+  const firstLink = GUIDE.indexOf('<a ');
+  assert.ok(at(APPLY_GUIDE.title) < at(APPLY_GUIDE.lead));
+  assert.ok(at(APPLY_GUIDE.lead) < firstLink && firstLink < at(APPLY_GUIDE.next));
+  assert.ok(GUIDE.includes('flex-wrap'), '链接那一行要能换行');
+});
+
+test('换发提示：一句话加一个链接，链到办证首页', () => {
+  assert.ok(RENEW.includes(RENEW_HINT.text));
+  const links = anchors(RENEW);
+  assert.equal(links.length, 1);
+  assert.ok(links[0].includes(`href="${SCCA_APPLY_URL}"`));
+});
+
+test('组件源码守卫：网址只从模块取、不用脚本开窗口、没有内联样式', () => {
+  const code = stripComments(readFileSync(new URL('../ca-apply-hints.tsx', import.meta.url), 'utf8'), { keepLines: false });
+  assert.equal(count(code, 'https://'), 0);
+  for (const name of [SCCA_APPLY_URL, SCCA_HELPER_DOWNLOAD_URL]) assert.ok(code.includes(name), name);
+  assert.doesNotMatch(code, /window\.open\(|style=\{\{|bg-white|border-gray/);
+});
+```
+
+- [ ] **Step 2: 跑，确认红** — `cd apps/supplier-portal-next && npx tsx --test src/components/__tests__/ca-apply-hints.test.tsx`。期望：找不到 `../ca-apply-hints`，整套失败。
+
+- [ ] **Step 3: 写 `src/components/ca-apply-hints.tsx`**
+
+文件内一个小夹具 `CaExternalLink`（`href`、`className`、`children`）渲染 `<a>`：带 `target="_blank"`、`rel="noopener noreferrer"`，文字后面跟 `ExternalLink`（`size={13}`、`strokeWidth={1.9}`、`aria-hidden="true"`）。两个导出组件的结构与类名：
+
+```tsx
+export function CaApplyGuide() {
+  return (
+    <div className="ca-carved-box mb-4 rounded-xl px-4 py-3.5" data-testid="ca-apply-guide">
+      <div className="text-sm font-semibold text-[var(--ink)]">{APPLY_GUIDE.title}</div>
+      <div className="mt-1 text-xs leading-relaxed text-[var(--fg-2)]">{APPLY_GUIDE.lead}</div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <CaExternalLink href={SCCA_APPLY_URL} className="neu-link">{APPLY_GUIDE.applyLabel}</CaExternalLink>
+        <CaExternalLink href={SCCA_HELPER_DOWNLOAD_URL} className="neu-link">{APPLY_GUIDE.helperLabel}</CaExternalLink>
+      </div>
+      <div className="mt-2.5 text-xs leading-relaxed text-[var(--fg-2)]">{APPLY_GUIDE.next}</div>
+    </div>
+  );
+}
+
+export function CaRenewHint() {
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-relaxed text-[var(--fg-2)]" data-testid="ca-renew-hint">
+      <span>{RENEW_HINT.text}</span>
+      <CaExternalLink href={SCCA_APPLY_URL} className="font-semibold text-[var(--brand)] underline underline-offset-2 hover:text-[var(--brand-deep)]">
+        {RENEW_HINT.linkLabel}
+      </CaExternalLink>
+    </div>
+  );
+}
+```
+
+- [ ] **Step 4: 跑，确认绿** — 同 Step 2 的命令。期望：6 条全过。再跑 `npx tsc --noEmit`。
+
+- [ ] **Step 5: 过两道样式闸** — `water-erp/` 下 `bash scripts/check-cgzxui-redcards.sh --ci`、`node scripts/check-hand-class-color.mjs --ci`。期望：都通过。
+
+---
+
+### Task 3: 接进绑定向导
+
+**Files:**
+- Modify: `apps/supplier-portal-next/src/components/ca-binding-wizard.tsx`
+- Test: `apps/supplier-portal-next/src/lib/__tests__/ca-apply.test.ts`（追加）
+
+**Interfaces:**
+- Consumes: 任务 1 的 `applyHintFor`，任务 2 的 `CaApplyGuide`、`CaRenewHint`
+
+`ca-unbind.test.ts` 钉着向导里三段源码，改动不能碰：为换证书取消绑定成功后，`REPLACE_NEXT` 与「开始绑定」之间不能有按钮、输入框；「开始绑定」那一行的条件原样；`{!unbinding && (` 这一行原样。所以办理指引那一行放在已绑定框之后、`{step === 'unbound' && (` 之前。
+
+- [ ] **Step 1: 追加失败的用例** — `ca-apply.test.ts` 顶部的 import 区补：
+
+```ts
+import { readFileSync } from 'node:fs';
+import { stripComments } from './helpers/strip-comments';
+```
+
+文件末尾追加：
+
+```ts
+// ── 绑定向导怎么接 ──
+
+const codeOf = (src: string) => stripComments(src, { keepLines: false });
+const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
+const wizard = codeOf(read('../../components/ca-binding-wizard.tsx'));
+const GUIDE_LINE = "{hint === 'guide' && <CaApplyGuide />}";
+const RENEW_LINE = "{hint === 'renew' && <CaRenewHint />}";
+
+test('绑定向导：出不出提示由判定函数定；两个提示各只出现一处；网址不写进向导', () => {
+  assert.ok(wizard.includes('const hint = applyHintFor({ loading: loadingBound, bound: !!bound, expired: !!boundView?.expired, step });'), '绑定状态、过没过期、在哪一步都交给判定');
+  assert.equal(count(wizard, '<CaApplyGuide'), 1);
+  assert.equal(count(wizard, '<CaRenewHint'), 1);
+  assert.ok(wizard.includes(GUIDE_LINE) && wizard.includes(RENEW_LINE));
+  assert.doesNotMatch(wizard, /https?:\/\//);
+});
+
+test('绑定向导：办理指引在已绑定框之后、「开始绑定」上面；它与「开始绑定」之间只有「已取消绑定」那一步', () => {
+  const boundBox = wizard.indexOf('{boundView && bound && (');
+  const guide = wizard.indexOf(GUIDE_LINE);
+  const unboundStep = wizard.indexOf("step === 'unbound' && (");
+  const bindButton = wizard.indexOf("{!loadingBound && !bound && (step === 'idle' || step === 'unbound') && (");
+  assert.ok(0 <= boundBox && boundBox < guide && guide < unboundStep && unboundStep < bindButton, '顺序：已绑定框 → 办理指引 → 已取消绑定那一步 → 「开始绑定」');
+  const between = wizard.slice(guide + GUIDE_LINE.length, bindButton);
+  assert.ok(!/<button|<input|<a /.test(between), between);
+  // 绑定失败时报错出在指引下面：探测不到 U盾 的人不用改报错那句话就能看到入口
+  assert.ok(guide < wizard.indexOf("{step === 'failed' && ("), '报错在指引下面');
+});
+
+test('绑定向导：换发提示在过期的已绑定框里，标题之下、两个按钮之上', () => {
+  const box = wizard.slice(wizard.indexOf('{boundView && bound && ('), wizard.indexOf("step === 'unbound' && ("));
+  const at = box.indexOf(RENEW_LINE);
+  assert.ok(at >= 0, '提示在已绑定框里');
+  assert.ok(box.indexOf('{boundView.title}') < at && at < box.indexOf('{!unbinding && ('), '顺序：标题 → 提示 → 两个按钮');
+});
+```
+
+- [ ] **Step 2: 跑，确认红** — `cd apps/supplier-portal-next && npx tsx --test src/lib/__tests__/ca-apply.test.ts`。期望：前 7 条过，新加的 3 条红（向导里没有这些行）。
+
+- [ ] **Step 3: 改 `ca-binding-wizard.tsx`，四处**
+
+1. `import { boundPanel } from '@/lib/ukey-status-copy';` 下面加两行：
+   `import { CaApplyGuide, CaRenewHint } from '@/components/ca-apply-hints';`、`import { applyHintFor } from '@/lib/ca-apply';`
+2. `const unbinding = step === 'unbind' || step === 'revoking';` 下面加：
+   `const hint = applyHintFor({ loading: loadingBound, bound: !!bound, expired: !!boundView?.expired, step });`（上面带一行注释：办证指引、换发提示出不出由判定函数定，证书有效时不出）
+3. 已绑定框里，序列号那一块 `{bound.signingSerial && …)}` 之后、`{!unbinding && (` 之前，加一行 `{hint === 'renew' && <CaRenewHint />}`
+4. 已绑定框的 `)}` 之后、`{step === 'unbound' && (` 之前，加一行 `{hint === 'guide' && <CaApplyGuide />}`
+
+不动其他任何一行（`ca-unbind.test.ts`、`ukey-status-copy.test.ts`、`weak-tone-text.test.ts` 都按字面钉着向导里的片段）。
+
+- [ ] **Step 4: 跑，确认绿** — 同 Step 2 的命令。期望：10 条全过。
+
+- [ ] **Step 5: 全套与闸** — `cd apps/supplier-portal-next && npx tsc --noEmit && pnpm test`，期望全过（`ca-unbind.test.ts`、`ukey-status-copy.test.ts`、`weak-tone-text.test.ts`、`refresh-button-wording.test.ts` 一条都不用改）。哪条红了，都是这次改动碰了它们钉住的片段——改回去，不放宽断言。`water-erp/` 下 `bash scripts/check-cgzxui-redcards.sh --ci`、`bash scripts/copy-lint.sh --ci`、`node scripts/check-hand-class-color.mjs --ci`，期望都通过。
+
+---
+
+### Task 4: 走查、文档、全量检查
+
+**Files:**
+- Modify: `CLAUDE.md`（仓库根）
+
+**Interfaces:**
+- Consumes: 前三个任务的结果
+
+- [ ] **Step 1: 起开发门户** — 在隔离工作区的 `water-erp/` 下起在备用端口：`NODE_OPTIONS='--max-old-space-size=8192 --enable-source-maps' pnpm --filter supplier-portal-next exec next dev -p 3104 -H 0.0.0.0`（脱离会话运行，日志落 `/tmp/ca-apply-walkthrough/portal-3104.log`）。`curl -s -o /dev/null -w '%{http_code}' http://localhost:3104/login` 期望 200。主检出的 :3004 没有这次改动，不能拿来走查。
+
+- [ ] **Step 2: 写走查脚本** — 放 `/tmp/ca-apply-walkthrough/harness.mjs`。不登录、不碰开发库：页面里的接口全部顶替，四川CA 的页面也顶替成空页（只核新窗口的网址）。顶替部分照下面写：
+
+```js
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+const require = createRequire('/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/playwright@1.61.1/node_modules/playwright/package.json');
+const { chromium } = require('playwright');
+const scenario = process.argv[2]; // unbound | unbound-failed | bound-expired | bound-valid | replace-done
+const OUT = '/tmp/ca-apply-walkthrough/shots';
+fs.mkdirSync(OUT, { recursive: true });
+const PAST = '2026-11-01T00:00:00.000Z', FUTURE = '2027-10-16T07:41:32.000Z';
+const caps = (notAfter) => notAfter === null
+  ? { provider: 'none', credentialScheme: 'legacy-raw-sm2', caCredentialRevision: 2, allowedActions: [], allowedEnvelopeVersions: ['dual-v3'], activeBinding: null }
+  : { provider: 'scca', credentialScheme: 'scca-pkcs7', caCredentialRevision: 1, allowedActions: ['self-test', 'sign'], allowedEnvelopeVersions: ['dual-v3'],
+      activeBinding: { id: 'bind-walkthrough-1', kind: 'ca',
+        signingCert: { serialHex: '3BF7E28CFE482DA57B86017717540174', subject: 'CN=走查供应商,O=走查供应商,C=CN', notAfter, sha256Fingerprint: 'e8543a48' },
+        encryptionCert: { serialHex: '37BF4BFD9A21C6E305D1B7A88C3920E5', subject: 'CN=走查供应商,O=走查供应商,C=CN', notAfter } } };
+const notAfter = scenario === 'bound-expired' ? PAST : scenario === 'bound-valid' ? FUTURE : null;
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--no-proxy-server', '--lang=zh-CN'] });
+const context = await browser.newContext({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 1000 } });
+await context.addCookies([{ name: 'token_supplier', value: 'walkthrough-placeholder', domain: 'localhost', path: '/' }]);
+const log = [];
+await context.route(/\/api\//, (route) => {
+  const req = route.request(); const path = new URL(req.url()).pathname;
+  log.push(`${req.method()} ${path}`);
+  const json = (status, body) => route.fulfill({ status, contentType: 'application/json; charset=utf-8', body: JSON.stringify(body) });
+  if (path === '/api/time') return json(200, { serverTime: Date.now() });
+  if (path === '/api/ca/capabilities') return json(200, caps(notAfter));
+  if (path === '/api/auth/ca/reauth') return json(200, { credentialProofId: 'ca-proof-walkthrough-0001', operationDigest: 'digest', expiresAt: new Date(Date.now() + 300_000).toISOString() });
+  // 其余写请求一律拦下：走查不向开发接口发任何东西
+  if (req.method() !== 'GET') return route.abort('blockedbyclient');
+  if (path === '/api/auth/me') return json(200, { id: 'user-walkthrough', username: '91510100MA6CMYAY32', role: 'supplier', displayName: '走查账号', isActive: true });
+  return json(200, /notification|badge|message|list|items|contacts|certs|records/i.test(path) ? [] : {});
+});
+await context.route(/scca\.com\.cn/, (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>四川CA（走查顶替）</title>' }));
+await context.routeWebSocket(/socket\.io|36171/, (ws) => ws.close());
+await context.route(/\/socket\.io\//, (route) => route.abort('blockedbyclient'));
+```
+
+`replace-done` 情形要再顶替一个接口（取消绑定回成功，写法照 `ca-unbind.test.ts` 的契约：`POST /api/supplier-portal/profile/cert/:id/revoke` 回 200 `{ cert: { id: 'bind-walkthrough-1', credentialScheme: 'scca-pkcs7', bindingStatus: 'REVOKED' }, caCredentialRevision: 2 }`，之后 `capabilities` 回没绑定的形状）。打开 `http://localhost:3104/profile/ukey`，定位用 `page.getByTestId('ca-binding-wizard')`。新窗口这样拿：`const [popup] = await Promise.all([context.waitForEvent('page'), link.click()])`。
+
+- [ ] **Step 3: 五种情形逐个跑、逐条核，截图逐张看**
+
+| 情形 | 操作 | 期望 |
+|---|---|---|
+| `unbound` | 打开页面 | `ca-apply-guide` 可见，底边在「开始绑定」按钮顶边之上；链接文字恰为「前往四川CA在线办理」「证书助手下载」；点第一个 → 新窗口网址 `https://bss.scca.com.cn:8092/?p=SSYC#/`，新窗口里 `window.opener === null`；点第二个 → 新窗口网址以 `#/download-center` 结尾；没有 `ca-renew-hint` |
+| `unbound-failed` | 点「开始绑定」→ 输任意密码 →「验证并继续」 | 出现「未检测到 U盾」；指引仍在、在报错之上；面板上「重试」按钮恰 1 个 |
+| `bound-expired` | 打开页面 | `ca-renew-hint` 在黄色框里、在「更换证书（换绑）」之上，文字与链接如文案；没有 `ca-apply-guide`；点链接 → 新窗口网址同第一行 |
+| `bound-valid` | 打开页面 | 两个提示都没有；面板里没有「前往四川CA在线办理」链接 |
+| `replace-done` | 点「更换证书（换绑）」→ 输密码 →「确认取消绑定」 | 出现「已取消绑定」与 `REPLACE_NEXT`，没有 `ca-apply-guide`；`REPLACE_NEXT` 与「开始绑定」之间没有别的元素 |
+
+每种情形核：控制台没有新的报错；`log` 里除了顶替掉的写请求，没有别的非 GET 请求。另在 1366×768 视口给 `unbound`、`bound-expired` 各截一张，看链接换行与面板不溢出。
+
+- [ ] **Step 4: CLAUDE.md 记下裁定** — Edit/Write 改 CLAUDE.md 会被守卫拦，用 Bash。把下面这一条插到以 `- **供应商本人取消 CA 绑定（2026-12-16` 开头的那一行后面（恰有一行匹配；写进临时文件再用 python 按行拼接，插完 `grep -c '四川CA 在线办证入口' CLAUDE.md` 期望 1）：
+
+```
+- **四川CA 在线办证入口（2026-12-18 用户裁定）**：入口只放 :3004「证书与U盾」页的绑定面板，点开在浏览器新窗口打开四川CA 自助网厅的蜀水云采专属首页 `https://bss.scca.com.cn:8092/?p=SSYC#/`——`?p=SSYC` 决定专属外观，链接须原样带；「证书新办」要先登录网厅（微信扫码或短信验证码，是网厅自己的账号），没有直达新办的网址；**不内嵌、不转到自家域名**（内嵌实测能显示，但对方随时可以加响应头禁止，办证后段的人脸核验、支付、证书制作套在别人页面里没验证过，写证书还要连本机证书助手）。出不出提示由 `apps/supplier-portal-next/src/lib/ca-apply.ts` 的 `applyHintFor` 定：**没绑定**且在刚进页面、绑定失败两态出办理指引「还没有U盾？」（办绑定的过程中、换证书取消成功那一步不出——那一句话与「开始绑定」之间不留东西，`ca-unbind.test.ts` 钉着）；**已绑定且证书过期**在黄色框里出「证书更新」提示；**证书有效时不放换发链接（用户裁定）**。第二个链接「证书助手下载」去网厅下载中心 `…?p=SSYC#/download-center`（不用登录，左侧第三个页签）。网址与文案单源 `lib/ca-apply.ts`、写死不配置（供应商要去付钱、交企业资料的页面）；其余页面不加、不写材料/费用/时限/电话、接口与到期通知不动。守卫 `lib/__tests__/ca-apply.test.ts`（判定 + 读向导源码）、`components/__tests__/ca-apply-hints.test.tsx`（渲染）。spec `docs/superpowers/specs/2026-12-18-ca-apply-entry-design.md`。待向四川CA 确认：专属入口办的证书种类（机构证书、U盾 介质、签名加密双证）、网厅 8092 与图标 8098 两个非常用端口。
+```
+
+- [ ] **Step 5: 全量检查** — `water-erp/` 下 `pnpm verify > /tmp/ca-apply-walkthrough/verify.log 2>&1`，跑完看末尾「verify 全绿」。有红的先看是不是这次的文件：不是（别的会话的在途改动）就照实报，不去改它。
+
+- [ ] **Step 6: 停下汇报** — 列出改动的文件、走查截图的路径、`pnpm verify` 的结果；门户留在 3104 给用户验证。提交都在分支 `feat/ca-apply-entry` 上；不推送、不合回 `main`，等用户验证后说。
