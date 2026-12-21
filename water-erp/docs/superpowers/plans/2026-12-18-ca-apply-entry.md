@@ -449,20 +449,23 @@ await context.route(/\/socket\.io\//, (route) => route.abort('blockedbyclient'))
 - Consumes: `APPLY_GUIDE`（任务 1）。
 - Produces: `CaApplyGuide()`——无参数，默认收起；`CaApplyGuideView({ open: boolean, onToggle: () => void })`——只管画（开关一行加内容），`CaApplyGuide` 用它画当前状态。开关 `id="ca-apply-guide-toggle"`、`aria-expanded`、`aria-controls="ca-apply-guide-body"`；内容 `id="ca-apply-guide-body"`、`role="region"`、`aria-labelledby="ca-apply-guide-toggle"`，收起时带 `hidden`。
 
-- [ ] **Step 1: 写失败的用例** — `ca-apply-hints.test.tsx` 里 `GUIDE` 先不动（还是渲染真实的 `CaApplyGuide`，此时它恒展开），新增五条：
-  - 「办理指引默认收起：只看得到「还没有U盾？」一行」：`GUIDE_COLLAPSED = renderToStaticMarkup(createElement(CaApplyGuide))` 里恰有一个 `<button `，带 `type="button"`、`aria-expanded="false"`、`aria-controls="ca-apply-guide-body"`；去掉标签后的字就是 `APPLY_GUIDE.title`，里面没有链接；`</button>` 后面紧跟着的就是 `id="ca-apply-guide-body"` 那一段，带着 `hidden`。
-  - 「开关与内容互相指得着」：收起、展开两个状态下，开关都有 `id="ca-apply-guide-toggle"`、`aria-controls="ca-apply-guide-body"`，内容都有 `id="ca-apply-guide-body"`、`aria-labelledby="ca-apply-guide-toggle"`、`role="region"`。
-  - 「箭头：收起时朝右，展开后转成朝下」：收起时开关里的图标不带 `rotate-90`，展开后带；两处是同一个图标（类名里都有 `lucide-chevron-right`）。
-  - 「开关：整行能点，悬停与按下各有一个颜色，键盘焦点有环，系统要求减少动效时没有过渡」：开关的类名里有 `cursor-pointer`、`hover:text-[var(--brand)]`、`active:text-[var(--brand-deep)]`、以 `focus-visible:outline` 开头的类不少于三个（宽度、偏移、颜色）、`motion-reduce:transition-none`。
-  - 「点开关切换展开与收起（读源码）」：去注释后的组件源码里有 `useState(false)`、`onToggle={() => setOpen((v) => !v)}`、`<CaApplyGuideView open={open}`、`onClick={onToggle}`。
+- [x] **Step 1: 写失败的用例** — `ca-apply-hints.test.tsx` 里 `GUIDE` 先不动（还是渲染真实的 `CaApplyGuide`，此时它恒展开），新增七条，另加一条夹具自检：
+  - 「办理指引默认收起：只看得到「还没有U盾？」一行」：`GUIDE_COLLAPSED = renderToStaticMarkup(createElement(CaApplyGuide))` 里恰有一个 `<button `，它的 `type`、`aria-expanded`、`aria-controls` 三个属性依次是 `button`、`false`、`ca-apply-guide-body`；去掉标签后的字就是 `APPLY_GUIDE.title`，里面没有链接；开关前面没有别的字，`</button>` 后面紧跟着的就是内容那一段，带着 `hidden`。
+  - 「点开以后：开关读作已展开，内容跟着显出来、排在开关下面」：展开时 `aria-expanded` 是 `true`，内容没有 `hidden`，排在开关后面。
+  - 「开关与内容互相指得着：读屏说得出这一行管的是哪一段」：收起、展开两个状态下，开关的 `id`、`aria-expanded`、`aria-controls` 与内容的 `id`、`role`、`aria-labelledby` 逐个对上（`ca-apply-guide-toggle`、`ca-apply-guide-body`、`region`）。
+  - 「箭头：收起时朝右，展开后转成朝下；系统要求减少动效时不转动画」：收起时开关里的图标不带 `rotate-90`，展开后带；两处是同一个图标（类名里都有 `lucide-chevron-right`），都带 `motion-reduce:transition-none`。
+  - 「开关：整行能点，悬停与按下各有一个颜色，键盘焦点有环，系统要求减少动效时没有过渡」：开关的类名里有 `flex`、`w-full`、`cursor-pointer`、`justify-between`、`hover:text-[var(--brand)]`、`active:text-[var(--brand-deep)]`、以 `focus-visible:outline` 开头的类不少于三个（宽度、偏移、颜色；偏移那一项的值以负号开头）、`motion-reduce:transition-none`；收起、展开两个状态开关的类名相同。
+  - 「点开关就是叫一声切换：收起时点一下、展开时点一下，都把当前状态带出去」：直接调用只管画的 `CaApplyGuideView`（不经渲染），在画出来的元素树里找到那个按钮、调它的 `onClick`。
+  - 「带状态的外壳：默认收起，点一下取反，画的是当前状态（读源码——它跑不了行为测试）」：去注释后的组件源码里有 `onToggle={() => setOpen((v) => !v)}`、`<CaApplyGuideView open={open}`。默认收起由上面「办理指引默认收起」那条渲染用例守。
+  - 「夹具自检：认属性的写法」：带引号的 `hidden=""` 与光秃秃的 `hidden` 都算，`aria-hidden` 不算；取属性值时属性名要整个对上，`data-testid` 不算 `id`。
 
-- [ ] **Step 2: 跑一遍，看它红** — `cd apps/supplier-portal-next && npx tsx --test src/components/__tests__/ca-apply-hints.test.tsx`。预期：新五条全红（现在没有开关、内容恒显示），原有九条照旧绿。
+- [x] **Step 2: 跑一遍，看它红** — `cd apps/supplier-portal-next && npx tsx --test src/components/__tests__/ca-apply-hints.test.tsx`。预期：新七条全红（现在没有开关、内容恒显示），原有九条照旧绿。
 
-- [ ] **Step 3: 改组件** — `CaApplyGuide` 拆成有状态的外壳与只管画的 `CaApplyGuideView`：外壳 `useState(false)`，把 `open` 与取反的切换函数交给它；开关是 `<button type="button">`（标题在左、`ChevronRight` 在右，展开时加 `rotate-90`），内容那一块 `hidden={!open}`，里面的文字与链接原样搬进去。文件头加 `'use client'`。开关只用工具类：焦点环画在点击区里面（`outline-offset` 取负值），过渡带 `motion-reduce:transition-none`。
+- [x] **Step 3: 改组件** — `CaApplyGuide` 拆成有状态的外壳与只管画的 `CaApplyGuideView`：外壳 `useState(false)`，把 `open` 与取反的切换函数交给它；开关是 `<button type="button">`（标题在左、`ChevronRight` 在右，展开时加 `rotate-90`），内容那一块 `hidden={!open}`，里面的文字与链接原样搬进去。文件头加 `'use client'`。开关只用工具类：焦点环画在点击区里面（`outline-offset` 取负值），过渡带 `motion-reduce:transition-none`。
 
-- [ ] **Step 4: 把展开态的夹具换成展开的样子，跑绿** — `GUIDE` 改成渲染 `CaApplyGuideView`（`open: true`）；「外链图标对读屏隐藏」那条里图标的个数由 2 改成 3（多出来的是开关上的箭头）。预期：`npx tsx --test src/components/__tests__/ca-apply-hints.test.tsx` 14/14，`npx tsc --noEmit` 0 报错，`pnpm test` 全套通过，三道闸通过。
+- [x] **Step 4: 把展开态的夹具换成展开的样子，跑绿** — `GUIDE` 改成渲染 `CaApplyGuideView`（`open: true`）；「外链图标对读屏隐藏」那条里图标的个数由 2 改成 3（多出来的是开关上的箭头）。预期：`npx tsx --test src/components/__tests__/ca-apply-hints.test.tsx` 17/17，`npx tsc --noEmit` 0 报错，`pnpm test` 全套 858/858，三道闸通过。
 
-- [ ] **Step 5: 走查** — 3104 上「没绑定」三种视口（1440×1000、1366×768、390×844）、「没绑定且探测不到 U盾」一种：默认收起（只有「还没有U盾？」一行和「开始绑定」）、点一下展开（按钮往下移）、再点一下收起（按钮回到原位）、键盘回车与空格、收起时按 Tab 从开关直接走到「开始绑定」、悬停与按下的颜色、键盘焦点的环、失败后这一行收着在报错上面且点得开、点「重试」再「取消」回来还是收起。截图留在 `/tmp/ca-apply-walkthrough/shots/`。
+- [x] **Step 5: 走查** — 3104 上「没绑定」三种视口（1440×1000、1366x768、390×844）、「没绑定且三种失败」（读不到 U盾、验密码失败、断网）：默认收起（面板上只有「还没有U盾？」一行和「开始绑定」）、点一下展开（按钮往下移）、再点一下收起（按钮回到原位）、键盘回车与空格、收起时按 Tab 从开关直接走到「开始绑定」、悬停与按下的颜色、键盘焦点的环、展开后刷新回到收起、失败后这一行收着在报错上面且点得开、点「重试」再「取消」回来还是收起。另把上午的六个情形（证书过期 × 3 视口、证书有效、换证书走通、换证书失败）重跑一遍，确认同一个文件里的换发提示没被带坏。截图留在 `/tmp/ca-apply-walkthrough/shots/`。
 
 - [ ] **Step 6: 文档与提交** — 设计稿 §1、§2、§5.2、§5.5、§7 已随本任务改；CLAUDE.md 那一条写上默认收起（工作区那一份，单独一个提交）；本文档「执行记录」补一节。提交只加点名文件。
 
@@ -542,3 +545,31 @@ await context.route(/\/socket\.io\//, (route) => route.abort('blockedbyclient'))
 | 10 | 指引没写办出来的证书种类 | 维持：§7 待向四川CA 确认 | 供应商可能办错种类 |
 | 11 | 同屏两套说法 | 见次要 7，留给术语巡查 | 两种叫法并存，看的人多想一下 |
 | 12 | 别的标签页改了绑定，这一页的提示不跟着变 | 维持：向导本来只在挂载与办完后取一次状态，既有行为 | 另一处取消绑定后要刷新才出指引 |
+
+---
+
+## 追加：办理指引默认收起（2026-12-21 下午；任务 5）
+
+用户看过 3104 上的实现后提出「没有办理U盾的，不应该出现“开始绑定”按钮」。给出三种做法（按U盾检测结果决定按钮出不出、按证书助手在线、手动链接）后，用户改为「那暂时先保留按钮，把“还没有U盾？”按钮做成点击后出现下面的内容的风格，给出方案和“还没有U盾？”位置」。方案：留在原位（面板标题下、「开始绑定」上），默认收起，点一下展开、再点一下收起；另一个位置（按钮下面）因为顺序反了没有推荐。用户「同意」。**「开始绑定」按钮、向导、样式表都没改。**
+
+### 提交
+
+| 提交 | 内容 |
+|---|---|
+| `9f850356b` | 设计稿（§1、§2、§5.2、§5.5、§7）与本计划的任务 5 |
+| `81717bc23` | 任务 5：`CaApplyGuide` 默认收起，拆成带状态的外壳与只管画的 `CaApplyGuideView`；用例新增 7 条与 1 条夹具自检 |
+
+### 裁定
+
+1. **用例从计划写的五条拆成七条**：「开关与内容互相指得着」在收起、展开两个状态下各查一遍，另单列「点开以后」。— 代价：无。
+2. **开关到切换函数的接线改成测行为**：直接调用只管画的 `CaApplyGuideView`，在它返回的元素树里找到按钮、调它的 `onClick`；读源码只留外壳的两处（点一下取反、画的是当前状态）。— 代价：外壳那三行靠读源码守。
+3. **变异核对抓到两条断言偏弱，修的是用例**（组件没问题）：「偏移取负」原拿类名里有没有负号判，`focus-visible`、`outline-offset` 自己就带负号；「内容的 id」原拿子串找 `id="…"`，被同一标签上的 `data-testid="…"` 顶过去。改成按值、按属性名整个对上，各配夹具自检。— 代价：无。
+4. **认属性的夹具第一版写错**（`hidden=""` 的等号没认出来）：第一次跑绿时「办理指引默认收起」一条红，组件渲染出来是对的；修夹具并加自检。— 代价：无。
+5. **走查脚本的几处量法**：「收起后按钮回到原位」按按钮相对办理指引的距离比（走查途中面板上方的内容挪过 2 像素，面板整体上移，与这次改动无关）；「箭头转 90 度」读 `rotate` 属性（Tailwind 4 的 `rotate-90` 不写 `transform`）；焦点环的颜色等颜色过渡走完再量（开关带 `transition-colors`）；按下后移开再松手不算点击。— 代价：这几项只守行为，不守页面坐标。
+
+### 验证
+
+- **用例**：组件 17 条（原 9 条、新 7 条、夹具自检 1 条）。门户 `tsc --noEmit` 0 报错，`node:test` 全套 858/858（原有用例只改了一条的期望：对读屏隐藏的图标由 2 个变 3 个，多出来的是开关上的箭头）。
+- **变异**（`/tmp/ca-apply-walkthrough/gen-mut-t5.py`、`mut-t5.json`）：43 项里 42 项抓住，1 项是登记的等价变异「去掉箭头上显式的 aria-hidden」（图标库默认就带，渲染出来逐字节相同）。
+- **三道闸**：红牌 0 处、文案巡检通过、手写类颜色闸没有新增。
+- **走查**（3104；不登录，接口在网络层顶替，本机以外不出网）：12 个情形全部通过——没绑定 × 3 视口、没绑定且三种失败、证书过期 × 3 视口、证书有效、换证书走通、换证书失败。没绑定每个视口核：收起时面板上只有「还没有U盾？」和「开始绑定」两个按钮、没有看得见的链接，这一行高 44 像素；悬停、按下各变一个颜色，移回复原；收起时按 Tab 从开关直接走到「开始绑定」，展开后走到第一个链接；键盘走到开关时有 2 像素的环，画在点击区里面 6 像素处，品牌蓝半透明；回车展开、空格收起，箭头转 90 度再转回去；鼠标点一下展开（「开始绑定」下移 108 像素；390 宽下两个链接换行），再点一下收回到原位；展开后刷新回到收起；失败后这一行收着在报错上面、点得开，重试再取消回来还是收起。截图在 `/tmp/ca-apply-walkthrough/shots/`（`unbound-<视口>-0-collapsed`、`-1-focus-ring`、`-2-open`，`unbound-failed-probe-1440x1000-3-failed`、`-3-failed-open`）。
