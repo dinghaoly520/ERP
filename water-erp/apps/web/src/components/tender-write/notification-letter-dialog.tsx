@@ -16,6 +16,7 @@ import {
   Send,
   CheckCircle2,
   Clock,
+  ChevronLeft,
   ChevronRight,
   Mail,
   X,
@@ -647,7 +648,7 @@ export function NotificationLetterDialog({
                 onClick={() => { setStep("upload"); setDeliverErrors({}); }}
                 className="neu-btn-soft !h-[34px]"
               >
-                ← 返回选择方式
+                <ChevronLeft size={14} /> 返回选择方式
               </button>
             </>
           ) : step === "publish" ? (
@@ -659,7 +660,7 @@ export function NotificationLetterDialog({
                 disabled={publishing}
                 className="neu-btn-soft !h-[34px]"
               >
-                ← 返回编辑
+                <ChevronLeft size={14} /> 返回编辑
               </button>
               <button
                 type="button"
@@ -682,7 +683,7 @@ export function NotificationLetterDialog({
                 }}
                 className="neu-btn-soft !h-[34px]"
               >
-                ← 返回选择方式
+                <ChevronLeft size={14} /> 返回选择方式
               </button>
               {project?.id ? (
                 <button
@@ -1223,7 +1224,7 @@ export function NotificationLetterDialog({
           </div>
           {/* Footer（向导同款：渐变＋上 hairline＋34px 按钮组） */}
           <div
-            className={["flex shrink-0 items-center gap-3 px-6 py-3.5", step === "edit" ? "" : "justify-end"].join(" ")}
+            className="flex shrink-0 items-center justify-end gap-3 px-6 py-3.5"
             style={{
               background: "linear-gradient(105deg, oklch(1 0 0 / 0.92) 0%, oklch(0.975 0.006 258 / 0.58) 60%)",
               borderTop: "1px solid oklch(0.6 0.04 258 / 0.14)",
