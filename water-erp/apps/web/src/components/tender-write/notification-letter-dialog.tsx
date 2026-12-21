@@ -179,12 +179,23 @@ export function NotificationLetterDialog({
 
   // ── 独立编制入口（无项目关联）：终点动作 = 导出落盘——不经发布链（发布须项目定标锚点；
   //    2026-10-23 用户裁定：该入口下「下一步：发布配置」改为「导出通知书」）──
+  /** 导出载荷兜底（2026-12-21 实录修复）：中标金额为纯数字时大写以数值重算为权威（防历史
+   *  草稿/旧会话带来的带菌大写串），落款日期为空按当日——单家路径与独立导出共用；批量
+   *  deliverOne 已按集合行各家数值重算，不走此函数。 */
+  const withLetterFallbacks = (d: NotificationLetterDraft): NotificationLetterDraft => ({
+    ...d,
+    winnerPriceChinese: /^\s*\d+(\.\d+)?\s*$/.test(d.winnerPrice ?? '')
+      ? numberToChineseAmount(d.winnerPrice)
+      : d.winnerPriceChinese,
+    signatureDate: d.signatureDate?.trim() || new Date().toISOString().slice(0, 10),
+  });
+
   const handleExportOnly = async () => {
     setExporting(true);
     setErrorMessage(null);
     try {
       // 独立入口没有 project：不带项目编号，服务端按登录人公司出落款
-      const { blob, fileName } = await exportNotificationLetter(draft, { pmiProjectId: project?.id || undefined });
+      const { blob, fileName } = await exportNotificationLetter(withLetterFallbacks(draft), { pmiProjectId: project?.id || undefined });
       await saveFileWithPicker(blob, fileName, ["docx"]);
     } catch (e) {
       setErrorMessage(userFacingMessage(e, "导出失败，请稍后重试"));
@@ -233,13 +244,15 @@ export function NotificationLetterDialog({
     return () => { alive = false; };
   }, [isOpen, project]);
 
-  /** 选一家中标人 → 回填中标单位/金额（大小写）——每家各出一份通知书 */
+  /** 选一家中标人 → 回填中标单位/金额（大小写）——每家各出一份通知书；
+   *  落款日期为空时顺手补当日（防重置清空后经此路走到发布没有日期，2026-12-21） */
   const pickWinner = (w: { supplierName: string; bidPrice?: string | null }) => {
     setDraft((prev) => ({
       ...prev,
       winnerName: w.supplierName,
       winnerPrice: w.bidPrice != null ? String(w.bidPrice) : prev.winnerPrice,
       winnerPriceChinese: w.bidPrice != null ? numberToChineseAmount(String(w.bidPrice)) : prev.winnerPriceChinese,
+      signatureDate: prev.signatureDate?.trim() || new Date().toISOString().slice(0, 10),
     }));
   };
 
@@ -385,6 +398,9 @@ export function NotificationLetterDialog({
       winnerName: w.supplierName,
       winnerPrice: price,
       winnerPriceChinese: numberToChineseAmount(price),
+      // 落款日期兜底（2026-12-21 实录修复）：草稿可能被弹窗重置效应静默清空（tenderDraft 对象
+      // 身份变更触发），经下拉重选中标人不补日期——为空时按发出当日落款，不再出无日期文书
+      signatureDate: draft.signatureDate?.trim() || new Date().toISOString().slice(0, 10),
     };
     const docxResult = await exportNotificationLetter(perDraft, { pmiProjectId: project?.id || undefined });
     // 文件名带该家中标人（2026-12-21 终审）：多份同名 docx 落盘、挂到定标附件后无从区分——
@@ -483,7 +499,7 @@ export function NotificationLetterDialog({
         throw new Error(`通知书中标人（${draft.winnerName}）与定标中标人（${winnerSet.map(w => w.supplierName).join('、')}）不一致，请修正`);
       }
       // 1. 生成通知书 docx（后端模板渲染；落款由服务端按项目归属公司解析，与预览同口径）
-      const docxResult = await exportNotificationLetter(draft, { pmiProjectId: project?.id || undefined });
+      const docxResult = await exportNotificationLetter(withLetterFallbacks(draft), { pmiProjectId: project?.id || undefined });
       // 2. 上传为 FileAsset（与开标确认「中标通知书发出」同款 category）
       const file = new File([docxResult.blob], docxResult.fileName, {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
