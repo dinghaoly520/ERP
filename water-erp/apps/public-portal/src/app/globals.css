@@ -1722,6 +1722,35 @@ a.group:hover::after {
   flex: 1;
 }
 
+/* ── 速览加密度（2026-12-21）：侧列全量滚动容器 + 公司色标行 ── */
+.announce-side-list-scroll {
+  max-height: 560px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.announce-side-list-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.announce-side-list-scroll::-webkit-scrollbar-thumb {
+  background: oklch(0.7 0.03 258 / 0.35);
+  border-radius: 3px;
+}
+.announce-company {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #3d4a60;
+}
+.announce-company-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: none;
+}
+
 .announce-side-item {
   display: flex;
   align-items: flex-start;

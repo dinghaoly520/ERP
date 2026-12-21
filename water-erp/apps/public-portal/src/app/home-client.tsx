@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { portalURL } from '@water-erp/config';
 import { fetchPublicAnnouncements, type AnnouncementItem } from '@/lib/announcements';
+import { buildCompanyColorMap } from '@/lib/company-color';
 import GradientText from '@/components/GradientText';
 import { UnifiedHeader } from '@/components/unified-header';
 import { FlowBackdrop } from '@/components/flow-stage';
@@ -66,7 +67,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
   const loadAnnouncements = useCallback(() => {
     setAnnouncementsLoading(true);
     // allSettled：单个类型失败不影响其它类型；刷新为空时保留已有(服务端)数据，不清空
-    Promise.allSettled(typeGroups.map(type => fetchPublicAnnouncements({ type, pageSize: 5 })))
+    Promise.allSettled(typeGroups.map(type => fetchPublicAnnouncements({ type, pageSize: 10 })))
       .then(results => {
         const items = results.map(r => (r.status === 'fulfilled' ? r.value.items : [])).flat();
         const anyFulfilled = results.some(r => r.status === 'fulfilled');
@@ -86,7 +87,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
       const refresh = (ev?: Event) => {
         if (ev && isInitialPageshow(ev)) return;
         if (document.visibilityState !== 'visible') return;
-        Promise.allSettled(typeGroups.map(type => fetchPublicAnnouncements({ type, pageSize: 5 })))
+        Promise.allSettled(typeGroups.map(type => fetchPublicAnnouncements({ type, pageSize: 10 })))
           .then(results => {
             const items = results.map(r => (r.status === 'fulfilled' ? r.value.items : [])).flat();
             if (items.length > 0) setFetchedAnnouncements(items);
@@ -128,6 +129,12 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
       items,
     };
   }), [fetchedAnnouncements, HOME_ANNOUNCE_TABS]);
+
+  // 公司色标（2026-12-21 速览加密度）：全量公告的公司名 → canon 序分配 16 色板
+  // （页内零撞色、同集合恒同色；详见 lib/company-color.ts）
+  const companyColorMap = useMemo(
+    () => buildCompanyColorMap(announceData.flatMap(t => t.items.map(i => i.companyName))),
+    [announceData]);
 
   // 当前选中类型（安全访问：加载中或数据为空时为 undefined）
   const currentAnnounce = announceData.length > 0
@@ -387,21 +394,21 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
             {currentAnnounce && !featuredItem && !announcementsLoading && !announcementsError ? (
               /* 空类型 tab：固定 8 分类后，无数据的类型呈空态卡片而非隐藏 */
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-                <div className="lg:col-span-2 h-[300px] rounded-xl flex flex-col items-center justify-center gap-3 text-[#9aa6b8] text-sm"
+                <div className="h-[300px] rounded-xl flex flex-col items-center justify-center gap-3 text-[#9aa6b8] text-sm"
                   style={{ background: 'linear-gradient(135deg, rgba(238,243,251,.9), rgba(230,238,250,.6))' }}>
                   <span>「{currentAnnounce.label}」暂无公告</span>
                   <span className="text-xs opacity-70">该分类下没有已发布的公告，发布后将在此展示</span>
                 </div>
-                <div className="h-[300px] rounded-xl flex items-center justify-center text-[#b6c0cf] text-xs"
+                <div className="lg:col-span-2 h-[300px] rounded-xl flex items-center justify-center text-[#b6c0cf] text-xs"
                   style={{ background: 'linear-gradient(135deg, rgba(238,243,251,.9), rgba(230,238,250,.6))' }}>
                   共 0 项
                 </div>
               </div>
             ) : currentAnnounce && featuredItem ? (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-              {/* Featured card — spans 2 cols (div + onClick 导航，标题内嵌 <a> 保证 SEO/右键) */}
+              {/* Featured card — 1/3 宽 C 位（2026-12-21 速览加密度：原 2/3 让位侧列）(div + onClick 导航，标题内嵌 <a> 保证 SEO/右键) */}
               <div
-                className="announce-featured lg:col-span-2 group"
+                className="announce-featured lg:col-span-1 group"
                 style={{ '--card-color': currentAnnounce.color, ...(featuredItem.titleOnly ? { opacity: 0.72 } : {}) } as React.CSSProperties}
                 onClick={() => { saveHomeScroll(); router.push(`/announcements/${featuredItem.id}?from=home`); }}
                 role="article">
@@ -432,14 +439,15 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
                   <p key={`content-${featuredItem.id}`} className="announce-featured-content-preview" style={{ animation: 'announceContentIn 0.4s ease 0.05s both' }}>
                     {featuredItem.titleOnly
                       ? (featuredItem.offlinedReason === 'PUBLICITY_ENDED' ? '该公告公示期已过，不再显示公示内容。' : '该公告已下线。')
-                      : (featuredItem.aiSummary || featuredItem.desc || featuredItem.content.replace(/<h2>.*?<\/h2>/g, '').replace(/<[^>]+>/g, '').trim().slice(0, 320))}
+                      : (featuredItem.aiSummary || featuredItem.desc || featuredItem.content.replace(/<h2>.*?<\/h2>/g, '').replace(/<[^>]+>/g, '').trim().slice(0, 120))}
                   </p>
                   <div className="flex items-center justify-between mt-auto">
-                    <div className="flex gap-6 text-xs">
-                      <span className="announce-meta">项目编号 <span className="announce-meta-val">{featuredItem.code}</span></span>
-                      <span className="announce-meta">发布单位 <span className="announce-meta-val">{featuredItem.companyName || '/'}</span></span>
-                      {featuredItem.deadline && (
-                        <span className="announce-meta">{featuredItem.deadlineLabel} <em className="announce-deadline">{featuredItem.deadline}</em></span>
+                    <div className="flex items-center gap-2 min-w-0 text-xs">
+                      {featuredItem.companyName && (
+                        <span className="announce-company">
+                          <span className="announce-company-dot" style={{ backgroundColor: companyColorMap.get(featuredItem.companyName) ?? 'oklch(0.62 0.02 258)' }} />
+                          <span className="truncate">{featuredItem.companyName}</span>
+                        </span>
                       )}
                     </div>
                     {featuredItem.titleOnly
@@ -463,15 +471,15 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
                 </div>
               </div>
 
-              {/* Side list — 1 col */}
-              <div className="announce-side">
+              {/* Side list — 2/3 宽全量滚动（2026-12-21 速览加密度：原 1/3 只列 3 条） */}
+              <div className="announce-side lg:col-span-2">
                 <div className="announce-side-header">
                   <span className="announce-side-title">最新公告</span>
                   <span className="announce-side-count">共 {currentAnnounce.items.length} 项</span>
                 </div>
-                <div className="announce-side-list">
-                  {/* 侧栏只列最新 3 条（featured 轮播展示其余；完整清单走「全部公告」页） */}
-                  {currentAnnounce.items.filter((_, i) => i !== featuredIndex).slice(0, 3).map((item, idx, arr) => (
+                <div className="announce-side-list announce-side-list-scroll">
+                  {/* 除当前 featured 轮播项外全量列出（每类型 ≤10 条，容器内滚动不撑高首页） */}
+                  {currentAnnounce.items.filter((_, i) => i !== featuredIndex).map((item, idx, arr) => (
                     <React.Fragment key={item.id}>
                       {item.titleOnly ? (
                         /* 已下线标题壳（2026-10-20 改可点）：详情为「公示期已过/已下线」提示页 */
@@ -481,7 +489,12 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
                           <div className="flex flex-col gap-1.5 flex-1 min-w-0">
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="text-[13px] text-[#aaa] shrink-0">{item.date.slice(5)}</span>
-                              {item.companyName && <span className="text-[11px] text-[#b6c0cf] truncate">{item.companyName}</span>}
+                              {item.companyName && (
+                                <span className="announce-company">
+                                  <span className="announce-company-dot" style={{ backgroundColor: companyColorMap.get(item.companyName) ?? 'oklch(0.62 0.02 258)' }} />
+                                  <span className="truncate">{item.companyName}</span>
+                                </span>
+                              )}
                             </div>
                             <span className="announce-side-item-title" style={{ color: '#8a96aa' }}>{item.title}</span>
                           </div>
@@ -495,7 +508,12 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
                         <div className="flex flex-col gap-1.5 flex-1 min-w-0">
                           <div className="flex items-center gap-2 min-w-0">
                             <span className="text-[13px] text-[#aaa] shrink-0">{item.date.slice(5)}</span>
-                            {item.companyName && <span className="text-[11px] text-[#b6c0cf] truncate">{item.companyName}</span>}
+                            {item.companyName && (
+                              <span className="announce-company">
+                                <span className="announce-company-dot" style={{ backgroundColor: companyColorMap.get(item.companyName) ?? 'oklch(0.62 0.02 258)' }} />
+                                <span className="truncate">{item.companyName}</span>
+                              </span>
+                            )}
                           </div>
                           <span className="announce-side-item-title">{item.title}</span>
                         </div>
@@ -509,8 +527,8 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
             </div>
             ) : announcementsLoading ? (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-                <div className="lg:col-span-2 h-[300px] rounded-xl bg-[#eef3fb] animate-pulse" />
                 <div className="h-[300px] rounded-xl bg-[#eef3fb] animate-pulse" />
+                <div className="lg:col-span-2 h-[300px] rounded-xl bg-[#eef3fb] animate-pulse" />
               </div>
             ) : announcementsError ? (
               <div className="h-[200px] flex flex-col items-center justify-center gap-3 text-[#9aa6b8] text-sm">

@@ -296,7 +296,7 @@ export async function fetchAnnouncementsServer(apiBase: string): Promise<Announc
   const types = ['BID_NOTICE', 'ADDENDUM', 'CHANGE_NOTICE', 'PREQUAL_NOTICE', 'PRE_WIN_NOTICE', 'WIN_BID_NOTICE', 'FAILED_BID_NOTICE', 'CLARIFY_NOTICE', 'WIN_NOTICE', 'CONTRACT_NOTICE', 'PERFORMANCE_NOTICE', 'POLICY', 'PLATFORM'];
   const settled = await Promise.all(
     types.map(type =>
-      fetch(`${apiBase}/api/announcements/public?type=${type}&pageSize=5`, { cache: 'no-store' })
+      fetch(`${apiBase}/api/announcements/public?type=${type}&pageSize=10`, { cache: 'no-store' })
         .then(async r => {
           if (!r.ok) {
             const body = await r.text().catch(() => '');

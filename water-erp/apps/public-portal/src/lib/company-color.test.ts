@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+// @ts-expect-error Node 原生 --test 的 ESM 解析需要显式 .ts 扩展；tsc（bundler 分辨）不接受——压此行
 import { buildCompanyColorMap, COMPANY_PALETTE } from './company-color.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
