@@ -1734,6 +1734,8 @@ a.group:hover::after {
   }
 }
 .announce-card {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -1748,6 +1750,22 @@ a.group:hover::after {
     2px 2px 6px oklch(0.55 0.03 258 / 0.1),
     -2px -2px 6px oklch(1 0 0 / 0.85);
   transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+}
+/* 左上角类型色角（2026-12-21 用户裁定）：随 --type-color（公告自身类型色），
+   对角渐隐的角块，被卡片圆角裁切 */
+.announce-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 42px;
+  height: 42px;
+  background: linear-gradient(135deg,
+    var(--type-color, #064ea2) 0%,
+    color-mix(in srgb, var(--type-color, #064ea2) 45%, transparent) 52%,
+    transparent 74%);
+  opacity: 0.9;
+  pointer-events: none;
 }
 .announce-card:hover {
   transform: translateY(-2px);

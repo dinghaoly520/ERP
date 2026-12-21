@@ -121,7 +121,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
     // 标题可见、灰态不可点、正文不可查看（版式口径同「全部公告」页标题壳）
     const src = tab.types ? fetchedAnnouncements.filter(a => tab.types!.includes(a.type)) : fetchedAnnouncements;
     const items = [...src].sort((a, b) => (a.date < b.date ? 1 : -1))
-      .map(a => ({ tag: a.tag, date: a.date, urgent: a.urgent, title: a.title, desc: a.desc, content: a.content, aiSummary: a.aiSummary, code: a.code, deadline: a.deadline, id: a.id, deadlineLabel: a.deadlineLabel, companyName: a.companyName, titleOnly: a.titleOnly === true, offlinedReason: a.offlinedReason }));
+      .map(a => ({ tag: a.tag, color: a.color, date: a.date, urgent: a.urgent, title: a.title, desc: a.desc, content: a.content, aiSummary: a.aiSummary, code: a.code, deadline: a.deadline, id: a.id, deadlineLabel: a.deadlineLabel, companyName: a.companyName, titleOnly: a.titleOnly === true, offlinedReason: a.offlinedReason }));
     return {
       key: tab.key,
       label: tab.label,
@@ -497,7 +497,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
                   item.titleOnly ? (
                     /* 已下线标题壳（2026-10-20 改可点）：详情为「公示期已过/已下线」提示页 */
                     <a key={item.id} href={`/announcements/${item.id}?from=home`} className="announce-card group" onClick={saveHomeScroll}
-                      style={{ opacity: 0.72 } as React.CSSProperties}>
+                      style={{ '--type-color': '#8a96aa', opacity: 0.72 } as React.CSSProperties}>
                       <div className="announce-card-row">
                         <span className="announce-tag" style={{ backgroundColor: '#8a96aa' }}>{item.tag}</span>
                         <span className="text-xs text-[#999]">{item.date}</span>
@@ -512,9 +512,10 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
                       <span className="text-xs text-[#b6c0cf]">{item.offlinedReason === 'PUBLICITY_ENDED' ? '公示期满，不再显示公示内容' : '该公告已下线'}</span>
                     </a>
                   ) : (
-                    <a key={item.id} href={`/announcements/${item.id}?from=home`} className="announce-card group" onClick={saveHomeScroll}>
+                    <a key={item.id} href={`/announcements/${item.id}?from=home`} className="announce-card group" onClick={saveHomeScroll}
+                      style={{ '--type-color': item.color } as React.CSSProperties}>
                       <div className="announce-card-row">
-                        <span className="announce-tag" style={{ backgroundColor: currentAnnounce.color }}>{item.tag}</span>
+                        <span className="announce-tag" style={{ backgroundColor: item.color }}>{item.tag}</span>
                         <span className="text-xs text-[#999]">{item.date}</span>
                         {item.companyName && (
                           <span className="announce-company ml-auto min-w-0">

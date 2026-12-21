@@ -37,6 +37,13 @@ test('四轮取数：网格封顶 10 张（5 排），重要且未过期前排�
   assert.match(home, /gridItems\.map/, '网格渲染走 gridItems');
 });
 
+test('五轮类型色：卡片左上角色角与徽章用公告自身类型色（--type-color）', () => {
+  assert.match(home, /color: a\.color/, 'announceData 映射透传 item 自身类型色');
+  assert.match(home, /'--type-color': item\.color/, '正常卡片挂 --type-color');
+  assert.match(home, /backgroundColor: item\.color/, '徽章用类型色（非 tab 色）');
+  assert.match(home, /'--type-color': '#8a96aa'/, '壳卡灰色角');
+});
+
 test('公司色标：行内消费 buildCompanyColorMap', () => {
   assert.match(home, /buildCompanyColorMap/);
 });
