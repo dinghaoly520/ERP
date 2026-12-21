@@ -1,7 +1,7 @@
 import { Injectable, BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException, Inject, forwardRef, Optional, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { compareSync, hashSync } from 'bcryptjs';
-import { encryptPasswordVaultFor } from './password-vault.util';
+import { encryptPasswordVaultFor, keepsPasswordVault } from './password-vault.util';
 import { assertPhoneNotUsed } from './phone-uniqueness.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { sealPii, openPii, openPiiForMask, blindIndexPii, isSealedFieldSm } from '../common/crypto/sm-field-crypto';
@@ -140,7 +140,7 @@ export class PasswordRequestsService {
       data: { status: 'REJECTED', decisionNote: '已提交新的改密申请，本条自动关闭', reviewedAt: new Date() },
     });
     const created = await this.prisma.passwordChangeRequest.create({
-      // 口令副本只给供应商账号（审计第 6 处 P5-2）：其余角色只存哈希
+      // 口令副本归供应商与内部账号（2026-12-21 用户裁定恢复；encryptPasswordVaultFor 按角色判），专家账号不存
       data: { userId, requestedPasswordHash: hashSync(newPassword, 10), requestedPasswordVault: encryptPasswordVaultFor(user.role, newPassword) },
       select: { id: true, status: true, requestedAt: true },
     });
@@ -562,11 +562,9 @@ export class PasswordRequestsService {
         where: { id: req.userId },
         data: {
           passwordHash: req.requestedPasswordHash,
-          // 口令副本只给供应商账号：供应商随申请里的副本更新（旧申请没有副本时不动已有的）；
-          // 其余角色显式置空——发版前的申请带着副本，批准时不能原样落回去
-          ...(req.user?.role === 'supplier'
-            ? (req.requestedPasswordVault ? { passwordVault: req.requestedPasswordVault } : {})
-            : { passwordVault: null }),
+          // 口令副本归供应商与内部账号（2026-12-21 用户裁定恢复），专家账号置空：申请带副本就随申请更新；
+          // 不带副本（旧申请）就把账号上的副本清空——留着的话改密窗口会把改之前的旧密码当成当前密码显示
+          passwordVault: keepsPasswordVault(req.user?.role) ? req.requestedPasswordVault ?? null : null,
           passwordChangedAt: new Date(), // R6 终审 P1-1：改密审批通过也须落戳（漏此路径 token_bid 旧会话残留 7 天）
           webSessionId: null,
           sessionMeta: Prisma.DbNull,
@@ -662,10 +660,8 @@ export class PasswordRequestsService {
         where: { id: targetUserId },
         data: {
           passwordHash: requestedPasswordHash,
-          // 口令副本只给供应商账号（审批守卫已带出账号角色），口径同批准改密
-          ...(req.matchedUser?.role === 'supplier'
-            ? (req.requestedPasswordVault ? { passwordVault: req.requestedPasswordVault } : {})
-            : { passwordVault: null }),
+          // 口令副本归供应商与内部账号（审批守卫已带出账号角色），专家账号置空；不带副本就清空，口径同批准改密
+          passwordVault: keepsPasswordVault(req.matchedUser?.role) ? req.requestedPasswordVault ?? null : null,
           passwordChangedAt: new Date(), // R6-5①：全命名空间旧 token 立即失效
           webSessionId: null,
           sessionMeta: Prisma.DbNull,
