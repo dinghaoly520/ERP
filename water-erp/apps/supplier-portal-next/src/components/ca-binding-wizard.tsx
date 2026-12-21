@@ -224,14 +224,22 @@ export function CaBindingWizard({ onBound, nowMs }: {
 
   return (
     <div className="neu-card p-5" data-testid="ca-binding-wizard">
-      <div className="mb-3 flex items-center gap-2.5">
-        <span className="flex h-7 w-7 items-center justify-center rounded-[9px] bg-[var(--brand-soft)] text-[var(--brand)]">
-          <ShieldCheck size={14} strokeWidth={1.9} />
-        </span>
-        <div>
-          <div className="text-sm font-semibold text-[var(--ink)]">CA 证书绑定</div>
-          <div className="text-[11px] text-[var(--fg-2)]">使用四川CA签发的 U盾（含签名证书和加密证书）——绑定后可用 CA 证书登录</div>
+      {/* 面板头要会换行：「还没有U盾？」排在最右侧，放不下时自己换到下一行。
+          图标井与标题块包成一组：窄屏下标题块照旧排在图标右边，不会掉到图标下面 */}
+      <div className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-2">
+        <div className="flex items-center gap-2.5">
+          {/* 面板头一换行，弹性收缩会把图标井挤窄（2026-12-21 走查在 390/600 宽抓到）——图标井不收缩；
+              标题块可以换行（min-w-0），缺口由它自己吸收 */}
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-[var(--brand-soft)] text-[var(--brand)]">
+            <ShieldCheck size={14} strokeWidth={1.9} />
+          </span>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-[var(--ink)]">CA 证书绑定</div>
+            <div className="text-[11px] text-[var(--fg-2)]">使用四川CA签发的 U盾（含签名证书和加密证书）——绑定后可用 CA 证书登录</div>
+          </div>
         </div>
+        {/* 办理指引的开关（2026-12-21 用户裁定：面板头最右侧、红字）；展开的内容占满一行、出在面板头下面。检测到已绑定就不出 */}
+        {hint === 'guide' && <CaApplyGuide />}
       </div>
 
       {loadingBound && <div className="py-2 text-sm text-[var(--fg-2)]">查询绑定状态…</div>}
@@ -264,8 +272,6 @@ export function CaBindingWizard({ onBound, nowMs }: {
           )}
         </div>
       )}
-
-      {hint === 'guide' && <CaApplyGuide />}
 
       {step === 'unbound' && (
         <div className="py-2">

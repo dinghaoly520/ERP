@@ -76,16 +76,50 @@ test('绑定向导：出不出提示由判定函数定；两个提示各只出�
   assert.doesNotMatch(wizard, /https?:\/\//);
 });
 
-test('绑定向导：办理指引在已绑定框之后、「开始绑定」上面；它与「开始绑定」之间只有「已取消绑定」那一步', () => {
-  const boundBox = wizard.indexOf('{boundView && bound && (');
+const PANEL_HEAD = '<div className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-2">';
+/** 面板头里图标井与标题块包成的一组：窄屏下标题块照旧排在图标右边，不会掉到图标下面 */
+const HEAD_GROUP = '<div className="flex items-center gap-2.5">';
+const SUBTITLE_END = '——绑定后可用 CA 证书登录</div>';
+const LOADING_LINE = '{loadingBound && <div className="py-2 text-sm text-[var(--fg-2)]">查询绑定状态…</div>}';
+
+test('绑定向导：「还没有U盾？」挂在面板头里、排在最后；面板头是会换行的弹性容器，它才靠得到最右侧', () => {
+  const head = wizard.indexOf(PANEL_HEAD);
+  const subtitle = wizard.indexOf(SUBTITLE_END);
   const guide = wizard.indexOf(GUIDE_LINE);
+  const loading = wizard.indexOf(LOADING_LINE);
+  assert.ok(0 <= head && head < subtitle && subtitle < guide && guide < loading, '顺序：面板头 → 标题与副标题 → 「还没有U盾？」 → 查询绑定状态那一行');
+  assert.ok(wizard.slice(head + PANEL_HEAD.length).trimStart().startsWith(HEAD_GROUP), '面板头的头一样东西是「图标井加标题块」那一组');
+  // 窄屏收缩（2026-12-21 走查在 390/600 宽抓到）：面板头一换行，弹性收缩会把图标井挤窄到 18 像素。
+  // 图标井不收缩（shrink-0）；标题块可以换行（min-w-0），缺口由它自己吸收，不把图标井挤窄
+  assert.ok(wizard.includes('<span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-[var(--brand-soft)] text-[var(--brand)]">'), '图标井要带 shrink-0，不随面板头收缩');
+  assert.ok(wizard.includes('<div className="min-w-0">'), '标题块要带 min-w-0，字能换行、不推挤别的');
+  // 开关与展开的内容直接排在面板头里、排在最后：它后面紧跟的就是面板头的收尾
+  assert.equal(wizard.slice(guide + GUIDE_LINE.length, loading).trim(), '</div>');
+});
+
+test('绑定向导：「还没有U盾？」露着的时候，它和「开始绑定」之间只有「已取消绑定」那一步（只有字）；绑定失败的报错在面板头下面', () => {
+  const guide = wizard.indexOf(GUIDE_LINE);
+  const failedStep = wizard.indexOf("{step === 'failed' && (");
+  const boundBox = wizard.indexOf('{boundView && bound && (');
   const unboundStep = wizard.indexOf("step === 'unbound' && (");
   const bindButton = wizard.indexOf("{!loadingBound && !bound && (step === 'idle' || step === 'unbound') && (");
-  assert.ok(0 <= boundBox && boundBox < guide && guide < unboundStep && unboundStep < bindButton, '顺序：已绑定框 → 办理指引 → 已取消绑定那一步 → 「开始绑定」');
-  const between = wizard.slice(guide + GUIDE_LINE.length, bindButton);
-  assert.ok(!/<button|<input|<a /.test(between), between);
-  // 绑定失败时报错出在指引下面：探测不到 U盾 的人不用改报错那句话就能看到入口
-  assert.ok(guide < wizard.indexOf("{step === 'failed' && ("), '报错在指引下面');
+  // 源码里的先后：面板头 → 已绑定框 → 已取消绑定那一步 → 「开始绑定」 → 绑定失败那一块（最后）
+  assert.ok(guide < boundBox && boundBox < unboundStep && unboundStep < bindButton && bindButton < failedStep, '顺序：面板头里的「还没有U盾？」 → 已绑定框 → 已取消绑定那一步 → 「开始绑定」 → 绑定失败的报错');
+  // 绑定失败时报错出在面板头下面（那一步别的块都不渲染）：探测不到 U盾 的人不用改报错那句话就能看到入口
+  // 已绑定框带着「更换证书」「取消绑定」两个按钮，但它以「已绑定」为条件——「还没有U盾？」露着的时候（没绑定）它不渲染；
+  // 「已取消绑定」那一步只有字
+  const unboundBlock = wizard.slice(unboundStep, bindButton);
+  assert.ok(!/<button|<input|<a /.test(unboundBlock), unboundBlock);
+});
+
+test('判定：检测到已绑定，「还没有U盾？」就不出——证书过没过期都不出，过期的出的是换发提示', () => {
+  const steps = ['idle', 'failed', 'reauth', 'probing', 'select-cert', 'challenge', 'awaiting-pin', 'submitting', 'success', 'unbind', 'revoking', 'unbound'];
+  for (const step of steps) {
+    for (const expired of [false, true]) {
+      assert.notEqual(applyHintFor({ ...NONE, bound: true, expired, step }), 'guide', `${step}·${expired ? '证书过期' : '证书有效'}`);
+    }
+  }
+  assert.equal(applyHintFor({ ...NONE, bound: true, expired: true, step: 'idle' }), 'renew');
 });
 
 test('绑定向导：换发提示在过期的已绑定框里，标题之下、两个按钮之上', () => {

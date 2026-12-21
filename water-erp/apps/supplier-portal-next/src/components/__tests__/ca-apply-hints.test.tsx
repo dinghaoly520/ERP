@@ -1,7 +1,7 @@
 /**
  * 四川CA 办证入口的两个提示（2026-12-18）：渲染出来的链接去哪、怎么开、读出来叫什么。
  * 办理指引默认收起（2026-12-21 用户裁定）：只看得到「还没有U盾？」一行，点一下才出现下面的内容。
- * 向导里怎么接，在 lib/__tests__/ca-apply.test.ts 里读源码守。
+ * 同日再裁定：这一行放在面板头的最右侧、用红字。向导里怎么接、检测到已绑定就不出，在 lib/__tests__/ca-apply.test.ts 里守。
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -107,8 +107,9 @@ test('换发提示：一句话加一个链接，链到办证首页', () => {
   assert.ok(links[0].includes(`href="${SCCA_APPLY_URL}"`));
 });
 
-// ↓ 办理指引默认收起（2026-12-21 用户裁定）：「还没有U盾？」这一行是开关，下面的内容点开才出现。
-// 收起时内容留在页面里、只是不显示：开关与内容始终互相指得着（读屏），链接也就不进 Tab 的顺序。
+// ↓ 办理指引默认收起（2026-12-21 用户裁定）：「还没有U盾？」是开关，下面的内容点开才出现。
+// 同日再裁定：开关放在面板头的最右侧、用红字。收起时内容留在页面里、只是不显示——开关与内容始终互相指得着
+// （读屏），链接也就不进 Tab 的顺序。
 
 /** 开关那个按钮，从开始标签到收尾 */
 function guideToggle(html: string): string {
@@ -132,19 +133,10 @@ function guideChevron(html: string): string {
   return toggle.slice(at, toggle.indexOf('>', at) + 1);
 }
 
-test('夹具自检：认属性的写法——带引号的、光秃秃的都算，名字后面挂着别的字的不算', () => {
-  assert.ok(hasAttr('<div hidden="" class="x">', 'hidden'));
-  assert.ok(hasAttr('<div hidden>', 'hidden'));
-  assert.ok(hasAttr('<div hidden/>', 'hidden'));
-  assert.ok(!hasAttr('<div aria-hidden="true">', 'hidden'));
-  assert.ok(!hasAttr('<div data-testid="ca-apply-guide-body">', 'hidden'));
-  assert.equal(attrValue('<div id="x" data-testid="y">', 'id'), 'x');
-  assert.equal(attrValue('<div data-testid="ca-apply-guide-body">', 'id'), undefined);
-  assert.equal(attrValue('<div data-testid="y">', 'testid'), undefined);
-});
-
-test('办理指引默认收起：只看得到「还没有U盾？」一行', () => {
+test('办理指引默认收起：只看得到「还没有U盾？」一行，没有框', () => {
   const toggle = guideToggle(GUIDE_COLLAPSED);
+  const body = guideBodyTag(GUIDE_COLLAPSED);
+  const bodyStart = GUIDE_COLLAPSED.indexOf(body);
   assert.equal(count(GUIDE_COLLAPSED, '<button '), 1, '办理指引里只有开关这一个按钮');
   assert.deepEqual(
     ['type', 'aria-expanded', 'aria-controls'].map((name) => attrValue(toggle, name)),
@@ -152,17 +144,38 @@ test('办理指引默认收起：只看得到「还没有U盾？」一行', () =
   );
   assert.equal(linkName(toggle), APPLY_GUIDE.title);
   assert.ok(!toggle.includes('<a '), '开关里不放链接');
-  const start = GUIDE_COLLAPSED.indexOf(toggle);
-  assert.equal(linkName(GUIDE_COLLAPSED.slice(0, start)), '', '开关前面没有别的字');
-  const after = GUIDE_COLLAPSED.slice(start + toggle.length);
-  assert.ok(after.startsWith('<div '), '开关后面紧跟的就是内容那一段');
-  assert.ok(hasAttr(guideBodyTag(GUIDE_COLLAPSED), 'hidden'), `收起时内容不显示：${guideBodyTag(GUIDE_COLLAPSED)}`);
+  assert.equal(linkName(GUIDE_COLLAPSED.slice(0, bodyStart)), APPLY_GUIDE.title, '内容前面只有开关这一行字');
+  assert.ok(!GUIDE_COLLAPSED.slice(0, bodyStart).includes('ca-carved-box'), '收起时没有内凹框');
+  assert.ok(hasAttr(body, 'hidden'), `收起时内容不显示：${body}`);
+});
+
+test('位置：靠到面板头的最右侧，放不下时自己换到下一行、还是靠右；点开的内容另起一行', () => {
+  // 开关与内容直接排在面板头的弹性容器里（面板头要会换行——在 lib/__tests__/ca-apply.test.ts 里守）：
+  // 外面不另包一层，开关上的 ml-auto 才吃得到面板头里的空隙
+  const toggle = classesIn(guideToggle(GUIDE_COLLAPSED));
+  const body = guideBodyTag(GUIDE_COLLAPSED);
+  assert.ok(GUIDE_COLLAPSED.startsWith('<button '), `最外层就是开关：${GUIDE_COLLAPSED.slice(0, 60)}`);
+  const afterToggle = GUIDE_COLLAPSED.slice(GUIDE_COLLAPSED.indexOf('</button>') + '</button>'.length);
+  assert.ok(afterToggle.startsWith(body), '开关后面直接跟着内容，外面不另包一层');
+  assert.ok(toggle.includes('ml-auto'), `开关要吃掉左边的空隙，才靠得到最右侧：${toggle.join(' ')}`);
+  assert.ok(toggle.includes('shrink-0'), `开关不被挤窄、字不折行：${toggle.join(' ')}`);
+  assert.ok(!toggle.includes('w-full'), '开关不占满一行——放不下时它自己换到下一行');
+  const bodyClass = classesIn(body);
+  assert.ok(bodyClass.includes('basis-full'), `内容要占满一行，才排在面板头的下面：${bodyClass.join(' ')}`);
+  assert.ok(bodyClass.includes('ca-carved-box'), `点开的内容在内凹框里：${bodyClass.join(' ')}`);
+});
+
+test('「还没有U盾？」用红字：门户的红', () => {
+  const cls = classesIn(guideToggle(GUIDE_COLLAPSED));
+  assert.ok(cls.includes('text-[var(--danger)]'), `开关要用 var(--danger)：${cls.join(' ')}`);
+  assert.ok(!cls.some((name) => name.startsWith('hover:text-')), '悬停只加下划线，红不变');
 });
 
 test('点开以后：开关读作已展开，内容跟着显出来、排在开关下面', () => {
   assert.equal(attrValue(guideToggle(GUIDE), 'aria-expanded'), 'true');
-  assert.ok(!hasAttr(guideBodyTag(GUIDE), 'hidden'), `展开后内容要显示：${guideBodyTag(GUIDE)}`);
-  assert.ok(GUIDE.indexOf('</button>') < GUIDE.indexOf(guideBodyTag(GUIDE)), '内容排在开关后面');
+  const body = guideBodyTag(GUIDE);
+  assert.ok(!hasAttr(body, 'hidden'), `展开后内容要显示：${body}`);
+  assert.ok(GUIDE.indexOf('</button>') < GUIDE.indexOf(body), '内容排在开关后面');
 });
 
 test('开关与内容互相指得着：读屏说得出这一行管的是哪一段', () => {
@@ -183,15 +196,16 @@ test('箭头：收起时朝右，展开后转成朝下；系统要求减少动�
   for (const cls of [closed, open]) assert.ok(cls.includes('motion-reduce:transition-none'), `减少动效时没有过渡：${cls.join(' ')}`);
 });
 
-test('开关：整行能点，悬停与按下各有一个颜色，键盘焦点有环，系统要求减少动效时没有过渡', () => {
+test('开关：点得到的地方够高，悬停加下划线，按下红更深，键盘焦点有环（画在字的外面）', () => {
   const cls = classesIn(guideToggle(GUIDE_COLLAPSED));
-  for (const name of ['flex', 'w-full', 'cursor-pointer', 'justify-between', 'hover:text-[var(--brand)]', 'active:text-[var(--brand-deep)]', 'motion-reduce:transition-none']) {
-    assert.ok(cls.includes(name), `开关缺 ${name}：${cls.join(' ')}`);
-  }
+  for (const name of ['cursor-pointer', 'hover:underline', 'hover:underline-offset-4', 'py-1']) assert.ok(cls.includes(name), `开关缺 ${name}：${cls.join(' ')}`);
+  assert.ok(cls.includes('active:text-[color:color-mix(in_oklch,var(--danger)_80%,black)]'), `按下时红要更深：${cls.join(' ')}`);
   const ring = cls.filter((name) => name.startsWith('focus-visible:outline'));
   assert.ok(ring.length >= 3, `键盘焦点的环要写全宽度、偏移、颜色：${ring.join(' ')}`);
-  // 变异核对抓过：不能拿「类名里有没有负号」判——focus-visible、outline-offset 自己就带着负号
-  assert.match(ring.find((name) => name.startsWith('focus-visible:outline-offset-')) ?? '', /^focus-visible:outline-offset-\[-\d/, '环画在点击区里面，偏移取负值');
+  // 偏移按值判正负：focus-visible、outline-offset 自己就带负号，别拿「有没有负号」判
+  assert.match(ring.find((name) => name.startsWith('focus-visible:outline-offset-')) ?? '', /^focus-visible:outline-offset-\d/, '环画在字的外面，偏移取正值');
+  // 环是半透明的红（变异的核对抓过：换成不透明的红会盖住字，用例要认得出颜色那一类）
+  assert.ok(cls.includes('focus-visible:outline-[color:color-mix(in_oklch,var(--danger)_55%,transparent)]'), `焦点环要是半透明的红：${cls.join(' ')}`);
   assert.equal(classesIn(guideToggle(GUIDE)).join(' '), cls.join(' '), '收起、展开两个状态开关的写法相同');
 });
 
@@ -220,10 +234,22 @@ test('点开关就是叫一声切换：收起时点一下、展开时点一下�
   assert.deepEqual(clicked, [false, true]);
 });
 
-test('带状态的外壳：默认收起，点一下取反，画的是当前状态（读源码——它跑不了行为测试）', () => {
+test('带状态的外壳：点一下取反，画的是当前状态，收起还是展开不存到浏览器（读源码——它跑不了行为测试）', () => {
   const code = componentCode();
   assert.ok(code.includes('onToggle={() => setOpen((v) => !v)}'), '点一下取反');
   assert.ok(code.includes('<CaApplyGuideView open={open}'), '画的是当前状态');
+  assert.doesNotMatch(code, /localStorage|sessionStorage|document\.cookie/, '收起还是展开不存到浏览器');
+});
+
+test('夹具自检：认属性的写法——带引号的、光秃秃的都算，名字后面挂着别的字的不算', () => {
+  assert.ok(hasAttr('<div hidden="" class="x">', 'hidden'));
+  assert.ok(hasAttr('<div hidden>', 'hidden'));
+  assert.ok(hasAttr('<div hidden/>', 'hidden'));
+  assert.ok(!hasAttr('<div aria-hidden="true">', 'hidden'));
+  assert.ok(!hasAttr('<div data-testid="ca-apply-guide-body">', 'hidden'));
+  assert.equal(attrValue('<div id="x" data-testid="y">', 'id'), 'x');
+  assert.equal(attrValue('<div data-testid="ca-apply-guide-body">', 'id'), undefined);
+  assert.equal(attrValue('<div data-testid="y">', 'testid'), undefined);
 });
 
 test('组件源码守卫：网址只从模块取、不用脚本开窗口、没有内联样式', () => {

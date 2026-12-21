@@ -5,7 +5,7 @@
  *
  * - CaApplyGuide：没绑定时面板里的办理指引，默认收起（2026-12-21 用户裁定）——「还没有U盾？」这一行是开关，
  *   点一下展开下面的内容，再点一下收起。展开的内容先说为什么，再说怎么办（办证、证书助手下载两个链接），
- *   最后一句说拿到U盾以后做什么。
+ *   最后一句说拿到U盾以后做什么。开关放在面板头的最右侧、用红字（同日再裁定）；检测到已绑定就不出。
  * - CaRenewHint：已绑定但证书过期时，黄色框里的一句话加一个链接。
  *
  * 链接都在浏览器新窗口打开，带外链图标；图标对读屏隐藏，链接的名字就是那行字。
@@ -14,16 +14,23 @@ import { useState } from 'react';
 import { ChevronRight, ExternalLink } from 'lucide-react';
 import { APPLY_GUIDE, RENEW_HINT, SCCA_APPLY_URL, SCCA_HELPER_DOWNLOAD_URL } from '@/lib/ca-apply';
 
-/** 办理指引的开关与内容：开关用 aria-controls 指向内容，内容用 aria-labelledby 指回开关 */
+/**
+ * 办理指引的开关与展开的内容：开关用 aria-controls 指向内容，内容用 aria-labelledby 指回开关。
+ * 两样直接排在面板头的弹性容器里（外面不另包一层），面板头要会换行——开关吃掉标题右边的空隙、靠到最右侧，
+ * 放不下时自己换到下一行；内容恒占满一行，排在面板头下面
+ */
 const GUIDE_TOGGLE_ID = 'ca-apply-guide-toggle';
 const GUIDE_BODY_ID = 'ca-apply-guide-body';
-/** 开关的类名。键盘焦点的环画在点击区里面（偏移取负值），不压到内凹框的边上——做法同登录页的「首次使用此平台？」 */
+/**
+ * 开关的类名：门户的红（与面板里报错的字是同一个红）；悬停加下划线，按下红更深；键盘焦点的环画在字的外面。
+ * 高度凑到 28 像素，与面板头的图标井一样高
+ */
 const GUIDE_TOGGLE_CLASS = [
-  'flex w-full cursor-pointer items-center justify-between gap-3',
-  'rounded-lg px-4 py-3 text-left text-sm font-semibold text-[var(--ink)]',
-  'transition-colors hover:text-[var(--brand)] active:text-[var(--brand-deep)]',
-  'focus-visible:outline-2 focus-visible:outline-offset-[-6px] focus-visible:outline-[oklch(0.5_0.16_258_/_0.55)]',
-  'motion-reduce:transition-none',
+  'ml-auto flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 -mr-1.5',
+  'text-sm font-semibold text-[var(--danger)]',
+  'hover:underline hover:underline-offset-4',
+  'active:text-[color:color-mix(in_oklch,var(--danger)_80%,black)]',
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:color-mix(in_oklch,var(--danger)_55%,transparent)]',
 ].join(' ');
 
 /**
@@ -40,22 +47,22 @@ function CaExternalLink({ href, className, textClassName, children }: { href: st
 }
 
 /**
- * 只管画：收起时只有开关一行，展开时下面跟着内容。调用方给什么状态就画什么，这里不留状态。
+ * 只管画：收起时只有开关，展开时后面跟着内容。调用方给什么状态就画什么，这里不留状态。
  * 收起时内容留在页面里、只是不显示——开关与内容始终互相指得着（读屏），链接也就不进 Tab 的顺序。
  */
 export function CaApplyGuideView({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   return (
-    <div className="ca-carved-box mb-4 rounded-xl" data-testid="ca-apply-guide">
-      <button id={GUIDE_TOGGLE_ID} type="button" className={GUIDE_TOGGLE_CLASS} aria-expanded={open} aria-controls={GUIDE_BODY_ID} onClick={onToggle}>
+    <>
+      <button id={GUIDE_TOGGLE_ID} type="button" className={GUIDE_TOGGLE_CLASS} aria-expanded={open} aria-controls={GUIDE_BODY_ID} onClick={onToggle} data-testid="ca-apply-guide-toggle">
         <span>{APPLY_GUIDE.title}</span>
         <ChevronRight
-          size={15}
+          size={14}
           strokeWidth={1.9}
           aria-hidden="true"
           className={`transition-transform duration-200 motion-reduce:transition-none${open ? ' rotate-90' : ''}`}
         />
       </button>
-      <div id={GUIDE_BODY_ID} role="region" aria-labelledby={GUIDE_TOGGLE_ID} hidden={!open} className="px-4 pb-3.5" data-testid="ca-apply-guide-body">
+      <div id={GUIDE_BODY_ID} role="region" aria-labelledby={GUIDE_TOGGLE_ID} hidden={!open} className="ca-carved-box basis-full rounded-xl px-4 py-3.5" data-testid="ca-apply-guide-body">
         <div className="text-xs leading-relaxed text-[var(--fg-2)]">{APPLY_GUIDE.lead}</div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <CaExternalLink href={SCCA_APPLY_URL} className="neu-link">{APPLY_GUIDE.applyLabel}</CaExternalLink>
@@ -63,7 +70,7 @@ export function CaApplyGuideView({ open, onToggle }: { open: boolean; onToggle: 
         </div>
         <div className="mt-2.5 text-xs leading-relaxed text-[var(--fg-2)]">{APPLY_GUIDE.next}</div>
       </div>
-    </div>
+    </>
   );
 }
 
