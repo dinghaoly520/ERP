@@ -30,6 +30,13 @@ test('三轮头版式：全宽精选富卡（摘要 320 字）＋两列公告卡
   assert.ok(!home.includes('.slice(0, 3)'));
 });
 
+test('四轮取数：网格封顶 10 张（5 排），重要且未过期前排、过期仅补位', () => {
+  assert.match(home, /slice\(0, 10\)/, '封顶 10 张');
+  assert.match(home, /fresh\.filter\(i => i\.urgent\), \.\.\.fresh\.filter\(i => !i\.urgent\), \.\.\.expired\]/, '三桶排序：重要未过期 → 未过期 → 过期');
+  assert.match(home, /i\.deadline\.slice\(0, 10\) < todayStr/, '过期=壳行或截止日早于今天');
+  assert.match(home, /gridItems\.map/, '网格渲染走 gridItems');
+});
+
 test('公司色标：行内消费 buildCompanyColorMap', () => {
   assert.match(home, /buildCompanyColorMap/);
 });

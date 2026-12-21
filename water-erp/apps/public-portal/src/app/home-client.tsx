@@ -141,6 +141,24 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
     ? announceData[Math.min(announceTab, announceData.length - 1)]
     : undefined;
 
+  // 今日（本地时区，yyyy-mm-dd）——挂载时定一次，供「过期」判定做日级比较
+  const [todayStr] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+
+  // 网格取数（2026-12-21 四轮·用户两条裁定）：两列×5排=封顶 10 张；排序=「重要且未过期」
+  // → 其余未过期 → 过期（壳行/截止已过）仅补位；各桶内保持发布日期倒序。
+  // 未过期=非壳行且（无截止或截止日不早于今天）。
+  const gridItems = useMemo(() => {
+    if (!currentAnnounce) return [] as NonNullable<typeof currentAnnounce>['items'];
+    const rest = currentAnnounce.items.filter((_, i) => i !== featuredIndex);
+    const isExpired = (i: (typeof rest)[number]) => i.titleOnly || (!!i.deadline && i.deadline.slice(0, 10) < todayStr);
+    const fresh = rest.filter(i => !isExpired(i));
+    const expired = rest.filter(isExpired);
+    return [...fresh.filter(i => i.urgent), ...fresh.filter(i => !i.urgent), ...expired].slice(0, 10);
+  }, [currentAnnounce, featuredIndex, todayStr]);
+
   // 当前轮播项（安全兜底：数据变化导致越界时回退到第一条）
   const featuredItem = currentAnnounce
     ? currentAnnounce.items[Math.min(featuredIndex, currentAnnounce.items.length - 1)]
@@ -472,9 +490,10 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
                 </div>
               </div>
 
-              {/* 两列公告卡片网格（2026-12-21 三轮·头版式）：除当前 featured 轮播项外全量直出 */}
+              {/* 两列公告卡片网格（2026-12-21 三轮头版式＋四轮取数）：封顶 10 张（5 排），
+                  重要且未过期前排 → 其余未过期 → 过期补位 */}
               <div className="announce-grid">
-                {currentAnnounce.items.filter((_, i) => i !== featuredIndex).map(item => (
+                {gridItems.map(item => (
                   item.titleOnly ? (
                     /* 已下线标题壳（2026-10-20 改可点）：详情为「公示期已过/已下线」提示页 */
                     <a key={item.id} href={`/announcements/${item.id}?from=home`} className="announce-card group" onClick={saveHomeScroll}
