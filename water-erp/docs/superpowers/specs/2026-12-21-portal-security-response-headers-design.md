@@ -28,7 +28,7 @@
 - **`Referrer-Policy` 不能用 `no-referrer`**：接口在没带门户标识头时，靠 `Referer` 判断请求来自哪个门户（`apps/api/src/auth/portal-cookie.ts`）。生产域名模式下页面里的直链下载、预览就是这么判的；设成不发，这些请求会回 401。`strict-origin-when-cross-origin` 与浏览器默认相同，行为不变。
 - **HSTS 按主机名判，不看 `x-forwarded-proto`**：生产开评标管理端未登录时跳的是 `http://expert-ssyc.scsfjt.com/login?forceLogin=1`，这个协议取自 `x-forwarded-proto`（`apps/bid-portal/src/proxy.ts`）。也就是说，用户走 https 进来，生产反代交给门户的很可能是 `http`（推断，见「另议」）。拿这个头当开关，生产上永远不会下发。按域名家族判没有这个问题：域名访问恒为 https，端口与 IP 访问是 http，不下发。
 - **HSTS 不带 `includeSubDomains`、不申报 preload**：这些主机名下没有更深的子域；有效期与接口下发的相同（一年）。
-- **本机按域名联调不受影响**：`http://<子域>:端口` 访问开发服务器也会收到这个头，浏览器对明文响应不记 HSTS。
+- **本机按域名联调不受影响**：`http://<子域>:端口` 访问开发服务器也会收到这个头，浏览器对明文响应不记 HSTS。这只对没有既有记录的浏览器成立——访问过生产的浏览器早已被接口的 helmet（`includeSubDomains`）把各子域钉了一年，域名模式联调（hosts 把 `*.scsfjt.com` 指到本机）时浏览器会把明文地址自动改成 https、页面打不开；用没访问过生产的浏览器配置，或在 `chrome://net-internals/#hsts` 删掉该域名记录。
 - **字体**：三处 `@import` 谷歌字体的行删掉，字体栈换成供应商门户已用的那套单一系统栈（`apps/supplier-portal-next/src/app/globals.css`）。能连上谷歌字体的网络上，数字和英文字母会从 Manrope／Poppins 变成系统字体；连不上的网络本来显示的就是系统字体。
 
 ## 现状里与改法有关的事实

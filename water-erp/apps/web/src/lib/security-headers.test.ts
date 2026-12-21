@@ -46,7 +46,7 @@ test("安全响应头：每次调用回新数组", () => {
   assert.notEqual(securityHeaderRules(), securityHeaderRules());
 });
 
-test("范围：规则覆盖页面路径、不覆盖接口路径（Next 的路由不分大小写）", () => {
+test("范围：规则覆盖页面路径、不覆盖接口路径（规则的匹配不分大小写，页面路由区分大小写）", () => {
   const source = securityHeaderRules()[0].source;
   const pagePath = new RegExp(`^${source}$`, "i");
   // 比的是规则的范围（正则），不是「这类响应一定带头」。/socket.io/ 在正则内，
