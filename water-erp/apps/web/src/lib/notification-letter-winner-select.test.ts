@@ -40,4 +40,6 @@ test("批量连发：清单状态规则接入 mergeDeliveryState；逐家循环�
   assert.ok(dialog.includes("失败续发"), "失败继续下一家的注释/语义存在");
   assert.ok(/成功 \$\{.*\} 家/.test(dialog), "结束汇总（成功 N 家）");
   assert.ok(dialog.includes("已签收，不可重发"), "已签收行置灰说明");
+  assert.ok(dialog.includes("该家中标金额缺失"), "金额缺失该家记失败跳过（用户裁定）");
+  assert.ok(dialog.includes("refreshBatch"), "失败后刷新清单共用助手（重试只发失败家）");
 });

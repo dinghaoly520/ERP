@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { validateFileSize } from "@/lib/upload-rules";
 import {
@@ -293,21 +293,33 @@ export function NotificationLetterDialog({
   const [batchChecks, setBatchChecks] = useState<Record<string, boolean>>({});
   const [batchRows, setBatchRows] = useState<Array<WinnerOptionRow & { status: 'undelivered' | 'delivered' | 'signed'; checked: boolean; disabled: boolean }>>([]);
 
+  /** 刷新清单：拉当前项目的送达/签收记录，与 winner 集合按 mergeDeliveryState 默认规则合并（已签收置灰、
+   *  已发不勾、未发全勾）。进发布步的 effect 与「失败后留在发布步」的循环收尾共用——后者借此让重试只命中失败家；
+   *  isAlive 供 effect 防依赖变更后的陈旧写入。useCallback 只随 winnerOptions 变——它本身已在 effect 依赖里，
+   *  故列入依赖不会多跑 effect。 */
+  const refreshBatch = useCallback(async (bpId: string, isAlive: () => boolean = () => true): Promise<void> => {
+    const rows = await getAwardLetterStatus(bpId);
+    if (!isAlive()) return;
+    const merged = mergeDeliveryState(winnerOptions, rows);
+    setBatchRows(merged);
+    setBatchChecks(Object.fromEntries(merged.map((r) => [r.supplierId, r.checked])));
+  }, [winnerOptions]);
+
   useEffect(() => {
     if (step !== 'publish' || !project?.id || winnerOptions.length === 0) { setBatchRows([]); setBatchChecks({}); return; }
     let alive = true;
     const p = project as ProjectManagementItem;
     getPmBidProject(project.id, p.currentRound ?? 1)
-      .then((bp) => getAwardLetterStatus(bp.id))
-      .then((rows) => {
+      .then((bp) => refreshBatch(bp.id, () => alive))
+      .catch(() => {
         if (!alive) return;
-        const merged = mergeDeliveryState(winnerOptions, rows);
-        setBatchRows(merged);
-        setBatchChecks(Object.fromEntries(merged.map((r) => [r.supplierId, r.checked])));
-      })
-      .catch(() => { if (alive) { setBatchRows(mergeDeliveryState(winnerOptions, [])); setBatchChecks(Object.fromEntries(mergeDeliveryState(winnerOptions, []).map((r) => [r.supplierId, r.checked]))); } });
+        // 读取失败回填：按「无送达记录」出清单（只算一次，行与勾选共用同一份）
+        const fallback = mergeDeliveryState(winnerOptions, []);
+        setBatchRows(fallback);
+        setBatchChecks(Object.fromEntries(fallback.map((r) => [r.supplierId, r.checked])));
+      });
     return () => { alive = false; };
-  }, [step, project, winnerOptions]);
+  }, [step, project, winnerOptions, refreshBatch]);
 
   useEffect(() => {
     if (step !== 'publish' || !project?.id) return;
@@ -319,8 +331,8 @@ export function NotificationLetterDialog({
   }, [step, project]);
 
   /** 逐家发出（2026-12-21，spec §3）：克隆当前草稿、覆盖该家中标人三字段（金额取集合该家价），
-   *  生成 docx → 上传 → 定向发出 → 回传定标附件（非阻塞）。 */
-  const deliverOne = async (w: WinnerOptionRow, bpId: string): Promise<void> => {
+   *  生成 docx → 上传 → 定向发出 → 回传定标附件（非阻塞：失败只记入 attachNotes，由调用方汇总提示）。 */
+  const deliverOne = async (w: WinnerOptionRow, bpId: string, attachNotes: string[]): Promise<void> => {
     const perDraft = {
       ...draft,
       winnerName: w.supplierName,
@@ -345,7 +357,8 @@ export function NotificationLetterDialog({
     try {
       await uploadProjectStageAttachment((project as ProjectManagementItem).id, 'AWARD_DECISION', file, (project as ProjectManagementItem).currentRound ?? 1);
     } catch {
-      /* 回传失败不阻断（门户发出已成事实） */
+      /* 回传失败不阻断（门户发出已成事实）——记一条非致命记录，由调用方在汇总/提示里带出 */
+      attachNotes.push(`${w.supplierName}：回传定标附件失败`);
     }
   };
 
@@ -370,15 +383,39 @@ export function NotificationLetterDialog({
           throw new Error(batchRows.some((r) => !r.disabled) ? '请至少勾选一家中标人' : '全部中标人已签收，不可重发');
         }
         const failures: Array<{ name: string; reason: string }> = [];
+        const attachNotes: string[] = []; // 回传定标附件失败的非致命记录（门户发出已成事实，不阻断）
+        const succeededIds = new Set<string>();
         for (const t of targets) {
+          // 金额缺失（用户裁定 2026-12-21）：该家记失败跳过，不生成金额错错的法定文书
+          if (t.bidPrice == null) {
+            failures.push({ name: t.supplierName, reason: '该家中标金额缺失，请先补全评标结果' });
+            continue;
+          }
           try {
-            await deliverOne(t, bp.id);
+            await deliverOne(t, bp.id, attachNotes);
+            succeededIds.add(t.supplierId);
           } catch (e) {
             failures.push({ name: t.supplierName, reason: userFacingMessage(e, '发出失败') }); // 失败续发：该家记原因，继续下一家（已成功的不回滚）
           }
         }
+        const attachTail = attachNotes.length > 0 ? `；另：${attachNotes.length} 家回传定标附件失败，请手动补传` : '';
         if (failures.length > 0) {
-          throw new Error(`成功 ${targets.length - failures.length} 家，失败 ${failures.length} 家：${failures.map((f) => `${f.name}（${f.reason}）`).join('；')}——失败家可重试`);
+          // 留在发布步：刷新清单，让「失败家可重试」只命中失败家（已成功家按最新送达记录置为已发·不勾）
+          try {
+            await refreshBatch(bp.id);
+          } catch {
+            // 刷新失败本地兜底：本轮已成功的家置「已发·不勾」，失败家保持原勾选可直接重试
+            setBatchRows((prev) => prev.map((r) => (succeededIds.has(r.supplierId) ? { ...r, status: 'delivered' as const, checked: false, disabled: false } : r)));
+            setBatchChecks((prev) => {
+              const next = { ...prev };
+              for (const id of succeededIds) next[id] = false;
+              return next;
+            });
+          }
+          throw new Error(`成功 ${succeededIds.size} 家，失败 ${failures.length} 家：${failures.map((f) => `${f.name}（${f.reason}）`).join('；')}——失败家可重试${attachTail}`);
+        }
+        if (attachNotes.length > 0) {
+          toast.warning(`通知书已向 ${succeededIds.size} 家发出，但 ${attachNotes.length} 家回传「定标」阶段附件失败，请手动补传`);
         }
         try { await exportNotificationLedger(draft); } catch {}
         onPublished?.();
