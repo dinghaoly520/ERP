@@ -14,7 +14,7 @@ declare global {
 }
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Eraser, FileDown, FileText, History, Megaphone, Save, ScanText, Mail } from "lucide-react";
+import { Eraser, FileDown, FileText, History, Save, ScanText } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import { LoginErrorDialog } from "@/components/login/login-error-dialog";
 import { TenderHistoryDialog } from "@/components/tender-write/tender-history-dialog";
@@ -23,8 +23,6 @@ import { ImportAutofillButton } from "@/components/tender-write/import-autofill-
 import { ImportAutofillDialog } from "@/components/tender-write/import-autofill-dialog";
 import { TenderWriteWorkspace } from "@/components/tender-write/tender-write-workspace";
 import { TenderTypeSwitcher } from "@/components/tender-write/tender-type-switcher";
-import { AnnouncementDialog } from "@/components/tender-write/announcement-dialog";
-import { NotificationHubDialog } from "@/components/tender-write/notification-hub-dialog";
 import type { ImportAutofillFieldResult } from "@/lib/types/tender-write-import";
 import { createTenderHistory } from "@/lib/api/tender-history";
 import { exportTenderDocument } from "@/lib/api/tender-write";
@@ -169,8 +167,6 @@ export default function TenderWritePage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showImportDialog, setShowImportDialog] = useState(false);
   const [showExportFormat, setShowExportFormat] = useState(false);
-  const [showAnnouncementDialog, setShowAnnouncementDialog] = useState(false);
-  const [showNotificationDialog, setShowNotificationDialog] = useState(false);
 
   // 跨设备合并落定标记：未落定前只写本机——防挂载预填/空草稿以新时间戳覆盖服务端旧草稿
   const globalDraftSyncSettledRef = useRef(false);
@@ -654,12 +650,6 @@ export default function TenderWritePage() {
                   disabled={!isReadyType}
                   onClick={() => setShowImportDialog(true)}
                 />
-                <button type="button" onClick={() => setShowAnnouncementDialog(true)} disabled={!isReadyType} className="neu-btn-soft">
-                  <Megaphone size={14} />公告
-                </button>
-                <button type="button" onClick={() => setShowNotificationDialog(true)} disabled={!isReadyType} className="neu-btn-soft">
-                  <Mail size={14} />通知书
-                </button>
                 <button type="button" onClick={() => void handleClearCurrent()} disabled={clearing} className="neu-btn-soft is-danger">
                   <Eraser size={14} />{clearing ? "清除中…" : "一键清除"}
                 </button>
@@ -739,25 +729,6 @@ export default function TenderWritePage() {
           documentType={selectedType as ReadyTenderDocumentType}
           onConfirm={handleImportConfirm}
           onClose={() => setShowImportDialog(false)}
-        />
-      )}
-
-      {showAnnouncementDialog && selectedType && isReadyType && selectedMeta && (
-        <AnnouncementDialog
-          isOpen={showAnnouncementDialog}
-          tenderType={selectedType as ReadyTenderDocumentType}
-          tenderDraft={currentDraft}
-          selectedMeta={selectedMeta}
-          onClose={() => setShowAnnouncementDialog(false)}
-        />
-      )}
-
-      {showNotificationDialog && selectedType && isReadyType && (
-        <NotificationHubDialog
-          isOpen={showNotificationDialog}
-          tenderType={selectedType as ReadyTenderDocumentType}
-          tenderDraft={currentDraft}
-          onClose={() => setShowNotificationDialog(false)}
         />
       )}
 

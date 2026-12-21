@@ -34,9 +34,8 @@ test("文件递送页：公示状态＋逐家行＋「校验→FileAsset→挂�
   assert.ok(/disabled=\{r\.disabled\}/.test(dialog), "已签收行置灰");
 });
 
-// Task 2 启用：工具栏独立入口下线断言
-// test("工具栏独立入口下线：tender-write 页不再有公告/通知书两枚按钮与挂载", () => {
-//   assert.ok(!tenderWritePage.includes("NotificationHubDialog"), "通知书 hub 挂载已删");
-//   assert.ok(!tenderWritePage.includes("setShowNotificationDialog"), "通知书按钮已删");
-//   assert.ok(!tenderWritePage.includes("setShowAnnouncementDialog"), "公告按钮已删");
-// });
+test("工具栏独立入口下线：tender-write 页不再有公告/通知书两枚按钮与挂载", () => {
+  assert.ok(!tenderWritePage.includes("NotificationHubDialog"), "通知书 hub 挂载已删");
+  assert.ok(!tenderWritePage.includes("setShowNotificationDialog"), "通知书按钮已删");
+  assert.ok(!tenderWritePage.includes("setShowAnnouncementDialog"), "公告按钮已删");
+});
