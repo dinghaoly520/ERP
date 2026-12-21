@@ -68,7 +68,7 @@ Expected: `1`；`0`；恰好 `apps/assistant`、`apps/bid-portal`、`apps/expert
 
 ---
 
-## 任务 1：头清单的单一实现 `securityHeaderRules()`
+## Task 1: 头清单的单一实现 `securityHeaderRules()`
 
 **Files:**
 - Modify: `water-erp/packages/config/src/domains.ts:17`（`const DOMAIN_FAMILY` 改为导出）
@@ -211,7 +211,7 @@ Expected: 第一条 stat 恰好 4 个文件；提交后最后一条无输出。
 
 ---
 
-## 任务 2：八个 `next.config.ts` 接入
+## Task 2: 八个 `next.config.ts` 接入
 
 **Files:**
 - Modify: `water-erp/apps/{public-portal,supplier-portal-next,web,expert-portal,bid-portal,assistant,bigscreen,mobile-portal}/next.config.ts`
@@ -384,7 +384,7 @@ Expected: stat 恰好 9 个文件；提交后最后一条无输出。
 
 ---
 
-## 任务 3：三处外部字体下线，改用系统字体
+## Task 3: 三处外部字体下线，改用系统字体
 
 **Files:**
 - Modify: `water-erp/apps/bid-portal/src/app/globals.css:1,103`
@@ -501,7 +501,7 @@ Expected: stat 恰好 5 个文件；提交后最后一条无输出。
 
 ---
 
-## 任务 4：浏览器实测、全量校验、文档与记忆
+## Task 4: 浏览器实测、全量校验、文档与记忆
 
 **Files:**
 - Modify: `/home/asus/桌面/ERP/CLAUDE.md`（插在「### AI Bid Analysis Worker (separate process)」前面；用 Bash 改，编辑工具会被守卫拦）
