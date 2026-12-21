@@ -40,3 +40,11 @@ test("工具栏独立入口下线：tender-write 页不再有公告/通知书两
   assert.ok(!tenderWritePage.includes("setShowNotificationDialog"), "通知书按钮已删");
   assert.ok(!tenderWritePage.includes("setShowAnnouncementDialog"), "公告按钮已删");
 });
+
+test("向导壳对齐（2026-12-21 用户裁定「与中标公告完全一样」）：近全屏大壳＋头部步骤指示", () => {
+  assert.ok(dialog.includes("fixed inset-0 z-[500]"), "近全屏壳（向导同款 z-[500]）");
+  assert.ok(dialog.includes("rounded-[28px]"), "28px 圆角瓷面面板");
+  assert.ok(dialog.includes("选择方式"), "步骤指示：选择方式");
+  assert.ok(dialog.includes("内容编辑"), "步骤指示：内容编辑");
+  assert.ok(dialog.includes("发布配置"), "步骤指示：发布配置");
+});

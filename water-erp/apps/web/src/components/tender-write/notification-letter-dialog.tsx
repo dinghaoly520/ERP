@@ -16,11 +16,13 @@ import {
   Send,
   CheckCircle2,
   Clock,
+  ChevronRight,
+  Mail,
+  X,
   Info,
   Download,
 } from "lucide-react";
 import type { ReadyTenderDraft, ReadyTenderDocumentType } from "@/lib/types/tender-write";
-import { Modal } from "@/components/workbench";
 import { numberToChineseAmount } from "@/lib/tender-write/announcement-templates";
 import {
   exportNotificationLetter,
@@ -640,22 +642,15 @@ export function NotificationLetterDialog({
   const commonInputClass =
     "mt-2 w-full rounded-[18px] border border-[oklch(0.6_0.04_258_/_0.25)] bg-[oklch(1_0_0_/_0.5)] px-4 py-3 text-sm text-[color:var(--foreground)] outline-none transition-all duration-200 focus:border-[rgba(107,149,240,0.34)] focus:bg-[oklch(1_0_0_/_0.7)] focus:shadow-[0_0_0_4px_rgba(113,152,242,0.08)] hover:border-[oklch(0.6_0.04_258_/_0.35)]";
 
-  return (
-    <>
-      <Modal
-        open={isOpen}
-        onClose={onClose}
-        title={step === "deliver" ? "中标通知书 · 文件递送" : step === "upload" ? "中标通知书 · 选择填入方式" : step === "publish" ? "发布配置" : "确认信息"}
-        description="中标通知书台账"
-        size="lg"
-        className={step === "edit" ? "!max-w-[min(1200px,95vw)]" : undefined}
-        footer={
+  if (!isOpen) return null;
+
+  const footerBar = (
           step === "deliver" ? (
             <>
               <button
                 type="button"
                 onClick={() => { setStep("upload"); setDeliverErrors({}); }}
-                className="neu-btn-soft"
+                className="neu-btn-soft !h-[34px]"
               >
                 ← 返回选择方式
               </button>
@@ -667,7 +662,7 @@ export function NotificationLetterDialog({
                 type="button"
                 onClick={() => { setStep("edit"); setPublishError(null); }}
                 disabled={publishing}
-                className="neu-btn-soft"
+                className="neu-btn-soft !h-[34px]"
               >
                 ← 返回编辑
               </button>
@@ -676,12 +671,10 @@ export function NotificationLetterDialog({
                 onClick={() => void handlePublish()}
                 disabled={publishing || !draft.winnerName?.trim() || batchLoading}
                 title={batchLoading ? '正在读取送达状态，请稍候再试' : undefined}
-                className="tender-btn tender-btn--export disabled:cursor-not-allowed"
+                className="neu-btn-primary !h-[34px] disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <span className="tb-icon tb-anim-bob">
-                  {publishing ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
-                </span>
-                {publishing ? `发出中${docxUpPct > 0 ? ` ${docxUpPct}%` : '...'}` : "生成并发出通知书"}
+                {publishing ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                {publishing ? `发出中${docxUpPct > 0 ? ` ${docxUpPct}%` : '…'}` : "生成并发出通知书"}
               </button>
             </>
           ) : step === "edit" ? (
@@ -720,9 +713,9 @@ export function NotificationLetterDialog({
                   setStep("upload");
                   setErrorMessage(null);
                 }}
-                className="neu-btn-soft"
+                className="neu-btn-soft !h-[34px]"
               >
-                ← 返回上传
+                ← 返回选择方式
               </button>
               {project?.id ? (
                 <button
@@ -730,12 +723,9 @@ export function NotificationLetterDialog({
                   onClick={() => { setStep("publish"); setPublishError(null); }}
                   disabled={!draft.winnerName?.trim()}
                   title={!draft.winnerName?.trim() ? '请先填写中标人名称' : undefined}
-                  className="tender-btn tender-btn--export disabled:cursor-not-allowed"
+                  className="neu-btn-primary !h-[34px] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <span className="tb-icon tb-anim-bob">
-                    <Send size={13} />
-                  </span>
-                  下一步：发布配置
+                  下一步：发布配置 <ChevronRight size={14} />
                 </button>
               ) : (
                 /* 独立编制入口（采购文件编写 → 通知书中心）：无项目锚点不可发布——终点改为导出 docx 落盘 */
@@ -744,18 +734,99 @@ export function NotificationLetterDialog({
                   onClick={() => void handleExportOnly()}
                   disabled={!draft.winnerName?.trim() || exporting}
                   title={!draft.winnerName?.trim() ? '请先填写中标人名称' : '导出通知书 docx 到本地（独立编制不发布）'}
-                  className="tender-btn tender-btn--export disabled:cursor-not-allowed"
+                  className="neu-btn-primary !h-[34px] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <span className="tb-icon tb-anim-bob">
-                    <Download size={13} />
-                  </span>
+                  {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
                   {exporting ? '导出中…' : '导出通知书'}
                 </button>
               )}
             </>
           ) : undefined
-        }
-      >
+  );
+
+  /** 向导壳（2026-12-21，spec 2026-12-21-notification-letter-wizard-shell-design）：
+   *  与公告发布向导同款近全屏大壳——头部图标井＋标题＋步骤指示＋X、内凹浅底滚动体、底栏动作区。 */
+  const deliverTrack: boolean = step === "deliver";
+  const stepSub = deliverTrack
+    ? "文件递送 · 上传线下文书，按中标人定向发出"
+    : step === "upload" ? "选择编制方式"
+    : step === "edit" ? (project?.id ? "系统录入 · 内容编辑" : "内容编辑")
+    : "发布配置";
+  const stepChip = (label: string, active: boolean) => (
+    <span className={["text-xs font-semibold", active ? "text-[var(--accent)]" : "text-[var(--muted-foreground)]"].join(" ")}>
+      ○ {label}
+    </span>
+  );
+
+  return (
+    <>
+      <div className="fixed inset-0 z-[500] flex flex-col">
+        {/* 蒙层 */}
+        <div
+          className="absolute inset-0"
+          style={{ background: "oklch(0.975 0.012 258 / 0.72)", backdropFilter: "blur(5px)" }}
+          onClick={onClose}
+        />
+        {/* 瓷面大面板 */}
+        <div
+          className="relative z-10 mx-5 my-5 flex flex-1 flex-col overflow-hidden rounded-[28px]"
+          style={{
+            background: "linear-gradient(170deg, oklch(1 0 0 / 0.94), oklch(0.988 0.005 258 / 0.62))",
+            boxShadow: "inset 0 1px 0 oklch(1 0 0 / 0.88), 3px 4px 16px oklch(0.46 0.07 258 / 0.18), -3px -3px 10px oklch(1 0 0 / 0.94)",
+          }}
+        >
+          {/* Header */}
+          <div
+            className="flex shrink-0 items-center justify-between gap-3 px-6 py-4"
+            style={{
+              background: "linear-gradient(105deg, oklch(1 0 0 / 0.92) 0%, oklch(0.975 0.006 258 / 0.58) 60%)",
+              borderBottom: "1px solid oklch(0.6 0.04 258 / 0.14)",
+            }}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px]"
+                style={{
+                  background: "color-mix(in oklch, var(--accent-soft) 45%, transparent)",
+                  boxShadow: "inset 0 1px 0 oklch(1 0 0 / 0.65), 2px 2px 4px oklch(0.55 0.03 258 / 0.1)",
+                }}
+              >
+                <Mail size={17} className="text-[var(--accent)]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[0.92rem] font-semibold tracking-[-0.02em] text-[var(--foreground)] truncate">中标通知书</div>
+                <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">{stepSub}</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              {deliverTrack ? (
+                <>
+                  {stepChip("选择方式", step === "upload")}
+                  <span className="text-[var(--muted-foreground)]">→</span>
+                  {stepChip("文件递送", true)}
+                </>
+              ) : (
+                <>
+                  {stepChip("选择方式", step === "upload")}
+                  <span className="text-[var(--muted-foreground)]">→</span>
+                  {stepChip("内容编辑", step === "edit")}
+                  <span className="text-[var(--muted-foreground)]">→</span>
+                  {stepChip("发布配置", step === "publish")}
+                </>
+              )}
+              <button type="button" onClick={onClose} className="neu-btn-soft !p-2">
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+          {/* Body（内凹浅底滚动区，向导同款） */}
+          <div
+            className="flex-1 min-h-0 overflow-y-auto px-6 py-5"
+            style={{
+              background: "oklch(0.975 0.012 258 / 0.32)",
+              boxShadow: "inset 2px 3px 8px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55)",
+            }}
+          >
         {step === "deliver" ? (
           <div className="flex flex-col items-center justify-center py-6">
             <div className="w-full max-w-lg space-y-4">
@@ -1143,7 +1214,19 @@ export function NotificationLetterDialog({
             {successMessage}
           </div>
         )}
-      </Modal>
+          </div>
+          {/* Footer（向导同款：渐变＋上 hairline＋34px 按钮组） */}
+          <div
+            className={["flex shrink-0 items-center gap-3 px-6 py-3.5", step === "edit" ? "" : "justify-end"].join(" ")}
+            style={{
+              background: "linear-gradient(105deg, oklch(1 0 0 / 0.92) 0%, oklch(0.975 0.006 258 / 0.58) 60%)",
+              borderTop: "1px solid oklch(0.6 0.04 258 / 0.14)",
+            }}
+          >
+            {footerBar}
+          </div>
+        </div>
+      </div>
 
       {/* Contact picker（2026-10-21 改源公司信息管理·采购人条目） */}
       {contactPickerOpen && (
