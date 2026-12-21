@@ -10,11 +10,14 @@
 import { ExternalLink } from 'lucide-react';
 import { APPLY_GUIDE, RENEW_HINT, SCCA_APPLY_URL, SCCA_HELPER_DOWNLOAD_URL } from '@/lib/ca-apply';
 
-/** 去四川CA 网厅的链接：新窗口打开，不带门户页面的引用；文字后面跟外链图标 */
-function CaExternalLink({ href, className, children }: { href: string; className: string; children: string }) {
+/**
+ * 去四川CA 网厅的链接：新窗口打开，不带门户页面的引用；文字后面跟外链图标，排在同一行。
+ * 文字单独包一层——要画在文字上的样式（如下划线）用 textClassName 给。
+ */
+function CaExternalLink({ href, className, textClassName, children }: { href: string; className: string; textClassName?: string; children: string }) {
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
-      {children}
+      <span className={textClassName}>{children}</span>
       <ExternalLink size={13} strokeWidth={1.9} aria-hidden="true" />
     </a>
   );
@@ -38,7 +41,9 @@ export function CaRenewHint() {
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-relaxed text-[var(--fg-2)]" data-testid="ca-renew-hint">
       <span>{RENEW_HINT.text}</span>
-      <CaExternalLink href={SCCA_APPLY_URL} className="font-semibold text-[var(--brand)] underline underline-offset-2 hover:text-[var(--brand-deep)]">
+      {/* 这个门户的样式环境（2026-12-21 走查实测）：基础层把图标设成块级，链接做成行内弹性盒图标才不掉到文字的下一行；
+          不分层的 a 规则把链接的颜色与下划线都清掉了，压得分层里的颜色、下划线工具类不生效——这几样带 ! 才生效 */}
+      <CaExternalLink href={SCCA_APPLY_URL} className="inline-flex items-center gap-1 font-semibold !text-[var(--brand)] hover:!text-[var(--brand-deep)]" textClassName="!underline underline-offset-2">
         {RENEW_HINT.linkLabel}
       </CaExternalLink>
     </div>
