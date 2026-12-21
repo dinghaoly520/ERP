@@ -20,9 +20,11 @@ test('侧列不再 slice(0,3)：渲染除 featured 外全量', () => {
   assert.ok(!home.includes('.slice(0, 3)'));
 });
 
-test('布局反转：大卡 col-span-1、侧列 col-span-2', () => {
-  assert.match(home, /announce-featured lg:col-span-1/);
-  assert.match(home, /announce-side lg:col-span-2/);
+test('二轮版式：精选横幅＋全宽单行列表——无分栏、无内滚动容器', () => {
+  assert.match(home, /announce-featured-banner/);
+  assert.match(home, /announce-side-item-row/);
+  assert.ok(!home.includes('announce-side-list-scroll'), '不得有内滚动容器');
+  assert.ok(!home.includes('lg:col-span-2'), '公告区不再左右分栏');
   assert.ok(!home.includes('announce-featured lg:col-span-2'));
 });
 
