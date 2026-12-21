@@ -1722,48 +1722,59 @@ a.group:hover::after {
   flex: 1;
 }
 
-/* ── 速览加密度（2026-12-21 二轮）：精选横幅档 + 全宽单行列表行 + 公司色标 ── */
-.announce-featured-banner .announce-featured-inner {
-  padding: 16px 24px;
+/* ── 速览加密度（2026-12-21 三轮·头版式）：全宽精选富卡 + 两列公告卡片网格 + 公司色标 ── */
+.announce-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
 }
-.announce-featured-banner .announce-featured-title {
-  display: block;
-  font-size: 17px;
-  margin: 0;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+@media (min-width: 768px) {
+  .announce-grid {
+    grid-template-columns: 1fr 1fr;
+  }
 }
-.announce-featured-banner .announce-featured-content-preview {
-  display: block;
-  -webkit-line-clamp: unset;
-  padding: 8px 14px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.announce-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  text-decoration: none;
+  background: oklch(1 0 0 / 0.55);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border: 1.5px solid oklch(0.55 0.08 258 / 0.3);
+  box-shadow:
+    2px 2px 6px oklch(0.55 0.03 258 / 0.1),
+    -2px -2px 6px oklch(1 0 0 / 0.85);
+  transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
 }
-.announce-featured-banner .announce-progress-dots {
-  margin-top: 0;
+.announce-card:hover {
+  transform: translateY(-2px);
+  border-color: oklch(0.55 0.14 258 / 0.4);
+  box-shadow:
+    3px 4px 10px oklch(0.45 0.08 258 / 0.13),
+    -2px -2px 8px oklch(1 0 0 / 0.9);
 }
-.announce-side-item-row {
-  padding: 9px 20px;
+.announce-card-row {
+  display: flex;
   align-items: center;
-}
-.announce-side-item-row .announce-side-item-rank {
-  margin-top: 0;
-  width: 24px;
-  height: 24px;
-}
-.announce-side-item-row .announce-side-item-title {
-  flex: 1;
+  gap: 8px;
   min-width: 0;
-  white-space: nowrap;
+}
+.announce-card-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #18243a;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  transition: color 0.3s ease;
+}
+.announce-card:hover .announce-card-title {
+  color: #064ea2;
 }
 .announce-row-deadline {
   font-size: 11px;

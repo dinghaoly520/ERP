@@ -20,12 +20,14 @@ test('侧列不再 slice(0,3)：渲染除 featured 外全量', () => {
   assert.ok(!home.includes('.slice(0, 3)'));
 });
 
-test('二轮版式：精选横幅＋全宽单行列表——无分栏、无内滚动容器', () => {
-  assert.match(home, /announce-featured-banner/);
-  assert.match(home, /announce-side-item-row/);
+test('三轮头版式：全宽精选富卡（摘要 320 字）＋两列公告卡片网格——无分栏、无内滚动', () => {
+  assert.match(home, /announce-grid/);
+  assert.match(home, /announce-card-title/);
+  assert.match(home, /slice\(0, 320\)/, '精选富卡摘要恢复 320 字（内容填满不留白）');
+  assert.ok(!home.includes('announce-featured-banner'), '横幅档退役');
   assert.ok(!home.includes('announce-side-list-scroll'), '不得有内滚动容器');
   assert.ok(!home.includes('lg:col-span-2'), '公告区不再左右分栏');
-  assert.ok(!home.includes('announce-featured lg:col-span-2'));
+  assert.ok(!home.includes('.slice(0, 3)'));
 });
 
 test('公司色标：行内消费 buildCompanyColorMap', () => {
