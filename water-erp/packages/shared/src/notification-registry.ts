@@ -625,6 +625,11 @@ const ANNOUNCEMENT_SPECS: NotificationTypeSpec[] = [
 
 const SYSTEM_SPECS: NotificationTypeSpec[] = [
   { code: 'SASAC_AUTO_PUBLISH_FAILED', label: '国资监管自动发布失败', domain: 'system', icon: 'Send', tone: 'red', actionable: true, audiences: [{ kind: 'ROLE', roles: ['admin'] }], channels: IN_APP, link: () => '/procurements' }, // 2026-12-01 归档/定时自动发布失败告警（仅失败通知，成功不打扰）
+  // 每日数据备份（2026-12-18 用户裁定「备份失败告警：只做站内通知」）：生产备份脚本写结果文件，接口的
+  // backup-status-monitor.service 每 5 分钟读一次——失败、超 6 小时没跑完报 BACKUP_FAILED，超 26 小时没有新的备份报 BACKUP_OVERDUE；
+  // 只建站内信、不走外部渠道（sendInAppToRole）；不带链接（正文已写全时刻与原因）；备份成功后由定时检查按类型办结，报新的之前先办结旧的
+  { code: 'BACKUP_FAILED', label: '数据备份失败', domain: 'system', icon: 'DatabaseBackup', tone: 'red', actionable: true, audiences: [{ kind: 'ROLE', roles: ['admin'] }], channels: IN_APP },
+  { code: 'BACKUP_OVERDUE', label: '数据备份没有按时运行', domain: 'system', icon: 'DatabaseBackup', tone: 'orange', actionable: true, audiences: [{ kind: 'ROLE', roles: ['admin'] }], channels: IN_APP },
   // legacy 垃圾桶：5 处产生点语义各异（资格预审结果/定时任务/bid），拆解归入具体类型待其余域解冻
   { code: 'SYSTEM', label: '系统通知', domain: 'system', icon: 'Bell', tone: 'gray', actionable: false, audiences: LEGACY('catch-all，待拆解'), channels: IN_APP },
   // 历史类型：代码已不产生，仅为存量数据显示
