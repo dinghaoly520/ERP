@@ -10,8 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { FileCheck2, Loader2, ShieldCheck, Upload } from 'lucide-react';
-import { Modal } from '@/components/workbench';
+import { FileCheck2, Loader2, ShieldCheck, Upload, X } from 'lucide-react';
 import { numberToChineseAmount } from '@/lib/tender-write/announcement-templates';
 import { buildDirectFiling, type DirectFilingDraft } from '@/lib/api/announcement';
 import { uploadProjectStageAttachment } from '@/lib/api/project-management';
@@ -152,41 +151,90 @@ export function DirectFilingDialog({
     ].filter((v) => String(v).trim()).length;
   const totalCount = 6 + RADIO_ROWS.length;
 
+  if (!isOpen) return null;
+
+  const progressPercent = totalCount > 0 ? Math.round((filledCount / totalCount) * 100) : 0;
+  const remainingFields = totalCount - filledCount;
+
+  /** 向导壳（2026-12-21，spec 2026-12-21-direct-filing-wizard-shell-design）：
+   *  与通知书/公告向导同款近全屏大壳——单步流程不设步骤 chips。 */
   return (
-    <Modal
-      open={isOpen}
-      onClose={() => { if (!busy) onClose(); }}
-      title="直接采购备案表 · 备案表编写"
-      description="集团采购管理办法 附件6"
-      size="lg"
-      className="!max-w-[min(1120px,95vw)]"
-      footer={
-        <>
-          <button type="button" onClick={() => onClose()} disabled={busy} className="neu-btn-soft">
-            取消
+    <div className="fixed inset-0 z-[500] flex flex-col">
+      {/* 蒙层 */}
+      <div
+        className="absolute inset-0"
+        style={{ background: 'oklch(0.975 0.012 258 / 0.72)', backdropFilter: 'blur(5px)' }}
+        onClick={() => { if (!busy) onClose(); }}
+      />
+      {/* 瓷面大面板 */}
+      <div
+        className="relative z-10 mx-5 my-5 flex flex-1 flex-col overflow-hidden rounded-[28px]"
+        style={{
+          background: 'linear-gradient(170deg, oklch(1 0 0 / 0.94), oklch(0.988 0.005 258 / 0.62))',
+          boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.88), 3px 4px 16px oklch(0.46 0.07 258 / 0.18), -3px -3px 10px oklch(1 0 0 / 0.94)',
+        }}
+      >
+        {/* Header */}
+        <div
+          className="flex shrink-0 items-center justify-between gap-3 px-6 py-4"
+          style={{
+            background: 'linear-gradient(105deg, oklch(1 0 0 / 0.92) 0%, oklch(0.975 0.006 258 / 0.58) 60%)',
+            borderBottom: '1px solid oklch(0.6 0.04 258 / 0.14)',
+          }}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px]"
+              style={{
+                background: 'color-mix(in oklch, var(--accent-soft) 45%, transparent)',
+                boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.65), 2px 2px 4px oklch(0.55 0.03 258 / 0.1)',
+              }}
+            >
+              <FileCheck2 size={17} className="text-[var(--accent)]" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[0.92rem] font-semibold tracking-[-0.02em] text-[var(--foreground)] truncate">直接采购备案表 · 备案表编写</div>
+              <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">集团采购管理办法 附件6</div>
+            </div>
+          </div>
+          <button type="button" onClick={() => { if (!busy) onClose(); }} className="neu-btn-soft !p-2">
+            <X size={16} />
           </button>
-          <button
-            type="button"
-            onClick={() => void handleGenerateAndUpload()}
-            disabled={busy || requiredMissing}
-            title={requiredMissing ? '请先填写项目名称、采购人名称与成交金额' : undefined}
-            className="tender-btn tender-btn--export disabled:cursor-not-allowed"
-          >
-            <span className="tb-icon tb-anim-bob">
-              {busy ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
-            </span>
-            {busy ? '生成中…' : '生成备案表并上传'}
-          </button>
-        </>
-      }
-    >
+        </div>
+        {/* Body（内凹浅底滚动区，向导同款） */}
+        <div
+          className="flex-1 min-h-0 overflow-y-auto px-6 py-5"
+          style={{
+            background: 'oklch(0.975 0.012 258 / 0.32)',
+            boxShadow: 'inset 2px 3px 8px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55)',
+          }}
+        >
       <div className="flex flex-row gap-4">
         {/* 左：字段编辑区（notification-letter 同款字段卡版式） */}
         <section className="flex min-h-0 flex-1 flex-col rounded-[20px] wb-panel">
           <div className="shrink-0 border-b border-[oklch(0.6_0.04_258_/_0.16)] px-5 py-3">
             <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color-mix(in_oklch,var(--accent)_50%,transparent)]">编辑区</div>
-            <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">
-              {filledCount}/{totalCount} 项已填写 · 勾选项默认按材料齐全预选，缺失时请改为「无/否」
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[color:var(--muted-foreground)]">
+              <span className="tabular-nums">{filledCount}/{totalCount} 项已填写</span>
+              {remainingFields > 0 && <span className="text-[10px]">还差 {remainingFields} 项即可完成备案表填写</span>}
+              <span className="text-[10px]">勾选项默认按材料齐全预选，缺失时请改为「无/否」</span>
+            </div>
+            {/* 填写进度条（与通知书/公告编辑器头部样式一致） */}
+            <div className="mt-2 flex items-center gap-3">
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[oklch(0.55_0.03_258_/_0.1)]">
+                <div
+                  className="h-full rounded-full transition-all duration-500"
+                  style={{
+                    width: `${progressPercent}%`,
+                    background: progressPercent === 100
+                      ? 'oklch(0.6 0.13 164)'
+                      : 'linear-gradient(90deg, oklch(0.5 0.16 258 / 0.9), oklch(0.6 0.1 258 / 0.7))',
+                  }}
+                />
+              </div>
+              <span className="text-[11px] font-semibold tabular-nums text-[color:var(--muted-foreground)]">
+                {progressPercent}%
+              </span>
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-5 tender-scroll">
@@ -205,18 +253,13 @@ export function DirectFilingDialog({
                 return (
                   <label
                     key={field.key}
-                    className={[
-                      'block rounded-[18px] border px-4 py-3.5 transition-all duration-300',
-                      hasValue
-                        ? 'border-[color-mix(in_oklch,var(--success)_14%,transparent)] bg-[color-mix(in_oklch,var(--success)_6%,transparent)]'
-                        : 'border-[oklch(0.55_0.05_258_/_0.15)] bg-[oklch(1_0_0_/_0.3)] hover:border-[oklch(0.5_0.08_258_/_0.25)] hover:bg-[oklch(1_0_0_/_0.5)]',
-                    ].join(' ')}
+                    className="block border-b border-[oklch(0.6_0.04_258_/_0.12)] py-3.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-medium text-[color:var(--foreground)]">{field.label}</span>
                       <span
                         className={[
-                          'rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                          'rounded-[5px] px-2 py-0.5 text-[10px] font-semibold',
                           hasValue
                             ? 'bg-[color-mix(in_oklch,var(--success)_12%,transparent)] text-[var(--success)]'
                             : 'bg-[color-mix(in_oklch,var(--danger)_10%,transparent)] text-[var(--danger)]',
@@ -244,11 +287,11 @@ export function DirectFilingDialog({
               {RADIO_ROWS.map((row) => (
                 <div
                   key={row.key}
-                  className="rounded-[18px] border border-[color-mix(in_oklch,var(--success)_14%,transparent)] bg-[oklch(1_0_0_/_0.3)] px-4 py-3.5"
+                  className="border-b border-[oklch(0.6_0.04_258_/_0.12)] py-3.5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-medium text-[color:var(--foreground)]">{row.label}</span>
-                    <span className="rounded-full bg-[color-mix(in_oklch,var(--success)_12%,transparent)] px-2 py-0.5 text-[10px] font-semibold text-[var(--success)]">已勾选</span>
+                    <span className="rounded-[5px] bg-[color-mix(in_oklch,var(--success)_12%,transparent)] px-2 py-0.5 text-[10px] font-semibold text-[var(--success)]">已勾选</span>
                   </div>
                   <div className="mt-2 flex items-center gap-2">
                     {row.options.map((opt) => {
@@ -348,6 +391,30 @@ export function DirectFilingDialog({
         <FileCheck2 size={12} className="shrink-0" />
         勾选项与纸质附件6一一对应；「商谈报告/确认单/通知书/合同书」按项目实际存档情况勾选。
       </div>
-    </Modal>
+        </div>
+        {/* Footer（向导同款：渐变＋上 hairline＋34px 按钮组） */}
+        <div
+          className="flex shrink-0 items-center justify-end gap-3 px-6 py-3.5"
+          style={{
+            background: 'linear-gradient(105deg, oklch(1 0 0 / 0.92) 0%, oklch(0.975 0.006 258 / 0.58) 60%)',
+            borderTop: '1px solid oklch(0.6 0.04 258 / 0.14)',
+          }}
+        >
+          <button type="button" onClick={() => onClose()} disabled={busy} className="neu-btn-soft !h-[34px]">
+            取消
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleGenerateAndUpload()}
+            disabled={busy || requiredMissing}
+            title={requiredMissing ? '请先填写项目名称、采购人名称与成交金额' : undefined}
+            className="neu-btn-primary !h-[34px] disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+            {busy ? '生成中…' : '生成备案表并上传'}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
