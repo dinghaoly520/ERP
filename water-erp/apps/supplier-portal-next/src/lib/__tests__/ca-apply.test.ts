@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { APPLY_GUIDE, RENEW_HINT, SCCA_APPLY_URL, SCCA_HELPER_DOWNLOAD_URL, applyHintFor } from '../ca-apply';
+import { readFileSync } from 'node:fs';
+import { stripComments } from './helpers/strip-comments';
 
 /** 技术细节：地址、端口——不该出现在给使用者看的句子里 */
 const TECHNICAL = /wss|ws:\/\/|https?:\/\/|localhost|\d{4,5}\b|端口/i;
@@ -55,4 +57,40 @@ test('判定：证书有效时什么都不出（用户裁定：证书有效时�
   for (const step of ['idle', 'failed', 'reauth', 'unbind']) {
     assert.equal(applyHintFor({ ...NONE, bound: true, expired: false, step }), 'none', step);
   }
+});
+
+// ── 绑定向导怎么接 ──
+
+const codeOf = (src: string) => stripComments(src, { keepLines: false });
+const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
+const wizard = codeOf(read('../../components/ca-binding-wizard.tsx'));
+const GUIDE_LINE = "{hint === 'guide' && <CaApplyGuide />}";
+const RENEW_LINE = "{hint === 'renew' && <CaRenewHint />}";
+
+test('绑定向导：出不出提示由判定函数定；两个提示各只出现一处；网址不写进向导', () => {
+  assert.ok(wizard.includes('const hint = applyHintFor({ loading: loadingBound, bound: !!bound, expired: !!boundView?.expired, step });'), '绑定状态、过没过期、在哪一步都交给判定');
+  assert.equal(count(wizard, '<CaApplyGuide'), 1);
+  assert.equal(count(wizard, '<CaRenewHint'), 1);
+  assert.ok(wizard.includes(GUIDE_LINE) && wizard.includes(RENEW_LINE));
+  assert.doesNotMatch(wizard, /https?:\/\//);
+});
+
+test('绑定向导：办理指引在已绑定框之后、「开始绑定」上面；它与「开始绑定」之间只有「已取消绑定」那一步', () => {
+  const boundBox = wizard.indexOf('{boundView && bound && (');
+  const guide = wizard.indexOf(GUIDE_LINE);
+  const unboundStep = wizard.indexOf("step === 'unbound' && (");
+  const bindButton = wizard.indexOf("{!loadingBound && !bound && (step === 'idle' || step === 'unbound') && (");
+  assert.ok(0 <= boundBox && boundBox < guide && guide < unboundStep && unboundStep < bindButton, '顺序：已绑定框 → 办理指引 → 已取消绑定那一步 → 「开始绑定」');
+  const between = wizard.slice(guide + GUIDE_LINE.length, bindButton);
+  assert.ok(!/<button|<input|<a /.test(between), between);
+  // 绑定失败时报错出在指引下面：探测不到 U盾 的人不用改报错那句话就能看到入口
+  assert.ok(guide < wizard.indexOf("{step === 'failed' && ("), '报错在指引下面');
+});
+
+test('绑定向导：换发提示在过期的已绑定框里，标题之下、两个按钮之上', () => {
+  const box = wizard.slice(wizard.indexOf('{boundView && bound && ('), wizard.indexOf("step === 'unbound' && ("));
+  const at = box.indexOf(RENEW_LINE);
+  assert.ok(at >= 0, '提示在已绑定框里');
+  assert.ok(box.indexOf('{boundView.title}') < at && at < box.indexOf('{!unbinding && ('), '顺序：标题 → 提示 → 两个按钮');
 });

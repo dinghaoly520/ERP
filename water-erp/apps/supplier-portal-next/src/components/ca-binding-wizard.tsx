@@ -18,6 +18,8 @@ import { supplierApi } from '@/lib/api/supplier';
 import { getActiveCaBinding } from '@/lib/ca-binding';
 import { REPLACE_LEAD_IN, REPLACE_NEXT, UNBIND_CONSEQUENCE, unbindCaBinding } from '@/lib/ca-unbind';
 import { boundPanel } from '@/lib/ukey-status-copy';
+import { CaApplyGuide, CaRenewHint } from '@/components/ca-apply-hints';
+import { applyHintFor } from '@/lib/ca-apply';
 import { serverNowMs } from '@water-erp/shared';
 
 type Step ='idle' | 'reauth' | 'probing' | 'select-cert' | 'challenge' | 'awaiting-pin' | 'submitting' | 'success' | 'failed'
@@ -217,6 +219,8 @@ export function CaBindingWizard({ onBound, nowMs }: {
   const boundView = !loadingBound && bound && step !== 'success' ? boundPanel(bound.notAfter, nowMs ?? serverNowMs()) : null;
   // 取消绑定办到一半（确认中、提交中）：面板上的「更换证书」「取消绑定」两个入口先收起
   const unbinding = step === 'unbind' || step === 'revoking';
+  // 办证指引、换发提示出不出由判定函数定；证书有效时不出（2026-12-18 用户裁定）
+  const hint = applyHintFor({ loading: loadingBound, bound: !!bound, expired: !!boundView?.expired, step });
 
   return (
     <div className="neu-card p-5" data-testid="ca-binding-wizard">
@@ -245,6 +249,7 @@ export function CaBindingWizard({ onBound, nowMs }: {
               {boundView.validity ? <> · {boundView.validity}</> : null}
             </div>
           )}
+          {hint === 'renew' && <CaRenewHint />}
           {!unbinding && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <button onClick={() => startUnbind('replace')} className="neu-btn-xs justify-center gap-1.5">
@@ -259,6 +264,8 @@ export function CaBindingWizard({ onBound, nowMs }: {
           )}
         </div>
       )}
+
+      {hint === 'guide' && <CaApplyGuide />}
 
       {step === 'unbound' && (
         <div className="py-2">
