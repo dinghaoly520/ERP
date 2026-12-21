@@ -72,7 +72,7 @@ export type SupplierAccount = {
   isActive: boolean;
   isFrozen: boolean;
   createdAt: string;
-  /** 有没有存档密码副本——列表只给这一位，密文不出接口；明文走 revealAccountPassword（仅供应商账号） */
+  /** 有没有存档密码副本——列表只给这一位，密文不出接口；明文走 revealAccountPassword（供应商与内部账号可查；专家账号不存副本，接口 403——2026-12-21 用户裁定恢复） */
   hasVault: boolean;
   supplier: {
     name: string;

@@ -98,30 +98,35 @@ test("忘记密码弹窗：验证码按账号发给预留手机，不再收申�
   assert.ok(dialog.includes("CODE_SENT_NOTICE"), "提示语说明验证码发往账号预留手机、与账号是否存在无关");
 });
 
-test("账号管理改密弹窗：只有供应商账号才查看存档密码", () => {
+// 2026-12-21 用户裁定恢复：存档密码归供应商与内部账号，专家账号不存（接口侧判）。
+// 「改密」按钮只在工作人员列表里有——窗口里按角色判「是不是供应商」，等于这个区块对谁都不显示
+test("账号管理改密弹窗：进窗口即查存档密码并显示「原密码」", () => {
   const panel = stripComments(read("../components/admin/account-management-panel.tsx"));
   const start = panel.indexOf("function ResetPasswordModal(");
   const end = panel.indexOf("function ConfirmActionModal(");
   assert.ok(start > 0 && end > start, "在源码里定位到改密弹窗");
   const modal = flat(panel.slice(start, end));
 
-  assert.ok(modal.includes('const canReveal = account.role === "supplier";'), "查不查存档密码按角色定");
+  assert.ok(!modal.includes("canReveal"), "不按角色决定查不查——「改密」只在工作人员列表里有，按角色判等于永远不显示");
   assert.match(
     modal,
-    /useEffect\(\(\) => \{ if \(!canReveal\) return; let alive = true; revealAccountPassword\(account\.id\)/,
-    "查存档密码的那次请求排在角色闸后面",
+    /useEffect\(\(\) => \{ let alive = true; revealAccountPassword\(account\.id\)/,
+    "进窗口就查存档密码",
   );
   assert.equal(modal.split("revealAccountPassword(").length - 1, 1, "弹窗里只有这一处调用");
-  assert.ok(
-    modal.includes(
-      '{canReveal ? ( <div> <span className="mb-1.5 block text-xs font-medium text-[color:var(--muted-foreground)]"> 原密码（系统存档的当前密码）',
-    ),
-    "「原密码」区块整体包在角色条件里",
+  const body = modal.indexOf('<div className="space-y-4">');
+  const labelAt = modal.indexOf("原密码（系统存档的当前密码）");
+  assert.ok(body >= 0 && labelAt > body, "定位到弹窗正文容器与「原密码」标签");
+  // 从正文容器的开标签到标签之间，只应是区块自己的两个开标签——多出任何条件都说明区块被包起来了
+  assert.equal(
+    modal.slice(body, labelAt),
+    '<div className="space-y-4"> <div> <span className="mb-1.5 block text-xs font-medium text-[color:var(--muted-foreground)]"> ',
+    "「原密码」区块不在任何条件里",
   );
-  assert.ok(!modal.includes("重置一次后就可以查看"), "不再提示「重置一次后就可以查看」——工作人员口令只存哈希，重置后也查不到");
+  assert.ok(modal.includes("查不到；重置一次后就可以查看。"), "没有副本时提示重置一次后就可以查看");
 
-  // 供应商账号列表只带「有没有副本」：接口不再下发密文
+  // 供应商账号列表只带「有没有副本」：接口不下发密文
   const supplierAccount = exportSegment(read("../lib/api/accounts.ts"), "export type SupplierAccount = {");
   assert.ok(supplierAccount.includes("hasVault: boolean"), "列表项用 hasVault 表示有没有存档密码");
-  assert.ok(!supplierAccount.includes("passwordVault:"), "列表项里不再有密文字段");
+  assert.ok(!supplierAccount.includes("passwordVault:"), "列表项里没有密文字段");
 });

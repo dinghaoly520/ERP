@@ -294,7 +294,8 @@ function uaLabel(ua: string | null | undefined): string | null {
  *  查看账号密码/PROFILE_CHANGE_APPROVED 等）；已由资源行消费的键（projectName/
  *  supplierName/target/added）不重复；cuid 形态值、超长值不裸出（同通知文案治理口径）。
  *  「查看账号密码」按动作特译（2026-11-06 用户反馈「命中/身份不知所云」）：role=被查账号
- *  的角色、hit=是否查到存档密码副本（工作人员账号无副本）——generic 键表不再收录这两个键。 */
+ *  的角色、hit=是否查到存档密码副本（供应商与内部账号存副本，专家账号不存——2026-12-21 用户裁定恢复）
+ *  ——generic 键表不再收录这两个键。 */
 const DETAIL_LABEL: Record<string, string> = {
   reason: '原因', stage: '审批级', title: '标题', count: '数量',
   departmentName: '部门', officeLocation: '办公地', newName: '新名', oldName: '旧名',
