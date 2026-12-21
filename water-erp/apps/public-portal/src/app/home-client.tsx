@@ -121,7 +121,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
     // 标题可见、灰态不可点、正文不可查看（版式口径同「全部公告」页标题壳）
     const src = tab.types ? fetchedAnnouncements.filter(a => tab.types!.includes(a.type)) : fetchedAnnouncements;
     const items = [...src].sort((a, b) => (a.date < b.date ? 1 : -1))
-      .map(a => ({ tag: a.tag, color: a.color, date: a.date, urgent: a.urgent, title: a.title, desc: a.desc, content: a.content, aiSummary: a.aiSummary, code: a.code, deadline: a.deadline, id: a.id, deadlineLabel: a.deadlineLabel, companyName: a.companyName, titleOnly: a.titleOnly === true, offlinedReason: a.offlinedReason }));
+      .map(a => ({ tag: a.tag, color: a.color, type: a.type, date: a.date, urgent: a.urgent, title: a.title, desc: a.desc, content: a.content, aiSummary: a.aiSummary, code: a.code, deadline: a.deadline, id: a.id, deadlineLabel: a.deadlineLabel, companyName: a.companyName, titleOnly: a.titleOnly === true, offlinedReason: a.offlinedReason }));
     return {
       key: tab.key,
       label: tab.label,
@@ -147,16 +147,19 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   });
 
-  // 网格取数（2026-12-21 四轮·用户两条裁定）：两列×5排=封顶 10 张；排序=「重要且未过期」
-  // → 其余未过期 → 过期（壳行/截止已过）仅补位；各桶内保持发布日期倒序。
+  // 网格取数（2026-12-21 四~五轮·用户裁定累积）：两列×5排=封顶 10 张。排序分层：
+  // ①未过期·公告类（重要在前）②未过期·政策法规/平台通知（重要在前）③过期·公告类
+  // ④过期·政策/平台——公告类恒前、政策平台相对后放；同层内保持发布日期倒序。
   // 未过期=非壳行且（无截止或截止日不早于今天）。
   const gridItems = useMemo(() => {
     if (!currentAnnounce) return [] as NonNullable<typeof currentAnnounce>['items'];
     const rest = currentAnnounce.items.filter((_, i) => i !== featuredIndex);
     const isExpired = (i: (typeof rest)[number]) => i.titleOnly || (!!i.deadline && i.deadline.slice(0, 10) < todayStr);
-    const fresh = rest.filter(i => !isExpired(i));
-    const expired = rest.filter(isExpired);
-    return [...fresh.filter(i => i.urgent), ...fresh.filter(i => !i.urgent), ...expired].slice(0, 10);
+    const isNotice = (i: (typeof rest)[number]) => i.type === 'POLICY' || i.type === 'PLATFORM';
+    const layer = (i: (typeof rest)[number]) => (isExpired(i) ? 2 : 0) + (isNotice(i) ? 1 : 0);
+    return [...rest]
+      .sort((a, b) => (layer(a) - layer(b)) || ((a.urgent ? 0 : 1) - (b.urgent ? 0 : 1)))
+      .slice(0, 10);
   }, [currentAnnounce, featuredIndex, todayStr]);
 
   // 当前轮播项（安全兜底：数据变化导致越界时回退到第一条）
