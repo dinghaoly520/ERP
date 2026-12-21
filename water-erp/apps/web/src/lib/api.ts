@@ -3,7 +3,7 @@
  * （2026-08 审计收敛：此前为本地复制的 fetchApi 副本之一，共 6 份。）
  */
 import { createApiClient } from '@water-erp/client';
-import { showSessionReplacedOverlay, showFrozenOverlay } from './session-kick';
+import { showSessionReplacedOverlay, showFrozenOverlay, showIdleTimeoutOverlay } from './session-kick';
 import { getWebToken } from './session-store';
 
 export { ApiError } from '@water-erp/client';
@@ -22,6 +22,8 @@ const client = createApiClient({
   on401: (error) => {
     if (error?.code === 'SESSION_REPLACED') showSessionReplacedOverlay(error.message);
     if (error?.code === 'ACCOUNT_FROZEN') showFrozenOverlay(error.message);
+    // 长时间未操作自动下线（2026-12-21）
+    if (error?.code === 'SESSION_IDLE_TIMEOUT') showIdleTimeoutOverlay(error.message);
   },
 });
 

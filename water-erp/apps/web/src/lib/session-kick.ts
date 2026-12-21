@@ -1,12 +1,19 @@
+import { touchActivity } from "./idle-tracker";
+
 /**
- * :3005 单设备登录——被顶下线 / 账号冻结 提示（2026-08-21）。
+ * :3005 单设备登录——被顶下线 / 账号冻结 / 长时间未操作 提示（2026-08-21；闲置退出 2026-12-21）。
  *
  * 后端 AuthGuard 对失效会话返回 401：
  *  - SESSION_REPLACED：账号已在其他设备/标签页登录。弹窗询问「是否反馈」，
  *    点是 → POST /auth/security-feedback 通知管理员处理，再回登录页；
- *  - ACCOUNT_FROZEN：账号被管理员冻结，单按钮提示。
+ *  - ACCOUNT_FROZEN：账号被管理员冻结，单按钮提示；
+ *  - SESSION_IDLE_TIMEOUT：长时间未操作（3 小时）自动下线，单按钮提示（spec
+ *    docs/superpowers/specs/2026-12-21-session-idle-timeout-design.md）。
  * DOM 直插全屏遮罩（不经 React，任何页面状态下都能弹出），不可关闭。
  * 回到登录页时账号密码由 session-store 的 prefill 预填。
+ * 另有「即将自动退出」预警遮罩（可消失）：闲置到 3 小时前 10 分钟由 SessionWatchdog 弹出，
+ * 任何主动输入（点击/按键/滚动/触摸）即消失并重置计时；鼠标移动经宽口径重置计时后
+ * 由下一拍心跳（15 秒内）收回。
  */
 
 let shown = false;
@@ -65,24 +72,29 @@ interface OverlaySpec {
   onSecondary?: () => void;
 }
 
-function renderOverlay(spec: OverlaySpec) {
-  if (typeof window === "undefined" || shown) return;
-  shown = true;
+/** 全屏遮罩与瓷面卡片骨架（终态遮罩与闲置预警共用，视觉一处维护） */
+const OVERLAY_CSS = [
+  "position:fixed",
+  "inset:0",
+  "z-index:99999",
+  "display:flex",
+  "align-items:center",
+  "justify-content:center",
+  "padding:24px",
+  "background:oklch(0.2 0.02 258 / 0.45)",
+  "backdrop-filter:blur(4px)",
+].join(";");
 
+const LOCK_ICON =
+  '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+const CLOCK_ICON =
+  '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+
+function buildOverlayShell(iconSvg: string, title: string, desc: string) {
   const overlay = document.createElement("div");
   overlay.setAttribute("role", "alertdialog");
   overlay.setAttribute("aria-modal", "true");
-  overlay.style.cssText = [
-    "position:fixed",
-    "inset:0",
-    "z-index:99999",
-    "display:flex",
-    "align-items:center",
-    "justify-content:center",
-    "padding:24px",
-    "background:oklch(0.2 0.02 258 / 0.45)",
-    "backdrop-filter:blur(4px)",
-  ].join(";");
+  overlay.style.cssText = OVERLAY_CSS;
 
   const card = document.createElement("div");
   card.className = "neu-card";
@@ -91,37 +103,43 @@ function renderOverlay(spec: OverlaySpec) {
   const iconWell = document.createElement("div");
   iconWell.className = "neu-icon-well";
   iconWell.style.cssText = "margin:0 auto 16px;width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;";
-  iconWell.innerHTML =
-    '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  iconWell.innerHTML = iconSvg;
 
-  const title = document.createElement("div");
-  title.style.cssText = "font-size:15px;font-weight:600;color:var(--foreground);";
-  title.textContent = spec.title;
+  const titleEl = document.createElement("div");
+  titleEl.style.cssText = "font-size:15px;font-weight:600;color:var(--foreground);";
+  titleEl.textContent = title;
 
-  const desc = document.createElement("div");
-  desc.style.cssText = "margin-top:8px;font-size:13px;line-height:1.7;color:var(--muted-foreground);";
-  desc.textContent = spec.desc;
+  const descEl = document.createElement("div");
+  descEl.style.cssText = "margin-top:8px;font-size:13px;line-height:1.7;color:var(--muted-foreground);";
+  descEl.textContent = desc;
 
   const btnRow = document.createElement("div");
   btnRow.className = "neu-btn-group";
   btnRow.style.cssText = "margin-top:20px;display:flex;align-items:center;justify-content:center;gap:10px;width:100%;";
 
-  const makeBtn = (text: string, primary: boolean, onClick: () => void) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = primary ? "neu-btn-primary" : "neu-btn-soft";
-    btn.textContent = text;
-    btn.addEventListener("click", onClick);
-    return btn;
-  };
+  card.append(iconWell, titleEl, descEl, btnRow);
+  overlay.appendChild(card);
+  return { overlay, btnRow };
+}
 
+function makeBtn(text: string, primary: boolean, onClick: () => void) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = primary ? "neu-btn-primary" : "neu-btn-soft";
+  btn.textContent = text;
+  btn.addEventListener("click", onClick);
+  return btn;
+}
+
+function renderOverlay(spec: OverlaySpec) {
+  if (typeof window === "undefined" || shown) return;
+  shown = true;
+
+  const { overlay, btnRow } = buildOverlayShell(LOCK_ICON, spec.title, spec.desc);
   if (spec.onSecondary && spec.secondaryText) {
     btnRow.appendChild(makeBtn(spec.secondaryText, false, spec.onSecondary));
   }
   btnRow.appendChild(makeBtn(spec.primaryText, true, spec.onPrimary ?? goToLogin));
-
-  card.append(iconWell, title, desc, btnRow);
-  overlay.appendChild(card);
   document.body.appendChild(overlay);
 }
 
@@ -148,6 +166,78 @@ export function showFrozenOverlay(message?: string) {
     desc: message && message.trim() ? message : "该账号已被冻结，请联系管理员处理。",
     primaryText: "知道了",
     onPrimary: goToLogin,
+  });
+  scheduleFallbackRedirect();
+}
+
+/* ══ 长时间未操作自动下线（2026-12-21，spec docs/superpowers/specs/2026-12-21-session-idle-timeout-design.md）══ */
+
+/** 预警遮罩元素与 document 级按键监听（可消失——与终态遮罩的 shown 一次性名额互不占用） */
+let idleWarnOverlay: HTMLElement | null = null;
+let idleWarnKeydown: (() => void) | null = null;
+
+/** 收回预警遮罩：闲置回落（含宽口径鼠标移动重置计时后由心跳拍收回）、退出遮罩顶替时调用 */
+export function dismissIdleWarning() {
+  if (idleWarnKeydown) {
+    document.removeEventListener("keydown", idleWarnKeydown);
+    idleWarnKeydown = null;
+  }
+  idleWarnOverlay?.remove();
+  idleWarnOverlay = null;
+}
+
+/** 正式登出后回登录页（裸 fetch 避免与 api 层循环依赖——session-kick 被 lib/api.ts 引入） */
+function logoutNow() {
+  fetch("/api/auth/logout", { method: "POST", credentials: "include", headers: { "X-Portal": "web" } }).catch(() => {
+    /* 登出失败不阻塞回登录页 */
+  });
+  goToLogin();
+}
+
+/**
+ * 闲置预警（闲置达 3 小时前 10 分钟，由 SessionWatchdog 弹出）：主按钮「继续使用」重置计时；
+ * 次按钮「直接退出」走正式登出。宽口径下任何主动输入（点击/按键/滚动/触摸）即视为操作、
+ * 预警消失（计时已由全局监听重置）；纯鼠标移动不立即收回——按钮须可达，计时重置后
+ * 由下一拍心跳（15 秒内）收回。
+ */
+export function showIdleWarningOverlay() {
+  if (typeof window === "undefined") return;
+  dismissIdleWarning();
+  const { overlay, btnRow } = buildOverlayShell(
+    CLOCK_ICON,
+    "即将自动退出登录",
+    "您已长时间未操作，系统将在 10 分钟后自动退出登录。",
+  );
+  btnRow.appendChild(makeBtn("直接退出", false, logoutNow));
+  btnRow.appendChild(
+    makeBtn("继续使用", true, () => {
+      touchActivity();
+      dismissIdleWarning();
+    }),
+  );
+
+  const onDeliberateInput = (e: Event) => {
+    // 按钮上的输入留给各自的 click 处理（继续使用/直接退出），不当场收回
+    if (e.target instanceof HTMLElement && e.target.closest("button")) return;
+    dismissIdleWarning();
+  };
+  overlay.addEventListener("pointerdown", onDeliberateInput);
+  overlay.addEventListener("wheel", onDeliberateInput, { passive: true });
+  overlay.addEventListener("touchstart", onDeliberateInput, { passive: true });
+  idleWarnKeydown = () => dismissIdleWarning();
+  document.addEventListener("keydown", idleWarnKeydown);
+
+  idleWarnOverlay = overlay;
+  document.body.appendChild(overlay);
+}
+
+/** 已自动退出登录（服务端 401 SESSION_IDLE_TIMEOUT）：不可关，重新登录；先顶替预警遮罩 */
+export function showIdleTimeoutOverlay(message?: string) {
+  dismissIdleWarning();
+  renderOverlay({
+    title: "已自动退出登录",
+    desc: message && message.trim() ? message : "您已超过 3 小时未操作，系统已自动退出登录。请重新登录后继续使用。",
+    primaryText: "重新登录",
   });
   scheduleFallbackRedirect();
 }
