@@ -14,7 +14,7 @@ export const PORTAL_DOMAINS: Partial<Record<AppName, string>> = {
   mobile: 'mobile-ssyc.scsfjt.com',
 };
 
-const DOMAIN_FAMILY = 'scsfjt.com';
+export const DOMAIN_FAMILY = 'scsfjt.com';
 
 /** 当前 hostname 是否处于生产域名家族（scsfjt.com / *.scsfjt.com）。
  *  端口/IP 访问（localhost、10.x、公网 IP 带 :port）→ false，维持端口互跳。 */
