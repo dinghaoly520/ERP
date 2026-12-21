@@ -874,30 +874,35 @@ export function NotificationLetterDialog({
             </p>
           </div>
         ) : step === "upload" ? (
-          <div className="flex flex-col items-center justify-center gap-5 py-4">
-            <div className="grid w-full max-w-2xl grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="flex flex-col items-center justify-center gap-7 py-10">
+            {/* 引导标题（向导步内容尺度，2026-12-21 协调性修复） */}
+            <div className="text-center">
+              <div className="text-[15px] font-semibold tracking-[-0.01em] text-[color:var(--foreground)]">选择通知书的编制方式</div>
+              <div className="mt-1.5 text-xs text-[color:var(--muted-foreground)]">系统直接生成，或递送线下制作的文书——均可按中标人逐家定向发出</div>
+            </div>
+            <div className="grid w-full max-w-4xl grid-cols-1 gap-5 sm:grid-cols-2">
               {/* ── 模式1：系统录入（2026-12-21 两轨改造，原「自动填入」）── */}
               <button
                 type="button"
                 onClick={() => void handleAutoFill()}
                 disabled={autoFilling || !project?.id}
-                className="group flex flex-col items-center gap-3 rounded-[16px] border-2 border-[color-mix(in_oklch,var(--success)_22%,transparent)] bg-[color-mix(in_oklch,var(--success)_4%,oklch(0.985_0.005_258))] px-6 py-9 text-center transition-all duration-300 hover:bg-[color-mix(in_oklch,var(--success)_8%,oklch(0.975_0.008_258))] disabled:opacity-50"
+                className="group flex flex-col items-center gap-4 rounded-[20px] border-2 border-[color-mix(in_oklch,var(--success)_22%,transparent)] bg-[color-mix(in_oklch,var(--success)_4%,oklch(0.985_0.005_258))] px-8 py-14 text-center transition-all duration-300 hover:bg-[color-mix(in_oklch,var(--success)_8%,oklch(0.975_0.008_258))] disabled:opacity-50"
                 style={{ boxShadow: "inset 2px 2px 6px oklch(0.55 0.03 258 / 0.1), inset -2px -2px 6px oklch(1 0 0 / 0.7)" }}
               >
                 {autoFilling ? (
                   <>
-                    <Loader2 size={22} className="animate-spin text-[color:var(--success)]" />
-                    <div className="text-sm font-semibold text-[color:var(--foreground)]">正在读取项目与评标结果…</div>
+                    <Loader2 size={26} className="animate-spin text-[color:var(--success)]" />
+                    <div className="text-[15px] font-semibold text-[color:var(--foreground)]">正在读取项目与评标结果…</div>
                   </>
                 ) : (
                   <>
-                    <div className="flex h-12 w-12 items-center justify-center rounded-[12px] text-[color:var(--success)]"
+                    <div className="flex h-14 w-14 items-center justify-center rounded-[14px] text-[color:var(--success)]"
                       style={{ background: 'color-mix(in oklch, var(--success) 12%, transparent)' }}>
-                      <Wand2 size={20} />
+                      <Wand2 size={24} />
                     </div>
                     <div>
-                      <div className="text-sm font-semibold text-[color:var(--foreground)]">系统录入</div>
-                      <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">按项目数据与评标结果（第一中标候选人）直接生成，无需上传文件</div>
+                      <div className="text-[15px] font-semibold text-[color:var(--foreground)]">系统录入</div>
+                      <div className="mt-1.5 text-[13px] leading-relaxed text-[color:var(--muted-foreground)]">按项目数据与评标结果（第一中标候选人）直接生成，无需上传文件</div>
                     </div>
                   </>
                 )}
@@ -909,20 +914,20 @@ export function NotificationLetterDialog({
                 type="button"
                 onClick={() => { setDeliverErrors({}); setStep("deliver"); }}
                 disabled={autoFilling || !project?.id}
-                className="group flex flex-col items-center gap-3 rounded-[16px] border-2 border-dashed border-[oklch(0.55_0.05_258_/_0.18)] bg-[oklch(0.985_0.005_258)] px-6 py-9 text-center transition-all duration-300 hover:bg-[oklch(0.975_0.008_258)] disabled:opacity-50"
+                className="group flex flex-col items-center gap-4 rounded-[20px] border-2 border-dashed border-[oklch(0.55_0.05_258_/_0.18)] bg-[oklch(0.985_0.005_258)] px-8 py-14 text-center transition-all duration-300 hover:bg-[oklch(0.975_0.008_258)] disabled:opacity-50"
                 style={{ boxShadow: "inset 2px 2px 6px oklch(0.55 0.03 258 / 0.1), inset -2px -2px 6px oklch(1 0 0 / 0.7)" }}
               >
-                <div className="neu-icon-well flex h-12 w-12 items-center justify-center rounded-[12px] text-[color:var(--accent)]">
-                  <Upload size={20} />
+                <div className="neu-icon-well flex h-14 w-14 items-center justify-center rounded-[14px] text-[color:var(--accent)]">
+                  <Upload size={24} />
                 </div>
                 <div>
-                  <div className="text-sm font-semibold text-[color:var(--foreground)]">文件递送</div>
-                  <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">上传线下制作的中标通知书文件，按中标人逐家定向发出至其供应商门户</div>
+                  <div className="text-[15px] font-semibold text-[color:var(--foreground)]">文件递送</div>
+                  <div className="mt-1.5 text-[13px] leading-relaxed text-[color:var(--muted-foreground)]">上传线下制作的中标通知书文件，按中标人逐家定向发出至其供应商门户</div>
                 </div>
               </button>
             </div>
             {fileName && !autoFilling && (
-              <div className="flex max-w-2xl w-full items-center gap-2 rounded-[10px] bg-[color-mix(in_oklch,var(--success)_8%,transparent)] px-4 py-2">
+              <div className="flex max-w-4xl w-full items-center gap-2 rounded-[10px] bg-[color-mix(in_oklch,var(--success)_8%,transparent)] px-4 py-2">
                 <FileText size={14} className="text-[color:var(--success)]" />
                 <span className="text-sm text-[color:var(--foreground)]">{fileName}</span>
               </div>
