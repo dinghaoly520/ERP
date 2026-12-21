@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { Toaster } from "sonner";
 import "./globals.css";
 import { Providers } from "@/components/providers";
+import { IdleTracker } from "@/components/idle-tracker";
 
 const BG_POOL = ["login-bg-1.jpg", "login-bg-2.jpg", "login-bg-3.jpg"];
 const BG_COOKIE = "supplier_bg";
@@ -41,6 +42,7 @@ export default async function RootLayout({
             <div className="app-root__content h-full">{children}</div>
           </div>
         </Providers>
+        <IdleTracker />
         <Toaster position="top-center" richColors closeButton />
       </body>
     </html>
