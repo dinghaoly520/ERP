@@ -77,9 +77,9 @@ const awardMaker = stripComments(
   readFileSync(new URL("../../components/projects/award-file-maker.tsx", import.meta.url), "utf8"),
 );
 
-test("通知书弹窗：导出与发出两处调用都把当前项目的编号带给接口", () => {
+test("通知书弹窗：导出与发出（含批量逐家生成）三处调用都把当前项目的编号带给接口", () => {
   const calls = dialog.match(/exportNotificationLetter\([^;]*?\)/g) ?? [];
-  assert.equal(calls.length, 2, "弹窗里调接口函数的地方是两处（仅导出、发出前生成文档）");
+  assert.equal(calls.length, 3, "弹窗里调接口函数的地方是三处（导出、发出前生成文档、批量连发逐家生成）");
   for (const call of calls) {
     assert.match(call, /\{\s*pmiProjectId:\s*project\?\.id\s*\|\|\s*undefined\s*\}/, `这一处没带项目编号：${call}`);
   }
