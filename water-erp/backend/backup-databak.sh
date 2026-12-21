@@ -14,6 +14,7 @@
 #   键=值一行一个：VERSION / STATUS=RUNNING|OK|FAILED / STARTED_AT、FINISHED_AT（世界时）/ REASON（失败才有）/
 #   成功时的 MINIO_OBJECTS、ATTACHMENT_FILES、SECONDS。先写临时文件再改名，接口不会读到半截的；
 #   写不进去只记一句，不影响备份和退出码。干跑不写。
+#   目录恒 755、文件恒 644（不看这一轮的 umask）：接口容器里的进程不是 root，靠这两位的读权限读它。
 #   接口每 5 分钟读一次：失败、超 6 小时没跑完、超 26 小时没有新的备份，给管理员发站内待办；之后的备份成功后自动办结。
 #
 # 约定：
@@ -58,6 +59,7 @@ write_status() {
     local tmp
     { [ "$DRY" = 0 ] && [ -n "$STARTED_AT" ]; } || return 0
     if ! mkdir -p "$STATUS_DIR" 2>/dev/null; then log "结果文件没写成：建不了目录 $STATUS_DIR"; return 0; fi
+    chmod 755 "$STATUS_DIR" 2>/dev/null || true     # 接口容器里的进程不是 root：目录要进得去，不看这一轮的 umask
     tmp="$STATUS_DIR/.last-run.tmp.$$"
     {
         printf 'VERSION=1\nSTATUS=%s\nSTARTED_AT=%s\n' "$1" "$STARTED_AT"
@@ -69,8 +71,9 @@ write_status() {
         :     # 命令组以这句收尾：「没有原因」那一行不会让整组的退出码变成非 0
     } >"$tmp" 2>/dev/null || { rm -f "$tmp"; log "结果文件没写成（目录 $STATUS_DIR）"; return 0; }
     if ! mv -f "$tmp" "$STATUS_DIR/last-run" 2>/dev/null; then
-        rm -f "$tmp"; log "结果文件没写成（目录 $STATUS_DIR）"
+        rm -f "$tmp"; log "结果文件没写成（目录 $STATUS_DIR）"; return 0
     fi
+    chmod 644 "$STATUS_DIR/last-run" 2>/dev/null || true   # 同上：文件要读得到；成不成都不算这一轮的退出码
 }
 
 # run <命令…>：真跑时执行；干跑时只列出命令（挤成一行）

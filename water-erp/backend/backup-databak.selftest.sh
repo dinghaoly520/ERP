@@ -98,7 +98,7 @@ export PATH="$T/bin:$PATH"
 
 # cronbin：常用命令各一条软链到真的，mountpoint 链到假的；没有 docker
 mkdir -p "$T/cronbin"
-for t in bash env sed tail tr find wc cp mkdir date flock mv rm; do ln -s "$(command -v "$t")" "$T/cronbin/$t"; done
+for t in bash env sed tail tr find wc cp mkdir date flock mv rm chmod; do ln -s "$(command -v "$t")" "$T/cronbin/$t"; done
 ln -s "$T/bin/mountpoint" "$T/cronbin/mountpoint"
 
 # ══ 0 PATH 上排第一的 docker 是假的 ═════════════════════════════════════════════
@@ -515,6 +515,28 @@ check_rc "放开之后跑完" 0
 check "跑完状态是成功" "OK" "$(status_of STATUS)"
 check "跑完有结束时刻" 1 "$(grep -cE '^FINISHED_AT=[0-9]{4}-' "$STATUS/last-run")"
 check "目录里只剩结果文件" 1 "$(nfiles "$STATUS")"
+
+# ══ 29 结果文件的权限 ══════════════════════════════════════════════════════════
+say "29 结果文件的权限不看这一轮的 umask：接口容器里的进程不是 root，目录要进得去、文件要读得到"
+new_case 29
+STATUS="$C/status-umask"                    # 这个目录还没有：由脚本自己建（umask 077 下建出来会是 700）
+run_backup bash -c 'umask 077; exec bash "$0" --stdout' "$SCRIPT" 9>&-
+check_rc "umask 077 下照常备份" 0
+check "脚本自己建的目录是 755" 755 "$(stat -c %a "$STATUS")"
+check "结果文件是 644" 644 "$(stat -c %a "$STATUS/last-run")"
+check "这一轮写成了成功" "OK" "$(status_of STATUS)"
+mkdir -m 700 -p "$C/status-old"
+STATUS="$C/status-old"                     # 目录早先建成了 700（别的 umask 下留的）：这一轮把它放开
+run_backup bash "$SCRIPT" --stdout 9>&-
+check_rc "目录原先是 700 也照常备份" 0
+check "原先 700 的目录改成 755" 755 "$(stat -c %a "$STATUS")"
+check "结果文件是 644" 644 "$(stat -c %a "$STATUS/last-run")"
+check "结果文件写进去了" "OK" "$(status_of STATUS)"
+mv "$T/cronbin/chmod" "$T/cronbin/chmod.off"      # 这一台上没有 chmod 这一个命令：备份照做，退出码不算成失败
+run_as_cron "$T/bin" --stdout
+CH_RC=$RC; mv "$T/cronbin/chmod.off" "$T/cronbin/chmod"
+check "没有 chmod 这个命令也照常备份" 0 "$CH_RC"
+check "这时结果文件照样写成了" "OK" "$(status_of STATUS)"
 
 printf '\n自测通过：%d 项，失败 %d 项\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
