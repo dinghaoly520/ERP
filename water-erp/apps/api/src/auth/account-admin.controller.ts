@@ -295,7 +295,7 @@ export class AccountAdminController {
   }
 
   @Get(':id/password')
-  @ApiOperation({ summary: '查看账号存档密码（专家账号不存副本，403）' })
+  @ApiOperation({ summary: '查看账号存档密码（专家账号不存档）' })
   async revealPassword(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     const account = await this.prisma.user.findUnique({
       where: { id },
@@ -305,7 +305,7 @@ export class AccountAdminController {
     // 口令副本归供应商与内部账号（2026-12-21 用户裁定恢复），专家账号不存——
     // 库里哪怕还留着副本，也不从这里出
     if (!keepsPasswordVault(account.role)) {
-      throw new ForbiddenException({ error: '这类账号不保存密码副本，无法查看', code: 'PASSWORD_VAULT_NOT_STORED' });
+      throw new ForbiddenException({ error: '这类账号不存档密码，无法查看', code: 'PASSWORD_VAULT_NOT_STORED' });
     }
     const password = decryptPasswordVault(account.passwordVault);
     // 敏感操作留痕（审计失败不阻断，但不静默——日志兜底）
