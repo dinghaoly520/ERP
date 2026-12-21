@@ -195,20 +195,38 @@ export function NotificationLetterDialog({
 
   // ── 多家中标（2026-12-08）：定标事实 winner 集合——通知书每家一份，选择器切换当前编制家 ──
   const [winnerOptions, setWinnerOptions] = useState<Array<{ supplierId: string; supplierName: string; bidPrice?: string | null }>>([]);
+  /** 公告优先（2026-12-21，spec §4）：公示载体已发布且带 winners → 公告公示口径的中标人全集；
+   *  否则回退评标结果 filter(winner)（现行口径）。选择器与批量清单共用。 */
+  const loadWinnerOptions = async (bpId: string): Promise<{
+    rows: Array<{ supplierId: string; supplierName: string; bidPrice?: string | null }>;
+    source: 'notice' | 'evaluation';
+  }> => {
+    try {
+      const st = await getPublicityStatus(bpId);
+      if (st.hasPublicity && st.winners && st.winners.length > 0) {
+        return {
+          rows: st.winners.map((w) => ({ supplierId: w.supplierId, supplierName: w.supplierName, bidPrice: w.bidPrice != null ? String(w.bidPrice) : null })),
+          source: 'notice',
+        };
+      }
+    } catch {
+      /* 公示状态读不到 → 回退评标结果 */
+    }
+    const detail = await getBidProjectDetail(bpId);
+    const rows = (detail.evaluationResults ?? [])
+      .filter((r) => r.winner)
+      .sort((a, b) => a.rank - b.rank)
+      .map((r) => ({ supplierId: r.supplierId, supplierName: r.supplierName, bidPrice: r.bidPrice }));
+    return { rows, source: 'evaluation' };
+  };
+
   useEffect(() => {
     if (!isOpen || !project?.id) { setWinnerOptions([]); return; }
     let alive = true;
     const p = project as ProjectManagementItem;
     getPmBidProject(project.id, p.currentRound ?? 1)
-      .then((bp) => getBidProjectDetail(bp.id))
-      .then((detail) => {
-        if (!alive) return;
-        const rows = (detail.evaluationResults ?? [])
-          .filter((r) => r.winner)
-          .sort((a, b) => a.rank - b.rank)
-          .map((r) => ({ supplierId: r.supplierId, supplierName: r.supplierName, bidPrice: r.bidPrice }));
-        setWinnerOptions(rows);
-      })
+      .then((bp) => loadWinnerOptions(bp.id))
+      .then(({ rows }) => { if (alive) setWinnerOptions(rows); })
       .catch(() => { if (alive) setWinnerOptions([]); });
     return () => { alive = false; };
   }, [isOpen, project]);
@@ -232,10 +250,9 @@ export function NotificationLetterDialog({
     try {
       const p = project as ProjectManagementItem;
       const bp = await getPmBidProject(project.id, p.currentRound ?? 1);
-      const detail = await getBidProjectDetail(bp.id);
-      // 2026-12-08 多家中标：定标事实 winner 集合首位（多家时用选择器逐家编制）
-      const winner = detail.evaluationResults?.filter(r => r.winner).sort((a, b) => a.rank - b.rank)[0]
-        ?? detail.evaluationResults?.[0];
+      // 公告优先带入（2026-12-21）：公示载体已发布按其 winners，否则评标结果；默认选中集合首位
+      const { rows: winnerRows, source } = await loadWinnerOptions(bp.id);
+      const winner = winnerRows[0];
       const price = winner?.bidPrice ?? (p.contractAmount != null ? String(p.contractAmount) : '');
       const today = new Date();
       setDraft((prev) => ({
@@ -253,7 +270,9 @@ export function NotificationLetterDialog({
         signatureDate: prev.signatureDate
           || `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`,
       }));
-      setFileName('已按项目数据与评标结果自动填入');
+      setFileName(source === 'notice'
+        ? `已按项目数据与中标公告自动填入（中标人 ${winnerRows.length} 家，默认选中第一家）`
+        : '已按项目数据与评标结果自动填入');
       setStep('edit');
     } catch (error) {
       setErrorMessage(userFacingMessage(error, '自动填入失败，请改用上传审批表或手动填写'));
