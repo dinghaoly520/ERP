@@ -17,8 +17,8 @@ const bidConfirm = read("../components/projects/bid-confirm-panel.tsx");
 const sunshineDialog = read("../components/projects/sunshine-award-result.tsx");
 const bidApi = read("../lib/api/bid.ts");
 
-test("通知书制作：多家（≥2）出选择器——选中回填中标人名称/金额（大小写）；发布闸按 winner 集合匹配", () => {
-  assert.ok(letterDialog.includes("winnerOptions.length >= 2"), "多家选择器渲染条件");
+test("通知书制作：中标人下拉（有集合即出、单家亦显）——选中回填中标人名称/金额（大小写）；发布闸按 winner 集合匹配", () => {
+  assert.ok(letterDialog.includes("winnerOptions.length > 0"), "选择器渲染条件（有集合即出、单家亦显）");
   assert.ok(letterDialog.includes("const pickWinner = ("), "选家回填函数");
   assert.ok(
     letterDialog.includes("winnerSet.find(w => w.supplierName === draft.winnerName.trim())"),
