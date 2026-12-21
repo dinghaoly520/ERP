@@ -48,3 +48,11 @@ test("向导壳对齐（2026-12-21 用户裁定「与中标公告完全一样」
   assert.ok(dialog.includes("内容编辑"), "步骤指示：内容编辑");
   assert.ok(dialog.includes("发布配置"), "步骤指示：发布配置");
 });
+
+test("编辑页对齐公告编辑器：填写进度条＋还差 N 项＋hairline 字段行＋方形徽标", () => {
+  assert.ok(dialog.includes("还差"), "还差 N 项文案");
+  assert.ok(dialog.includes("progressPercent"), "进度条百分比");
+  assert.ok(dialog.includes("border-b border-[oklch(0.6_0.04_258_/_0.12)] py-3.5"), "字段行 hairline 分割");
+  assert.ok(dialog.includes("rounded-[5px] px-2 py-0.5"), "状态徽标对齐公告款（rounded-[5px]）");
+  assert.ok(!dialog.includes("rounded-full px-2 py-0.5"), "旧圆胶囊徽标已删");
+});

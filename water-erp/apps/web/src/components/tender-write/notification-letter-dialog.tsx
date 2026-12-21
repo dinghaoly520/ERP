@@ -625,6 +625,9 @@ export function NotificationLetterDialog({
   ], [winnerOptions]);
 
   const filledCount = fields.filter((f) => draft[f.key]?.trim()).length;
+  const totalCount = fields.length;
+  const remainingFields = totalCount - filledCount;
+  const progressPercent = totalCount > 0 ? Math.round((filledCount / totalCount) * 100) : 0;
   // R6 终审 P2-7：无项目上下文时打开即提示（此前只在 publish 步按钮拦截，前期产出白做）
   const noProjectBanner = !project?.id ? (
     <div className="mb-3 flex items-start gap-2 rounded-lg bg-[color-mix(in_oklch,var(--warning)_10%,transparent)] px-3 py-2 text-xs text-[var(--warning)]">
@@ -1041,9 +1044,29 @@ export function NotificationLetterDialog({
             <section className="flex min-h-0 flex-1 flex-col rounded-[20px] wb-panel">
               <div className="shrink-0 border-b border-[oklch(0.6_0.04_258_/_0.16)] px-5 py-3">
                 <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color-mix(in_oklch,var(--accent)_50%,transparent)]">编辑区</div>
-                <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">
-                  {filledCount}/{fields.length} 项已填写
-                  {fileName && <span className="ml-2 text-[rgba(78,150,124,1)]">· 已从审批表导入</span>}
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[color:var(--muted-foreground)]">
+                  <span className="tabular-nums">{filledCount}/{totalCount} 项已填写</span>
+                  {remainingFields > 0 && (
+                    <span className="text-[10px]">还差 {remainingFields} 项即可完成通知书填写</span>
+                  )}
+                  {fileName && <span className="text-[rgba(78,150,124,1)]">· {fileName}</span>}
+                </div>
+                {/* 填写进度条（与公告编辑器头部样式一致，2026-12-21 对齐裁定） */}
+                <div className="mt-2 flex items-center gap-3">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[oklch(0.55_0.03_258_/_0.1)]">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${progressPercent}%`,
+                        background: progressPercent === 100
+                          ? 'oklch(0.6 0.13 164)'
+                          : 'linear-gradient(90deg, oklch(0.5 0.16 258 / 0.9), oklch(0.6 0.1 258 / 0.7))',
+                      }}
+                    />
+                  </div>
+                  <span className="text-[11px] font-semibold tabular-nums text-[color:var(--muted-foreground)]">
+                    {progressPercent}%
+                  </span>
                 </div>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto p-5 tender-scroll">
@@ -1056,12 +1079,7 @@ export function NotificationLetterDialog({
                     return (
                       <label
                         key={field.key}
-                        className={[
-                          "block rounded-[18px] border px-4 py-3.5 transition-all duration-300",
-                          hasValue
-                            ? "border-[color-mix(in_oklch,var(--success)_14%,transparent)] bg-[color-mix(in_oklch,var(--success)_6%,transparent)]"
-                            : "border-[oklch(0.55_0.05_258_/_0.15)] bg-[oklch(1_0_0_/_0.3)] hover:border-[oklch(0.5_0.08_258_/_0.25)] hover:bg-[oklch(1_0_0_/_0.5)]",
-                        ].join(" ")}
+                        className="block border-b border-[oklch(0.6_0.04_258_/_0.12)] py-3.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-sm font-medium text-[color:var(--foreground)]">{field.label}</span>
@@ -1078,7 +1096,7 @@ export function NotificationLetterDialog({
                             )}
                             <span
                               className={[
-                                "rounded-full px-2 py-0.5 text-[10px] font-semibold transition-all duration-200",
+                                "rounded-[5px] px-2 py-0.5 text-[10px] font-semibold transition-all duration-200",
                                 hasValue
                                   ? "bg-[color-mix(in_oklch,var(--success)_12%,transparent)] text-[var(--success)]"
                                   : "bg-[color-mix(in_oklch,var(--danger)_10%,transparent)] text-[var(--danger)]",
