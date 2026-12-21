@@ -922,9 +922,22 @@ export function NotificationLetterDialog({
             </p>
           </div>
         ) : step === "publish" ? (
-          /* ── 发布步骤：公示闸状态 + 定向发出 ── */
-          <div className="flex flex-col items-center justify-center py-6">
-            <div className="w-full max-w-lg space-y-4">
+          /* ── 发布步骤：左预览右配置（2026-12-21 用户裁定，与公告向导「预览确认」步同构）── */
+          <div className="flex flex-row gap-4">
+            {/* 左：通知书发布预览（按当前编制家） */}
+            <aside className="flex min-h-0 flex-[1.1] flex-col overflow-hidden rounded-[24px] wb-panel">
+              <div className="shrink-0 border-b border-[oklch(0.6_0.04_258_/_0.16)] px-5 py-3">
+                <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color-mix(in_oklch,var(--accent)_50%,transparent)]">预览区</div>
+                <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">中标通知书 · 发布预览{multiWinnerCard ? '（按当前编制家）' : ''}</div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto tender-scroll">
+                <div className="mx-3 my-2 px-2 py-2">
+                  <NotificationPreview draft={draft} companyName={(project as ProjectManagementItem | null)?.companyName?.trim() || companyName || undefined} />
+                </div>
+              </div>
+            </aside>
+            {/* 右：发布配置（接收方/公示期/逐家清单） */}
+            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
               {/* 接收方确认 */}
               <div className="rounded-[16px] px-5 py-4" style={{ background: 'color-mix(in oklch, var(--success) 5%, oklch(1 0 0 / 0.48))', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7)' }}>
                 <div className="flex items-center gap-2">
