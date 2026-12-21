@@ -33,6 +33,7 @@
 3. 窄屏 → 两个链接换行，不溢出面板（任务 2 渲染用例）。
 4. 新窗口拿不到门户页面的引用 → `window.opener` 为空（任务 2 的 `rel` 断言 + 任务 4 走查）。
 5. 已绑定的人刚进页面，绑定状态还没取到 → 不闪一下「还没有U盾？」（任务 1 判定用例 + 任务 4「证书有效」情形）。
+6. 用键盘或读屏的人走到「还没有U盾？」这一行 → 回车、空格都能展开；收起时下面的链接不进 Tab 顺序，开关报得出收起还是展开（任务 5 渲染用例 + 走查的键盘操作）。
 
 ---
 
@@ -434,6 +435,38 @@ await context.route(/\/socket\.io\//, (route) => route.abort('blockedbyclient'))
 - [x]] **Step 5: 全量检查** — `water-erp/` 下 `pnpm verify > /tmp/ca-apply-walkthrough/verify.log 2>&1`，跑完看末尾「verify 全绿」。有红的先看是不是这次的文件：不是（别的会话的在途改动）就照实报，不去改它。
 
 - [x]] **Step 6: 停下汇报** — 列出改动的文件、走查截图的路径、`pnpm verify` 的结果；门户留在 3104 给用户验证。提交都在分支 `feat/ca-apply-entry` 上；不推送、不合回 `main`，等用户验证后说。
+
+### Task 5: 办理指引默认收起（2026-12-21 追加）
+
+**背景**：用户看过 3104 上的实现后，先提出「没有办理U盾的，不应该出现“开始绑定”按钮」，随后改为「那暂时先保留按钮，把“还没有U盾？”按钮做成点击后出现下面的内容的风格」；位置与做法（设计稿 §5.2）用户「同意」。
+
+**Files:**
+- Modify: `apps/supplier-portal-next/src/components/ca-apply-hints.tsx`（只动 `CaApplyGuide`）
+- Test: `apps/supplier-portal-next/src/components/__tests__/ca-apply-hints.test.tsx`
+- 不动：`ca-binding-wizard.tsx`（提示还挂在原来那一行，`ca-apply.test.ts`、`ca-unbind.test.ts` 钉着的片段都不变）、`lib/ca-apply.ts`、样式表
+
+**Interfaces:**
+- Consumes: `APPLY_GUIDE`（任务 1）。
+- Produces: `CaApplyGuide()`——无参数，默认收起；`CaApplyGuideView({ open: boolean, onToggle: () => void })`——只管画（开关一行加内容），`CaApplyGuide` 用它画当前状态。开关 `id="ca-apply-guide-toggle"`、`aria-expanded`、`aria-controls="ca-apply-guide-body"`；内容 `id="ca-apply-guide-body"`、`role="region"`、`aria-labelledby="ca-apply-guide-toggle"`，收起时带 `hidden`。
+
+- [ ] **Step 1: 写失败的用例** — `ca-apply-hints.test.tsx` 里 `GUIDE` 先不动（还是渲染真实的 `CaApplyGuide`，此时它恒展开），新增五条：
+  - 「办理指引默认收起：只看得到「还没有U盾？」一行」：`GUIDE_COLLAPSED = renderToStaticMarkup(createElement(CaApplyGuide))` 里恰有一个 `<button `，带 `type="button"`、`aria-expanded="false"`、`aria-controls="ca-apply-guide-body"`；去掉标签后的字就是 `APPLY_GUIDE.title`，里面没有链接；`</button>` 后面紧跟着的就是 `id="ca-apply-guide-body"` 那一段，带着 `hidden`。
+  - 「开关与内容互相指得着」：收起、展开两个状态下，开关都有 `id="ca-apply-guide-toggle"`、`aria-controls="ca-apply-guide-body"`，内容都有 `id="ca-apply-guide-body"`、`aria-labelledby="ca-apply-guide-toggle"`、`role="region"`。
+  - 「箭头：收起时朝右，展开后转成朝下」：收起时开关里的图标不带 `rotate-90`，展开后带；两处是同一个图标（类名里都有 `lucide-chevron-right`）。
+  - 「开关：整行能点，悬停与按下各有一个颜色，键盘焦点有环，系统要求减少动效时没有过渡」：开关的类名里有 `cursor-pointer`、`hover:text-[var(--brand)]`、`active:text-[var(--brand-deep)]`、以 `focus-visible:outline` 开头的类不少于三个（宽度、偏移、颜色）、`motion-reduce:transition-none`。
+  - 「点开关切换展开与收起（读源码）」：去注释后的组件源码里有 `useState(false)`、`onToggle={() => setOpen((v) => !v)}`、`<CaApplyGuideView open={open}`、`onClick={onToggle}`。
+
+- [ ] **Step 2: 跑一遍，看它红** — `cd apps/supplier-portal-next && npx tsx --test src/components/__tests__/ca-apply-hints.test.tsx`。预期：新五条全红（现在没有开关、内容恒显示），原有九条照旧绿。
+
+- [ ] **Step 3: 改组件** — `CaApplyGuide` 拆成有状态的外壳与只管画的 `CaApplyGuideView`：外壳 `useState(false)`，把 `open` 与取反的切换函数交给它；开关是 `<button type="button">`（标题在左、`ChevronRight` 在右，展开时加 `rotate-90`），内容那一块 `hidden={!open}`，里面的文字与链接原样搬进去。文件头加 `'use client'`。开关只用工具类：焦点环画在点击区里面（`outline-offset` 取负值），过渡带 `motion-reduce:transition-none`。
+
+- [ ] **Step 4: 把展开态的夹具换成展开的样子，跑绿** — `GUIDE` 改成渲染 `CaApplyGuideView`（`open: true`）；「外链图标对读屏隐藏」那条里图标的个数由 2 改成 3（多出来的是开关上的箭头）。预期：`npx tsx --test src/components/__tests__/ca-apply-hints.test.tsx` 14/14，`npx tsc --noEmit` 0 报错，`pnpm test` 全套通过，三道闸通过。
+
+- [ ] **Step 5: 走查** — 3104 上「没绑定」三种视口（1440×1000、1366×768、390×844）、「没绑定且探测不到 U盾」一种：默认收起（只有「还没有U盾？」一行和「开始绑定」）、点一下展开（按钮往下移）、再点一下收起（按钮回到原位）、键盘回车与空格、收起时按 Tab 从开关直接走到「开始绑定」、悬停与按下的颜色、键盘焦点的环、失败后这一行收着在报错上面且点得开、点「重试」再「取消」回来还是收起。截图留在 `/tmp/ca-apply-walkthrough/shots/`。
+
+- [ ] **Step 6: 文档与提交** — 设计稿 §1、§2、§5.2、§5.5、§7 已随本任务改；CLAUDE.md 那一条写上默认收起（工作区那一份，单独一个提交）；本文档「执行记录」补一节。提交只加点名文件。
+
+- [ ] **Step 7: 最终评审** — 全新上下文的评审员只看这次新增的提交（分支此前的十个提交 2026-12-21 上午已评审过）。
 
 
 ---
