@@ -75,47 +75,75 @@ test("范围：主机名在平台域名下才加 HSTS（按 Next 的做法：去
 /** water-erp/ */
 const WORKSPACE = fileURLToPath(new URL("../../../../", import.meta.url));
 
-/** 一层层找出目录下的全部文件，跳过 node_modules 与点开头的名字 */
-function walk(dir: string, out: string[] = []): string[] {
+/** 一层层找出目录下的全部文件，跳过 node_modules 与点开头的目录；dotFiles 时点开头的普通文件也收 */
+function walk(dir: string, opts: { dotFiles?: boolean } = {}, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+    if (entry.name === "node_modules") continue;
+    if (entry.name.startsWith(".")) {
+      if (entry.isFile() && opts.dotFiles) out.push(join(dir, entry.name));
+      continue;
+    }
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) walk(full, out);
+    if (entry.isDirectory()) walk(full, opts, out);
     else if (entry.isFile()) out.push(full);
   }
   return out;
 }
 
-/** 门户不写死名单：apps/ 下凡是带 next.config.ts 的目录都算，日后新加门户自动纳入 */
+/** Next 支持五种配置文件名（2026-12-21 终审小项：原来只认 next.config.ts，改名后门户会整体漏出名单） */
+const NEXT_CONFIG_NAMES = ["next.config.ts", "next.config.mts", "next.config.mjs", "next.config.js", "next.config.cjs"];
+
+function portalConfigPath(name: string): string | null {
+  for (const configName of NEXT_CONFIG_NAMES) {
+    const path = join(WORKSPACE, "apps", name, configName);
+    if (existsSync(path)) return path;
+  }
+  return null;
+}
+
+/** 门户不写死名单：apps/ 下凡是带 Next 配置文件的目录都算，日后新加门户自动纳入 */
 function portalNames(): string[] {
   return readdirSync(join(WORKSPACE, "apps"), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && existsSync(join(WORKSPACE, "apps", entry.name, "next.config.ts")))
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && portalConfigPath(entry.name) !== null)
     .map((entry) => entry.name)
     .sort();
 }
 
-test("门户的 next.config.ts：都关了组件标识头、都引了头清单", () => {
+test("门户的 Next 配置：都关了组件标识头、都引了头清单", () => {
   const portals = portalNames();
   assert.ok(portals.length >= 8, `应至少有 8 个门户，实际 ${portals.length}`);
   for (const name of portals) {
-    const config = stripComments(readFileSync(join(WORKSPACE, "apps", name, "next.config.ts"), "utf8"));
-    assert.match(config, /\bpoweredByHeader:\s*false/, `apps/${name}/next.config.ts 应关 X-Powered-By`);
-    assert.match(config, /import\s*\{[^}]*\bsecurityHeaderRules\b[^}]*\}\s*from\s*["']@water-erp\/config["']/, `apps/${name}/next.config.ts 应从 @water-erp/config 引 securityHeaderRules`);
-    assert.match(config, /\bheaders:\s*async\s*\(\s*\)\s*=>\s*securityHeaderRules\(\s*\)/, `apps/${name}/next.config.ts 应把 securityHeaderRules() 交给 headers`);
+    const configPath = portalConfigPath(name);
+    assert.ok(configPath, `apps/${name} 应有 Next 配置文件`);
+    const config = stripComments(readFileSync(configPath, "utf8"));
+    assert.match(config, /\bpoweredByHeader:\s*false/, `apps/${name} 的 Next 配置应关 X-Powered-By`);
+    assert.match(config, /import\s*\{[^}]*\bsecurityHeaderRules\b[^}]*\}\s*from\s*["']@water-erp\/config["']/, `apps/${name} 的 Next 配置应从 @water-erp/config 引 securityHeaderRules`);
+    assert.match(config, /\bheaders:\s*async\s*\(\s*\)\s*=>\s*securityHeaderRules\(\s*\)/, `apps/${name} 的 Next 配置应把 securityHeaderRules() 交给 headers`);
   }
 });
 
 test("发布脚本与流水线不靠组件标识头认门户（这个头已经关了）", () => {
   const REPO = fileURLToPath(new URL("../../../../../", import.meta.url));
   const textFile = /\.(sh|mjs|cjs|js|ts|py|yml|yaml|json|ps1)$/;
+  // Dockerfile 按名字认，不按扩展名（Dockerfile / Dockerfile.api 没有扩展名，2026-12-21 终审小项）
+  const dockerfile = /(^|\/)Dockerfile(\.[A-Za-z0-9_-]+)?$/;
+  const isScript = (file: string) => textFile.test(file) || dockerfile.test(file);
   const hits: string[] = [];
   for (const rel of ["water-erp/scripts", "water-erp/backend", ".github"]) {
     const root = join(REPO, rel);
     // 目录不在就报错，不悄悄跳过：跳过的话这条用例永远空过
     assert.ok(existsSync(root), `目录不在：${rel}（目录挪了要跟着改这条用例）`);
-    for (const file of walk(root)) {
-      if (textFile.test(file) && /x-powered-by/i.test(readFileSync(file, "utf8"))) hits.push(file.slice(REPO.length));
+    for (const file of walk(root, { dotFiles: true })) {
+      if (isScript(file) && /x-powered-by/i.test(readFileSync(file, "utf8"))) hits.push(file.slice(REPO.length));
     }
+  }
+  // 工作区根层的编排文件与 Dockerfile（不递归；2026-12-21 终审小项）
+  const wsRoot = join(REPO, "water-erp");
+  assert.ok(existsSync(wsRoot), "目录不在：water-erp");
+  for (const entry of readdirSync(wsRoot, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const file = join(wsRoot, entry.name);
+    if (isScript(file) && /x-powered-by/i.test(readFileSync(file, "utf8"))) hits.push(file.slice(REPO.length));
   }
   assert.deepEqual(hits, []);
 });
@@ -124,13 +152,20 @@ test("发布脚本与流水线不靠组件标识头认门户（这个头已经�
 const FONT_APPS = ["bid-portal", "expert-portal", "assistant"];
 const SYSTEM_FONT_STACK = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
 
-test("门户的样式表：不再从外部导入字体", () => {
+test("门户的样式表与页面代码：不再从外部导入字体", () => {
   const offenders: string[] = [];
   for (const name of portalNames()) {
-    for (const file of walk(join(WORKSPACE, "apps", name, "src"))) {
+    // CSS 扫整个应用目录（2026-12-21 终审小项：原来只扫 src，public/ 等位置漏掉）
+    for (const file of walk(join(WORKSPACE, "apps", name))) {
       if (!file.endsWith(".css")) continue;
       const css = readFileSync(file, "utf8");
       if (/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(css) || /@import\s+url\(\s*["']?https?:/i.test(css)) offenders.push(file.slice(WORKSPACE.length));
+    }
+    // 页面代码里的 <link> 外链字体（去注释再比——信息门户 layout.tsx 的注释里就写着这个主机名）
+    for (const file of walk(join(WORKSPACE, "apps", name, "src"))) {
+      if (!/\.(tsx|ts|jsx|js|mjs)$/.test(file)) continue;
+      const code = stripComments(readFileSync(file, "utf8"));
+      if (/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(code)) offenders.push(file.slice(WORKSPACE.length));
     }
   }
   assert.deepEqual(offenders, []);
