@@ -226,11 +226,6 @@ export function SupplierAuditLogModal({ onClose, companyId }: { onClose: () => v
       }
       description="入库、评价、停用、拉黑等全部操作的不可变留痕，供审计追溯，不支持修改"
       size="2xl"
-      headerExtra={
-        <button className="neu-btn-xs" onClick={() => void exportHistory()} disabled={exporting || total === 0}>
-          {exporting ? <><Loader2 size={12} className="animate-spin" /> 导出中…</> : <><Download size={12} /> 导出 txt</>}
-        </button>
-      }
       footer={
         <div className="flex items-center justify-between w-full">
           <span className="text-xs text-[var(--muted-foreground)] flex items-center gap-1">
@@ -282,6 +277,10 @@ export function SupplierAuditLogModal({ onClose, companyId }: { onClose: () => v
               className="workbench-input !h-7 !text-[11px] !pl-8"
             />
           </div>
+
+          <button type="button" className="neu-btn-xs gap-1 shrink-0" onClick={() => void exportHistory()} disabled={exporting || total === 0}>
+            {exporting ? <><Loader2 size={12} className="animate-spin" /> 导出中…</> : <><Download size={12} /> 导出 txt</>}
+          </button>
         </div>
 
         {/* 列表（按天分组） */}

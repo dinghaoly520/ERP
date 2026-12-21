@@ -707,11 +707,6 @@ export default function NotificationsPage() {
           leader/admin 视野=全中心留痕并标操作人，staff=仅本人）；不限量逐页加载 + txt 导出 ═══ */}
       <Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title="操作历史" size="xl"
         description={isOrgScope ? '全中心操作留痕 · 按时间倒序 · 可加载全部' : '当前账号的操作留痕 · 按时间倒序 · 可加载全部'}
-        headerExtra={
-          <button className="neu-btn-xs" onClick={() => void exportHistory()} disabled={exporting || activities.length === 0}>
-            {exporting ? <><Loader2 size={12} className="animate-spin" /> 导出中…</> : <><Download size={12} /> 导出 txt</>}
-          </button>
-        }
         footer={<button className="neu-btn-soft" onClick={() => setHistoryOpen(false)}>关闭</button>}>
         {/* 筛选工具栏（2026-11-09 用户需求：操作历史统一配类型/时间筛选+搜索；2026-12-21 对齐
             公告发布中心「公告历史」弹窗筛选行设计——wb-toolbar 容器+操作类型/日期字段标签+
@@ -767,6 +762,10 @@ export default function NotificationsPage() {
             </button>
           )}
           <span className="shrink-0 text-[11px] tabular-nums text-[var(--muted-foreground)]">共 {actTotal} 条</span>
+
+          <button type="button" className="neu-btn-xs gap-1 shrink-0" onClick={() => void exportHistory()} disabled={exporting || activities.length === 0}>
+            {exporting ? <><Loader2 size={12} className="animate-spin" /> 导出中…</> : <><Download size={12} /> 导出 txt</>}
+          </button>
         </div>
         <div className="max-h-[60vh] overflow-y-auto pr-1">
           {(() => {
