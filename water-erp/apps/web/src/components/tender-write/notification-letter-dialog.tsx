@@ -289,8 +289,7 @@ export function NotificationLetterDialog({
   const [publicity, setPublicity] = useState<PublicityStatus | null>(null);
   const [publishError, setPublishError] = useState<string | null>(null);
 
-  // 批量连发（2026-12-21，spec §3）：送达/签收记录 + 逐家勾选（默认规则见 mergeDeliveryState）
-  const [deliveries, setDeliveries] = useState<Array<{ supplierName: string; deliveredAt: string | null; signedAt: string | null }>>([]);
+  // 批量连发（2026-12-21，spec §3）：逐家勾选清单（送达/签收记录拉取后经 mergeDeliveryState 合并进行 batchRows）
   const [batchChecks, setBatchChecks] = useState<Record<string, boolean>>({});
   const [batchRows, setBatchRows] = useState<Array<WinnerOptionRow & { status: 'undelivered' | 'delivered' | 'signed'; checked: boolean; disabled: boolean }>>([]);
 
@@ -302,7 +301,6 @@ export function NotificationLetterDialog({
       .then((bp) => getAwardLetterStatus(bp.id))
       .then((rows) => {
         if (!alive) return;
-        setDeliveries(rows);
         const merged = mergeDeliveryState(winnerOptions, rows);
         setBatchRows(merged);
         setBatchChecks(Object.fromEntries(merged.map((r) => [r.supplierId, r.checked])));
@@ -367,6 +365,8 @@ export function NotificationLetterDialog({
       if (winnerOptions.length > 0) {
         const targets = batchRows.filter((r) => batchChecks[r.supplierId] && !r.disabled);
         if (targets.length === 0) {
+          // 清单为空＝仍在读取送达状态（读取失败会回填 fallback 行，不会留空），不能误报成「全部已签收」
+          if (batchRows.length === 0) throw new Error('正在读取送达状态，请稍候再试');
           throw new Error(batchRows.some((r) => !r.disabled) ? '请至少勾选一家中标人' : '全部中标人已签收，不可重发');
         }
         const failures: Array<{ name: string; reason: string }> = [];
@@ -590,6 +590,9 @@ export function NotificationLetterDialog({
       <span>当前为独立编制入口，未关联项目：可完成起草与导出留档，但公示状态查询与正式发布需从项目「定标」步骤发起。</span>
     </div>
   ) : null;
+  // 批量清单读取中（发布步 + 有项目 + 有 winner 集合 + 行尚未到位）：与批量 effect 的拉取条件同口径——
+  // 读取失败会回填 fallback 行，故行数为空只可能是仍在读取；此时「生成并发出」禁点，避免误报「全部已签收」
+  const batchLoading = step === "publish" && winnerOptions.length > 0 && !!project?.id && batchRows.length === 0;
 
   const commonInputClass =
     "mt-2 w-full rounded-[18px] border border-[oklch(0.6_0.04_258_/_0.25)] bg-[oklch(1_0_0_/_0.5)] px-4 py-3 text-sm text-[color:var(--foreground)] outline-none transition-all duration-200 focus:border-[rgba(107,149,240,0.34)] focus:bg-[oklch(1_0_0_/_0.7)] focus:shadow-[0_0_0_4px_rgba(113,152,242,0.08)] hover:border-[oklch(0.6_0.04_258_/_0.35)]";
@@ -618,7 +621,8 @@ export function NotificationLetterDialog({
               <button
                 type="button"
                 onClick={() => void handlePublish()}
-                disabled={publishing || !draft.winnerName?.trim()}
+                disabled={publishing || !draft.winnerName?.trim() || batchLoading}
+                title={batchLoading ? '正在读取送达状态，请稍候再试' : undefined}
                 className="tender-btn tender-btn--export disabled:cursor-not-allowed"
               >
                 <span className="tb-icon tb-anim-bob">
