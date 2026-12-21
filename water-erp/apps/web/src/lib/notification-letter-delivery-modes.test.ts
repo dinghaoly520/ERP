@@ -71,3 +71,9 @@ test("台账删除（2026-12-21 用户指令）：弹窗零台账痕迹＋两个
   assert.ok(!existsSync(new URL("../components/tender-write/ledger-preview-dialog.tsx", import.meta.url)), "台账预览弹窗文件已删");
   assert.ok(!existsSync(new URL("../components/tender-write/notification-hub-dialog.tsx", import.meta.url)), "通知书 hub（台账中枢）文件已删");
 });
+
+test("所属项目下拉化（2026-12-21 用户指令）：combo 退场、原生 select、选项含归属项目", () => {
+  assert.ok(dialog.includes('label: "所属项目"'), "字段更名「所属项目」");
+  assert.ok(dialog.includes("projectSelectOptions"), "选项=归属项目∪当前值");
+  assert.ok(!dialog.includes('"combo"'), "combo 类型已退场");
+});

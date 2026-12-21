@@ -174,8 +174,6 @@ export function NotificationLetterDialog({
     };
   }, []);
   const [projectOptions, setProjectOptions] = useState<ProjectAttribution[]>([]);
-  const [projectSearch, setProjectSearch] = useState("");
-  const [projectDropdownOpen, setProjectDropdownOpen] = useState(false);
   const [draft, setDraft] = useState<NotificationLetterDraft>({ ...EMPTY_DRAFT });
 
   // ── 独立编制入口（无项目关联）：终点动作 = 导出落盘——不经发布链（发布须项目定标锚点；
@@ -536,7 +534,6 @@ export function NotificationLetterDialog({
       setSuccessMessage(null);
       setFileName("");
       setExporting(false);
-      setProjectSearch("");
       setAutoFilling(false);
       setPublishing(false);
       setPublicity(null);
@@ -579,21 +576,15 @@ export function NotificationLetterDialog({
     }));
   };
 
-  const handleProjectSelect = (name: string) => {
-    handleFieldChange("project", name);
-    setProjectSearch("");
-    setProjectDropdownOpen(false);
-  };
-
-  const filteredProjects = useMemo(() => {
-    if (!projectSearch.trim()) return projectOptions.slice(0, 20);
-    const q = projectSearch.toLowerCase();
-    return projectOptions.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 20);
-  }, [projectOptions, projectSearch]);
+  /** 所属项目下拉选项：归属项目列表 ∪ 当前值（自动填入值可能不在列表，并入防 select 空显） */
+  const projectSelectOptions = useMemo(
+    () => [...new Set([...projectOptions.map((p) => p.name), ...(draft.project?.trim() ? [draft.project.trim()] : [])])],
+    [projectOptions, draft.project],
+  );
 
   const fields = useMemo(() => [
     { key: "category" as const, label: "类别", type: "select" as const, options: CATEGORY_OPTIONS },
-    { key: "project" as const, label: "项目", type: "combo" as const },
+    { key: "project" as const, label: "所属项目", type: "select" as const, options: projectSelectOptions },
     { key: "procurementMethod" as const, label: "采购方式", type: "select" as const, options: PROCUREMENT_METHOD_OPTIONS },
     { key: "projectName" as const, label: "项目名称", placeholder: "项目名称" },
     // 选择化（2026-12-21，spec §2）：有 winner 集合时为原生 select（单家也显示、选中回填金额）；
@@ -615,7 +606,7 @@ export function NotificationLetterDialog({
     { key: "contactEmail" as const, label: "联系邮箱", placeholder: "联系邮箱" },
     { key: "signatureDate" as const, label: "落款日期", placeholder: "选择日期", type: "date" as const },
     { key: "remark" as const, label: "备注", placeholder: "备注（选填）" },
-  ], [winnerOptions]);
+  ], [winnerOptions, projectSelectOptions]);
 
   const filledCount = fields.filter((f) => draft[f.key]?.trim()).length;
   const totalCount = fields.length;
@@ -1124,44 +1115,6 @@ export function NotificationLetterDialog({
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                               </svg>
                             </div>
-                          </div>
-                        ) : field.type === "combo" ? (
-                          /* Combo dropdown + input */
-                          <div className="relative mt-2">
-                            <input
-                              type="text"
-                              value={projectDropdownOpen ? projectSearch : (draft[field.key] || "")}
-                              onChange={(e) => {
-                                setProjectSearch(e.target.value);
-                                setProjectDropdownOpen(true);
-                                handleFieldChange("project", e.target.value);
-                              }}
-                              onFocus={() => {
-                                setProjectSearch(draft.project || "");
-                                setProjectDropdownOpen(true);
-                              }}
-                              onBlur={() => {
-                                // Delay to allow click on dropdown item
-                                setTimeout(() => setProjectDropdownOpen(false), 200);
-                              }}
-                              placeholder="选择或输入项目名称"
-                              className={commonInputClass}
-                            />
-                            {projectDropdownOpen && filteredProjects.length > 0 && (
-                              <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-48 overflow-y-auto neu-pop rounded-[14px]">
-                                {filteredProjects.map((p) => (
-                                  <button
-                                    key={p.name}
-                                    type="button"
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => handleProjectSelect(p.name)}
-                                    className="w-full px-4 py-2 text-left text-sm text-[color:var(--foreground)] transition-colors hover:bg-[rgba(107,149,240,0.06)]"
-                                  >
-                                    {p.name}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
                           </div>
                         ) : (
                           /* Regular input */
