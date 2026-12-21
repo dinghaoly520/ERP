@@ -141,9 +141,12 @@ services:
       #   trusted-ca/     X.509 链校验信任锚——空=跳过链闸；启用链闸时把 CA 证书放宿主此目录即可
       # 必须读写挂载（不可 :ro）：generate 要写私钥文件进去
       - ./data/api-data:/app/apps/api/.data
-      # 项目管理附件的本地主轨与「完成项目」归档目录（2026-12-16）：
+      # 项目管理附件的本地主轨与「完成项目」归档目录（2026-12-17）：
       # 不挂卷则每次重建容器即丢
       - /data/water-erp/api-uploads:/app/apps/api/uploads
+      # 每日备份的结果文件（backup-databak.sh 写 /var/lib/water-erp-backup/last-run）：
+      # 接口每 5 分钟读一次，失败或没按时跑就给管理员发站内通知；只读挂载
+      - /var/lib/water-erp-backup:/backup-status:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
