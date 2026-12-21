@@ -542,7 +542,7 @@ export class PasswordRequestsService {
 
   /** 批准改密：新密码生效并吊销该账号全部 web 会话 */
   async approveChange(id: string, reviewerId: string) {
-    // 带出申请人角色：口令副本只给供应商账号
+    // 带出申请人角色：按账号角色判是否留副本（供应商与内部账号存、专家不存，2026-12-21 用户裁定）
     const req = await this.prisma.passwordChangeRequest.findUnique({
       where: { id },
       include: { user: { select: { role: true } } },

@@ -60,6 +60,22 @@
 - 无迁移。**接口先于 :3005 部署**——新工作台配旧接口时，窗口会说「没有存档的密码」，而且这时做的改密不存副本。
 - 生产须配着 `PASSWORD_VIEW_SECRET`（供应商「密码」列能看，就说明配着）。
 - **上线后哪些账号立刻能看**：库里旧副本还在的那些。已被清掉的（订正脚本跑过；或 12-17 之后做过一次改密、保存过带角色的资料、审批通过过）要再改一次密才有。
+- **专家账号的存量残留（2026-12-21 终审补）**：12-15 之前专家可能经「管理员重置／改密申请批准／忘记密码批准」三条路拿到过副本（那时都不看角色）；本方案只保证不再写、不再出。上线时先只读核对，三条都为 0 就不用管；不为 0 按下面置空（只动 `bid_expert`，与删掉的订正脚本不同——那个清的是内部账号，与恢复后的口径相反）：
+
+  ```sql
+  SELECT count(*) FROM "User" WHERE role='bid_expert' AND "passwordVault" IS NOT NULL;
+  SELECT count(*) FROM "PasswordChangeRequest" c WHERE c."requestedPasswordVault" IS NOT NULL AND c."userId" IN (SELECT id FROM "User" WHERE role='bid_expert');
+  SELECT count(*) FROM "PasswordResetRequest" r WHERE r."requestedPasswordVault" IS NOT NULL AND r."matchedUserId" IN (SELECT id FROM "User" WHERE role='bid_expert');
+  ```
+
+  ```sql
+  UPDATE "User" SET "passwordVault" = NULL WHERE role='bid_expert' AND "passwordVault" IS NOT NULL;
+  UPDATE "PasswordChangeRequest" c SET "requestedPasswordVault" = NULL WHERE c."requestedPasswordVault" IS NOT NULL AND c."userId" IN (SELECT id FROM "User" WHERE role='bid_expert');
+  UPDATE "PasswordResetRequest" r SET "requestedPasswordVault" = NULL WHERE r."requestedPasswordVault" IS NOT NULL AND r."matchedUserId" IN (SELECT id FROM "User" WHERE role='bid_expert');
+  ```
+
+  置空不影响专家登录与改密（登录只认哈希）；专家改一次密后本来也不会再存。
+- **专家档案接口不再整行回出**（2026-12-21 终审修复）：`GET/PATCH /expert/profile` 除 `passwordHash` 外，`passwordVault`/`webSessionId`/`sessionMeta`/`phoneIdx` 一并剥掉——专家账号即使残留副本，密文也不会经本人档案接口出去。
 
 ## 验收
 

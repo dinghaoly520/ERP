@@ -148,7 +148,9 @@ export class ExpertService {
       },
       orderBy: { createdAt: 'desc' },
     });
-    const { passwordHash, ...safeUser } = user;
+    // 只回本人资料：凭证与账号内部列一个都不带出去（2026-12-21 终审修复——
+    // 口令副本、会话编号、会话元数据、手机盲索引与密码哈希同属账号行内部列）
+    const { passwordHash, passwordVault, webSessionId, sessionMeta, phoneIdx, ...safeUser } = user;
     return {
       ...safeUser,
       email: openPii(safeUser.email),
@@ -206,8 +208,8 @@ export class ExpertService {
 
     const updated = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!updated) return null;
-    // 剥离密码哈希，避免敏感字段外泄（对齐 getProfile）
-    const { passwordHash, ...safeUser } = updated;
+    // 只回本人资料：凭证与账号内部列一个都不带出去（同 getProfile，2026-12-21 终审修复）
+    const { passwordHash, passwordVault, webSessionId, sessionMeta, phoneIdx, ...safeUser } = updated;
     return { ...safeUser, email: openPii(safeUser.email), phone: openPii(safeUser.phone) };
   }
 
