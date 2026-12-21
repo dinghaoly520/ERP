@@ -19,10 +19,10 @@ test('网址：办证与证书助手下载都是蜀水云采专属入口，专�
 
 test('文案：字面钉住（设计 §5.2、§5.3）', () => {
   assert.equal(APPLY_GUIDE.title, '还没有U盾？');
-  assert.equal(APPLY_GUIDE.lead, '投标要用四川CA签发的CA证书，证书在U盾里。还没有的，请先在线办理。');
+  assert.equal(APPLY_GUIDE.lead, '投标须使用四川CA签发的CA证书（存于U盾）。尚未办理的，请先在线办理。');
   assert.equal(APPLY_GUIDE.applyLabel, '前往四川CA在线办理');
   assert.equal(APPLY_GUIDE.helperLabel, '证书助手下载');
-  assert.equal(APPLY_GUIDE.next, '拿到U盾后：打开证书助手、插入U盾，再回到本页绑定。');
+  assert.equal(APPLY_GUIDE.next, '办理完成后，请打开证书助手、插入U盾，再返回本页绑定。');
   assert.equal(RENEW_HINT.text, '请先到四川CA办理「证书更新」，拿到新证书后回到本页点「更换证书（换绑）」。');
   assert.equal(RENEW_HINT.linkLabel, '前往四川CA在线办理');
 });
