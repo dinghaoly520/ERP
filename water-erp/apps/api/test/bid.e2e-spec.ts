@@ -203,6 +203,19 @@ describe('Bid Lifecycle (e2e)', () => {
   });
 
   it('legacy 投递通道已关闭：旧轨提交 → 400 LEGACY_TRACK_CLOSED（2026-10-14 用户裁定）', async () => {
+    // 履约闸（2026-11-12）先于既有闸门；本项目已有发布公告，12-18 起公告腿计入意向适用——
+    // 没有「拟参与」确认会被 INTENT_REQUIRED 拦在旧轨闸之前。先直建意向行（与下方投递
+    // 直建行同口径；确认参与的链路本身由 supplier.e2e「资格条款链路」覆盖）
+    const sup = await prisma.supplier.findFirst({
+      where: { user: { username: '重庆蜀通岩土工程有限公司', role: 'supplier' } },
+      select: { id: true },
+    });
+    await prisma.supplierBidIntent.upsert({
+      where: { projectId_supplierId: { projectId: createdProjectId, supplierId: sup!.id } },
+      create: { projectId: createdProjectId, supplierId: sup!.id },
+      update: {},
+    });
+
     await request(app.getHttpServer())
       .post(`/api/supplier-portal/bid-submissions/${createdProjectId}/submit`)
       .set('Cookie', supplierCookie)
