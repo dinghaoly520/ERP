@@ -1,6 +1,7 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException, ForbiddenException, ServiceUnavailableException, Optional } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable, UnauthorizedException, ForbiddenException, ServiceUnavailableException, Optional, Inject } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
+import type Redis from 'ioredis';
 import { Request } from 'express';
 import { IS_PUBLIC_KEY } from '../common/decorators/public.decorator';
 import { IS_OPTIONAL_AUTH_KEY } from '../common/decorators/optional-auth.decorator';
@@ -8,6 +9,7 @@ import { tokenFromRequest, portalFromRequest } from './portal-cookie';
 import { checkPortRole } from './port-roles';
 import { PrismaService } from '../prisma/prisma.service';
 import { ExpertPairingRegistry } from './expert-pairing.registry';
+import { idleRevokedKey } from './session-idle-timeout';
 import { noteLogIdentity, identityFromToken } from '../logging/request-context.storage';
 
 @Injectable()
@@ -20,6 +22,9 @@ export class AuthGuard implements CanActivate {
     // 生产经 APP_GUARD（AppModule scope）解析——依赖 AuthModule re-export ExpertPairingModule
     // （同 JwtModule 先例：全局守卫的构造依赖须在其注册模块 scope 可见）。
     @Optional() private readonly pairingRegistry?: ExpertPairingRegistry,
+    // 长时间未操作自动下线（2026-12-21）：失败路径回读吊销标记区分 401 文案。RedisModule 为
+    // @Global，AppModule scope 可解析；@Optional 仅防测试直构。
+    @Optional() @Inject('REDIS_CLIENT') private readonly redis?: Redis,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
@@ -95,6 +100,17 @@ export class AuthGuard implements CanActivate {
       }
       if (payload.sid) {
         if (payload.sid !== user.webSessionId) {
+          // 长时间未操作自动下线（2026-12-21）：吊销后 24h 内 Redis 标记还在 → 专用文案与业务码
+          //（不只心跳——预警期外的任何请求面都得到同一口径）；标记过期/Redis 故障 → 回落下方通用
+          // 文案。仅失败路径多一次读，正常请求零开销；吊销本身（清列）不依赖 Redis。
+          if (!user.webSessionId) {
+            const idleRevoked = this.redis
+              ? await this.redis.get(idleRevokedKey(payload.sub)).catch(() => null)
+              : null;
+            if (idleRevoked) {
+              throw new UnauthorizedException({ error: '您已长时间未操作，系统已自动退出登录', code: 'SESSION_IDLE_TIMEOUT' });
+            }
+          }
           // 会话 ID 已轮换（他处重新登录）→「其他设备登录」；已清空（登出/改密吊销）→「已失效」
           const error = user.webSessionId
             ? '该账号已在其他设备登录，请重新登录'

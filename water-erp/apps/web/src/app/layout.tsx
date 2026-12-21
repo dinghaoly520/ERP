@@ -3,6 +3,7 @@ import { DM_Sans, Plus_Jakarta_Sans, Geist } from "next/font/google";
 import { Toaster } from "sonner";
 import "./globals.css";
 import { cn } from "@/lib/utils";
+import { IdleTracker } from "@/components/idle-tracker";
 
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
@@ -33,6 +34,7 @@ export default function RootLayout({
     >
       <body className="h-full overflow-hidden">
         {children}
+        <IdleTracker />
         <Toaster position="top-center" richColors closeButton />
       </body>
     </html>

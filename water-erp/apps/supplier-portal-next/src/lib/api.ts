@@ -11,7 +11,7 @@
  */
 import { createApiClient, ApiError, userFacingMessage } from "@water-erp/client";
 import { toast } from "sonner";
-import { showSessionReplacedOverlay, showFrozenOverlay } from "./session-kick";
+import { showSessionReplacedOverlay, showFrozenOverlay, showIdleTimeoutOverlay } from "./session-kick";
 import { getSupplierToken } from "./session-store";
 
 const client = createApiClient({
@@ -73,6 +73,9 @@ async function guard<T>(p: Promise<T>, path: string, opts: ReqOpts = {}): Promis
             showSessionReplacedOverlay(e.message);
           } else if (code === "ACCOUNT_FROZEN" && !onLoginPage) {
             showFrozenOverlay(e.message);
+          } else if (code === "SESSION_IDLE_TIMEOUT" && !onLoginPage) {
+            // 长时间未操作自动下线（2026-12-21）：同被顶/冻结的全屏遮罩口径
+            showIdleTimeoutOverlay(e.message);
           } else {
             if (!opts.silent) toast.warning("登录已过期，请重新登录");
             if (typeof window !== "undefined" && window.location.pathname !== "/login") {

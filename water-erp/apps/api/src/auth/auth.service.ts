@@ -17,6 +17,7 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { findOpenEvaluationWindows } from '../expert/expert-room.util';
 import { CompanyScopeService } from '../company/company-scope';
 import { ExpertPairingRegistry } from './expert-pairing.registry';
+import { idleRevokedKey, IDLE_REVOKED_TTL_SECONDS } from './session-idle-timeout';
 
 /**
  * 登录时按来源门户（X-Portal）优先匹配的 role 顺序。
@@ -760,6 +761,40 @@ export class AuthService {
     // （新会话在登录响应后才连 WS，带新 sid 正常入房；旧页签重连握手 sid 对账被拒）
     this.notificationGateway?.evictUser(userId);
     return this.issueToken(userId, username, role, sid);
+  }
+
+  /**
+   * 长时间未操作自动下线（2026-12-21，spec docs/superpowers/specs/2026-12-21-session-idle-timeout-design.md）：
+   * 心跳上报闲置 ≥3h 时吊销会话——与登出吊销同一列（webSessionId=null，checkExpertSeatLock 读
+   * 空值=可重登不误锁工位）。吊销本身只依赖清列；Redis 标记仅供 AuthGuard 失配路径把 401 文案
+   * 区分为「长时间未操作」（TTL 24h，过期/丢失回落通用文案），WS 驱逐对齐 rotate 行为，审计留痕
+   * 对齐登出。标记/驱逐/审计均 best-effort：任一失败不阻断 401 返回，下拍心跳经守卫失配路径自愈。
+   */
+  async revokeSessionForIdle(userId: string, info: { ip: string | null; userAgent: string | null }) {
+    await this.prisma.user.update({ where: { id: userId }, data: { webSessionId: null } });
+    if (this.redis) {
+      await this.redis
+        .set(idleRevokedKey(userId), new Date().toISOString(), 'EX', IDLE_REVOKED_TTL_SECONDS)
+        .catch(() => {
+          /* 标记只管文案区分，写失败降级为通用「登录已失效」 */
+        });
+    }
+    this.notificationGateway?.evictUser(userId);
+    await this.prisma.auditLog
+      .create({
+        data: {
+          userId,
+          action: 'SESSION_IDLE_TIMEOUT',
+          resourceType: 'auth',
+          resourceId: userId,
+          details: { reason: '长时间未操作自动下线（3 小时）' },
+          ipAddress: info.ip,
+          userAgent: info.userAgent,
+        },
+      })
+      .catch(() => {
+        /* 审计失败不阻断下线（吊销已生效，下拍心跳经守卫失配路径同样 401） */
+      });
   }
 
   /**

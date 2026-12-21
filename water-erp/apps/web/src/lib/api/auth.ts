@@ -216,6 +216,12 @@ export async function fetchCurrentUser(): Promise<AuthUser> {
       showFrozenOverlay(message);
       throw new Error(message || "账号已被冻结");
     }
+    if (code === "SESSION_IDLE_TIMEOUT") {
+      // 长时间未操作自动下线（2026-12-21）：此函数走裸 fetch（不经 on401），须在此兜底
+      const { showIdleTimeoutOverlay } = await import("@/lib/session-kick");
+      showIdleTimeoutOverlay(message);
+      throw new Error(message || "已自动退出登录");
+    }
   }
   return parseJsonResponse<AuthUser>(response);
 }
