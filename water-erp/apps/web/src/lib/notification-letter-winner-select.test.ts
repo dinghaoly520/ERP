@@ -20,6 +20,16 @@ test("字段选择化：winnerName 随 winnerOptions 出 select（原生）、�
   assert.ok(dialog.includes('placeholder: "中标人名称"'), "无集合回退文本输入（placeholder 仍在）");
   assert.ok(/field\.key === "winnerName"[\s\S]{0,300}pickWinner/.test(dialog), "选中联动 pickWinner 回填金额");
   assert.ok(!dialog.includes("多家并列中标（{winnerOptions.length} 家）"), "旧 chip 块锚点已删");
+  // 终审 F1（2026-12-21 用户裁定 a）：有集合时「中标金额（元）」锁定——批量发出取的就是集合各家金额，
+  // 可编辑只会造成「改了、预览可见、实际被丢弃」；无集合（独立编制入口）保持可编辑
+  assert.ok(
+    /winnerOptions\.length > 0\s*\?\s*\{\s*key: "winnerPrice" as const,[^}]*readOnly: true\s*\}/.test(dialog),
+    "有集合时 winnerPrice 配置携带 readOnly: true（与大写同款只读渲染路径）",
+  );
+  assert.ok(
+    /:\s*\{\s*key: "winnerPrice" as const,(?![^}]*readOnly)[^}]*\},/.test(dialog),
+    "无集合回退分支（else）不带 readOnly，金额仍可编辑",
+  );
 });
 
 test("公告优先链守卫（Task 2 评审补充）：公告先于评标回退、非 winner 顶替已移除、家数文案", () => {

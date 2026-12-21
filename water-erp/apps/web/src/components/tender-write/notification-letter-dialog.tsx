@@ -87,6 +87,14 @@ async function saveFileWithPicker(
   return true;
 }
 
+/** 成交通知卡的结构化中标金额（供应商门户按文本原样显示）：批量与单家两路同一格式——¥ + 千分位。
+ *  认不出数字的（独立入口手填带千分位/单位，或识别件带杂质）原样给出，不出「¥NaN」。 */
+function formatWinnerPriceContent(raw: string | number): string {
+  const text = String(raw).trim();
+  const n = text ? Number(text) : NaN;
+  return Number.isFinite(n) ? `¥${n.toLocaleString('zh-CN')}` : text;
+}
+
 type Step = "upload" | "edit" | "publish";
 type PreviewMode = "letter" | "table";
 
@@ -331,15 +339,21 @@ export function NotificationLetterDialog({
   }, [step, project]);
 
   /** 逐家发出（2026-12-21，spec §3）：克隆当前草稿、覆盖该家中标人三字段（金额取集合该家价），
-   *  生成 docx → 上传 → 定向发出 → 回传定标附件（非阻塞：失败只记入 attachNotes，由调用方汇总提示）。 */
+   *  生成 docx → 上传 → 定向发出 → 回传定标附件（非阻塞：失败只记入 attachNotes，由调用方汇总提示）。
+   *  只由批量循环调用——调用方已对 bidPrice 缺失的家记失败跳过，这里不再判空（2026-12-21 终审）。 */
   const deliverOne = async (w: WinnerOptionRow, bpId: string, attachNotes: string[]): Promise<void> => {
+    const price = String(w.bidPrice);
     const perDraft = {
       ...draft,
       winnerName: w.supplierName,
-      ...(w.bidPrice != null ? { winnerPrice: String(w.bidPrice), winnerPriceChinese: numberToChineseAmount(String(w.bidPrice)) } : {}),
+      winnerPrice: price,
+      winnerPriceChinese: numberToChineseAmount(price),
     };
     const docxResult = await exportNotificationLetter(perDraft, { pmiProjectId: project?.id || undefined });
-    const file = new File([docxResult.blob], docxResult.fileName, {
+    // 文件名带该家中标人（2026-12-21 终审）：多份同名 docx 落盘、挂到定标附件后无从区分——
+    // 服务端命名 {项目编号}-{项目名称}-中标通知书-{日期}.docx，在扩展名前插「-{中标人}」
+    const docxFileName = `${docxResult.fileName.replace(/\.docx$/i, '')}-${w.supplierName}.docx`;
+    const file = new File([docxResult.blob], docxFileName, {
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     });
     const asset = await uploadFile(file, 'contract_document', {
@@ -351,7 +365,7 @@ export function NotificationLetterDialog({
       letterAssetId: asset.id,
       content: {
         winnerName: w.supplierName,
-        ...(w.bidPrice != null ? { winnerPrice: `¥${Number(w.bidPrice).toLocaleString('zh-CN')}` } : {}),
+        winnerPrice: formatWinnerPriceContent(price),
       },
     });
     try {
@@ -415,7 +429,8 @@ export function NotificationLetterDialog({
           throw new Error(`成功 ${succeededIds.size} 家，失败 ${failures.length} 家：${failures.map((f) => `${f.name}（${f.reason}）`).join('；')}——失败家可重试${attachTail}`);
         }
         if (attachNotes.length > 0) {
-          toast.warning(`通知书已向 ${succeededIds.size} 家发出，但 ${attachNotes.length} 家回传「定标」阶段附件失败，请手动补传`);
+          // 与单家路径同条件同级别：「请手动补传」是需要动作的失败，按 error 提示（2026-12-21 终审）
+          toast.error(`通知书已向 ${succeededIds.size} 家发出，但 ${attachNotes.length} 家回传「定标」阶段附件失败，请手动补传`);
         }
         try { await exportNotificationLedger(draft); } catch {}
         onPublished?.();
@@ -445,10 +460,11 @@ export function NotificationLetterDialog({
         winnerName: winner.supplierName,
         winnerSupplierId: winner.supplierId,
         letterAssetId: asset.id,
-        // 结构化内容随发（供应商门户成交通知卡展示中标单位/金额；draft.winnerPrice 为元）
+        // 结构化内容随发（供应商门户成交通知卡按文本展示中标单位/金额）：draft.winnerPrice 是元的裸数字串，
+        // 展示格式与批量路径同一个函数（¥ + 千分位，2026-12-21 终审统一）
         content: {
           winnerName: winner.supplierName,
-          ...(draft.winnerPrice ? { winnerPrice: draft.winnerPrice } : {}),
+          ...(draft.winnerPrice ? { winnerPrice: formatWinnerPriceContent(draft.winnerPrice) } : {}),
         },
       });
       // 3.5 回传本步骤（2026-10-30）：通知书 docx 自动挂到定标阶段附件——此前只发供应商门户，
@@ -610,7 +626,12 @@ export function NotificationLetterDialog({
       : { key: "winnerName" as const, label: "中标人名称", placeholder: "中标人名称" },
     { key: "department" as const, label: "需求部门", placeholder: "需求部门" },
     { key: "controlPrice" as const, label: "最高限价（元）", placeholder: "最高限价" },
-    { key: "winnerPrice" as const, label: "中标金额（元）", placeholder: "中标金额（元）" },
+    // 金额锁定（2026-12-21 终审用户裁定 a）：有 winner 集合时随下拉选中回填、集合价是权威——批量发出取的就是
+    // 集合各家金额，可编辑只会造成「改了、预览可见、实际被丢弃」；readOnly 走与大写同款渲染路径。
+    // 无集合（独立编制入口/无评标结果）保持可编辑
+    winnerOptions.length > 0
+      ? { key: "winnerPrice" as const, label: "中标金额（元）", placeholder: "中标金额（元）", readOnly: true }
+      : { key: "winnerPrice" as const, label: "中标金额（元）", placeholder: "中标金额（元）" },
     { key: "winnerPriceChinese" as const, label: "中标金额（大写）", placeholder: "自动生成", readOnly: true },
     { key: "contactName" as const, label: "联系人", placeholder: "联系人", isContact: true },
     { key: "contactPhone" as const, label: "联系电话", placeholder: "联系电话" },
@@ -630,6 +651,9 @@ export function NotificationLetterDialog({
   // 批量清单读取中（发布步 + 有项目 + 有 winner 集合 + 行尚未到位）：与批量 effect 的拉取条件同口径——
   // 读取失败会回填 fallback 行，故行数为空只可能是仍在读取；此时「生成并发出」禁点，避免误报「全部已签收」
   const batchLoading = step === "publish" && winnerOptions.length > 0 && !!project?.id && batchRows.length === 0;
+  // 接收方卡（发布步）：多家时主行改为「向下方勾选的 N 家逐家发出」的总述、说明句只留发出方式——
+  // 校验承诺只对单家说（单家/无集合沿用现行文案；2026-12-21 终审）
+  const multiWinnerCard = winnerOptions.length > 1;
 
   const commonInputClass =
     "mt-2 w-full rounded-[18px] border border-[oklch(0.6_0.04_258_/_0.25)] bg-[oklch(1_0_0_/_0.5)] px-4 py-3 text-sm text-[color:var(--foreground)] outline-none transition-all duration-200 focus:border-[rgba(107,149,240,0.34)] focus:bg-[oklch(1_0_0_/_0.7)] focus:shadow-[0_0_0_4px_rgba(113,152,242,0.08)] hover:border-[oklch(0.6_0.04_258_/_0.35)]";
@@ -813,9 +837,15 @@ export function NotificationLetterDialog({
                   <ShieldCheck size={15} className="text-[color:var(--success)]" />
                   <span className="text-xs font-bold text-[color:var(--muted-foreground)] uppercase tracking-[0.1em]">接收方</span>
                 </div>
-                <div className="mt-2 text-sm font-bold text-[color:var(--foreground)]">{draft.winnerName || '（未填中标人）'}</div>
+                <div className="mt-2 text-sm font-bold text-[color:var(--foreground)]">
+                  {multiWinnerCard
+                    ? `通知书将向下方勾选的 ${winnerOptions.length} 家中标人逐家发出（每家一份、抬头与金额各自）`
+                    : draft.winnerName || '（未填中标人）'}
+                </div>
                 <p className="mt-2 text-[11px] leading-relaxed text-[color:var(--muted-foreground)]">
-                  通知书将定向发出至该中标人：自动写入其门户「成交履约 · 成交通知」，并发送站内通知；发出前会校验与评标推荐的第一中标候选人一致。
+                  {multiWinnerCard
+                    ? '每家自动写入其门户「成交履约 · 成交通知」，并发送站内通知。'
+                    : '通知书将定向发出至该中标人：自动写入其门户「成交履约 · 成交通知」，并发送站内通知；发出前会校验与定标中标人一致。'}
                 </p>
               </div>
               {/* 公示闸状态 */}
@@ -1052,7 +1082,9 @@ export function NotificationLetterDialog({
                             )}
                           </div>
                         )}
-                        {aiCandidates[field.key]?.length > 0 && (
+                        {/* 候选块随 readOnly 一并收起：金额字段的只读是集合到位后才生效的，此前点过「AI 识别」
+                            留下的候选不得成为绕过锁的改金额入口（AI 识别钮本身早已按 readOnly 隐藏） */}
+                        {!isAutoGenerated && aiCandidates[field.key]?.length > 0 && (
                           <div className="mt-2 pt-2 border-t border-[rgba(184,199,227,0.36)]">
                             <div className="text-[11px] font-medium text-[rgba(88,107,142,0.9)] mb-1.5">AI 推荐</div>
                             <div className="space-y-1.5">
