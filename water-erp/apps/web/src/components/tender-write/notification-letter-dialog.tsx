@@ -16,6 +16,7 @@ import {
   Send,
   CheckCircle2,
   Clock,
+  Eye,
   ChevronLeft,
   ChevronRight,
   Mail,
@@ -924,13 +925,17 @@ export function NotificationLetterDialog({
         ) : step === "publish" ? (
           /* ── 发布步骤：左预览右配置（2026-12-21 用户裁定，与公告向导「预览确认」步同构）── */
           <div className="flex flex-row gap-4">
-            {/* 左：通知书发布预览（多家可切换查看，2026-12-21 用户指令；批量发出不受影响——逐家金额取集合行） */}
-            <aside className="flex min-h-0 flex-[1.1] flex-col overflow-hidden rounded-[24px] wb-panel">
-              <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[oklch(0.6_0.04_258_/_0.16)] px-5 py-3">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color-mix(in_oklch,var(--accent)_50%,transparent)]">预览区</div>
-                  <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">中标通知书 · 发布预览{multiWinnerCard ? '（可切换查看各家）' : ''}</div>
-                </div>
+            {/* 左：发出效果预览（公告发布向导预览栏同款设计，2026-12-21 用户裁定；
+                多家可切换查看；批量发出不受影响——逐家金额取集合行） */}
+            <div
+              className="flex min-h-0 flex-[1.1] flex-col overflow-hidden rounded-[16px]"
+              style={{ background: 'linear-gradient(170deg, oklch(1 0 0 / 0.94), oklch(0.988 0.005 258 / 0.62))', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.88), 2px 3px 12px oklch(0.46 0.07 258 / 0.14)' }}
+            >
+              <div className="flex shrink-0 items-center gap-2 px-4 py-2.5" style={{ borderBottom: '1px solid oklch(0.6 0.04 258 / 0.12)' }}>
+                <Eye size={13} className="shrink-0 text-[var(--accent)]" />
+                <span className="min-w-0 truncate text-[13px] font-semibold text-[var(--foreground)]" title={`中标通知书${draft.projectName ? ` · ${draft.projectName}` : ''}`}>
+                  中标通知书{draft.projectName ? ` · ${draft.projectName}` : ''}
+                </span>
                 {winnerOptions.length > 1 && (
                   <select
                     value={draft.winnerName}
@@ -938,7 +943,7 @@ export function NotificationLetterDialog({
                       const w = winnerOptions.find((o) => o.supplierName === e.target.value);
                       if (w) pickWinner(w);
                     }}
-                    className="workbench-input !h-[30px] max-w-[220px] shrink-0 text-xs"
+                    className="workbench-input !h-[26px] max-w-[180px] shrink-0 text-xs"
                     aria-label="切换预览的中标人"
                   >
                     {winnerOptions.map((w) => (
@@ -946,13 +951,16 @@ export function NotificationLetterDialog({
                     ))}
                   </select>
                 )}
+                <span className="ml-auto shrink-0 rounded-full bg-[color-mix(in_oklch,var(--accent)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">
+                  发出效果预览
+                </span>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto tender-scroll">
-                <div className="mx-3 my-2 px-2 py-2">
+                <div className="mx-4 my-3 rounded-[10px] bg-white px-8 py-8 shadow-sm" style={{ fontFamily: '"FangSong","仿宋","SimSun",serif' }}>
                   <NotificationPreview draft={draft} companyName={(project as ProjectManagementItem | null)?.companyName?.trim() || companyName || undefined} />
                 </div>
               </div>
-            </aside>
+            </div>
             {/* 右：发布配置（接收方/公示期/逐家清单） */}
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
               {/* 接收方确认 */}
