@@ -831,56 +831,84 @@ export function NotificationLetterDialog({
             }}
           >
         {step === "deliver" ? (
-          <div className="flex flex-col items-center justify-center py-6">
-            <div className="w-full max-w-lg space-y-4">
-              {/* 公示期状态（发出仍受后端 PUBLICITY_NOT_ENDED 硬闸，此处先行亮出避免死点） */}
-              <div className="rounded-[16px] px-5 py-4" style={{ background: 'oklch(1 0 0 / 0.48)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7)' }}>
-                <div className="flex items-center gap-2">
-                  <Clock size={15} className="text-[color:var(--warning)]" />
-                  <span className="text-xs font-bold text-[color:var(--muted-foreground)] uppercase tracking-[0.1em]">公示期状态</span>
-                </div>
-                <div className="mt-2 text-sm">
-                  {publicity?.canIssueAward
-                    ? <span className="font-semibold text-[color:var(--success)]">公示期已满，可发出中标通知书</span>
-                    : publicity?.hasPublicity
-                      ? <span className="text-[color:var(--warning)]">中标候选人公示期未满（截止 {publicity.publicityEnd ? new Date(publicity.publicityEnd).toLocaleString('zh-CN') : '—'}），期满后方可发出</span>
-                      : <span className="text-[color:var(--warning)]">{project?.id ? '尚未发布中标公告，发布并公示期满后方可发出中标通知书' : '未关联项目，无法查询公示状态'}</span>}
-                </div>
+          <div className="mx-auto w-full max-w-3xl space-y-4 py-2">
+            {/* 公示期状态（紧凑状态条；发出仍受后端 PUBLICITY_NOT_ENDED 硬闸，先行亮出避免死点） */}
+            <div
+              className="flex items-center gap-2.5 rounded-[14px] px-4 py-2.5"
+              style={{ background: 'oklch(1 0 0 / 0.48)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7), 1px 2px 4px oklch(0.55 0.03 258 / 0.08), -1px -1px 3px oklch(1 0 0 / 0.8)' }}
+            >
+              <Clock size={14} className={publicity?.canIssueAward ? 'text-[color:var(--success)]' : 'text-[color:var(--warning)]'} />
+              <span className="text-xs font-semibold text-[color:var(--muted-foreground)]">公示期状态</span>
+              <span className="min-w-0 flex-1 truncate text-sm">
+                {publicity?.canIssueAward
+                  ? <span className="font-semibold text-[color:var(--success)]">公示期已满，可发出中标通知书</span>
+                  : publicity?.hasPublicity
+                    ? <span className="text-[color:var(--warning)]">公示期未满（截止 {publicity.publicityEnd ? new Date(publicity.publicityEnd).toLocaleString('zh-CN') : '—'}），期满后方可发出</span>
+                    : <span className="text-[color:var(--warning)]">{project?.id ? '尚未发布中标公告，发布并公示期满后方可发出中标通知书' : '未关联项目，无法查询公示状态'}</span>}
+              </span>
+            </div>
+            {/* 逐家中标人列表（2026-12-21 优化）：单容器＋表头＋hairline 行；每家一份、已签收置灰、已发未签收可重发覆盖 */}
+            <div
+              className="overflow-hidden rounded-[18px]"
+              style={{ background: 'oklch(1 0 0 / 0.48)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7), 1px 2px 4px oklch(0.55 0.03 258 / 0.08), -1px -1px 3px oklch(1 0 0 / 0.8)' }}
+            >
+              <div className="grid grid-cols-[minmax(0,1fr)_7rem_11rem_auto] items-center gap-3 border-b border-[oklch(0.6_0.04_258_/_0.12)] px-5 py-2.5 text-[12px] font-semibold text-[color:var(--muted-foreground)]">
+                <span>中标人</span>
+                <span className="text-right">中标金额</span>
+                <span>送达状态</span>
+                <span className="text-right">操作</span>
               </div>
-              {/* 逐家中标人行（2026-12-21 两轨改造）：每家一份；已签收置灰、已发未签收可重发覆盖 */}
               {batchRows.map((r) => (
-                <div key={r.supplierId} className={`rounded-[16px] px-5 py-4 ${r.disabled ? 'opacity-55' : ''}`} style={{ background: 'oklch(1 0 0 / 0.48)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7)' }}>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="flex-1 text-sm font-semibold text-[color:var(--foreground)]">{r.supplierName}</span>
-                    {r.bidPrice != null && <span className="text-xs text-[color:var(--muted-foreground)]">¥{Number(r.bidPrice).toLocaleString('zh-CN')}</span>}
-                    <span className="text-[11px] text-[color:var(--muted-foreground)]">
-                      {r.status === 'signed' ? '已签收，不可重发' : r.status === 'delivered' ? '已发未签收（再传文件＝重发覆盖）' : '未发'}
+                <div
+                  key={r.supplierId}
+                  className={`grid grid-cols-[minmax(0,1fr)_7rem_11rem_auto] items-center gap-3 border-b border-[oklch(0.6_0.04_258_/_0.08)] px-5 py-3 transition-colors duration-200 last:border-b-0 ${r.disabled ? 'opacity-55' : 'hover:bg-[oklch(1_0_0_/_0.4)]'}`}
+                >
+                  <span className="min-w-0 truncate text-sm font-semibold text-[color:var(--foreground)]">{r.supplierName}</span>
+                  <span className="text-right text-xs tabular-nums text-[color:var(--foreground)]">
+                    {r.bidPrice != null ? `¥${Number(r.bidPrice).toLocaleString('zh-CN')}` : '—'}
+                  </span>
+                  <span>
+                    <span
+                      className={[
+                        'inline-flex items-center rounded-[5px] px-2 py-0.5 text-[11px] font-semibold',
+                        r.status === 'signed'
+                          ? 'bg-[oklch(0.55_0.03_258_/_0.1)] text-[color:var(--muted-foreground)]'
+                          : r.status === 'delivered'
+                            ? 'bg-[color-mix(in_oklch,var(--warning)_14%,transparent)] text-[color:var(--warning)]'
+                            : 'bg-[color-mix(in_oklch,var(--accent)_12%,transparent)] text-[var(--accent)]',
+                      ].join(' ')}
+                      title={r.status === 'delivered' ? '再传文件＝重发覆盖（清回执）' : undefined}
+                    >
+                      {r.status === 'signed' ? '已签收，不可重发' : r.status === 'delivered' ? '已发未签收' : '未发'}
                     </span>
-                    <label className={r.disabled ? 'pointer-events-none' : ''}>
-                      <input
-                        type="file"
-                        className="hidden"
-                        accept=".pdf,.doc,.docx"
-                        disabled={r.disabled || deliverBusyId !== null}
-                        onChange={(e) => void deliverFile(r, e)}
-                      />
-                      <span className={`tender-btn text-xs px-3 py-1.5 ${r.disabled || deliverBusyId !== null ? 'cursor-not-allowed opacity-60' : ''}`}>
-                        {deliverBusyId === r.supplierId ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
-                        {deliverBusyId === r.supplierId ? '发出中…' : '选择文件并发出'}
-                      </span>
-                    </label>
-                  </div>
+                  </span>
+                  <label className={`flex justify-end ${r.disabled ? 'pointer-events-none' : ''}`}>
+                    <input
+                      type="file"
+                      className="hidden"
+                      accept=".pdf,.doc,.docx"
+                      disabled={r.disabled || deliverBusyId !== null}
+                      onChange={(e) => void deliverFile(r, e)}
+                    />
+                    <span className={`neu-btn-xs ${r.disabled || deliverBusyId !== null ? 'cursor-not-allowed opacity-60' : ''}`}>
+                      {deliverBusyId === r.supplierId ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
+                      {deliverBusyId === r.supplierId ? '发出中…' : '选择文件并发出'}
+                    </span>
+                  </label>
                   {deliverErrors[r.supplierId] && (
-                    <div className="mt-2 text-xs text-[color:var(--danger)]">{deliverErrors[r.supplierId]}</div>
+                    <span className="col-span-4 -mt-1 text-xs text-[color:var(--danger)]">{deliverErrors[r.supplierId]}</span>
                   )}
                 </div>
               ))}
               {batchRows.length === 0 && (
-                <div className="py-4 text-center text-xs text-[color:var(--muted-foreground)]">
+                <div className="py-5 text-center text-xs text-[color:var(--muted-foreground)]">
                   {winnerOptions.length === 0 && project?.id && winnersLoaded ? '缺少定标记录（中标人），请先在开评标管理端生成评标结果' : '正在读取中标人与送达状态…'}
                 </div>
               )}
             </div>
+            <p className="px-1 text-[11px] leading-relaxed text-[color:var(--muted-foreground)]">
+              上传的文件将同步挂到「定标」步骤附件，并定向发出至对应中标人的供应商门户（每家一份、抬头与金额各自）；某家失败不影响其他家。
+            </p>
           </div>
         ) : step === "upload" ? (
           <div className="flex flex-col items-center justify-center gap-5 py-4">

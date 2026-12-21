@@ -56,3 +56,9 @@ test("编辑页对齐公告编辑器：填写进度条＋还差 N 项＋hairline
   assert.ok(dialog.includes("rounded-[5px] px-2 py-0.5"), "状态徽标对齐公告款（rounded-[5px]）");
   assert.ok(!dialog.includes("rounded-full px-2 py-0.5"), "旧圆胶囊徽标已删");
 });
+
+test("文件递送页列表化（2026-12-21 优化）：紧凑公示条＋单容器列表（表头＋hairline 行＋四列对齐）", () => {
+  assert.ok(dialog.includes("送达状态"), "表头含「送达状态」列");
+  assert.ok(/grid-cols-\[minmax\(0,1fr\)/.test(dialog), "四列 grid 对齐（名称弹性列）");
+  assert.ok(dialog.includes("tabular-nums"), "金额等数值 tabular-nums 对齐");
+});
