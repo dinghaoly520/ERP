@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# 发布脚本的自测——只用样本文件，不连 docker（装了 docker compose 的话会多做一项：改完的编排样本交给它校验语法）。
+# 发布脚本的自测——只用样本文件，不连 docker 进程；只有「9 附」末尾一处落在真的 docker 上：把改完的编排样本交给
+# docker compose 校验语法，三句都是只读的查询（docker compose version、docker info、docker compose config -q）。
+# PATH 上排第一的 docker 是假的时那三项跳过。
 # 「6 附」「9 附」两段把 10、23 两个脚本真跑一遍：假的 docker、临时 git 仓库，真跑之前先核对 PATH 上排第一的 docker、
 # docker-compose 都是假的（2026-12-09 出过一次假 docker 漏了分支、落到真的 docker-compose 上、真起了一个容器的事故）。
 # 不碰 ~/桌面/部署，不碰生产机。改过 _lib.sh 之后跑一遍：bash scripts/release/release.selftest.sh
@@ -212,6 +214,8 @@ if [ -f "$HERE/../../backend/.dockerignore" ]; then
     else
         fail "backend/.dockerignore 与仓库根那份不一样——setup_backend.sh 会拿它盖掉仓库根的"
     fi
+else
+    fail "backend/.dockerignore 不存在——setup_backend.sh 第 1 步要拷它（拷不到，那一步直接报错中止）"
 fi
 
 # ══ 5 编排文件：只改识别服务那一块 ═════════════════════════════════════════════
@@ -578,7 +582,7 @@ if docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
         check_rc "docker compose 校验改完的 $f" 0 sh -c 'cd "$1" && OCR_TAG=1.3.0 docker compose -f docker-compose.yml config -q' _ "$T/validate"
     done
 else
-    info "（本机没有 docker compose，跳过语法校验）"
+    info "（docker compose 用不了〔没装，或 PATH 上排第一的 docker 是假的〕，跳过语法校验）"
 fi
 
 # ══ 自测用的假 docker 与几个摆现场的函数（给下面「6 附」「9 附」真跑脚本用）═══════════════

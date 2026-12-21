@@ -1,5 +1,11 @@
 # PMI 附件挂卷 + 双轨部署生产操作单（2026-11-20）
 
+> **已作废（2026-12-21 注）**：生产自 2026-12-17 起接口容器的附件目录挂在数据盘
+> `/data/water-erp/api-uploads`，不再按本文挂在用户目录 `/home/<user>/water-erp-uploads` 下；
+> 现行做法以 `docs/superpowers/plans/2026-12-16-prod-data-disks-minio-migration.md`（操作手册）
+> 和 `docs/superpowers/specs/2026-12-16-prod-data-disks-minio-migration-design.md`（设计）为准。
+> 本文只作 2026-11-20 那一次操作的历史记录：里面的命令块不要再照着做（照着做会把附件挂回用户目录）。
+>
 > 适用：生产后端机 **10.60.14.14**（B 机，Docker 运行 API 于 `/app/apps/api`）。
 > 背景：PMI 阶段附件历史上只写容器本地盘 `uploads/`，容器 recreate 即灭失
 > （2026-11-20 13:50 实录：`室内绿植服务谈判文件.pdf` 下载 500 ×3、AI 分析静默丢文本）。

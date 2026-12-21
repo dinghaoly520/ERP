@@ -36,7 +36,7 @@
 6. 发版先于挂载：发版把接口容器连同上次发版以来新写的附件一起删掉；或者挂载这一步把生产自己写的文件当成镜像自带的删了；或者做到一半断线，接口停在半路 → Global Constraints 规定步骤 7 做完以前不发版；Task 3 步骤 7 加法不相等不删、剔除后数不对不往下走，停接口之后、改编排之前出错（含断线、Ctrl-C）退出时把旧容器拉回来。整段抽出来用假的 docker 试过（情形、信号与变异核对见执行记录）。
 7. 用户中途断线、换了终端，后一块命令拿到空的变量去写盘 → Global Constraints 规定每块自带路径和变量；Task 4 步骤 6 是会自己停的整段（假 docker 试 14 项，变异 8 条全部抓到）。
 8. 生产容器的编排项目名和编排文件所在目录对不上：`stop` 什么都不停、`up` 撞名 → Task 4 步骤 2 开头先把五个容器的项目名列出来核；步骤 9 用 `docker start`，不看编排也不看项目名（官方 v2.24.7 上用一次性容器实测）。
-9. 镜像排除那一行写宽了（把 `apps/api/src` 下上传模块的源码或别的模块的 `uploads` 也排除，接口镜像构建时缺文件），或者抄着这份规则的两处没跟着改（发布脚本的出包预检把没提交的附件文件算作「会进镜像」而停；`setup_backend.sh` 拿旧副本盖掉仓库根那份）→ Task 6 步骤 5 的对照构建、步骤 6 的九条判断、步骤 6b 的「两份逐字相同」钉住。
+9. 镜像排除那一行写宽了（把 `apps/api/src` 下上传模块的源码或别的模块的 `uploads` 也排除，接口镜像构建时缺文件），或者抄着这份规则的两处没跟着改（`setup_backend.sh` 拿旧副本盖掉仓库根那份；发布脚本里跟着改的那一行是「几处规则一致」的保险——仓库根 `.gitignore` 已经排除了附件目录，出包预检本来不会把没提交的附件算进去）→ Task 6 步骤 5 的对照构建、步骤 6 的九条判断、步骤 6b 的「两份逐字相同」钉住。
 10. 迁移以后有过新上传再回退、删旧数据卷、核对与还原备份——这三处的命令块原先没试过，或者有陷阱（末尾评审指出）→ Task 4 步骤 10b 用假的 docker 试 35 项，开发机上对着真的 MinIO 两个方向各走一遍（20 项）；Task 5 步骤 5、6 用同一个镜像对着真的 MinIO 试（9 种、6 种情形），附件与私钥那一块 18 项；Task 7 步骤 1 的三块 45 项。这几处合起来变异 54 条抓到 53 条，另 1 条等价。情形与数字见执行记录「末尾评审与修复」。
 
 ---
@@ -64,7 +64,7 @@
 
 **Interfaces:**
 - Consumes: 无。
-- Produces: 命令 `backup-databak.sh [--dry-run] [--stdout]`。退出码 0 成功、1 失败。环境变量可覆盖全部路径（自测靠这个）：`DATA_DIR`（缺省 `/data`）、`BAK_DIR`（`/data-bak`）、`APP_HOME`（`/home/develop-back`）、`MINIO_IMAGE`（`minio/minio:latest`）、`MINIO_URL`（`http://127.0.0.1:9000`）、`LOG_FILE`（`/var/log/water-erp-backup.log`）、`LOCK_FILE`（`/var/lock/water-erp-backup.lock`）。Task 5 安装它。
+- Produces: 命令 `backup-databak.sh [--dry-run] [--stdout] [--test-alert]`。退出码 0 成功、1 失败。环境变量可覆盖全部路径（自测与定时任务的环境靠这个）：`DATA_DIR`（缺省 `/data`）、`BAK_DIR`（`/data-bak`）、`APP_HOME`（`/home/develop-back`）、`MINIO_IMAGE`（`minio/minio:latest`）、`MINIO_URL`（`http://127.0.0.1:9000`）、`LOG_FILE`（`/var/log/water-erp-backup.log`）、`LOCK_FILE`（`/var/lock/water-erp-backup.lock`）、`STATUS_DIR`（`/var/lib/water-erp-backup`，结果文件 `last-run` 所在的目录）、`DOCKER_BIN_DIR`（`/usr/local/bin`，PATH 里没有就补到最前——定时任务的 PATH 里没有 docker）。Task 5 安装它。
 
 - [ ] **Step 1: 写自测 `backend/backup-databak.selftest.sh`**
 
@@ -111,7 +111,7 @@ MINIO_SECRET_KEY=sk-last\r\n
 - [ ] **Step 2: 跑自测，确认是红的**
 
 Run: `bash backend/backup-databak.selftest.sh`
-Expected: 用例 0 之后的用例全部失败，最后一行 `自测通过：0 项，失败 N 项`（脚本还不存在）。
+Expected: 用例 0 之后的用例里，「文件不在」「没有调用」这类反向断言天然成立，其余全部失败；最后一行 `自测通过：… 项，失败 N 项`，失败不是 0（脚本还不存在）。当时的数字在执行记录「Task 1 已完成」里。
 
 - [ ] **Step 3: 实现 `backend/backup-databak.sh`**
 
@@ -131,13 +131,13 @@ docker run --rm --network host -e MINIO_ACCESS_KEY -e MINIO_SECRET_KEY \
 ```
 
   不带 `--remove`。成功后输出 `bak/water-erp/minio` 下的文件数。
-- `copy_tree <源> <目标>`：`mkdir -p` 目标后 `cp -au "<源>/." "<目标>/"`，源不存在就记一句跳过。
+- `copy_tree <叫法> <源> <目标> [必须]`：`mkdir -p` 目标后每轮整份 `cp -a "<源>/." "<目标>/"`（不删目标里已有的文件；上一轮拷了一半的文件这一轮补全）。带「必须」的（私钥目录）源不存在就停：`备份失败｜私钥目录不存在（路径）`；不带的（附件目录）源不存在就记一句跳过，末行带「｜没备份：附件目录」。
 - `main`：解析参数；`exec 9>"$LOCK_FILE"` 后 `flock -n 9 || die "上一轮备份还没结束"`；依次 `ensure_mounted` 数据盘、备份盘；读凭据（任一为空就 `die "读不到 MinIO 的账号或口令"`）；`backup_minio`（失败 `die "MinIO 镜像出错"`）；`copy_tree` 私钥目录（`$APP_HOME/data/api-data`）、附件目录（`$DATA_DIR/water-erp/api-uploads`）；`cp -p` 编排与 `.env.backend` 到 `$BAK_DIR/water-erp/config/`；末行 `备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒`（`S` 取 `$SECONDS`）。`--dry-run` 时每个动作改成 `log "[干跑] <本来要执行的命令>"`。
 
 - [ ] **Step 4: 跑自测，确认是绿的**
 
 Run: `bash backend/backup-databak.selftest.sh`
-Expected: 8 个用例全过，最后一行 `自测通过：N 项，失败 0 项`。
+Expected: 用例全过，最后一行 `自测通过：… 项，失败 0 项`（用例清单以仓库里的自测为准，数字随用例增减；当时的数字在执行记录里）。
 
 - [ ] **Step 5: 变异核对（改坏一处，自测要变红；每条改完改回去）**
 
@@ -190,7 +190,7 @@ Expected:
 - vdb 是 1000G、vdc 是 7T，TYPE 都是 `disk`，FSTYPE 和 MOUNTPOINT 为空；`blkid` 无输出。
 - `ls -ld` 报「没有那个文件或目录」；`grep` 无输出。
 - 有 `docker.service enabled`；`is-active` 是 `active`；docker-compose 是 2.x（12-16 实测 v2.24.7）；shell 是 `/bin/bash`。
-- `command -v` 找得到 `flock`、`mountpoint`（都在 `/usr/bin`）和 `docker`（12-16 实测在 `/usr/local/bin`，不在定时任务默认的 PATH 里，所以 Task 5 步骤 4 的定时那一行自带 PATH）。缺哪个就停。
+- `command -v` 找得到 `flock`、`mountpoint`（都在 `/usr/bin`）和 `docker`（12-16 实测在 `/usr/local/bin`，不在定时任务默认的 PATH 里；不往定时那一行里写 PATH，脚本自己把它补到最前，见 Task 5 步骤 4）。缺哪个就停。
 - 挂载点是 `/var/lib/docker/volumes/water-erp-be-minio-data/_data`。
 - 三个数字依次是 1、1、0；容器数 8。
 
@@ -483,18 +483,26 @@ Expected: `健康状态：healthy`；`200`；两行挂载——`/home/develop-ba
 - [ ] **Step 2: 停写入方**
 
 ```bash
+(
+set -e
 cd /home/develop-back
 F=docker-compose.backend-run.yml
-V=/var/lib/docker/volumes/water-erp-be-minio-data/_data
-C=water-erp-be-api
+P='^water-erp-be-(api|ai-worker|postgres|redis|minio) develop-back$'
 docker ps -a --filter name=water-erp-be- \
   --format '{{.Names}}  {{.Label "com.docker.compose.project"}}'
+n=$(docker ps -a --filter name=water-erp-be- \
+  --format '{{.Names}} {{.Label "com.docker.compose.project"}}' \
+  | grep -cE "$P" || true)
+[ "$n" = 5 ] || {
+    echo "五个后端容器里只有 $n 个在 develop-back 下——停在这里，接口没停"
+    exit 1; }
 docker-compose -f "$F" stop api ai-worker
 docker ps -a --format '{{.Names}}\t{{.Status}}' \
   | grep -E 'water-erp-be-(api|ai-worker)\b'
+)
 ```
 
-Expected: 头一段列出五个后端容器（api、ai-worker、postgres、redis、minio），名字后面都是 `develop-back`（ocr 那一行是 `ocr`，不算）。有哪个不是 `develop-back`：停下贴输出，后面的不要做（这时 `stop` 对它不起作用，它还在运行）。最后两个容器都是 `Exited`：接口是 `Exited (137)`（12-17 实测：它没有接停机信号，`stop` 等满 10 秒才把它强制终止，会打印 `Stopped 10.2s` 左右，不是卡住）或 `Exited (143)`（同一天上午、发版前的镜像上是这个），分析进程是 `Exited (0)`。括号里是别的数字也不用管；有一个还是 `Up` 才停下贴输出。
+Expected: 头一段列出五个后端容器（api、ai-worker、postgres、redis、minio），名字后面都是 `develop-back`（ocr 那一行是 `ocr`，不算）。五个都在 `develop-back` 下才往下做；有一个不是，块自己停下、印「五个后端容器里只有 N 个在 develop-back 下——停在这里，接口没停」（这时 `stop` 对它不起作用，它还在运行），把输出贴回来。最后两个容器都是 `Exited`：接口是 `Exited (137)`（12-17 实测：它没有接停机信号，`stop` 等满 10 秒才把它强制终止，会打印 `Stopped 10.2s` 左右，不是卡住）或 `Exited (143)`（同一天上午、发版前的镜像上是这个），分析进程是 `Exited (0)`。括号里是别的数字也不用管；有一个还是 `Up` 才停下贴输出。
 
 - [ ] **Step 3: 取基线（写入方已停，数字不会再变）**
 
@@ -743,7 +751,7 @@ diff "$F.bak-minio" "$F"
 docker-compose -f "$F" up -d --no-deps --force-recreate minio
 ```
 
-回到旧数据卷。`diff` 里应当只有 MinIO 那一段多出的三行（两行说明、注释掉的数据盘那一行）。有别的差异就停下贴输出。
+回到旧数据卷。`diff` 里应当只有 MinIO 那一段多出的三行（两行说明、注释掉的数据盘那一行）。有别的差异就停下贴输出。有两种情况多出来是正常的：步骤 7 后面那个可选块做过以后，MinIO 的说明里 `# 回退时删掉…` 那一行换成了 `# 有过新上传时…`；Task 8 步骤 2 做过以后，附件挂载的说明里日期换成 `（2026-12-17）`、附件挂载那一行后面多三行（结果文件的只读挂载）。
 
 - [ ] **Step 10b: 迁移后（步骤 9 做过以后）要回退**
 
@@ -826,7 +834,7 @@ diff "$F.bak-minio" "$F"
 docker-compose -f "$F" up -d --no-deps --force-recreate minio
 ```
 
-Expected: `diff` 里是 MinIO 那一段多出的三行（两行说明、注释掉的数据盘那一行）；之后同步骤 8。
+Expected: `diff` 里是 MinIO 那一段多出的三行（两行说明、注释掉的数据盘那一行）；之后同步骤 8。步骤 7 后面那个可选块做过以后多一处（MinIO 的说明换了一行）、Task 8 步骤 2 做过以后再多两处（附件挂载的说明换了日期、后面多三行），都算正常，同步骤 10。
 
 ---
 
@@ -848,7 +856,7 @@ scp "$SRC" root@10.60.14.14:/home/develop-back/
 ```
 
 生产上：`chmod 700 /home/develop-back/backup-databak.sh; sha256sum /home/develop-back/backup-databak.sh`。
-Expected: 开发机上是 `-rwxrwxr-x`（本机检出带组写位；是 `-rwxr-xr-x` 也对）；两边 sha256 相同，都是 `18138753545c545b5d2faaa1f3c9b8959a0323be932f72168bf80f8c4aec88cc`。
+Expected: 开发机上是 `-rwxrwxr-x`（本机检出带组写位；是 `-rwxr-xr-x` 也对）；两边 sha256 相同，都是 `18138753545c545b5d2faaa1f3c9b8959a0323be932f72168bf80f8c4aec88cc`（这是 12-17 装的那一版——写结果文件以前的脚本；现行版本的指纹见 Task 8 步骤 1）。
 
 - [ ] **Step 2: 干跑**
 
@@ -865,7 +873,7 @@ Expected: `/usr/bin/mc`。没有输出或报错就停，把输出发回来。
 /home/develop-back/backup-databak.sh --dry-run --stdout
 ```
 
-Expected: 每个动作一行 `[干跑] …`，结尾 `备份完成｜MinIO 对象 0｜附件文件 0｜耗时 0 秒`（数量是备份盘上现有的，第一次是 0）；`/data-bak/water-erp` 下没有新东西。结尾是「备份失败｜私钥目录不存在（…）」的话，说明 `/home/develop-back/data/api-data` 不在，把输出发回来。
+Expected: 每个动作一行 `[干跑] …`，结尾 `备份完成｜MinIO 对象 0｜附件文件 0｜耗时 0 秒`（数量是备份盘上现有的，第一次是 0）。干跑什么都不落盘——不建锁文件、不写日志、不写结果文件，`/data-bak/water-erp` 下没有新东西。结尾是「备份失败｜私钥目录不存在（…）」的话，说明 `/home/develop-back/data/api-data` 不在，把输出发回来。
 
 - [ ] **Step 3: 首跑**
 
@@ -882,15 +890,26 @@ Expected: 第一行 `-rwx------ 1 root root …`；第二行 `/home/develop-back
 - [ ] **Step 4: 加定时**
 
 ```bash
+(
+set -e
 systemctl is-enabled crond; systemctl is-active crond
 CMD='/home/develop-back/backup-databak.sh'
 CMD="$CMD >> /var/log/water-erp-backup.log 2>&1"
-( crontab -l 2>/dev/null | grep -v 'backup-databak\.sh'
-  echo "10 4 * * * $CMD" ) | crontab -
-crontab -l | grep backup-databak
+E=$(mktemp)
+CUR=$(LC_ALL=C crontab -l 2>"$E") || {
+    grep -q 'no crontab for' "$E" && CUR='' || {
+        echo "读不出现在的定时任务——没动它。报错是："
+        cat "$E"; rm -f "$E"; exit 1; }
+    }
+rm -f "$E"
+KEEP=$(printf '%s\n' "$CUR" | grep -v 'backup-databak\.sh' || true)
+{ [ -z "$KEEP" ] || printf '%s\n' "$KEEP"
+  echo "10 4 * * * $CMD"; } | crontab -
+crontab -l
+)
 ```
 
-Expected: `enabled`、`active`（crond 没开的话先 `systemctl enable --now crond`）；然后那一行在，内容是 `10 4 * * * /home/develop-back/backup-databak.sh >> /var/log/water-erp-backup.log 2>&1`。第四、五行重复执行也不会多出相同的一行：先把原有的备份那一行去掉、再写回，别的定时任务原样留着（原来没有定时任务时 `crontab -l` 那一句什么也不输出，正常）。
+Expected: 头两行是 `enabled`、`active`——哪一个不是，块自己就停在那一句，定时任务没动（crond 没开的话先 `systemctl enable --now crond`，再做一遍）；然后印出现在的全部定时任务——原来的都在，末尾多出一行，内容是 `10 4 * * * /home/develop-back/backup-databak.sh >> /var/log/water-erp-backup.log 2>&1`。重复执行也不会多出相同的一行：先把原有的备份那一行去掉、再写回，别的定时任务原样留着（原来没有定时任务也行）。出现「读不出现在的定时任务——没动它」：读现有的定时任务时出了别的错（不是「没有定时任务」那一种），这时一个字没写进去，把输出贴回来。
 
 这一行不用写 PATH：定时任务默认的 PATH（`/usr/bin:/bin`）里没有 docker（生产在 `/usr/local/bin`），脚本自己把它补进去。输出追加进同一个日志文件：开头两行也落在里面，一轮完整的备份是 6 行（生产 12-17 照定时任务的环境试跑实测：六行，增量一轮 1 秒）。
 
@@ -909,7 +928,7 @@ Expected: 屏幕上只有 `rc=0`；日志最后 6 行是一轮完整的备份—
 
 第二天 04:10 之后执行 `tail -6 /var/log/water-erp-backup.log`：第一行「开始备份」的时间是当天 04:10，末行是「备份完成｜…」——上一条是照着定时任务的环境手工跑的，这一条确认定时任务自己确实触发了；不是就把那几行贴回来。
 
-以后看这份日志只看末行：带「没备份：附件目录」是 `/data/water-erp/api-uploads` 不在；「备份失败｜…」按那句话查。其中「上一轮备份还没结束」连续出现，是有备份容器卡住、占着锁，用 `docker ps --filter ancestor=minio/minio:latest --format '{{.ID}}\t{{.Names}}\t{{.Command}}\t{{.Status}}'` 找出 `water-erp-be-minio` 以外的那一行，`docker rm -f <它的 ID>`。这套备份没有告警，失败只有日志里这一行。
+以后看这份日志只看末行：带「没备份：附件目录」是 `/data/water-erp/api-uploads` 不在；「备份失败｜…」按那句话查。其中「上一轮备份还没结束」连续出现，是有备份容器卡住、占着锁，用 `docker ps --filter ancestor=minio/minio:latest --format '{{.ID}}\t{{.Names}}\t{{.Command}}\t{{.Status}}'` 找出 `water-erp-be-minio` 以外的那一行，`docker rm -f <它的 ID>`。发版带上 Task 8 以前，这套备份没有告警，失败只有日志里这一行；带上以后失败会另给管理员发站内待办。
 
 - [ ] **Step 5（可选）: 核对备份盘上的内容**
 
@@ -1371,7 +1390,7 @@ docker inspect water-erp-be-minio --format \
 find /data/water-erp/api-uploads -type f | wc -l
 ```
 
-Expected: 两行「挂着」，和重启前一样；`active`；八个容器都 `Up`（它们重启后都会自己回来：后端六个是 `unless-stopped`，`erp-llm`、`erp-embed` 是 `always`，12-17 核过；`erp-embed` 过一阵会显示 `(unhealthy)`，是已知的假警报——健康检查探 8080、服务监听 8003——不算）；`200`；接口两行挂载（`/home/develop-back/data/api-data`、`/data/water-erp/api-uploads`）；MinIO 一行挂载（`/data/water-erp/minio -> /data`——MinIO 迁到数据盘是 12-17 下午的事，第一次重启在它之前，这一条要到下一次重启才第一次核到）；文件数不小于重启前的数。再到工作台打开一份以前传的附件，下载一个存在 MinIO 里的文件。
+Expected: 两行「挂着」，和重启前一样；`active`；八个容器都 `Up`（它们重启后都会自己回来：后端六个是 `unless-stopped`，`erp-llm`、`erp-embed` 是 `always`，12-17 核过；`erp-embed` 过一阵会显示 `(unhealthy)`，是已知的假警报——健康检查探 8080、服务监听 8003——不算）；`200`；接口三行挂载（`/home/develop-back/data/api-data`、`/data/water-erp/api-uploads`、`/var/lib/water-erp-backup`——最后这条是 Task 8 步骤 2 加的只读挂载，Task 8 以前是两行）；MinIO 一行挂载（`/data/water-erp/minio -> /data`——MinIO 迁到数据盘是 12-17 下午的事，第一次重启在它之前，这一条要到下一次重启才第一次核到）；文件数不小于重启前的数。再到工作台打开一份以前传的附件，下载一个存在 MinIO 里的文件。
 
 Docker 没起来：先看 `systemctl status data.mount docker`。`/data` 没挂上时 Docker 按设计不启动——把 `/data` 挂好（`mount /data`），再 `systemctl start docker`。
 
@@ -1382,6 +1401,314 @@ Docker 没起来：先看 `systemctl status data.mount docker`。`/data` 没挂�
 - [ ] **Step 4: 更新记忆**
 
 把 `minio-retention-and-prod-location.md` 改成迁移后的布局，索引行同步。
+
+### Task 8: 备份失败站内告警与接口停机（发版前后做；用户执行）
+
+**状态：待做（2026-12-21 写的，在开发机上用替身试过，生产上没做过）。** 设计：`docs/superpowers/specs/2026-12-18-prod-backup-alerting-and-graceful-shutdown-design.md`。
+
+两件事：
+
+1. **备份失败了有人知道。** 每日备份的脚本每跑一轮写一份结果文件（系统盘 `/var/lib/water-erp-backup/last-run`），接口每 5 分钟读一次。备份失败、开始后超过 6 小时没跑完、超过 26 小时没有新的成功备份，就给每个在用的管理员账号发一条站内「待办」；之后的备份成功，这条待办自动办结。只走站内通知，没有短信、没有邮件。
+2. **接口停得干净。** 接口收到停机信号后自己收尾退出：正常不到 1 秒，最迟 8 秒，退出码 0。发版、重建容器时不再等满 10 秒被强杀（`Exited (137)`）。
+
+生产上一共六步，另有一小步收尾（步骤 7）是执行者做的。步骤 1、2 在发版前做，做完对现网没有影响（新脚本只是多写一个小文件；编排多一条挂载，接口容器不重建就不生效）。**前两步不做完不要发版**：接口读不到结果文件时这部分不工作、也不报错，要等到下一次改编排才会发现。步骤 3 发版，步骤 4、5 发版后核对，步骤 6 可选。都在后端机（`10.60.14.14`）上做，只有步骤 1 的第一块在开发机上。第一次做每一块都把输出贴回来。
+
+- [ ] **Step 1: 换备份脚本**（脚本要写结果文件，指纹变了；顺带把自测也拷过去，在生产上跑一遍）
+
+挑白天做，别赶在 04:10 前后（那一轮在跑的时候不换它）。开发机上，合回 main 之后：
+
+```bash
+(
+set -e
+SRC=/home/asus/桌面/ERP/water-erp/backend
+cd "$SRC"
+ls -l backup-databak.sh backup-databak.selftest.sh
+sha256sum backup-databak.sh backup-databak.selftest.sh
+D=root@10.60.14.14:/home/develop-back
+scp backup-databak.sh "$D/backup-databak.sh.new"
+scp backup-databak.selftest.sh "$D/backup-databak.selftest.sh.new"
+)
+```
+
+Expected: 两个指纹依次是 `fc0b276408201948fee003301f23c4dbd3f3dd4048f80949287d421429840ef4`、`7c13046991d3b56321b4cedc03f1d00c7bce3e48cecb8a6b3177f4d373d5f241`——对不上就别拷，说明拿的不是这一次的文件。`scp` 没有报错。两个文件以 `.new` 结尾的名字落在生产的部署目录里，不在原位覆盖：正在跑的那一轮不受影响，传坏了也碰不到现在那一份。
+
+生产上（root；整段一起粘贴）：
+
+```bash
+(
+set -e
+cd /home/develop-back
+S=/home/develop-back/backup-databak.sh
+T=/home/develop-back/backup-databak.selftest.sh
+K=$S.bak-before-alert
+[ -f "$S.new" ] && [ -f "$T.new" ] || {
+    echo "没找到 $S.new 和 $T.new——没拷过来，或者这一块做过了"
+    exit 1; }
+[ -f "$S" ] || { echo "现在的 $S 不在——停在这里"; exit 1; }
+A=fc0b276408201948fee003301f23c4dbd3f3dd4048f80949287d421429840ef4
+B=7c13046991d3b56321b4cedc03f1d00c7bce3e48cecb8a6b3177f4d373d5f241
+printf '%s  %s\n%s  %s\n' "$A" "$S.new" "$B" "$T.new" | sha256sum -c -
+[ -e "$K" ] || cp -p "$S" "$K" || { echo "留底没做成——停在这里"; exit 1; }
+chmod 700 "$S.new" "$T.new"
+mv -f "$S.new" "$S"
+mv -f "$T.new" "$T"
+printf '%s  %s\n%s  %s\n' "$A" "$S" "$B" "$T" | sha256sum -c -
+sha256sum "$K"
+bash "$T"
+"$S" --dry-run --stdout
+"$S" --stdout
+echo "---- 结果文件 ----"
+cat /var/lib/water-erp-backup/last-run
+ls -ld /var/lib/water-erp-backup /var/lib/water-erp-backup/last-run
+)
+```
+
+Expected:
+
+- 四行「`/home/develop-back/…: 成功`」（英文环境印 `OK`）：先是两个 `.new`，换上去以后再核一遍现在的两个。哪一行是 `FAILED` 就停在那里，这时什么都没换（文件传坏了，重拷）。
+- `sha256sum "$K"` 是 `18138753545c545b5d2faaa1f3c9b8959a0323be932f72168bf80f8c4aec88cc`——生产上现在这一份（12-17 拷过去的那一版）的指纹，留的底就是它；不是这个数说明那之后有人换过脚本，贴回来。
+- 自测的最后一行 `自测通过：187 项，失败 0 项`。自测只用临时目录和假的 docker、假的 mountpoint，不连真的 docker，不碰生产上任何目录，跑完临时目录自己删掉。不是「失败 0 项」就停在这里：新脚本已经换上去了，定时任务要到第二天 04:10 才用它，有时间处理（要换回旧的见本步末尾）。
+- 干跑：每个动作一行 `[干跑] …`，末行 `备份完成｜MinIO 对象 N｜附件文件 M｜耗时 0 秒`（N、M 是备份盘上现有的数）。干跑什么都不落盘——锁文件、日志、结果文件都不写。
+- 真跑：末行 `备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒`。附件与私钥两个目录现在是每轮整份重拷（上一轮拷了一半的文件这一轮补全），多花不了几秒。
+- 结果文件七行，样子是：
+
+  ```
+  VERSION=1
+  STATUS=OK
+  STARTED_AT=2026-12-22T06:30:12Z
+  FINISHED_AT=2026-12-22T06:30:13Z
+  MINIO_OBJECTS=905
+  ATTACHMENT_FILES=20
+  SECONDS=1
+  ```
+
+  时刻是世界时（比北京时间早 8 小时）；三个数与末行的相同。最后两行 `ls`：目录 `drwxr-xr-x`、文件 `-rw-r--r--`，属主都是 root——接口容器里的进程不是 root，靠这两位的读权限读它。新脚本自己把这两位定成这样，不看当时的 umask；不是这样贴回来。
+- 出现「备份失败｜…」：照那句话查，和以前一样。多了一句不算失败的话——「结果文件没写成：…」，这时备份照常做完、退出码 0，只是接口收不到结果；贴回来。
+
+用不着的时候要换回旧脚本（旧脚本不写结果文件）：
+
+```bash
+(
+set -e
+cd /home/develop-back
+cp -p backup-databak.sh.bak-before-alert backup-databak.sh
+sha256sum backup-databak.sh
+)
+```
+
+Expected: `18138753545c545b5d2faaa1f3c9b8959a0323be932f72168bf80f8c4aec88cc`。接口那边超过 26 小时见不到新的结果，会报一条「数据备份没有按时运行」；换回新脚本跑一轮就办结。
+
+- [ ] **Step 2: 改生产编排**（接口加一条只读挂载；接口容器不动，发版时才带上）
+
+整段一起粘贴。块先核现状：现在的编排能加载；附件挂载那一行恰好一行；两处说明各是认识的写法。再生成新文件、核新文件：那三行落在附件挂载那一行后面、结果文件的挂载全篇只有一处、能加载。都过了才留一份备份（`.bak-status`）、把新内容写回原文件（权限、属主不变）。哪一步不对就停，编排不动。现状是哪一种都对：MinIO 回退的说明是旧的一句（生产现在是这样）或新的一句；结果文件那三行还没有，或者已经加过——加过的做完不再变，重复跑也没事。编排里旧数据卷那几行已经删掉的（先做过 Task 7 步骤 1②）也认：这时 MinIO 的说明不用改，块只改附件挂载那一处。所以 Task 7 步骤 1② 和这一步先做后做都行。
+
+```bash
+(
+set -e
+cd /home/develop-back
+F=docker-compose.backend-run.yml
+N=$F.new-status
+B=$F.bak-status
+OLD2='      # 回退时删掉下一行开头的 #，给再下一行开头加上 #'
+NEW2='      # 有过新上传时不能只换行回退：照手册 Task 4 步骤 10b 把数据搬回去'
+D16='      # 项目管理附件的本地主轨与「完成项目」归档目录（2026-12-16）：'
+D17='      # 项目管理附件的本地主轨与「完成项目」归档目录（2026-12-17）：'
+U='      - /data/water-erp/api-uploads:/app/apps/api/uploads'
+C1='      # 每日备份的结果文件（backup-databak.sh 写 '
+C1="$C1/var/lib/water-erp-backup/last-run）："
+C2='      # 接口每 5 分钟读一次，失败或没按时跑就给管理员发站内通知；只读挂载'
+C3='      - /var/lib/water-erp-backup:/backup-status:ro'
+cnt() { grep -cxF -- "$1" "$2" || true; }
+quit() { rm -f "$N" "$N.three"; echo "$1——停在这里，把输出贴回来"; exit 1; }
+docker-compose -f "$F" config --quiet || quit "现在的编排就加载不了（没动它）"
+[ "$(cnt "$U" "$F")" = 1 ] || {
+    echo "附件挂载那一行不是恰好一行——停在这里，把输出贴回来："
+    grep -nF 'api-uploads:/app/apps/api/uploads' "$F" || true
+    exit 1; }
+[ "$(( $(cnt "$D16" "$F") + $(cnt "$D17" "$F") ))" = 1 ] || {
+    echo "附件挂载的说明不是预期的写法——停在这里，把输出贴回来："
+    grep -n '归档目录（2026-12-1' "$F" || true
+    exit 1; }
+# 编排里还有旧数据卷那几行时（Task 7 步骤 1② 没做），MinIO 的说明要是认识的写法
+if grep -q 'water-erp-be-minio-data' "$F"; then OLDV=1; else OLDV=0; fi
+[ "$OLDV" = 0 ] \
+  || [ "$(( $(cnt "$OLD2" "$F") + $(cnt "$NEW2" "$F") ))" = 1 ] || {
+    echo "MinIO 回退的说明不是预期的写法——停在这里，把输出贴回来："
+    grep -nE '回退时删掉|有过新上传|water-erp-be-minio-data:/data' "$F" || true
+    exit 1; }
+awk -v o2="$OLD2" -v n2="$NEW2" -v d16="$D16" -v d17="$D17" -v u="$U" \
+    -v c1="$C1" -v c2="$C2" -v c3="$C3" '
+    function put() {
+        if (want) { out[++n] = c1; out[++n] = c2; out[++n] = c3; want = 0 } }
+    /^[^ \t#]/ { top = $0; sub(/:.*/, "", top); svc = "" }
+    top == "services" && /^  [A-Za-z0-9_.-]+:[ \t]*$/ {
+        s = $0; sub(/:[ \t]*$/, "", s); svc = substr(s, 3) }
+    svc == "minio" && $0 == o2 { out[++n] = n2; next }
+    svc == "api" && $0 == d16 { out[++n] = d17; next }
+    want && ($0 == c1 || $0 == c2 || $0 == c3) { next }
+    { put(); out[++n] = $0 }
+    svc == "api" && $0 == u { want = 1; nu++; svc_u = svc }
+    END {
+        put()
+        if (nu != 1 || svc_u != "api") exit 3
+        for (i = 1; i <= n; i++) print out[i]
+    }
+' "$F" >"$N" || { rc=$?; quit "改不出来（awk 的退出码是 $rc）"; }
+k=$(grep -nF -- "$U" "$N" | cut -d: -f1)
+sed -n "$((k + 1)),$((k + 3))p" "$N" >"$N.three"
+printf '%s\n' "$C1" "$C2" "$C3" | cmp -s - "$N.three" \
+  || quit "结果文件那三行没落在附件挂载那一行后面"
+if [ "$(grep -c 'backup-status' "$N")" != 1 ]; then
+    echo "结果文件的挂载在全篇里不是恰好一处——停在这里，把输出贴回来："
+    grep -n 'backup-status' "$N" || true
+    rm -f "$N" "$N.three"; exit 1
+fi
+if cmp -s "$F" "$N"; then
+    rm -f "$N" "$N.three"
+    echo "编排已经是对的样子——这一块做过了（没动它）"
+    exit 0
+fi
+docker-compose -f "$N" config --quiet \
+  || quit "改完的编排加载不了（没动它）"
+if [ -e "$B" ]; then
+    cmp -s "$B" "$F" || {
+        rm -f "$N" "$N.three"
+        echo "已经有一份 $B，和现在的编排对不上——停在这里"; exit 1; }
+else
+    cp -p "$F" "$B" || { rm -f "$N" "$N.three"
+        echo "备份没做成——停在这里"; exit 1; }
+fi
+cat "$N" >"$F"
+if ! cmp -s "$N" "$F" || ! docker-compose -f "$F" config --quiet; then
+    cp -p "$B" "$F"; rm -f "$N" "$N.three"
+    echo "换上去以后没写全或加载不了——已改回原样，把输出贴回来"
+    exit 1
+fi
+rm -f "$N" "$N.three"
+if [ "$OLDV" = 1 ]; then
+    echo "编排已改：接口加了结果文件的只读挂载，两处说明改对了（容器没动）"
+else
+    echo "编排已改：接口加了结果文件的只读挂载，附件挂载的说明改对了"
+    echo "旧数据卷那几行已经不在编排里，MinIO 的说明没改"
+fi
+diff "$B" "$F" || true
+ls -l "$F"
+sha256sum "$F"
+sed -E 's/^([[:space:]]*[-"]?[A-Z][A-Z0-9_]*[[:space:]]*[:=]).*/\1x/' "$F" \
+  | sha256sum
+)
+```
+
+Expected:
+
+- 「编排已改：接口加了结果文件的只读挂载，两处说明改对了（容器没动）」。先做过 Task 7 步骤 1② 的，这一句是「…附件挂载的说明改对了」，后面另有一行「旧数据卷那几行已经不在编排里，MinIO 的说明没改」。
+- `diff` 只有这几行（带 `<` 的是换掉的，带 `>` 的是新写的）：MinIO 那里 `# 回退时删掉…` 换成 `# 有过新上传时…`；附件挂载的说明里 `（2026-12-16）` 换成 `（2026-12-17）`；附件挂载那一行后面多三行——两行说明和 `- /var/lib/water-erp-backup:/backup-status:ro`。先做过 Task 7 步骤 1② 的，没有 MinIO 那一处，只有后两处。别的行出现了就贴回来（这一块只会改这三处，列出来的却带着别的，说明生产上的编排与想的不一样）。
+- `ls -l` 一行：`-rw-------`、`root root`，文件名不变。
+- 末尾两个指纹是给步骤 7 同步桌面拷贝时对账用的，不挡这一步。第一个是整份文件的：生产上的编排与桌面那份拷贝逐字相同时，它是 `60c8a07a8aeaccc43fd4e2ee6514c5d6db1bb335ac023107704902c89318fa88`。对不上多半是两边本来到处就不一样（桌面拷贝是 11-10 存的，12-17 只把两处挂载同步成与生产逐字相同；此外比生产 11-17 那份大 237 字节，差在哪里没核过）——那就看第二个：它把环境变量那类行的值全换成 `x` 以后再算，只差值的时候两边一样，应当是 `29cf130a4c9963cf315fcf286635214851b4876ee20b3d9f759fd99e927c4bce`。第二个也对不上：除了值还有别的不一样（多半就是那 237 字节），不影响这一块的三处改动和发版，把输出贴回来，步骤 7 同步桌面拷贝时连它一起核。这一块改得对不对看上面的 `diff`，不看这两个数。
+
+这一块只改生产上这一份的这三处，不拿别的文件覆盖它。出现「…停在这里，把输出贴回来」：编排没动。出现「已经有一份 …bak-status，和现在的编排对不上」：以前做过半截，贴回来。再做一遍是「编排已经是对的样子——这一块做过了（没动它）」。目录里留下的一份 `docker-compose.backend-run.yml.bak-status` 是改之前的样子，留着。
+
+接口容器这一步没动：挂载要到它重建（发版）才生效。要撤回这份改动（容器同样不动）：
+
+```bash
+(
+set -e
+cd /home/develop-back
+cp -p docker-compose.backend-run.yml.bak-status docker-compose.backend-run.yml
+docker-compose -f docker-compose.backend-run.yml config --quiet
+echo "编排已撤回这次的改动（容器没动）"
+)
+```
+
+- [ ] **Step 3: 发版**
+
+按平时的流程发，**接口镜像和门户包在同一次发版里一起换**：
+
+- 接口镜像里有盯备份结果和停机的新代码；接口容器因为编排变了会重建，重建时带上新挂载。
+- 工作台（:3005）的门户包要认得两个新的通知类型，才会把它们标成「待办」、显示中文名。只换接口不换门户包，告警照发，页面上显示成「其他通知」、归在待阅里。
+- 开评标管理端（:3007）里看不到这两个类型，手机端驾驶舱（:3011）也没有通知铃铛，这两处的门户包换不换与这件事无关（步骤 5 的 Expected 里写了为什么）。
+
+这一批没有数据库迁移。两边都换完再做步骤 4。
+
+- [ ] **Step 4: 发版后核对**（只读）
+
+```bash
+docker inspect water-erp-be-api --format \
+  '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
+docker exec water-erp-be-api cat /backup-status/last-run
+docker exec water-erp-be-api date -u '+%Y-%m-%dT%H:%M:%SZ'
+docker logs water-erp-be-api 2>&1 | grep -F '备份告警' | tail -n 5
+```
+
+Expected:
+
+1. 挂载里有这三条（顺序不一定）：`/home/develop-back/data/api-data -> /app/apps/api/.data`、`/data/water-erp/api-uploads -> /app/apps/api/uploads`、`/var/lib/water-erp-backup -> /backup-status`。没有最后那条：发版时接口容器没重建，或者步骤 2 没做成，贴回来。
+2. 结果文件的内容与步骤 1 看到的同样子（04:10 之后是新的一轮）。
+3. 容器里的世界时。拿它比第 2 项的 `FINISHED_AT`：早不了（时钟对得上），也晚不过 26 小时。
+4. 日志里有一行 `备份告警：开始盯每日备份的结果（读 /backup-status/last-run）`，在接口启动后半分钟左右。没有这一行：容器里读不到结果文件，或者镜像还是旧的，贴回来。
+
+第 3 项晚过 26 小时的话（步骤 1 之后隔了一天以上才发版，中间 04:10 那一轮又没有成功），日志里会多一行「备份告警：数据备份没有按时运行｜…」，管理员也已经收到待办——那是真的没按时运行，照步骤 5 的后半段跑一轮真的备份就办结。
+
+- [ ] **Step 5: 测试告警这条路是通的**
+
+```bash
+/home/develop-back/backup-databak.sh --test-alert --stdout \
+  && cat /var/lib/water-erp-backup/last-run
+```
+
+Expected: 三行「测试告警｜…」——不跑备份，只写一份「失败」的结果；结果文件 `STATUS=FAILED`、`REASON=测试告警：人工触发，不是真的备份失败`。出现「测试告警｜没写成：上一轮备份还没结束」：有一轮备份卡住了（Task 5 步骤 4 末尾那段写了怎么找卡住的容器），先处理它。
+
+等 5 分钟（接口每 5 分钟查一次），再看：
+
+```bash
+docker logs water-erp-be-api 2>&1 | grep -F '备份告警' | tail -n 5
+```
+
+Expected: 多了一行 `备份告警：数据备份失败｜12月22日 14:30 的每日数据备份没有成功：测试告警：人工触发，不是真的备份失败。请系统维护人员处理；之后的备份成功后，这条待办会自动办结。`。这时用管理员账号登录采购管理工作台：「待办」里有一条「数据备份失败」，正文就是这一句；点开以后处理窗里是「关闭」和「标记已办」两个按钮，没有「跳转页面」。每个在用的管理员账号都收到，领导账号不在其列。能看到的只有采购管理工作台这一处：开评标管理端里看不到，那里只放开开评标相关的通知，是正常的；手机端驾驶舱顶部没有通知铃铛，也看不到——那两个用手机号登录的董事长账号名下有这条待办，手机端没处看。日志里有、采购管理工作台的页面上没有：门户包没换，或者还没点开过通知页，贴回来。
+
+跑一轮真的备份，让这条待办自己办结：
+
+```bash
+/home/develop-back/backup-databak.sh --stdout
+```
+
+Expected: 末行 `备份完成｜MinIO 对象 N｜附件文件 M｜耗时 S 秒`。再等 5 分钟：
+
+```bash
+docker logs water-erp-be-api 2>&1 | grep -F '备份告警' | tail -n 5
+```
+
+Expected: 最后一行 `备份告警：备份已恢复，办结 N 条`。N 是办结的条数：每个收到告警的管理员账号各一条，名下有这条的都算（手机端那两个董事长账号的也在内），所以多半不是 1。页面上那条待办从「待办」里消失（在已办结里）。结果文件回到 `STATUS=OK`。
+
+- [ ] **Step 6（可选）: 停一次接口，看退出码**
+
+会让接口中断十几秒到半分钟，挑没人用的时候做：没有开评标在进行，没有文件在上传（正在处理的长请求最多再等 8 秒）。整段一起粘贴：
+
+```bash
+s=$(date +%s)
+docker stop water-erp-be-api
+echo "停机用了 $(( $(date +%s) - s )) 秒"
+docker inspect -f '{{.State.Status}}  退出码 {{.State.ExitCode}}' \
+  water-erp-be-api
+docker logs water-erp-be-api 2>&1 \
+  | grep -F -e '接口开始停止' -e '接口已停止' -e '还没完成' | tail -n 3
+docker start water-erp-be-api
+```
+
+Expected: 「停机用了 0 秒」（至多 1 秒）；`exited  退出码 0`；两行日志 `收到 SIGTERM，接口开始停止`、`接口已停止（用时 N 毫秒）`。「停机用了 10 秒」「退出码 137」：接口镜像还是旧的（步骤 3 没换成），发版以后再做。「退出码 1」并带着「停止超过 8000 毫秒还没完成，直接退出」：收尾超时了，把这几行和它前面的日志贴回来。
+
+过一两分钟，确认接口回来了：
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4001/api/health
+docker ps --filter name=water-erp-be-api --format '{{.Names}}\t{{.Status}}'
+```
+
+Expected: `200`；`water-erp-be-api` 那一行是 `Up …`。
+
+- [ ] **Step 7: 同步桌面拷贝与文档**（执行者做；生产上步骤 2 的两个指纹贴回来以后）
+
+桌面的编排拷贝照步骤 2 改这三处，再去掉值的那个指纹与生产上对得上（整份的那个对不上时，把差在哪里核清楚，一起同步）；`backend/README.md`、`CLAUDE.md` 里的说明核对一遍；本手册的执行记录接着写。
 
 ---
 
@@ -1518,3 +1845,21 @@ Docker 没起来：先看 `systemctl status data.mount docker`。`/data` 没挂�
   8. Review Focus 第 9 条的前提说重了：仓库根 `.gitignore` 第 20 行已经排除了附件目录，出包预检本来就不会把没提交的附件算进去；发布脚本里跟着改的那一行是「几处规则一致」的保险，不是在修一个现实会发生的停机。
 - **评审员搁下没下结论的 18 条**：都是设计文档写明的取舍或已经报给用户的待定项，裁定维持——备份失败没有告警渠道，只有日志末行；备份只增不删、备份盘没有清理策略；不做异地备份；口令在容器里 `mc alias set` 的参数中出现不到一秒；凭据导出给脚本的子进程；`mc mirror` 不备桶的策略和配置；数据库不在这套备份里；脚本被强杀时锁会放开；日志文件打不开时照常备份；干跑也建锁文件；MinIO 镜像用的是 `latest` 标签；`/data` 没挂上时整机容器都不起；镜像里那 855 个开发文件没带过来；构建用的 `docker-compose.backend.yml` 和 `setup_backend.sh` 没跟着改；生产编排的三件待定（接口挂载说明行的日期、桌面拷贝与生产差 237 字节、MinIO 的 root 口令与对外端口）；接口停机被强杀等别的线在跟的三件；04:10 正在写的文件可能拷到一半、下一轮补上；原先没有正式的「真出事时怎么还原」一节。最后这条随这一轮有了变化——已经补上（Task 5 步骤 6）。评审建议里没做的两条：仓库编排改成长写法挂载并带 `create_host_path: false`（改了要和生产编排对齐，另议）；给备份留一个「最近一次成功」的落点（已报给用户）。
 - **还没做的**：下一次按新规则构建镜像并发版以后，看一眼接口和分析进程的启动日志；Task 7 步骤 1（最早 12-24）。（定时任务自己触发的第一次已于 12-18 04:10 确认，见上面「Task 5 在生产上做完」。）
+
+**次要项的处理（12-21；执行者做）**
+
+上面「没改的次要 8 条」里跟着这一轮（备份失败站内告警、接口停机）一起处理的，逐条记在这里。设计 `docs/superpowers/specs/2026-12-18-prod-backup-alerting-and-graceful-shutdown-design.md`，计划 `docs/superpowers/plans/2026-12-21-prod-backup-alerting-and-graceful-shutdown.md`。
+
+- **次要 8 条的结果**：
+  1. 加定时那一块（Task 5 步骤 4）改了：整块放进子 shell、`set -e`；读现有的定时任务时出的错不是「no crontab」那一种，就停下、一个字不写进去，并把报错带出来；装好以后印出全部定时任务（原来只印备份那一行）。生产上这一步 12-17 已经做过，新版块只在以后重装定时任务时用。开发机上用假的 `crontab`、`systemctl` 试跑：块本身的核对 1 项，十种情形（有别的定时任务、已经有备份这一行、原来没有、原来只有备份这一行、带注释与空行、备份那一行夹在中间且时刻不同、读不出来、装不进去、crond 没在运行、没设自启）全过；对着旧块有 6 项不符——其中「读不出来」那一种，旧块把别的定时任务清掉了。变异 14 条抓到 13 条，1 条等价（不加 `LC_ALL=C`：假的 `crontab` 只印英文；生产上是中文环境时，少了它这一句会变成「停下」，方向是安全的）。
+  2. 备份自测没抓住的变异：4 条自测缺口（日志的 `>>` 改 `>`、`docker run` 去掉 `--rm`、部署配置的副本 `cp -p` 改 `cp`、去掉「MinIO 镜像｜…个文件」那一行日志）在 Task 6 补了用例，现在都抓得到（Task 6 的变异核对 21 条全部抓到，这 4 条在里面）。评审员判等价的 6 条对着 Task 6 以后的脚本重跑：4 条仍然等价（去掉 `pipefail`、取 env 不锚定行首、容器里不做 `mc alias rm`、末行的「耗时」写死）；2 条不再等价、现在抓得到（去掉起镜像前的 `mkdir -p`：184 过 3 败；`flock` 改成等 600 秒：186 过 1 败）。发布脚本的自测里 `backend/.dockerignore` 不存在时静默跳过那一条：改了，现在报一条失败、退出码非 0（变异核对 18 条抓到 17 条；事先写明会存活的那 1 条是「两份逐字相同」那条判断本身没有反向用例，12-17 加的、这次没动）。
+  3. `cp -au` 跳过拷了一半的文件：Task 6 改成每轮整份 `cp -a`、不删目标里已有的文件。生产上那份在 Task 8 步骤 1 换成新版。
+  4. 过时的句子都改了：Task 1 步骤 2、4 的期望不再写死数字（当时的数字在「Task 1 已完成」里）；`copy_tree` 那句写成「带『必须』的源不存在就停，不带的跳过」；环境变量表补 `DOCKER_BIN_DIR`、`STATUS_DIR`；「定时那一行自带 PATH」改成「脚本自己补」（那句在 Task 2 步骤 1 的期望里，上面记成了步骤 2）；CLAUDE.md「生产存储布局」那一条改了（「只增不删」后补上 `config/` 里编排与 env 两个文件每轮覆盖；备份与停接口两句按现在的做法写）；`docs/ops/pmi-attachment-volume-mount-runbook.md` 文件头加了作废说明。
+  5. Task 4 步骤 2（停写入方）改了：先数五个后端容器是不是都在 `develop-back` 下，不是就停下、不调 `stop`、说明接口没停。生产上这一步 12-17 已经做过，新版块只在以后停机时用。开发机上用假的 `docker`、`docker-compose` 试跑：块本身的核对 1 项，九种情形（五个都在；接口不在；redis 不在；五个都不在；少一个；名字相近的 `water-erp-be-api-old`；名字前面带前缀、项目名后面带后缀；`stop` 自己出错；停完分析进程还在运行）全过；对着旧块有 8 项不符。变异 6 条抓到 5 条，1 条等价（不先 `cd`：假的 `docker-compose` 不读编排文件）。
+  6. `release.selftest.sh` 文件头的说法改准了：只有「9 附」末尾一处落在真的 docker 上，三句都是只读的查询（`docker compose version`、`docker info`、`docker compose config -q`）；PATH 上排第一的 docker 是假的时那三项跳过。
+  7. 报错措辞两处：Task 6 改了（起镜像前 `mkdir -p` 失败另有原因；干跑真的什么都不落盘——不建锁文件、不写日志、不写结果文件）。
+  8. Review Focus 第 9 条的前提改准了：仓库根 `.gitignore` 已经排除了附件目录，出包预检本来不会把没提交的附件算进去；发布脚本里跟着改的那一行是「几处规则一致」的保险。
+
+  两个新块和改过的句子都在开发机上验过：两个块的试跑 22 项全过（对着旧块 14 项不符）；变异 20 条抓到 18 条、2 条等价；手册 61 个 bash 块 `bash -n` 全过；命令行里超 80 列的仍是登记过的 12 行（都在 Task 1、Task 6，那两段的命令不是给用户贴的）。
+- **「评审员搁下没下结论的 18 条」里有了变化的三条**：备份失败没有告警渠道——有了（Task 8：失败、没按时跑、没跑完都给管理员发站内待办，恢复后自动办结）；干跑也建锁文件——不建了（Task 6）；接口停机被强杀——发版换上的新镜像自己收尾（接口进程接管停止信号，关完服务再退，8 秒没关完直接退；Task 8 步骤 3 起生效，步骤 6 可以亲眼看一次）。另有几条用户 12-18 定了不做：异地备份、MinIO 的 root 口令、9000 与 9001 两个端口。其余照旧。
+- **还没做的**：Task 8（发版前后做）；Task 7 步骤 1（最早 12-24）。发版以后看一眼接口和分析进程的启动日志，并入 Task 8 步骤 4。
