@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "fs";
+import { stripComments } from "./__tests__/helpers/strip-comments";
+
+/** 通知书入口两轨改造（spec 2026-12-21-notification-letter-delivery-modes-design）：
+ *  系统录入＋文件递送两卡、审批表提取轨清零、文件递送页逐家上传定向发出、工具栏独立入口下线。 */
+const read = (p: string) => stripComments(readFileSync(new URL(p, import.meta.url), "utf8"));
+const dialog = read("../components/tender-write/notification-letter-dialog.tsx");
+const announcementApi = read("./api/announcement.ts");
+const tenderWritePage = read("../app/(main)/tender-write/page.tsx");
+
+test("入口步两卡：系统录入（副行用户口述句）＋文件递送", () => {
+  assert.ok(dialog.includes("系统录入"), "系统录入卡");
+  assert.ok(dialog.includes("按项目数据与评标结果（第一中标候选人）直接生成，无需上传文件"), "系统录入副行文案");
+  assert.ok(dialog.includes("文件递送"), "文件递送卡");
+});
+
+test("审批表提取轨清零", () => {
+  assert.ok(!dialog.includes("上传定标审批表"), "旧卡标题已删");
+  assert.ok(!dialog.includes("正在识别定标审批表"), "旧 loading 文案已删");
+  assert.ok(!dialog.includes("extractNotificationData"), "弹窗不再调提取");
+  assert.ok(!dialog.includes("aiIdentifyField"), "逐字段 AI 识别（依赖提取文本）已删");
+  assert.ok(!announcementApi.includes("extractNotificationData"), "lib 孤儿函数已删");
+});
+
+test("文件递送页：公示状态＋逐家行＋「校验→FileAsset→挂定标步骤→定向发出」链＋已签收置灰", () => {
+  assert.ok(dialog.includes('step === "deliver"'), "deliver 步分支");
+  assert.ok(/type Step = "upload" \| "edit" \| "publish" \| "deliver";/.test(dialog), "Step 类型含 deliver");
+  assert.ok(dialog.includes("validateAwardLetterFile"), "文件校验前置");
+  assert.ok(dialog.includes("uploadFile(file, 'contract_document')"), "登记发出用 FileAsset");
+  assert.ok(/uploadProjectStageAttachment\(p\.id, 'AWARD_DECISION'/.test(dialog), "挂定标步骤附件");
+  assert.ok(/deliverAwardLetter\(bp\.id,[\s\S]{0,300}letterAssetId: asset\.id/.test(dialog), "定向发出带文件");
+  assert.ok(/disabled=\{r\.disabled\}/.test(dialog), "已签收行置灰");
+});
+
+// Task 2 启用：工具栏独立入口下线断言
+// test("工具栏独立入口下线：tender-write 页不再有公告/通知书两枚按钮与挂载", () => {
+//   assert.ok(!tenderWritePage.includes("NotificationHubDialog"), "通知书 hub 挂载已删");
+//   assert.ok(!tenderWritePage.includes("setShowNotificationDialog"), "通知书按钮已删");
+//   assert.ok(!tenderWritePage.includes("setShowAnnouncementDialog"), "公告按钮已删");
+// });

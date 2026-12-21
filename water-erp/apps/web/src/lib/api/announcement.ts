@@ -498,15 +498,6 @@ export async function importWinningBidFromPdf(
 
 // 中标通知书
 
-export type NotificationExtractedData = {
-  projectName: string;
-  winnerName: string;
-  winnerPrice: string;
-  department: string;
-  controlPrice: string;
-  extractedText: string;
-};
-
 export type NotificationLetterDraft = {
   projectName: string;
   /** 项目编号（统一命名用，可选） */
@@ -576,28 +567,6 @@ export async function buildDirectFiling(
     }),
     fileName,
   };
-}
-
-export async function extractNotificationData(
-  file: File,
-): Promise<NotificationExtractedData> {
-  const formData = new FormData();
-  formData.append("file", file);
-
-  const response = await apiFetch(
-    `${API_BASE}/tender-write/extract-notification-data`,
-    {
-      method: "POST",
-      credentials: "include",
-      body: formData,
-    },
-  );
-
-  if (!response.ok) {
-    throw await toApiError(response, '提取中标通知书数据失败，请稍后重试。');
-  }
-
-  return response.json();
 }
 
 /** opts.pmiProjectId：当前项目（项目管理项）的编号。带了，服务端才按项目归属公司出通知书的落款

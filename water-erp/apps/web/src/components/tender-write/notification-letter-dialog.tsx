@@ -1,8 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { validateFileSize } from "@/lib/upload-rules";
 import {
   FileDown,
   Upload,
@@ -12,7 +11,6 @@ import {
   Users,
   Table,
   FileTextIcon,
-  Sparkles,
   Wand2,
   ShieldCheck,
   Send,
@@ -25,17 +23,15 @@ import type { ReadyTenderDraft, ReadyTenderDocumentType } from "@/lib/types/tend
 import { Modal } from "@/components/workbench";
 import { numberToChineseAmount } from "@/lib/tender-write/announcement-templates";
 import {
-  extractNotificationData,
   exportNotificationLetter,
   exportNotificationLedger,
   uploadFile,
   type NotificationLetterDraft,
 } from "@/lib/api/announcement";
 import { fetchProjectAttributions, updateProjectExtractedInfo, getPmBidProject, uploadProjectStageAttachment, type ProjectAttribution } from "@/lib/api/project-management";
-import { aiIdentifyField } from "@/lib/api/project-management";
-import { getBidProjectDetail, getPublicityStatus, deliverAwardLetter, getAwardLetterStatus, type PublicityStatus } from "@/lib/api/bid";
+import { getBidProjectDetail, getPublicityStatus, deliverAwardLetter, getAwardLetterStatus, validateAwardLetterFile, type PublicityStatus } from "@/lib/api/bid";
 import { mergeDeliveryState, type WinnerOptionRow } from "@/lib/notification-letter-batch";
-import type { FieldCandidate, ProjectManagementItem } from "@/lib/types/project-management";
+import type { ProjectManagementItem } from "@/lib/types/project-management";
 import { ANNOUNCEMENT_TYPE_LABELS } from "@water-erp/shared";
 import { PurchaserPickerDialog } from "./purchaser-picker-dialog";
 import { fetchCurrentUser } from "@/lib/api/auth";
@@ -95,7 +91,7 @@ function formatWinnerPriceContent(raw: string | number): string {
   return Number.isFinite(n) ? `¥${n.toLocaleString('zh-CN')}` : text;
 }
 
-type Step = "upload" | "edit" | "publish";
+type Step = "upload" | "edit" | "publish" | "deliver";
 type PreviewMode = "letter" | "table";
 
 const CATEGORY_OPTIONS = [
@@ -155,11 +151,9 @@ export function NotificationLetterDialog({
 }) {
   const [step, setStep] = useState<Step>("upload");
   const [previewMode, setPreviewMode] = useState<PreviewMode>("letter");
-  const [extracting, setExtracting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [fileName, setFileName] = useState<string>("");
   const [contactPickerOpen, setContactPickerOpen] = useState(false);
   // 落款（采购人）：项目归属公司优先，没有项目时用登录人公司。预览在这里取 project.companyName；
@@ -183,9 +177,6 @@ export function NotificationLetterDialog({
   const [projectSearch, setProjectSearch] = useState("");
   const [projectDropdownOpen, setProjectDropdownOpen] = useState(false);
   const [draft, setDraft] = useState<NotificationLetterDraft>({ ...EMPTY_DRAFT });
-  const [aiLoading, setAiLoading] = useState<string | null>(null);
-  const [aiCandidates, setAiCandidates] = useState<Record<string, FieldCandidate[]>>({});
-  const [storedExtractedText, setStoredExtractedText] = useState<string>("");
 
   // ── 独立编制入口（无项目关联）：终点动作 = 导出落盘——不经发布链（发布须项目定标锚点；
   //    2026-10-23 用户裁定：该入口下「下一步：发布配置」改为「导出通知书」）──
@@ -285,7 +276,7 @@ export function NotificationLetterDialog({
         : '已按项目数据与评标结果自动填入');
       setStep('edit');
     } catch (error) {
-      setErrorMessage(userFacingMessage(error, '自动填入失败，请改用上传审批表或手动填写'));
+      setErrorMessage(userFacingMessage(error, '系统录入失败，请重试或改用文件递送'));
     } finally {
       setAutoFilling(false);
     }
@@ -313,8 +304,53 @@ export function NotificationLetterDialog({
     setBatchChecks(Object.fromEntries(merged.map((r) => [r.supplierId, r.checked])));
   }, [winnerOptions]);
 
+  // 文件递送（2026-12-21 两轨改造，spec 2026-12-21-notification-letter-delivery-modes-design）：
+  // 逐家行级忙碌与报错
+  const [deliverBusyId, setDeliverBusyId] = useState<string | null>(null);
+  const [deliverErrors, setDeliverErrors] = useState<Record<string, string | null>>({});
+
+  /** 文件递送：行内「选文件→校验→登记 FileAsset→挂定标步骤→定向发出→刷新行」。
+   *  每家一份、逐家独立；已签收行入口置灰不可达。 */
+  const deliverFile = async (w: typeof batchRows[number], e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    e.target.value = '';
+    if (!file) return;
+    const validationError = validateAwardLetterFile(file);
+    if (validationError) {
+      setDeliverErrors((prev) => ({ ...prev, [w.supplierId]: validationError }));
+      return;
+    }
+    if (!project?.id) return;
+    const p = project as ProjectManagementItem;
+    setDeliverBusyId(w.supplierId);
+    setDeliverErrors((prev) => ({ ...prev, [w.supplierId]: null }));
+    try {
+      const bp = await getPmBidProject(p.id, p.currentRound ?? 1);
+      const asset = await uploadFile(file, 'contract_document');
+      try {
+        await uploadProjectStageAttachment(p.id, 'AWARD_DECISION', file, p.currentRound ?? 1);
+      } catch {
+        /* 挂定标步骤失败不阻断发出（门户发出为主；可手动补挂） */
+      }
+      await deliverAwardLetter(bp.id, {
+        winnerName: w.supplierName,
+        winnerSupplierId: w.supplierId,
+        letterAssetId: asset.id,
+        content: {
+          winnerName: w.supplierName,
+          ...(w.bidPrice != null ? { winnerPrice: formatWinnerPriceContent(String(w.bidPrice)) } : {}),
+        },
+      });
+      await refreshBatch(bp.id);
+    } catch (err) {
+      setDeliverErrors((prev) => ({ ...prev, [w.supplierId]: userFacingMessage(err, '发出失败，请重试') }));
+    } finally {
+      setDeliverBusyId(null);
+    }
+  };
+
   useEffect(() => {
-    if (step !== 'publish' || !project?.id || winnerOptions.length === 0) { setBatchRows([]); setBatchChecks({}); return; }
+    if ((step !== 'publish' && step !== 'deliver') || !project?.id || winnerOptions.length === 0) { setBatchRows([]); setBatchChecks({}); return; }
     let alive = true;
     const p = project as ProjectManagementItem;
     getPmBidProject(project.id, p.currentRound ?? 1)
@@ -330,7 +366,7 @@ export function NotificationLetterDialog({
   }, [step, project, winnerOptions, refreshBatch]);
 
   useEffect(() => {
-    if (step !== 'publish' || !project?.id) return;
+    if ((step !== 'publish' && step !== 'deliver') || !project?.id) return;
     setPublishError(null);
     getPmBidProject(project.id, (project as ProjectManagementItem).currentRound ?? 1)
       .then((bp) => getPublicityStatus(bp.id))
@@ -502,16 +538,14 @@ export function NotificationLetterDialog({
       setErrorMessage(null);
       setSuccessMessage(null);
       setFileName("");
-      setExtracting(false);
       setExporting(false);
       setProjectSearch("");
-      setAiLoading(null);
-      setAiCandidates({});
-      setStoredExtractedText("");
       setAutoFilling(false);
       setPublishing(false);
       setPublicity(null);
       setPublishError(null);
+      setDeliverBusyId(null);
+      setDeliverErrors({});
 
       const td = tenderDraft as Record<string, string>;
       setDraft({
@@ -523,47 +557,6 @@ export function NotificationLetterDialog({
       });
     }
   }, [isOpen, tenderDraft]);
-
-  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    // 附件统一限制（2026-10-19）：定标审批表仅大小校验（PDF 业务格式保持）
-    const sizeErr = validateFileSize(file);
-    if (sizeErr) { toast.error(sizeErr); e.target.value = ""; return; }
-    e.target.value = "";
-
-    setExtracting(true);
-    setErrorMessage(null);
-
-    try {
-      const data = await extractNotificationData(file);
-      setFileName(file.name);
-      if (data.extractedText) {
-        setStoredExtractedText(data.extractedText);
-      }
-
-      setDraft((prev) => {
-        const next = { ...prev };
-        if (data.projectName) next.projectName = data.projectName;
-        if (data.winnerName) next.winnerName = data.winnerName;
-        if (data.winnerPrice) {
-          next.winnerPrice = data.winnerPrice;
-          next.winnerPriceChinese = numberToChineseAmount(data.winnerPrice);
-        }
-        if (data.department) next.department = data.department;
-        if (data.controlPrice) next.controlPrice = data.controlPrice;
-        return next;
-      });
-
-      setStep("edit");
-    } catch (error) {
-      setErrorMessage(
-        userFacingMessage(error, "提取失败，请稍后重试。"),
-      );
-    } finally {
-      setExtracting(false);
-    }
-  };
 
   const handleFieldChange = (
     key: keyof NotificationLetterDraft,
@@ -578,19 +571,6 @@ export function NotificationLetterDialog({
       }
       return next;
     });
-  };
-
-  const handleAiIdentify = async (fieldKey: string, fieldLabel: string) => {
-    if (!storedExtractedText) return;
-    setAiLoading(fieldKey);
-    try {
-      const candidates = await aiIdentifyField(fieldLabel, storedExtractedText, 3);
-      setAiCandidates((prev) => ({ ...prev, [fieldKey]: candidates }));
-    } catch {
-      setErrorMessage("AI 识别失败，请手动填写。");
-    } finally {
-      setAiLoading(null);
-    }
   };
 
   const handleContactSelect = (contact: { name: string; email: string; phone: string }) => {
@@ -663,12 +643,22 @@ export function NotificationLetterDialog({
       <Modal
         open={isOpen}
         onClose={onClose}
-        title={step === "upload" ? "中标通知书 · 选择填入方式" : step === "publish" ? "发布配置" : "确认信息"}
+        title={step === "deliver" ? "中标通知书 · 文件递送" : step === "upload" ? "中标通知书 · 选择填入方式" : step === "publish" ? "发布配置" : "确认信息"}
         description="中标通知书台账"
         size="lg"
         className={step === "edit" ? "!max-w-[min(1200px,95vw)]" : undefined}
         footer={
-          step === "publish" ? (
+          step === "deliver" ? (
+            <>
+              <button
+                type="button"
+                onClick={() => { setStep("upload"); setDeliverErrors({}); }}
+                className="neu-btn-soft"
+              >
+                ← 返回选择方式
+              </button>
+            </>
+          ) : step === "publish" ? (
             <>
         {noProjectBanner}
               <button
@@ -764,14 +754,66 @@ export function NotificationLetterDialog({
           ) : undefined
         }
       >
-        {step === "upload" ? (
+        {step === "deliver" ? (
+          <div className="flex flex-col items-center justify-center py-6">
+            <div className="w-full max-w-lg space-y-4">
+              {/* 公示期状态（发出仍受后端 PUBLICITY_NOT_ENDED 硬闸，此处先行亮出避免死点） */}
+              <div className="rounded-[16px] px-5 py-4" style={{ background: 'oklch(1 0 0 / 0.48)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7)' }}>
+                <div className="flex items-center gap-2">
+                  <Clock size={15} className="text-[color:var(--warning)]" />
+                  <span className="text-xs font-bold text-[color:var(--muted-foreground)] uppercase tracking-[0.1em]">公示期状态</span>
+                </div>
+                <div className="mt-2 text-sm">
+                  {publicity?.canIssueAward
+                    ? <span className="font-semibold text-[color:var(--success)]">公示期已满，可发出中标通知书</span>
+                    : publicity?.hasPublicity
+                      ? <span className="text-[color:var(--warning)]">中标候选人公示期未满（截止 {publicity.publicityEnd ? new Date(publicity.publicityEnd).toLocaleString('zh-CN') : '—'}），期满后方可发出</span>
+                      : <span className="text-[color:var(--warning)]">{project?.id ? '尚未发布中标公告，发布并公示期满后方可发出中标通知书' : '未关联项目，无法查询公示状态'}</span>}
+                </div>
+              </div>
+              {/* 逐家中标人行（2026-12-21 两轨改造）：每家一份；已签收置灰、已发未签收可重发覆盖 */}
+              {batchRows.map((r) => (
+                <div key={r.supplierId} className={`rounded-[16px] px-5 py-4 ${r.disabled ? 'opacity-55' : ''}`} style={{ background: 'oklch(1 0 0 / 0.48)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7)' }}>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="flex-1 text-sm font-semibold text-[color:var(--foreground)]">{r.supplierName}</span>
+                    {r.bidPrice != null && <span className="text-xs text-[color:var(--muted-foreground)]">¥{Number(r.bidPrice).toLocaleString('zh-CN')}</span>}
+                    <span className="text-[11px] text-[color:var(--muted-foreground)]">
+                      {r.status === 'signed' ? '已签收，不可重发' : r.status === 'delivered' ? '已发未签收（再传文件＝重发覆盖）' : '未发'}
+                    </span>
+                    <label className={r.disabled ? 'pointer-events-none' : ''}>
+                      <input
+                        type="file"
+                        className="hidden"
+                        accept=".pdf,.doc,.docx"
+                        disabled={r.disabled}
+                        onChange={(e) => void deliverFile(r, e)}
+                      />
+                      <span className={`tender-btn text-xs px-3 py-1.5 ${r.disabled ? 'cursor-not-allowed opacity-60' : ''}`}>
+                        {deliverBusyId === r.supplierId ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
+                        {deliverBusyId === r.supplierId ? '发出中…' : '选择文件并发出'}
+                      </span>
+                    </label>
+                  </div>
+                  {deliverErrors[r.supplierId] && (
+                    <div className="mt-2 text-xs text-[color:var(--danger)]">{deliverErrors[r.supplierId]}</div>
+                  )}
+                </div>
+              ))}
+              {batchRows.length === 0 && (
+                <div className="py-4 text-center text-xs text-[color:var(--muted-foreground)]">
+                  {winnerOptions.length === 0 && project?.id ? '缺少定标记录（中标人），请先在开评标管理端生成评标结果' : '正在读取中标人与送达状态…'}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : step === "upload" ? (
           <div className="flex flex-col items-center justify-center gap-5 py-4">
             <div className="grid w-full max-w-2xl grid-cols-1 gap-4 sm:grid-cols-2">
-              {/* ── 模式1：自动填入 ── */}
+              {/* ── 模式1：系统录入（2026-12-21 两轨改造，原「自动填入」）── */}
               <button
                 type="button"
                 onClick={() => void handleAutoFill()}
-                disabled={autoFilling || extracting || !project?.id}
+                disabled={autoFilling || !project?.id}
                 className="group flex flex-col items-center gap-3 rounded-[16px] border-2 border-[color-mix(in_oklch,var(--success)_22%,transparent)] bg-[color-mix(in_oklch,var(--success)_4%,oklch(0.985_0.005_258))] px-6 py-9 text-center transition-all duration-300 hover:bg-[color-mix(in_oklch,var(--success)_8%,oklch(0.975_0.008_258))] disabled:opacity-50"
                 style={{ boxShadow: "inset 2px 2px 6px oklch(0.55 0.03 258 / 0.1), inset -2px -2px 6px oklch(1 0 0 / 0.7)" }}
               >
@@ -787,40 +829,32 @@ export function NotificationLetterDialog({
                       <Wand2 size={20} />
                     </div>
                     <div>
-                      <div className="text-sm font-semibold text-[color:var(--foreground)]">自动填入</div>
+                      <div className="text-sm font-semibold text-[color:var(--foreground)]">系统录入</div>
                       <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">按项目数据与评标结果（第一中标候选人）直接生成，无需上传文件</div>
                     </div>
                   </>
                 )}
               </button>
 
-              {/* ── 模式2：上传定标审批表 ── */}
+              {/* ── 模式2：文件递送（2026-12-21，spec 2026-12-21-notification-letter-delivery-modes-design）：
+                  线下现成文书上传后按中标人逐家定向发出 ── */}
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={extracting || autoFilling}
+                onClick={() => { setDeliverErrors({}); setStep("deliver"); }}
+                disabled={autoFilling || !project?.id}
                 className="group flex flex-col items-center gap-3 rounded-[16px] border-2 border-dashed border-[oklch(0.55_0.05_258_/_0.18)] bg-[oklch(0.985_0.005_258)] px-6 py-9 text-center transition-all duration-300 hover:bg-[oklch(0.975_0.008_258)] disabled:opacity-50"
                 style={{ boxShadow: "inset 2px 2px 6px oklch(0.55 0.03 258 / 0.1), inset -2px -2px 6px oklch(1 0 0 / 0.7)" }}
               >
-                {extracting ? (
-                  <>
-                    <Loader2 size={22} className="animate-spin text-[color:var(--accent)]" />
-                    <div className="text-sm font-semibold text-[color:var(--foreground)]">正在识别定标审批表…</div>
-                  </>
-                ) : (
-                  <>
-                    <div className="neu-icon-well flex h-12 w-12 items-center justify-center rounded-[12px] text-[color:var(--accent)]">
-                      <Upload size={20} />
-                    </div>
-                    <div>
-                      <div className="text-sm font-semibold text-[color:var(--foreground)]">上传定标审批表</div>
-                      <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">PDF 格式，AI 自动识别中标信息</div>
-                    </div>
-                  </>
-                )}
+                <div className="neu-icon-well flex h-12 w-12 items-center justify-center rounded-[12px] text-[color:var(--accent)]">
+                  <Upload size={20} />
+                </div>
+                <div>
+                  <div className="text-sm font-semibold text-[color:var(--foreground)]">文件递送</div>
+                  <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">上传线下制作的中标通知书文件，按中标人逐家定向发出至其供应商门户</div>
+                </div>
               </button>
             </div>
-            {fileName && !extracting && !autoFilling && (
+            {fileName && !autoFilling && (
               <div className="flex max-w-2xl w-full items-center gap-2 rounded-[10px] bg-[color-mix(in_oklch,var(--success)_8%,transparent)] px-4 py-2">
                 <FileText size={14} className="text-[color:var(--success)]" />
                 <span className="text-sm text-[color:var(--foreground)]">{fileName}</span>
@@ -969,22 +1003,6 @@ export function NotificationLetterDialog({
                                 <UserCircle size={13} />
                               </button>
                             )}
-                            {!isContactField && !isAutoGenerated && field.type !== "select" && field.type !== "combo" && field.type !== "date" && storedExtractedText && (
-                              aiLoading === field.key ? (
-                                <span className="inline-flex items-center justify-center w-7 h-7 rounded-[12px] bg-[rgba(107,149,240,0.1)]">
-                                  <Loader2 size={14} className="animate-spin text-[rgba(75,110,200,1)]" />
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  title="AI 识别"
-                                  onClick={() => void handleAiIdentify(field.key, field.label)}
-                                  className="group inline-flex items-center justify-center w-7 h-7 rounded-[12px] border border-[rgba(107,149,240,0.2)] bg-[rgba(107,149,240,0.06)] transition-all duration-300 hover:border-[rgba(107,149,240,0.4)] hover:bg-[rgba(107,149,240,0.12)] active:scale-95"
-                                >
-                                  <Sparkles size={14} className="text-[rgba(75,110,200,0.85)]" />
-                                </button>
-                              )
-                            )}
                             <span
                               className={[
                                 "rounded-full px-2 py-0.5 text-[10px] font-semibold transition-all duration-200",
@@ -1082,26 +1100,6 @@ export function NotificationLetterDialog({
                             )}
                           </div>
                         )}
-                        {/* 候选块随 readOnly 一并收起：金额字段的只读是集合到位后才生效的，此前点过「AI 识别」
-                            留下的候选不得成为绕过锁的改金额入口（AI 识别钮本身早已按 readOnly 隐藏） */}
-                        {!isAutoGenerated && aiCandidates[field.key]?.length > 0 && (
-                          <div className="mt-2 pt-2 border-t border-[rgba(184,199,227,0.36)]">
-                            <div className="text-[11px] font-medium text-[rgba(88,107,142,0.9)] mb-1.5">AI 推荐</div>
-                            <div className="space-y-1.5">
-                              {aiCandidates[field.key].map((candidate, idx) => (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  onClick={() => handleFieldChange(field.key, candidate.value)}
-                                  className="w-full p-2 text-left rounded-[14px] border transition-all duration-200 border-[oklch(0.6_0.04_258_/_0.2)] bg-[oklch(1_0_0_/_0.3)] hover:bg-[oklch(1_0_0_/_0.5)]"
-                                >
-                                  <span className="text-sm font-medium text-[color:var(--foreground)]">{candidate.value}</span>
-                                  <span className="ml-2 text-xs text-[rgba(88,107,142,0.82)]">({(candidate.confidence * 100).toFixed(0)}%)</span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
                       </label>
                     );
                   })}
@@ -1153,15 +1151,6 @@ export function NotificationLetterDialog({
           onClose={() => setContactPickerOpen(false)}
         />
       )}
-
-      {/* Hidden file input */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".pdf"
-        hidden
-        onChange={(e) => void handleFileSelected(e)}
-      />
     </>
   );
 }
