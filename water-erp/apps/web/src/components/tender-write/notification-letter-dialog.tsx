@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { Modal } from "@/components/workbench";
 import {
   FileDown,
   Upload,
@@ -724,6 +725,61 @@ export function NotificationLetterDialog({
     </span>
   );
 
+  /** 选择方式独立小窗（2026-12-21 用户裁定：「使用新的窗口来实现这个选择，而不是加大按钮项」）——
+   *  A 版瓷面小弹窗＋纵向选择卡（AwardFileMaker 选择器同形态）；选定后进向导大壳。 */
+  if (step === "upload") {
+    return (
+      <Modal
+        open
+        onClose={onClose}
+        title="中标通知书 · 选择编制方式"
+        description="系统直接生成，或递送线下制作的文书"
+        size="md"
+        className="!max-w-[min(520px,92vw)]"
+      >
+        <div className="grid gap-3">
+          <button
+            type="button"
+            onClick={() => void handleAutoFill()}
+            disabled={autoFilling || !project?.id}
+            className="group flex items-center gap-4 rounded-[16px] border-2 border-[color-mix(in_oklch,var(--success)_22%,transparent)] bg-[color-mix(in_oklch,var(--success)_4%,oklch(0.985_0.005_258))] px-5 py-4 text-left transition-all duration-300 hover:bg-[color-mix(in_oklch,var(--success)_8%,oklch(0.975_0.008_258))] disabled:opacity-50"
+            style={{ boxShadow: "inset 2px 2px 6px oklch(0.55 0.03 258 / 0.1), inset -2px -2px 6px oklch(1 0 0 / 0.7)" }}
+          >
+            {autoFilling ? (
+              <Loader2 size={22} className="shrink-0 animate-spin text-[color:var(--success)]" />
+            ) : (
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] text-[color:var(--success)]"
+                style={{ background: 'color-mix(in oklch, var(--success) 12%, transparent)' }}>
+                <Wand2 size={20} />
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-[color:var(--foreground)]">系统录入</div>
+              <div className="mt-0.5 text-xs leading-relaxed text-[color:var(--muted-foreground)]">
+                {autoFilling ? '正在读取项目与评标结果…' : '按项目数据与评标结果（第一中标候选人）直接生成，无需上传文件'}
+              </div>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setDeliverErrors({}); setStep("deliver"); }}
+            disabled={autoFilling || !project?.id}
+            className="group flex items-center gap-4 rounded-[16px] border-2 border-dashed border-[oklch(0.55_0.05_258_/_0.18)] bg-[oklch(0.985_0.005_258)] px-5 py-4 text-left transition-all duration-300 hover:bg-[oklch(0.975_0.008_258)] disabled:opacity-50"
+            style={{ boxShadow: "inset 2px 2px 6px oklch(0.55 0.03 258 / 0.1), inset -2px -2px 6px oklch(1 0 0 / 0.7)" }}
+          >
+            <div className="neu-icon-well flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] text-[color:var(--accent)]">
+              <Upload size={20} />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-[color:var(--foreground)]">文件递送</div>
+              <div className="mt-0.5 text-xs leading-relaxed text-[color:var(--muted-foreground)]">上传线下制作的中标通知书文件，按中标人逐家定向发出至其供应商门户</div>
+            </div>
+          </button>
+        </div>
+      </Modal>
+    );
+  }
+
   return (
     <>
       <div className="fixed inset-0 z-[500] flex flex-col">
@@ -767,13 +823,13 @@ export function NotificationLetterDialog({
             <div className="flex items-center gap-3">
               {deliverTrack ? (
                 <>
-                  {stepChip("选择方式", step === "upload")}
+                  {stepChip("选择方式", false)}
                   <span className="text-[var(--muted-foreground)]">→</span>
                   {stepChip("文件递送", true)}
                 </>
               ) : (
                 <>
-                  {stepChip("选择方式", step === "upload")}
+                  {stepChip("选择方式", false)}
                   <span className="text-[var(--muted-foreground)]">→</span>
                   {stepChip("内容编辑", step === "edit")}
                   <span className="text-[var(--muted-foreground)]">→</span>
@@ -872,66 +928,6 @@ export function NotificationLetterDialog({
             <p className="px-1 text-[11px] leading-relaxed text-[color:var(--muted-foreground)]">
               上传的文件将同步挂到「定标」步骤附件，并定向发出至对应中标人的供应商门户（每家一份、抬头与金额各自）；某家失败不影响其他家。
             </p>
-          </div>
-        ) : step === "upload" ? (
-          <div className="flex flex-col items-center justify-center gap-7 py-10">
-            {/* 引导标题（向导步内容尺度，2026-12-21 协调性修复） */}
-            <div className="text-center">
-              <div className="text-[15px] font-semibold tracking-[-0.01em] text-[color:var(--foreground)]">选择通知书的编制方式</div>
-              <div className="mt-1.5 text-xs text-[color:var(--muted-foreground)]">系统直接生成，或递送线下制作的文书——均可按中标人逐家定向发出</div>
-            </div>
-            <div className="grid w-full max-w-4xl grid-cols-1 gap-5 sm:grid-cols-2">
-              {/* ── 模式1：系统录入（2026-12-21 两轨改造，原「自动填入」）── */}
-              <button
-                type="button"
-                onClick={() => void handleAutoFill()}
-                disabled={autoFilling || !project?.id}
-                className="group flex flex-col items-center gap-4 rounded-[20px] border-2 border-[color-mix(in_oklch,var(--success)_22%,transparent)] bg-[color-mix(in_oklch,var(--success)_4%,oklch(0.985_0.005_258))] px-8 py-14 text-center transition-all duration-300 hover:bg-[color-mix(in_oklch,var(--success)_8%,oklch(0.975_0.008_258))] disabled:opacity-50"
-                style={{ boxShadow: "inset 2px 2px 6px oklch(0.55 0.03 258 / 0.1), inset -2px -2px 6px oklch(1 0 0 / 0.7)" }}
-              >
-                {autoFilling ? (
-                  <>
-                    <Loader2 size={26} className="animate-spin text-[color:var(--success)]" />
-                    <div className="text-[15px] font-semibold text-[color:var(--foreground)]">正在读取项目与评标结果…</div>
-                  </>
-                ) : (
-                  <>
-                    <div className="flex h-14 w-14 items-center justify-center rounded-[14px] text-[color:var(--success)]"
-                      style={{ background: 'color-mix(in oklch, var(--success) 12%, transparent)' }}>
-                      <Wand2 size={24} />
-                    </div>
-                    <div>
-                      <div className="text-[15px] font-semibold text-[color:var(--foreground)]">系统录入</div>
-                      <div className="mt-1.5 text-[13px] leading-relaxed text-[color:var(--muted-foreground)]">按项目数据与评标结果（第一中标候选人）直接生成，无需上传文件</div>
-                    </div>
-                  </>
-                )}
-              </button>
-
-              {/* ── 模式2：文件递送（2026-12-21，spec 2026-12-21-notification-letter-delivery-modes-design）：
-                  线下现成文书上传后按中标人逐家定向发出 ── */}
-              <button
-                type="button"
-                onClick={() => { setDeliverErrors({}); setStep("deliver"); }}
-                disabled={autoFilling || !project?.id}
-                className="group flex flex-col items-center gap-4 rounded-[20px] border-2 border-dashed border-[oklch(0.55_0.05_258_/_0.18)] bg-[oklch(0.985_0.005_258)] px-8 py-14 text-center transition-all duration-300 hover:bg-[oklch(0.975_0.008_258)] disabled:opacity-50"
-                style={{ boxShadow: "inset 2px 2px 6px oklch(0.55 0.03 258 / 0.1), inset -2px -2px 6px oklch(1 0 0 / 0.7)" }}
-              >
-                <div className="neu-icon-well flex h-14 w-14 items-center justify-center rounded-[14px] text-[color:var(--accent)]">
-                  <Upload size={24} />
-                </div>
-                <div>
-                  <div className="text-[15px] font-semibold text-[color:var(--foreground)]">文件递送</div>
-                  <div className="mt-1.5 text-[13px] leading-relaxed text-[color:var(--muted-foreground)]">上传线下制作的中标通知书文件，按中标人逐家定向发出至其供应商门户</div>
-                </div>
-              </button>
-            </div>
-            {fileName && !autoFilling && (
-              <div className="flex max-w-4xl w-full items-center gap-2 rounded-[10px] bg-[color-mix(in_oklch,var(--success)_8%,transparent)] px-4 py-2">
-                <FileText size={14} className="text-[color:var(--success)]" />
-                <span className="text-sm text-[color:var(--foreground)]">{fileName}</span>
-              </div>
-            )}
           </div>
         ) : step === "publish" ? (
           /* ── 发布步骤：公示闸状态 + 定向发出 ── */
