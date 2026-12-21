@@ -29,6 +29,7 @@ node_modules/.next/zhishiku 等全部排除（上下文实际只有几百 MB）�
 ├── .dockerignore                 ← 构建忽略清单（setup 会拷到仓库根；services/uploads 等已锚定为顶层）
 ├── setup_backend.sh              ← 一键部署脚本（幂等，可反复重跑；以 root 执行）
 ├── backup-databak.sh             ← 生产每日备份（2026-12-17：拷到生产的部署目录，每天 04:10；见「五」第 10 条）
+├── backup-databak.selftest.sh    ← 上面那个脚本的自测（只用临时目录和假的 docker；换脚本时一起拷到生产跑一遍）
 └── .env.backend                  ← 运行时密钥（setup 自动从仓库 apps/api/.env 派生，勿手改密钥值）
 ```
 
@@ -166,7 +167,7 @@ docker exec water-erp-be-postgres psql -U water_erp -d water_erp -c 'select coun
 10. **生产存储布局（2026-12-17 上线）**：生产机上接口容器的 `uploads/`（项目管理附件的本地主轨）和 MinIO 的数据
     都挂在数据盘 `/data/water-erp/`（`api-uploads/`、`minio/`，vdc 7 TB）；备份盘 `/data-bak`（vdb 1 TB）由
     `backend/backup-databak.sh` 每天 04:10 写一份（MinIO 镜像、管理方私钥目录、附件目录、编排与 env），日志在
-    `/var/log/water-erp-backup.log`。`/data` 没挂上时 Docker 不启动（`docker.service` 的 `RequiresMountsFor=/data`），
+    `/var/log/water-erp-backup.log`。每轮另写一份结果文件 `/var/lib/water-erp-backup/last-run`（目录 755、文件 644，不看 umask）；接口容器只读挂进去（编排里多一行 `/var/lib/water-erp-backup:/backup-status:ro`）、每 5 分钟读一次：备份失败、开始后超 6 小时没跑完、上一轮结束超过 26 小时（没按时跑），就给每个在用的管理员账号发一条站内待办，之后的备份成功自动办结（2026-12-18 的设计；接口镜像与门户包同一次发版带上——门户的通知类型表是构建时打进去的，只换接口的话显示成「其他通知」；生产上的步骤见手册 Task 8）。发版后跑一次 `backup-databak.sh --test-alert --stdout`（只写一份「失败」的结果、不跑备份）确认这条路是通的，再跑一轮真的备份，待办自动办结。附件与私钥两个目录每轮整份重拷（不删备份盘上已有的文件；上一轮拷了一半的这次补全）。`/data` 没挂上时 Docker 不启动（`docker.service` 的 `RequiresMountsFor=/data`），
     MinIO 不会对着系统盘上的空目录运行。设计与操作手册：
     `docs/superpowers/specs/2026-12-16-prod-data-disks-minio-migration-design.md`、
     `docs/superpowers/plans/2026-12-16-prod-data-disks-minio-migration.md`。几点提醒：
