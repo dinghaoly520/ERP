@@ -697,6 +697,7 @@ export function ProjectDetailPanel({
         if (cancelled) return;
         setBpDetails(details);
         setBpScoreItems(itemsMap);
+        setBpAwardLetters(lettersMap);
       } catch {
         // 徽标/卡片数据尽力而为——失败不阻塞抽屉，服务端闸门兜底
       }
