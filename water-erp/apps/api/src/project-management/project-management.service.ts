@@ -402,10 +402,10 @@ export class ProjectManagementService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly ocr: OcrService,
     private readonly gbCode: GbCodeService,
     private readonly aiService: AiService,
     private readonly llm: LlmService,
+    private readonly ocr: OcrService,
     private readonly documentParser: DocumentParserService,
     // storage：本服务里已无调用点（2026-12 审计第 2 处起附件读写删都走 attachment-object-store 与解析函数）。
     // 参数保留——模块装配与多份 spec 都按位置传参，删掉要连带改七处
