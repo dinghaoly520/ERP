@@ -96,11 +96,11 @@ export function ProjectCard({
             {item.requesterDepartment} · {item.requesterName}
           </div>
         </div>
-        <div className="flex flex-col items-end gap-2">
+        <div className="flex shrink-0 flex-col items-end gap-2">
           {cornerAction}
           {/* 已终止卡右上角不放状态徽标（2026-11-12 用户裁定）——底部横栏已有「已终止·原因·日期」，避免重复 */}
           {variant !== 'terminated' && (
-            <span className="rounded-full bg-[color-mix(in_oklch,var(--accent)_12%,transparent)] px-3 py-1 text-[11px] font-semibold text-[color:var(--accent)] transition-colors duration-200 group-hover:bg-[color-mix(in_oklch,var(--accent)_18%,transparent)]">
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-[color-mix(in_oklch,var(--accent)_12%,transparent)] px-3 py-1 text-[11px] font-semibold text-[color:var(--accent)] transition-colors duration-200 group-hover:bg-[color-mix(in_oklch,var(--accent)_18%,transparent)]">
               {PROJECT_MANAGEMENT_STATUS_LABELS[item.status]}
             </span>
           )}
