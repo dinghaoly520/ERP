@@ -1087,7 +1087,7 @@ export function NotificationLetterDialog({
                                 onClick={() => setContactPickerOpen(true)}
                                 aria-label="选择联系人"
                                 title="选择联系人"
-                                className="tender-action-chip tender-action-chip--primary !text-[11px] !px-2 !py-1 text-[rgba(76,111,189,1)]"
+                                className="tender-action-chip tender-action-chip--primary !text-[11px] !px-2 !py-1 !text-[rgba(76,111,189,1)]"
                               >
                                 <Users size={14} className="text-[rgba(76,111,189,1)]" />
                                 联系人
