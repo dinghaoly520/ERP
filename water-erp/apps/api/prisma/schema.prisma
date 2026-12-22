@@ -2890,6 +2890,7 @@ model ProjectManagementItem {
   documentAcquireTime          String?
   invitedSuppliers             String?
   paymentPerformance           String?
+  contractSignDate             DateTime? // 合同签订时间（2026-12-22）：合同校验确认写入或变更弹窗维护；值为北京零点时刻（YYYY-MM-DD 日历日语义）
   attachments                  Attachment[]                @relation("ProjectManagementAttachments")
   createdBy                    User?                       @relation("ProjectCreatedBy", fields: [createdById], references: [id])
   // ── 项目终止（2026-09-20）：终止原因 + 终止时点/所在阶段/终止人/资料快照；台账落 CANCELLED 轮次 ──

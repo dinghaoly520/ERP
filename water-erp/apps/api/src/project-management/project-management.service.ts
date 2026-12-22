@@ -58,6 +58,7 @@ import {
   allChecksPassed,
   buildContractVerifyChecks,
   coerceContractVerifyLlmResult,
+  confirmFieldsToPmiData,
   contractVerifyKey,
   normalizeConfirmFields,
   parseContractVerifyRecord,
@@ -4688,8 +4689,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
   /* ── 合同校验（2026-12-22 spec docs/superpowers/specs/2026-12-22-contract-verify-design.md）──────
    * 合同步骤「合同校验」：选合同正本 → 单次模型判定（是否签字盖章终版＋甲乙方全称＋合同编号/金额/
-   * 支付及履约）→ 与项目归属公司（甲方）、中标人（乙方）核对 → 结论落 SystemConfig（按轮键隔离）
-   * → 经办人确认后才写基本信息三字段。结论四种状态：verified-pass / verified-fail（校验产出）、
+   * 支付及履约/签订时间）→ 与项目归属公司（甲方）、中标人（乙方）核对 → 结论落 SystemConfig（按轮键隔离）
+   * → 经办人确认后才写基本信息四字段。结论四种状态：verified-pass / verified-fail（校验产出）、
    * confirmed（确认写入）、manual-passed（人工确认通过，理由留痕）；完成闸只认后两种。
    * 重新校验整体覆盖结论（confirmed 回 verified-*，须重新确认）。 */
 
@@ -4787,7 +4788,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
     return record;
   }
 
-  /** 确认写入：前置本轮结论为 verified-pass；只写传了且非空的三字段；结论置 confirmed＋审计，与字段写入同事务 */
+  /** 确认写入：前置本轮结论为 verified-pass；只写传了且非空的四字段（签订时间按北京零点落 DateTime 列）；
+   *  结论置 confirmed＋审计，与字段写入同事务。审计 details.fields 与 confirmedFields 用可序列化形态（签订时间是 YYYY-MM-DD） */
   async confirmContractVerify(
     projectId: string,
     dto: ContractVerifyConfirmDto,
@@ -4819,7 +4821,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
     };
     await this.prisma.$transaction(async (tx) => {
       if (Object.keys(fields).length > 0) {
-        await tx.projectManagementItem.update({ where: { id: projectId }, data: fields });
+        await tx.projectManagementItem.update({ where: { id: projectId }, data: confirmFieldsToPmiData(fields) });
       }
       await upsertContractVerifyRecord(tx, contractVerifyKey(projectId, round), next);
       await tx.auditLog.create({
@@ -4958,11 +4960,13 @@ ${JSON.stringify(algorithmResult, null, 2)}
       '- partyB：乙方（供应商／中标人／承包方／供方）单位全称；',
       '- contractNumber：合同正式编号（形如 E202604062），不要取审批单号、登记号、订单号；',
       '- contractAmount：合同金额，数字（元）；多处金额不一致时取合同总价或「合同金额」栏；',
-      '- paymentPerformance：支付及履约条款要点，3-6 条，每条一句话，用换行分隔。',
+      '- paymentPerformance：支付及履约条款要点，3-6 条，每条一句话，用换行分隔；',
+      '- contractSignDate：合同签订时间，取落款处的签署日期（甲乙双方日期不同取较晚的一天），归一为 YYYY-MM-DD（如 2026-04-02）；',
+      '  扫描件识别出的错字按上下文纠正（如「2o26年4月2日」→ 2026-04-02），纠正不了的填 null，不要原样输出无法归一的串；',
       '文本中没有依据的项目填 null，不得编造。',
       '',
       '输出 json：',
-      '{"signedSealed": true或false, "signedSealedEvidence": "判定签字盖章所依据的原文片段或签章迹象描述（一两句）", "partyA": "甲方全称或null", "partyB": "乙方全称或null", "contractNumber": "编号或null", "contractAmount": 金额数字或null, "paymentPerformance": "要点或null"}',
+      '{"signedSealed": true或false, "signedSealedEvidence": "判定签字盖章所依据的原文片段或签章迹象描述（一两句）", "partyA": "甲方全称或null", "partyB": "乙方全称或null", "contractNumber": "编号或null", "contractAmount": 金额数字或null, "paymentPerformance": "要点或null", "contractSignDate": "YYYY-MM-DD或null"}',
       '',
       '=== 文件内容 ===',
       body,

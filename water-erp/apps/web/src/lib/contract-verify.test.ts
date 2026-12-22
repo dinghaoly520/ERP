@@ -9,8 +9,10 @@ import {
   contractVerifyPassed,
   fieldsFromProject,
   fieldsFromResult,
+  isoToYmd,
   type ContractVerifyRecord,
 } from './contract-verify';
+import { CHANGE_FIELD_GROUPS } from './change-fields';
 
 /**
  * 合同步骤改造「合同编制」→「合同校验」（2026-12-22，
@@ -18,7 +20,8 @@ import {
  *
  * 组件带路由与接口跑不了行为测试，接线照本目录其他用例的做法按源码断言（去注释后读）：
  * 入口标签、结构化合同弹窗下线、完成闸镜像、四个接口的封装与调用、慢接口的「处理中」重取。
- * 纯函数（闸判定、字段回填、金额校验）直接跑行为用例。
+ * 纯函数（闸判定、字段回填、金额校验、签订时间取日历日）直接跑行为用例。
+ * 合同签订时间（2026-12-22）三处消费点＋时间轴节点的绊线在文件末尾。
  */
 
 const read = (p: string) => stripComments(readFileSync(new URL(p, import.meta.url), 'utf8'));
@@ -27,6 +30,8 @@ const timeline = read('../components/projects/project-stage-timeline.tsx');
 const panel = read('../components/projects/project-detail-panel.tsx');
 const dialog = read('../components/contracts/contract-verify-dialog.tsx');
 const pmApi = read('./api/project-management.ts');
+const changeModal = read('../components/projects/change-modal.tsx');
+const timelineDialog = read('../components/projects/project-timeline-dialog.tsx');
 
 /** 取 name 到下一个顶层声明之间的源码（与 api/pm-pending-wiring.test.ts 同款） */
 const decl = (src: string, name: string) => {
@@ -56,7 +61,7 @@ function record(overrides: Partial<ContractVerifyRecord>): ContractVerifyRecord 
   return {
     status: 'verified-pass',
     round: 1,
-    result: { signedSealed: true, signedSealedEvidence: '落款处双方盖章', partyA: '甲公司', partyB: '乙公司', contractNumber: null, contractAmount: null, paymentPerformance: null },
+    result: { signedSealed: true, signedSealedEvidence: '落款处双方盖章', partyA: '甲公司', partyB: '乙公司', contractNumber: null, contractAmount: null, paymentPerformance: null, contractSignDate: null },
     checks: { signedSealedOk: true, partyAOk: true, partyBOk: true },
     expected: { partyA: '甲公司', partyB: '乙公司' },
     masterAttachmentId: 'att-1',
@@ -88,16 +93,31 @@ test('三项全过看结论自带的 checks；没有 checks 的按状态判', ()
   assert.equal(contractVerifyAllChecksPassed(record({ checks: null, status: 'manual-passed', result: null })), false, '直接人工通过没有判定，不算三项全过');
 });
 
-test('字段回填：模型结果 null 落空串、金额转字符串；已确认写入显示项目现值', () => {
-  assert.deepEqual(fieldsFromResult(null), { contractNumber: '', contractAmount: '', paymentPerformance: '' });
+test('字段回填：模型结果 null 落空串、金额转字符串；已确认写入显示项目现值（签订时间：模型值原样、项目值 ISO 取日历日）', () => {
+  const empty = { contractNumber: '', contractAmount: '', paymentPerformance: '', contractSignDate: '' };
+  assert.deepEqual(fieldsFromResult(null), empty);
   assert.deepEqual(
-    fieldsFromResult({ ...record({}).result!, contractNumber: 'HT-2026-001', contractAmount: 1234500, paymentPerformance: '预付款 30%' }),
-    { contractNumber: 'HT-2026-001', contractAmount: '1234500', paymentPerformance: '预付款 30%' },
+    fieldsFromResult({ ...record({}).result!, contractNumber: 'HT-2026-001', contractAmount: 1234500, paymentPerformance: '预付款 30%', contractSignDate: '2026-04-02' }),
+    { contractNumber: 'HT-2026-001', contractAmount: '1234500', paymentPerformance: '预付款 30%', contractSignDate: '2026-04-02' },
   );
   assert.deepEqual(
-    fieldsFromProject({ contractNumber: 'HT-9', contractAmount: 88.5, paymentPerformance: '见合同' }),
-    { contractNumber: 'HT-9', contractAmount: '88.5', paymentPerformance: '见合同' },
+    fieldsFromProject({ contractNumber: 'HT-9', contractAmount: 88.5, paymentPerformance: '见合同', contractSignDate: '2026-04-01T16:00:00.000Z' }),
+    { contractNumber: 'HT-9', contractAmount: '88.5', paymentPerformance: '见合同', contractSignDate: '2026-04-02' },
   );
+  assert.deepEqual(fieldsFromProject({ contractNumber: null, contractAmount: null, paymentPerformance: null, contractSignDate: null }), empty);
+});
+
+test('isoToYmd：ISO 时刻取北京墙上的日历日（UTC 切片会早一天、浏览器时区会漂）；空值/坏值回空串', () => {
+  // 2026-04-02 00:00 +08 = 2026-04-01T16:00Z——toISOString().slice(0,10) 会给 04-01
+  assert.equal(isoToYmd('2026-04-01T16:00:00.000Z'), '2026-04-02');
+  // 当天北京 10:30 仍是 04-02
+  assert.equal(isoToYmd('2026-04-02T02:30:00.000Z'), '2026-04-02');
+  // 带偏移的 ISO 也认
+  assert.equal(isoToYmd('2026-12-31T00:00:00+08:00'), '2026-12-31');
+  assert.equal(isoToYmd(''), '');
+  assert.equal(isoToYmd(null), '');
+  assert.equal(isoToYmd(undefined), '');
+  assert.equal(isoToYmd('不是时间'), '');
 });
 
 test('金额栏：留空不写；填了须为非负数字', () => {
@@ -233,4 +253,62 @@ test('弹窗：底栏按结论状态出按钮', () => {
   // 判定通过才出确认写入；判定未通过（或没有附件）才出人工确认通过；已确认/已人工通过只剩重新校验
   assert.match(dialog, /const canConfirm = verdict\?\.status === 'verified-pass';/);
   assert.match(dialog, /const canManualPass = verdict\?\.status === 'verified-fail' \|\| \(!verdict && attachments\.length === 0\);/);
+});
+
+// ── 合同签订时间（2026-12-22）：三处消费点＋时间轴节点 ───────────────────────────
+
+test('签订时间 ①合同校验弹窗：③合同信息有 date 控件，随确认写入送 contractSignDate（留空不送）', () => {
+  // ③ 合同信息区里的 date 控件绑定 contractSignDate（type="date" 原文 YYYY-MM-DD）；区段止于人工确认通过区的标题
+  const section = dialog.slice(dialog.indexOf('③ 合同信息'), dialog.indexOf('>人工确认通过</span>'));
+  assert.match(section, /<span className="text-xs font-semibold text-\[var\(--foreground\)\]">签订时间<\/span>/);
+  assert.match(section, /<input\s+type="date"\s+className="neu-input mt-1 text-sm"\s+value=\{fields\.contractSignDate\}/);
+  assert.match(section, /onChange=\{\(e\) => setFields\(\(f\) => \(\{ \.\.\.f, contractSignDate: e\.target\.value \}\)\)\}/);
+  // 随确认写入一起送：非空才带键
+  const confirmCall = dialog.slice(dialog.indexOf('await confirmContractVerify(project.id, {'), dialog.indexOf('await confirmContractVerify(project.id, {') + 500);
+  assert.match(confirmCall, /\.\.\.\(signDate \? \{ contractSignDate: signDate \} : \{\}\)/);
+  assert.match(dialog, /const signDate = fields\.contractSignDate\.trim\(\);/);
+  // 初值与回填走同一份四字段形状（EMPTY 常量含签订时间，漏了会让 undefined 进 date 控件）
+  assert.match(dialog, /useState<ContractVerifyFieldInput>\(\{ \.\.\.EMPTY_CONTRACT_VERIFY_FIELDS \}\)/);
+  // 接口封装的请求体类型带 contractSignDate
+  const body = decl(pmApi, 'export interface ContractVerifyConfirmBody');
+  assert.match(body, /contractSignDate\?: string;/);
+  // 已确认写入的回显文案里字段中文名有「签订时间」
+  assert.match(dialog, /CONTRACT_VERIFY_FIELD_LABEL\[k as keyof typeof CONTRACT_VERIFY_FIELD_LABEL\]/);
+});
+
+test('签订时间 ②详情面板合同区：「签订时间」行读 item.contractSignDate、YYYY-MM-DD 显示、点击指向「变更 / 补遗」', () => {
+  // 合同区：从「合同」标题起到「阶段提示」容器止（两处 JSX 注释已去，按可见标记定位）
+  const contractBlock = panel.slice(
+    panel.indexOf('tracking-[-0.02em] text-[color:var(--foreground)]">合同</span>'),
+    panel.indexOf('className="flex items-start gap-3 rounded-xl bg-[color-mix(in_oklch,var(--accent-soft)_30%,transparent)] px-4 py-3"'),
+  );
+  assert.ok(contractBlock.length > 0, '找不到合同区');
+  assert.match(contractBlock, /<span className="text-\[10px\] font-semibold uppercase tracking-\[0\.08em\] text-\[color:var\(--muted-foreground\)\]">签订时间<\/span>/);
+  // 显示：isoToYmd(item.contractSignDate)（北京零点时刻取日历日，不走 toLocaleDateString）；空值「待补充」
+  assert.match(contractBlock, /\{isoToYmd\(item\.contractSignDate\) \|\| '待补充'\}/);
+  assert.match(panel, /import \{ contractVerifyPassed, isoToYmd, type ContractVerifyRecord \} from '@\/lib\/contract-verify';/);
+  // 可编辑通道=变更弹窗（基本信息唯一人工编辑通道）：点击走 handleStartEdit('contractSignDate')，不在这里直改
+  assert.match(contractBlock, /onClick=\{\(\) => handleStartEdit\('contractSignDate', item\.contractSignDate \?\? ''\)\}/);
+  assert.doesNotMatch(contractBlock, /editingField === 'contractSignDate'/, '签订时间不走行内编辑（只读化后基本信息只经变更弹窗）');
+  // 行位置：紧跟合同编号之后、支付及履约内容之前
+  assert.ok(contractBlock.indexOf('签订时间') > contractBlock.indexOf('合同编号') && contractBlock.indexOf('签订时间') < contractBlock.indexOf('支付及履约内容'));
+});
+
+test('签订时间 ②变更弹窗：白名单登记为合同组 date 类，三处 DateTime 列处理点都认它（现值转日历日 / 提交转北京零点 ISO / 成文留痕纯日期）', () => {
+  const def = CHANGE_FIELD_GROUPS.find(g => g.key === 'contract')?.fields.find(f => f.field === 'contractSignDate');
+  assert.deepEqual(def, { field: 'contractSignDate', label: '签订时间', kind: 'date', target: 'PMI' });
+  // 三处处理点共用一个集合，集合里有它——漏一处就会把裸 YYYY-MM-DD 当文本写（Prisma 按 UTC 午夜落、差 8 小时）
+  assert.match(changeModal, /const DATE_ONLY_PMI_FIELDS = new Set\(\['initiationDate', 'contractSignDate'\]\);/);
+  assert.match(changeModal, /if \(DATE_ONLY_PMI_FIELDS\.has\(f\)\) return isoToDatetimeLocal\(pm\[f\] as string\)\.slice\(0, 10\);/);
+  assert.match(changeModal, /if \(f\.field === 'bidOpeningTime' \|\| DATE_ONLY_PMI_FIELDS\.has\(f\.field\)\) \{ fields\[f\.field\] = localInputToIso\(v\); continue; \}/);
+  assert.match(changeModal, /if \(f !== 'bidOpeningTime' && !DATE_ONLY_PMI_FIELDS\.has\(f\)\) return v;/);
+  assert.match(changeModal, /return f === 'bidOpeningTime' \? local\.replace\('T', ' '\) : local\.slice\(0, 10\);/);
+});
+
+test('签订时间 ③时间轴：弹窗按节点数组逐条渲染、不按 key 过滤——后端 timeline 的 contractSignDate 节点（无值不出现）原样上屏', () => {
+  // 节点清单在接口 timeline.service（按轮给出，节点有值才出现）；弹窗这边不得有会漏掉新节点的 key 白名单
+  assert.match(timelineDialog, /\{r\.nodes\.map\(\(n, i\) => \{/);
+  assert.doesNotMatch(timelineDialog, /\['initiation'|'bidOpening',\s*'evaluationEnd'|key === 'contractSign'|n\.key ===/);
+  // 节点时间按 ISO 直接格式化（签订时间是北京零点时刻：北京时间浏览器显示「2026/4/2」不带时分）
+  assert.match(timelineDialog, /const fmtNode = \(n: TimelineNode\) => \(!n\.time \? '未登记' : n\.timeEnd \? fmtAcquireRangeISO\(n\.time, n\.timeEnd\) : fmt\(n\.time\)\);/);
 });

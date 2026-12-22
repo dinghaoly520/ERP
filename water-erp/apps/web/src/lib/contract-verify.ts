@@ -26,6 +26,8 @@ export interface ContractVerifyLlmResult {
   contractNumber: string | null;
   contractAmount: number | null;
   paymentPerformance: string | null;
+  /** 合同签订时间，接口已归一为 YYYY-MM-DD；识别乱码纠正不了为 null */
+  contractSignDate: string | null;
 }
 
 export interface ContractVerifyRecord {
@@ -73,36 +75,55 @@ export const CONTRACT_VERIFY_STATUS_LABEL: Record<ContractVerifyStatus, string> 
   'manual-passed': '人工确认通过',
 };
 
-/** 确认写入的三字段在基本信息里的中文名（与结论 confirmedFields 的键对得上） */
-export const CONTRACT_VERIFY_FIELD_LABEL: Record<'contractNumber' | 'contractAmount' | 'paymentPerformance', string> = {
+/** 确认写入的字段在基本信息里的中文名（与结论 confirmedFields 的键对得上） */
+export const CONTRACT_VERIFY_FIELD_LABEL: Record<'contractNumber' | 'contractAmount' | 'paymentPerformance' | 'contractSignDate', string> = {
   contractNumber: '合同编号',
   contractAmount: '合同金额',
   paymentPerformance: '支付及履约内容',
+  contractSignDate: '签订时间',
 };
 
 /** 人工确认通过理由上限（与接口 DTO 同值） */
 export const CONTRACT_VERIFY_REASON_MAX = 200;
 
-/** 弹窗里三字段的可编辑形态：金额保留用户输入的原文（数字串原样送接口，由接口转数字），空串=不写 */
+/**
+ * 接口回的 ISO 时刻 → 北京墙上 YYYY-MM-DD（签订时间是 DateTime 列，按北京零点存；展示取日历日）。
+ * 不能用 toISOString().slice(0, 10)：那是 UTC 日期，北京零点会早一天；也不能按浏览器时区取：别的时区会漂。
+ * 空值或解析不了回空串。
+ */
+export function isoToYmd(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const bj = new Date(d.getTime() + 8 * 3600_000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${bj.getUTCFullYear()}-${p(bj.getUTCMonth() + 1)}-${p(bj.getUTCDate())}`;
+}
+
+/** 弹窗里字段的可编辑形态：金额保留用户输入的原文（数字串原样送接口，由接口转数字），
+ *  签订时间是 date 控件原文 YYYY-MM-DD（原样送接口）；空串=不写 */
 export interface ContractVerifyFieldInput {
   contractNumber: string;
   contractAmount: string;
   paymentPerformance: string;
+  contractSignDate: string;
 }
 
 export const EMPTY_CONTRACT_VERIFY_FIELDS: ContractVerifyFieldInput = {
   contractNumber: '',
   contractAmount: '',
   paymentPerformance: '',
+  contractSignDate: '',
 };
 
-/** 从模型结果取三字段的编辑初值（null→空串；金额去掉多余的 0） */
+/** 从模型结果取字段的编辑初值（null→空串；金额去掉多余的 0） */
 export function fieldsFromResult(result: ContractVerifyLlmResult | null | undefined): ContractVerifyFieldInput {
   if (!result) return { ...EMPTY_CONTRACT_VERIFY_FIELDS };
   return {
     contractNumber: result.contractNumber ?? '',
     contractAmount: result.contractAmount == null ? '' : String(result.contractAmount),
     paymentPerformance: result.paymentPerformance ?? '',
+    contractSignDate: result.contractSignDate ?? '',
   };
 }
 
@@ -111,11 +132,13 @@ export function fieldsFromProject(project: {
   contractNumber?: string | null;
   contractAmount?: number | null;
   paymentPerformance?: string | null;
+  contractSignDate?: string | null;
 }): ContractVerifyFieldInput {
   return {
     contractNumber: project.contractNumber ?? '',
     contractAmount: project.contractAmount == null ? '' : String(project.contractAmount),
     paymentPerformance: project.paymentPerformance ?? '',
+    contractSignDate: isoToYmd(project.contractSignDate),
   };
 }
 

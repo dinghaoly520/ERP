@@ -28,7 +28,7 @@ import {
   type ExtractedInfo,
   type UploadStageAttachmentResult,
 } from '@/lib/api/project-management';
-import { contractVerifyPassed, type ContractVerifyRecord } from '@/lib/contract-verify';
+import { contractVerifyPassed, isoToYmd, type ContractVerifyRecord } from '@/lib/contract-verify';
 import { sha256File } from '@/lib/sha256-file';
 import { pendingStageExtractions, subscribeStageExtraction } from '@/lib/api/pmi-extraction-tracker';
 import { ensureBidProject, getBidProjectDetail, listScoreItems, getAwardLetterStatus, type BidProjectDetail, type BidProjectRef, type BidScoreItem, type AwardLetterStatus } from '@/lib/api/bid';
@@ -2446,6 +2446,22 @@ export function ProjectDetailPanel({
                         <Pencil size={10} className="opacity-0 transition group-hover:opacity-100 text-[color:var(--muted-foreground)]" />
                       </button>
                     )}
+                  </div>
+                  {/* 合同签订时间（2026-12-22）：合同校验确认写入 / 变更弹窗维护；展示 YYYY-MM-DD（北京零点时刻取日历日）。
+                      同其他基本信息字段——点击指向标题栏「变更 / 补遗」，不在此直改 */}
+                  <div>
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">签订时间</span>
+                    <button
+                      type="button"
+                      onClick={() => handleStartEdit('contractSignDate', item.contractSignDate ?? '')}
+                      className="group mt-0.5 flex items-center gap-1"
+                      title={item.contractSignDate ? '修改请走标题栏「变更 / 补遗」' : '合同校验确认写入，或经标题栏「变更 / 补遗」补填'}
+                    >
+                      <span className={`text-sm tabular-nums ${item.contractSignDate ? 'text-[color:var(--foreground)]' : 'text-[color:var(--muted-foreground)]/50'}`}>
+                        {isoToYmd(item.contractSignDate) || '待补充'}
+                      </span>
+                      <Pencil size={10} className="opacity-0 transition group-hover:opacity-100 text-[color:var(--muted-foreground)]" />
+                    </button>
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">支付及履约内容</span>

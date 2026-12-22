@@ -2,8 +2,12 @@ import {
   allChecksPassed,
   buildContractVerifyChecks,
   coerceContractVerifyLlmResult,
+  confirmFieldsToPmiData,
+  contractSignDateToDate,
   contractVerifyKey,
+  isRealCalendarDate,
   normalizeConfirmFields,
+  normalizeContractSignDate,
   normalizePartyName,
   parseContractVerifyRecord,
   partyNameMatches,
@@ -128,7 +132,30 @@ describe('contract-verify.util 模型输出收敛', () => {
       contractNumber: 'E202604062',
       contractAmount: 123456.78,
       paymentPerformance: '预付款 30%\n到货款 70%',
+      contractSignDate: null,
     });
+  });
+
+  it('签订时间：模型给的写法归一为 YYYY-MM-DD；识别错字按字形纠正；纠正不了、不是真实日期的一律 null（不存脏串）', () => {
+    expect(coerceContractVerifyLlmResult({ contractSignDate: '2026年4月2日' })?.contractSignDate).toBe('2026-04-02');
+    expect(coerceContractVerifyLlmResult({ contractSignDate: '2026-04-02' })?.contractSignDate).toBe('2026-04-02');
+    expect(coerceContractVerifyLlmResult({ contractSignDate: '2026/4/2' })?.contractSignDate).toBe('2026-04-02');
+    expect(coerceContractVerifyLlmResult({ contractSignDate: '2026.04.02' })?.contractSignDate).toBe('2026-04-02');
+    expect(coerceContractVerifyLlmResult({ contractSignDate: '签订日期：２０２６年０４月０２日' })?.contractSignDate).toBe('2026-04-02');
+    expect(coerceContractVerifyLlmResult({ contractSignDate: '2026-04-02T00:00:00+08:00' })?.contractSignDate).toBe('2026-04-02');
+    // 识别错字：数字位上的 O/l 纠正
+    expect(coerceContractVerifyLlmResult({ contractSignDate: '2o26年4月2日' })?.contractSignDate).toBe('2026-04-02');
+    expect(coerceContractVerifyLlmResult({ contractSignDate: '2026-O4-02' })?.contractSignDate).toBe('2026-04-02');
+    // 纠不了的：年份只剩三位（用户举例）、月日越界、年份离谱、不是日期、别的类型
+    expect(coerceContractVerifyLlmResult({ contractSignDate: '7ob年4月2日' })?.contractSignDate).toBeNull();
+    expect(coerceContractVerifyLlmResult({ contractSignDate: '2026年13月2日' })?.contractSignDate).toBeNull();
+    expect(coerceContractVerifyLlmResult({ contractSignDate: '2026-02-30' })?.contractSignDate).toBeNull();
+    expect(coerceContractVerifyLlmResult({ contractSignDate: '127ob年4月2日' })?.contractSignDate).toBeNull();
+    expect(coerceContractVerifyLlmResult({ contractSignDate: '1042年4月2日' })?.contractSignDate).toBeNull();
+    expect(coerceContractVerifyLlmResult({ contractSignDate: '待定' })?.contractSignDate).toBeNull();
+    expect(coerceContractVerifyLlmResult({ contractSignDate: 'E202604062' })?.contractSignDate).toBeNull();
+    expect(coerceContractVerifyLlmResult({ contractSignDate: 20260402 })?.contractSignDate).toBeNull();
+    expect(coerceContractVerifyLlmResult({})?.contractSignDate).toBeNull();
   });
 
   it('签字盖章的肯定写法：true / "是" / "true" / 1；缺失或别的写法按未通过', () => {
@@ -173,5 +200,45 @@ describe('contract-verify.util 结论读写归一', () => {
     expect(normalizeConfirmFields({ contractNumber: '', contractAmount: null, paymentPerformance: '   ' })).toEqual({});
     expect(normalizeConfirmFields({ contractAmount: Number.NaN })).toEqual({});
     expect(normalizeConfirmFields({ contractNumber: 'x'.repeat(100) }).contractNumber).toHaveLength(64);
+  });
+
+  it('确认写入的签订时间：只认 YYYY-MM-DD 的真实日历日（DTO 已拦 400，这里兜底）；归一结果里是字符串', () => {
+    expect(normalizeConfirmFields({ contractSignDate: '2026-04-02' })).toEqual({ contractSignDate: '2026-04-02' });
+    expect(normalizeConfirmFields({ contractSignDate: ' 2026-04-02 ' })).toEqual({ contractSignDate: '2026-04-02' });
+    // 不是 date 控件原文的写法不认（模型/识别件的宽松归一只在 coerce 那一层做，确认写入这一层只认控件值）
+    expect(normalizeConfirmFields({ contractSignDate: '2026年4月2日' })).toEqual({});
+    expect(normalizeConfirmFields({ contractSignDate: '2026-4-2' })).toEqual({});
+    expect(normalizeConfirmFields({ contractSignDate: '2026-02-30' })).toEqual({});
+    expect(normalizeConfirmFields({ contractSignDate: '' })).toEqual({});
+    expect(normalizeConfirmFields({})).toEqual({});
+  });
+
+  it('写库形态：签订时间字符串换成北京零点 Date，其余字段原样；没有签订时间时不多出键', () => {
+    const data = confirmFieldsToPmiData({ contractNumber: 'E1', contractSignDate: '2026-04-02' });
+    expect(data).toEqual({ contractNumber: 'E1', contractSignDate: new Date('2026-04-01T16:00:00.000Z') });
+    expect(data.contractSignDate).toBeInstanceOf(Date);
+    expect(confirmFieldsToPmiData({ contractAmount: 12.5 })).toEqual({ contractAmount: 12.5 });
+    expect(confirmFieldsToPmiData({})).toEqual({});
+    // 北京零点：2026-04-02 00:00 +08:00 = 2026-04-01T16:00:00Z（不是 UTC 午夜——那样时间轴会显示成前一天）
+    expect(contractSignDateToDate('2026-04-02').toISOString()).toBe('2026-04-01T16:00:00.000Z');
+  });
+
+  it('isRealCalendarDate：YYYY-MM-DD 形状且月日真实', () => {
+    expect(isRealCalendarDate('2026-04-02')).toBe(true);
+    expect(isRealCalendarDate('2024-02-29')).toBe(true);
+    expect(isRealCalendarDate('2026-02-29')).toBe(false);
+    expect(isRealCalendarDate('2026-13-01')).toBe(false);
+    expect(isRealCalendarDate('2026-00-10')).toBe(false);
+    expect(isRealCalendarDate('2026-4-2')).toBe(false);
+    expect(isRealCalendarDate('')).toBe(false);
+  });
+
+  it('normalizeContractSignDate 单独跑：Date 对象取 UTC 日期；空串与非字符串 null', () => {
+    expect(normalizeContractSignDate(new Date('2026-04-02T00:00:00.000Z'))).toBe('2026-04-02');
+    expect(normalizeContractSignDate(new Date(Number.NaN))).toBeNull();
+    expect(normalizeContractSignDate('')).toBeNull();
+    expect(normalizeContractSignDate('   ')).toBeNull();
+    expect(normalizeContractSignDate(null)).toBeNull();
+    expect(normalizeContractSignDate(true)).toBeNull();
   });
 });

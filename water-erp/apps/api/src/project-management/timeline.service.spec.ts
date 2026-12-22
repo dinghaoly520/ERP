@@ -110,6 +110,38 @@ describe('TimelineService（B3 A-204，按轮分组）', () => {
     expect(sign.source).toBe('合同阶段完成');
   });
 
+  it('合同签订时间（2026-12-22）：有值 → 节点插在「合同签订」（合同登记/阶段完成）之前、定标类节点之后；无值 → 整节点不出现', async () => {
+    // 有值：PMI.contractSignDate 是北京零点构造的 DateTime（2026-04-02 00:00 +08 = 04-01T16:00Z）
+    const prisma = mk(
+      { id: 'pmi-1', createdAt: new Date('2026-06-30T00:00:00Z'), initiationDate: new Date('2026-07-01T00:00:00Z'), bidOpeningTime: null, archivedAt: null, contractSignDate: new Date('2026-04-01T16:00:00.000Z') },
+      [{ id: 'bp-1', round: 1, projectCode: 'BP-1', deadline: null, openTime: new Date('2026-09-12T00:00:00Z'), createdAt: new Date('2026-08-01T00:00:00Z') }],
+      { signedAt: new Date('2026-08-21T00:00:00Z') },
+    );
+    const nodes = await nodesOf(prisma);
+    const keys = nodes.map(n => n.key);
+    expect(keys.indexOf('contractSignDate')).toBe(keys.indexOf('contractSign') - 1);
+    expect(keys.indexOf('contractSignDate')).toBeGreaterThan(keys.indexOf('failedNoticePublish'));
+    expect(keys.indexOf('contractSignDate')).toBeLessThan(keys.indexOf('archived'));
+    const node = nodes.find(n => n.key === 'contractSignDate')!;
+    // instant 恒等输出：按 +08 墙钟读回恒为 2026-04-02
+    expect(node).toEqual({ key: 'contractSignDate', label: '合同签订时间', time: '2026-04-01T16:00:00.000Z', source: '合同校验' });
+    const bj = new Date(new Date(node.time!).getTime() + 8 * 3600_000);
+    expect(`${bj.getUTCFullYear()}-${bj.getUTCMonth() + 1}-${bj.getUTCDate()}`).toBe('2026-4-2');
+    // 原有「合同签订」节点不受影响（合同登记优先）
+    expect(nodes.find(n => n.key === 'contractSign')!.time).toBe('2026-08-21T00:00:00.000Z');
+
+    // 无值：不出现（其他缺值节点仍占位「未登记」）
+    const none = await nodesOf(mk(
+      { id: 'pmi-1', createdAt: new Date('2026-06-30T00:00:00Z'), initiationDate: null, bidOpeningTime: null, archivedAt: null, contractSignDate: null },
+      [], null, null,
+    ));
+    expect(none.some(n => n.key === 'contractSignDate')).toBe(false);
+    expect(none.some(n => n.key === 'contractSign')).toBe(true);
+    // 字段缺失（旧客户端/存量行）同样不出现
+    const legacy = await nodesOf(mk({ id: 'pmi-1', createdAt: new Date('2026-06-30T00:00:00Z'), initiationDate: null, bidOpeningTime: null, archivedAt: null }, [], null, null));
+    expect(legacy.some(n => n.key === 'contractSignDate')).toBe(false);
+  });
+
   it('公告发布时间（2026-10-13 改口径）：采购/中标公告取关联公告的最后一次 publishDate（重发后以末次为准）', async () => {
     const prisma = mk(
       { id: 'pmi-1', projectCode: 'SWHI-TP-2026090901', initiationDate: new Date('2026-09-01T00:00:00Z'), documentAcquireTime: null, bidOpeningTime: null, archivedAt: null },

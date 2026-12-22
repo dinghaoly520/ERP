@@ -118,6 +118,8 @@ export const CHANGE_FIELD_GROUPS: ChangeFieldGroup[] = [
       { field: 'contractNumber', label: '合同编号', kind: 'text', target: 'PMI' },
       { field: 'contractAmount', label: '合同金额', kind: 'number', target: 'PMI' },
       { field: 'paymentPerformance', label: '履约情况', kind: 'text', target: 'PMI', multiline: true, fullRow: true },
+      // 合同签订时间（2026-12-22，与后端注册表同步）：DateTime 列——弹窗按纯日期控件渲染，提交经 localInputToIso 转北京零点 ISO
+      { field: 'contractSignDate', label: '签订时间', kind: 'date', target: 'PMI' },
     ],
   },
 ];

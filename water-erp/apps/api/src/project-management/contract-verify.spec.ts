@@ -116,6 +116,7 @@ function makeService(opts: { llm?: unknown } = {}) {
     {} as never, // gbCode
     { analyzeProjectDetail: jest.fn().mockResolvedValue({ summary: {}, fileAnalyses: [] }) } as never, // aiService
     llm as never,
+    { detectSeals: jest.fn().mockResolvedValue(null) } as never, // ocr（第 5 位必选，df6127cfa 挪入必选区；红戳检测本文件不触达）
     { parse: jest.fn().mockResolvedValue(''), parseWithOcr: jest.fn().mockResolvedValue('') } as never, // documentParser
     {} as never, // storage
     archiveScope as never,
@@ -316,6 +317,7 @@ describe('verifyContract 发起校验', () => {
     contractNumber: 'E202604062',
     contractAmount: 123456.78,
     paymentPerformance: '预付款 30%\n到货款 60%\n质保金 10%',
+    contractSignDate: '2026年4月2日',
   };
   const CONTRACT_STAGE = { stageKey: 'CONTRACT', round: 1 };
   const armHappy = (svc: ReturnType<typeof makeService>, over: Record<string, unknown> = {}) => {
@@ -345,11 +347,11 @@ describe('verifyContract 发起校验', () => {
       masterAttachmentName: '购销合同.pdf',
       verifiedBy: 'u-1',
       verifiedByName: '张三',
-      result: { contractNumber: 'E202604062', contractAmount: 123456.78, paymentPerformance: AI_PASS.paymentPerformance },
+      result: { contractNumber: 'E202604062', contractAmount: 123456.78, paymentPerformance: AI_PASS.paymentPerformance, contractSignDate: '2026-04-02' },
     });
     const [up] = svc.verdictUpserts();
     expect(up.where.key).toBe(contractVerifyKey(PM, 1));
-    expect(JSON.parse(up.create.value)).toMatchObject({ status: 'verified-pass', round: 1 });
+    expect(JSON.parse(up.create.value)).toMatchObject({ status: 'verified-pass', round: 1, result: { contractSignDate: '2026-04-02' } });
     expect(svc.prisma.projectManagementItem.update).not.toHaveBeenCalled();
     expect(svc.prisma.auditLog.create).not.toHaveBeenCalled();
   });
@@ -363,6 +365,11 @@ describe('verifyContract 发起校验', () => {
     expect(options).toEqual({ timeoutMs: 60_000, retries: 1 });
     expect(system).toContain('合同');
     expect(userPrompt).toContain('中间内容省略');
+    // 签订时间（2026-12-22）：要求归一 YYYY-MM-DD、识别错字按上下文纠正、纠不了填 null——与输出形状里的字段同在
+    expect(userPrompt).toContain('- contractSignDate：合同签订时间');
+    expect(userPrompt).toContain('归一为 YYYY-MM-DD');
+    expect(userPrompt).toContain('纠正不了的填 null');
+    expect(userPrompt).toContain('"contractSignDate": "YYYY-MM-DD或null"');
     expect(userPrompt).toContain('头'.repeat(100));
     expect(userPrompt).toContain('尾'.repeat(100));
     expect(userPrompt).not.toContain('中'.repeat(100));
@@ -385,6 +392,16 @@ describe('verifyContract 发起校验', () => {
     const r = await svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER);
     expect(r.status).toBe('verified-fail');
     expect(r.checks).toEqual({ signedSealedOk: true, partyAOk: true, partyBOk: false });
+  });
+
+  it('签订时间是识别乱码（模型没纠出来，原样回了「7ob年4月2日」）→ 结论里落 null，脏串不进结论、更不进基本信息', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    svc.chatJson.mockResolvedValue({ ...AI_PASS, contractSignDate: '7ob年4月2日' });
+    const r = await svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER);
+    expect(r.result?.contractSignDate).toBeNull();
+    const [up] = svc.verdictUpserts();
+    expect(JSON.parse(up.create.value).result.contractSignDate).toBeNull();
   });
 
   it('项目未登记中标人 → 乙方核对无从做起，按不过处理（走人工确认）', async () => {
@@ -563,6 +580,41 @@ describe('confirmContractVerify 确认写入', () => {
     expect(b.prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: PM }, data: { contractAmount: 100.5 } });
   });
 
+  it('签订时间随确认写入（2026-12-22）：库里的值是北京零点 Date、审计与 confirmedFields 里是 YYYY-MM-DD 原文；不传就不动这一列', async () => {
+    const { service, prisma, setVerdict } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', currentRound: 1 });
+    setVerdict(1, { status: 'verified-pass' });
+    const r = await service.confirmContractVerify(
+      PM,
+      { contractNumber: 'E202604062', contractSignDate: '2026-04-02' },
+      USER,
+    );
+    expect(r.confirmedFields).toEqual(['contractNumber', 'contractSignDate']);
+    // DateTime 列：2026-04-02 按北京零点落（= 2026-04-01T16:00:00Z），不能是裸 '2026-04-02' 字符串（Prisma 会按 UTC 午夜落、差 8 小时）
+    expect(prisma.projectManagementItem.update).toHaveBeenCalledWith({
+      where: { id: PM },
+      data: { contractNumber: 'E202604062', contractSignDate: new Date('2026-04-01T16:00:00.000Z') },
+    });
+    const written = (prisma.projectManagementItem.update.mock.calls[0] as any[])[0].data.contractSignDate;
+    expect(written).toBeInstanceOf(Date);
+    // 审计留痕与结论里的字段是可序列化的控件原文
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'CONTRACT_VERIFY_CONFIRM',
+        details: expect.objectContaining({ fields: { contractNumber: 'E202604062', contractSignDate: '2026-04-02' } }),
+      }),
+    });
+    const up = prisma.systemConfig.upsert.mock.calls[0][0];
+    expect(JSON.parse(up.create.value)).toMatchObject({ status: 'confirmed', confirmedFields: ['contractNumber', 'contractSignDate'] });
+
+    // 没传签订时间：写库 data 里没有这个键（不清、不动）
+    const b = makeService();
+    b.prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', currentRound: 1 });
+    b.setVerdict(1, { status: 'verified-pass' });
+    await b.service.confirmContractVerify(PM, { contractSignDate: '' as never }, USER);
+    expect(b.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+  });
+
   it('审计或写入任一步失败 → 整笔回滚（同一事务），不留下「字段写了、结论没置」', async () => {
     const { service, prisma, setVerdict } = makeService();
     prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', currentRound: 1 });
@@ -609,7 +661,7 @@ describe('manualPassContractVerify 人工确认通过', () => {
   it('校验未过后人工通过 → 保留判定原文与三项判定，审计记 previousStatus=verified-fail', async () => {
     const { service, prisma, setVerdict } = makeService();
     prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', currentRound: 1 });
-    setVerdict(1, { status: 'verified-fail', checks: { signedSealedOk: false, partyAOk: true, partyBOk: true }, result: { signedSealed: false, signedSealedEvidence: '', partyA: '甲公司', partyB: '乙公司', contractNumber: null, contractAmount: null, paymentPerformance: null } });
+    setVerdict(1, { status: 'verified-fail', checks: { signedSealedOk: false, partyAOk: true, partyBOk: true }, result: { signedSealed: false, signedSealedEvidence: '', partyA: '甲公司', partyB: '乙公司', contractNumber: null, contractAmount: null, paymentPerformance: null, contractSignDate: null } });
     const r = await service.manualPassContractVerify(PM, { reason: '模型误判' }, USER);
     expect(r).toMatchObject({ status: 'manual-passed', checks: { signedSealedOk: false, partyAOk: true, partyBOk: true }, manualPassReason: '模型误判' });
     expect(prisma.auditLog.create).toHaveBeenCalledWith({

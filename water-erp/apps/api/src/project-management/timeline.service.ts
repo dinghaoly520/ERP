@@ -12,7 +12,8 @@ import { parseFlexibleDate } from '../common/parse-date.util';
  * 时间压缩/回填场景下「归档」会插进中间（实测 6/23 归档排在 9/7 文件获取
  * 之前），阅读割裂；缺值节点原地灰显占位（前端「未登记」）。
  * 兜底：采购立项 initiationDate 缺 → PMI.createdAt（建档即立项下限）；
- * 合同签订 Contract.signedAt 缺 → CONTRACT 阶段 completedAt（阶段完成≈签订完成）。
+ * 合同签订 Contract.signedAt 缺 → CONTRACT 阶段 completedAt（阶段完成≈签订完成）；
+ * 合同签订时间（2026-12-22）= PMI.contractSignDate（合同上写的签署日期，合同校验确认写入），无值不出现。
  * 公告发布：取项目关联公告的最后一次发布时刻——采购公告=BID_NOTICE/PREQUAL_NOTICE，
  * 中标公告=WIN_BID_NOTICE/PRE_WIN_NOTICE/WIN_NOTICE，流标公告=FAILED_BID_NOTICE；
  * 关联口径与 syncBidProject 一致（relatedProjectCode 兼容 PMI 编码与 BidProject 编码两个编码空间）。
@@ -75,7 +76,7 @@ export class TimelineService {
   async getTimeline(pmiId: string): Promise<{ rounds: TimelineRound[]; currentRound: number }> {
     const item = await this.prisma.projectManagementItem.findUnique({
       where: { id: pmiId },
-      select: { id: true, projectCode: true, procurementMethod: true, createdAt: true, initiationDate: true, bidOpeningTime: true, archivedAt: true, currentRound: true },
+      select: { id: true, projectCode: true, procurementMethod: true, createdAt: true, initiationDate: true, bidOpeningTime: true, archivedAt: true, currentRound: true, contractSignDate: true },
     });
     if (!item) throw new NotFoundException('未找到对应项目');
 
@@ -310,6 +311,10 @@ export class TimelineService {
     }
 
     const initiationIso = toIso(item.initiationDate) ?? toIso(item.createdAt);
+    // 合同签订时间（2026-12-22 用户裁定）：项目基本信息里的签订日期（合同校验确认写入 / 变更弹窗维护），
+    // 项目级 → 末轮；与上面的「合同签订」节点（合同登记或合同阶段完成时刻）是两回事——这个是合同上写的
+    // 签署日期。没有值整节点不出现（不像其他节点占位「未登记」）。
+    const contractSignDateIso = toIso(item.contractSignDate);
 
     const rounds: TimelineRound[] = roundList.map((r) => {
       const bp = bpRound(r)[0]; // 同轮多行取最新（与全库当前轮解析口径一致）
@@ -339,6 +344,10 @@ export class TimelineService {
         { key: 'failedNoticePublish', label: '流标公告发布', time: publishTimeOf(r, ['FAILED_BID_NOTICE']), source: '公告' },
         ...(isLast
           ? [
+              // 合同签订时间：插在定标类节点之后、「合同签订」（合同登记/阶段完成）之前；无值不出现
+              ...(contractSignDateIso
+                ? [{ key: 'contractSignDate', label: '合同签订时间', time: contractSignDateIso, source: '合同校验' } as TimelineNode]
+                : []),
               { key: 'contractSign', label: '合同签订', time: contractSignIso, source: contractSignSource } as TimelineNode,
               { key: 'archived', label: '归档', time: toIso(item.archivedAt), source: '归档' } as TimelineNode,
             ]

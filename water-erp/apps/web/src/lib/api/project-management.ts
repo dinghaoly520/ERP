@@ -310,11 +310,13 @@ export async function verifyContract(
   return resolvePending(result, pollOpts);
 }
 
-/** 确认写入的请求体：只写传了且非空的；金额是文本域原文（数字串由接口转数字），空串=不写 */
+/** 确认写入的请求体：只写传了且非空的；金额是文本域原文（数字串由接口转数字），
+ *  签订时间是 date 控件原文 YYYY-MM-DD（接口校验真实日历日、按北京零点落列），空串=不写 */
 export interface ContractVerifyConfirmBody {
   contractNumber?: string;
   contractAmount?: number;
   paymentPerformance?: string;
+  contractSignDate?: string;
 }
 
 /** 确认写入：前置本轮结论为判定通过（否则 409 CONTRACT_VERIFY_NOT_PASSED）；回置为 confirmed 的结论 */

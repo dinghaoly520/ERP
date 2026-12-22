@@ -22,6 +22,7 @@ import {
   CONTRACT_VERIFY_FIELD_LABEL,
   CONTRACT_VERIFY_REASON_MAX,
   CONTRACT_VERIFY_STATUS_LABEL,
+  EMPTY_CONTRACT_VERIFY_FIELDS,
   contractAmountInputError,
   contractVerifyAllChecksPassed,
   fieldsFromProject,
@@ -87,7 +88,7 @@ export function ContractVerifyDialog({
   const [verdictLoadFailed, setVerdictLoadFailed] = useState(false);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
-  const [fields, setFields] = useState<ContractVerifyFieldInput>({ contractNumber: '', contractAmount: '', paymentPerformance: '' });
+  const [fields, setFields] = useState<ContractVerifyFieldInput>({ ...EMPTY_CONTRACT_VERIFY_FIELDS });
   const [confirming, setConfirming] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [manualReason, setManualReason] = useState('');
@@ -139,7 +140,7 @@ export function ContractVerifyDialog({
 
   const openManualPass = () => { setManualOpen(true); setManualReason(''); setActionError(null); };
 
-  /** 结论落定后回填三字段：已确认写入的显示基本信息现值，其余显示模型提取值 */
+  /** 结论落定后回填字段：已确认写入的显示基本信息现值，其余显示模型提取值 */
   const applyVerdict = (record: ContractVerifyRecord | null) => {
     setVerdict(record);
     setFields(record?.status === 'confirmed' ? fieldsFromProject(project) : fieldsFromResult(record?.result));
@@ -177,6 +178,8 @@ export function ContractVerifyDialog({
     const contractNumber = fields.contractNumber.trim();
     const paymentPerformance = fields.paymentPerformance.trim();
     const amount = fields.contractAmount.trim();
+    // 签订时间：date 控件原文 YYYY-MM-DD 原样送接口（接口校验真实日历日、按北京零点落列）
+    const signDate = fields.contractSignDate.trim();
     setActionError(null);
     setConfirming(true);
     try {
@@ -184,6 +187,7 @@ export function ContractVerifyDialog({
         ...(contractNumber ? { contractNumber } : {}),
         ...(amount ? { contractAmount: Number(amount) } : {}),
         ...(paymentPerformance ? { paymentPerformance } : {}),
+        ...(signDate ? { contractSignDate: signDate } : {}),
       });
       applyVerdict(record);
       toast.success('已写入项目基本信息');
@@ -604,6 +608,17 @@ export function ContractVerifyDialog({
                     disabled={!canConfirm || busy}
                     inputMode="decimal"
                     placeholder="未提取到，可手填"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-semibold text-[var(--foreground)]">签订时间</span>
+                  <input
+                    type="date"
+                    className="neu-input mt-1 text-sm"
+                    value={fields.contractSignDate}
+                    onChange={(e) => setFields((f) => ({ ...f, contractSignDate: e.target.value }))}
+                    disabled={!canConfirm || busy}
+                    title="合同落款处的签署日期；未提取到可手填，留空不写入"
                   />
                 </label>
               </div>
