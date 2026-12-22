@@ -2375,7 +2375,7 @@ export function ProjectDetailPanel({
                           if (signedNames.length === 0) return null;
                           return (
                             <span
-                              className="inline-flex min-w-0 shrink items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-[var(--success)]"
+                              className="ml-auto inline-flex min-w-0 shrink items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-[var(--success)]"
                               style={{ background: 'color-mix(in oklch, var(--success) 12%, transparent)' }}
                               title={`中标通知书已签收：${signedNames.join('、')}`}
                             >
@@ -2384,7 +2384,7 @@ export function ProjectDetailPanel({
                             </span>
                           );
                         })()}
-                        <Pencil size={10} className="opacity-0 transition group-hover:opacity-100 ml-auto text-[color:var(--muted-foreground)]" />
+                        <Pencil size={10} className="opacity-0 transition group-hover:opacity-100 text-[color:var(--muted-foreground)]" />
                       </button>
                     )}
                   </div>
