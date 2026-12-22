@@ -32,6 +32,7 @@ import { RegisterChangeDto, BindChangeAnnouncementDto } from './dto/register-cha
 import { ProjectChangeService } from './change.service';
 import { SelectOfficialTenderDto } from './dto/select-official-tender.dto';
 import { UpdateProjectStageDto } from './dto/update-project-stage.dto';
+import { ContractVerifyConfirmDto, ContractVerifyDto, ContractVerifyManualPassDto } from './dto/contract-verify.dto';
 import { CreateTenderDraftVersionDto, SaveTenderDraftDto } from './dto/tender-draft.dto';
 import { ReplaceAttachmentTextDto } from './dto/replace-attachment-text.dto';
 import { TimelineService } from './timeline.service';
@@ -269,6 +270,47 @@ export class ProjectManagementController {
     @Body() dto: SelectOfficialTenderDto,
   ) {
     return this.projectManagementService.selectOfficialTender(id, stageKey, dto);
+  }
+
+  /** 合同校验（2026-12-22 spec docs/superpowers/specs/2026-12-22-contract-verify-design.md）：选合同正本 →
+   *  单次模型判定签字盖章终版＋核对双方单位，结论按轮落库，不写基本信息。模型 60 秒预算＋扫描件识别，
+   *  照项目管理慢接口契约限时等待：等不到回 202 转后台，前端凭单号重取（封装层自动，调用方不改）。 */
+  @PmiPending('contract-verify')
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  @Post(':id/contract-verify')
+  @ApiOperation({ summary: '合同校验：AI 判定签字盖章终版并核对双方单位' })
+  verifyContract(
+    @Param('id') id: string,
+    @Body() dto: ContractVerifyDto,
+    @CurrentUser() user: AuthenticatedUser | undefined,
+  ) {
+    return this.projectManagementService.verifyContract(id, dto, user);
+  }
+
+  @Post(':id/contract-verify/confirm')
+  @ApiOperation({ summary: '合同校验确认写入（合同编号、金额、支付及履约内容）' })
+  confirmContractVerify(
+    @Param('id') id: string,
+    @Body() dto: ContractVerifyConfirmDto,
+    @CurrentUser() user: AuthenticatedUser | undefined,
+  ) {
+    return this.projectManagementService.confirmContractVerify(id, dto, user);
+  }
+
+  @Post(':id/contract-verify/manual-pass')
+  @ApiOperation({ summary: '合同校验人工确认通过（填写理由留痕）' })
+  manualPassContractVerify(
+    @Param('id') id: string,
+    @Body() dto: ContractVerifyManualPassDto,
+    @CurrentUser() user: AuthenticatedUser | undefined,
+  ) {
+    return this.projectManagementService.manualPassContractVerify(id, dto, user);
+  }
+
+  @Get(':id/contract-verify')
+  @ApiOperation({ summary: '合同校验结论（当前轮）' })
+  getContractVerify(@Param('id') id: string) {
+    return this.projectManagementService.getContractVerify(id);
   }
 
   /** 阶段附件上传（2026-11-25 上传拆段）：落盘并建好附件记录即返回成功，正文提取限时等一会儿，等不到转后台。

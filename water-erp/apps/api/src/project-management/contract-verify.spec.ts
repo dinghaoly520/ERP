@@ -1,0 +1,626 @@
+/**
+ * 合同校验（spec docs/superpowers/specs/2026-12-22-contract-verify-design.md §2 后端、§5 边界、§6 测试）：
+ *  - 完成闸：合同步骤标记完成前须已有 confirmed / manual-passed 结论（按轮键读）；历史导入归档路径不经闸；
+ *  - 四个端点：发起校验（归属闸、取文失败 500 语义、模型不可用 503 不写结论、结论落库）、
+ *    确认写入（前置 verified-pass、三字段同事务写入＋审计）、人工确认通过（理由校验＋审计）、读结论。
+ * 取文链（双轨读＋解析）与模型调用都按私有方法打桩，只考察本层的判定与落库。
+ */
+import { Logger } from '@nestjs/common';
+import { ProjectManagementService } from './project-management.service';
+import { contractVerifyKey, type ContractVerifyRecord } from './contract-verify.util';
+
+// 只替身本文件走得到的 fs 函数（completeProject 归档文件后台生成会碰目录）；都按「成功」回 Promise，
+// 不写真盘。取文链在用例里按方法打桩，不经 fs。
+jest.mock('node:fs/promises', () => ({
+  mkdir: jest.fn().mockResolvedValue(undefined),
+  readFile: jest.fn().mockResolvedValue(undefined),
+  writeFile: jest.fn().mockResolvedValue(undefined),
+  unlink: jest.fn().mockResolvedValue(undefined),
+  stat: jest.fn().mockResolvedValue(undefined),
+  rename: jest.fn().mockResolvedValue(undefined),
+  copyFile: jest.fn().mockResolvedValue(undefined),
+  access: jest.fn().mockRejectedValue(new Error('ENOENT')),
+}));
+
+type Internals = {
+  ensureAttachmentLocal: (objectKey: string) => Promise<string | null>;
+  extractFileText: (filePath: string, mimeType: string, fileName: string, maxChars?: number) => Promise<string>;
+};
+const internals = (service: ProjectManagementService) => service as unknown as Internals;
+
+const PM = 'pm-01';
+const USER = { sub: 'u-1', username: 'Swhi-CGZX-05', role: 'staff' };
+
+/** 一份完整的结论（测试按需覆盖字段） */
+function record(over: Partial<ContractVerifyRecord>): ContractVerifyRecord {
+  return {
+    status: 'verified-pass',
+    round: 1,
+    result: null,
+    checks: { signedSealedOk: true, partyAOk: true, partyBOk: true },
+    expected: { partyA: '甲公司', partyB: '乙公司' },
+    masterAttachmentId: 'att-1',
+    masterAttachmentName: '购销合同.pdf',
+    verifiedAt: '2026-12-22T00:00:00.000Z',
+    verifiedBy: 'u-1',
+    verifiedByName: '张三',
+    ...over,
+  };
+}
+
+/** 每次调用都给一套全新的 prisma 与模型替身。结论存在内存 Map 里：findUnique/upsert 都按键走它 */
+function makeService(opts: { llm?: unknown } = {}) {
+  const verdicts = new Map<string, string>();
+  const prisma: Record<string, any> = {
+    systemConfig: {
+      findUnique: jest.fn(async ({ where }: { where: { key: string } }) =>
+        verdicts.has(where.key) ? { key: where.key, value: verdicts.get(where.key) } : null),
+      upsert: jest.fn(async ({ where, create }: { where: { key: string }; create: { value: string } }) => {
+        verdicts.set(where.key, create.value);
+        return {};
+      }),
+      create: jest.fn(),
+      update: jest.fn(),
+      delete: jest.fn(),
+    },
+    projectManagementItem: {
+      findUnique: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+      update: jest.fn().mockResolvedValue({ id: PM }),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      delete: jest.fn(),
+    },
+    projectManagementStage: {
+      findFirst: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn(),
+      update: jest.fn().mockResolvedValue({ id: 'st-c', status: 'COMPLETED' }),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+    attachment: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
+    auditLog: { create: jest.fn().mockResolvedValue({}) },
+    user: { findUnique: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
+    bidProject: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(0) },
+    department: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: 'dept-1', name: '采购中心' }),
+    },
+    project: { create: jest.fn().mockResolvedValue({ id: 'project-01' }) },
+    procurementRound: { create: jest.fn().mockResolvedValue({ id: 'round-01' }), findUnique: jest.fn().mockResolvedValue(null) },
+    invitationRsvp: { findMany: jest.fn().mockResolvedValue([]) },
+    bidSupplier: { findMany: jest.fn().mockResolvedValue([]) },
+    bidExpert: { findMany: jest.fn().mockResolvedValue([]) },
+    // 事务替身：回调抛错时把结论表恢复到事务前的样子（模拟回滚——确认写入的「字段＋结论＋审计」要么都成要么都不成）
+    $transaction: jest.fn(async (arg: unknown) => {
+      if (typeof arg !== 'function') return Promise.resolve(arg);
+      const snapshot = new Map(verdicts);
+      try {
+        return await (arg as (tx: unknown) => unknown)(prisma);
+      } catch (e) {
+        verdicts.clear();
+        for (const [k, v] of snapshot) verdicts.set(k, v);
+        throw e;
+      }
+    }),
+  };
+  const chatJson = jest.fn();
+  const llm = opts.llm ?? { chatJson };
+  const archiveScope = { checkStageGate: jest.fn().mockResolvedValue([]) };
+  const archiveFlow = {
+    onTerminalAttachmentUploaded: jest.fn().mockResolvedValue(undefined),
+    onTerminalAttachmentRemoved: jest.fn().mockResolvedValue(undefined),
+    resolveArchiveTodo: jest.fn().mockResolvedValue(undefined),
+  };
+  const service = new ProjectManagementService(
+    prisma as never,
+    {} as never, // gbCode
+    { analyzeProjectDetail: jest.fn().mockResolvedValue({ summary: {}, fileAnalyses: [] }) } as never, // aiService
+    llm as never,
+    { parse: jest.fn().mockResolvedValue(''), parseWithOcr: jest.fn().mockResolvedValue('') } as never, // documentParser
+    {} as never, // storage
+    archiveScope as never,
+    archiveFlow as never,
+    {} as never, // stageCompliance
+    { resolveActionable: jest.fn().mockResolvedValue({ count: 0 }) } as never, // notificationService
+    { assertScoreStandardComplete: jest.fn().mockResolvedValue(undefined) } as never,
+    {} as never, // companyScope
+  );
+  const setVerdict = (round: number, over: Partial<ContractVerifyRecord> | string) => {
+    verdicts.set(contractVerifyKey(PM, round), typeof over === 'string' ? over : JSON.stringify(record({ round, ...over })));
+  };
+  const verdictUpserts = () => prisma.systemConfig.upsert.mock.calls.map(([a]: any[]) => a) as Array<{ where: { key: string }; create: { key: string; value: string } }>;
+  return { service, prisma, chatJson, archiveScope, setVerdict, verdicts, verdictUpserts };
+}
+
+beforeEach(() => {
+  // 只静音 Logger.log：沿途的正常日志不刷进测试输出；warn / error 保留
+  jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+/** 取被拒的原因：没被拒（promise 兑现）直接判用例失败 */
+type HttpErr = { getStatus: () => number; response: Record<string, any> };
+const err = async (p: Promise<unknown>): Promise<HttpErr> =>
+  p.then(
+    () => {
+      throw new Error('期望被拒绝，实际兑现了');
+    },
+    (e: unknown) => e as HttpErr,
+  );
+
+describe('updateStage 合同校验完成闸（spec §2.2）', () => {
+  const completing = { status: 'COMPLETED' } as never;
+  const armContractStage = (prisma: Record<string, any>, over: Record<string, unknown> = {}) => {
+    prisma.projectManagementItem.findUnique.mockResolvedValue({
+      id: PM, status: 'ACTIVE', currentStage: 'CONTRACT', currentRound: 1, procurementMethod: '谈判采购', stages: [], ...over,
+    });
+    prisma.projectManagementStage.findFirst.mockResolvedValue({ id: 'st-c', stageKey: 'CONTRACT', stageOrder: 8, round: 1 });
+  };
+
+  it('没有结论 → 409 CONTRACT_VERIFY_REQUIRED，文案指路「合同校验」，阶段不写', async () => {
+    const { service, prisma } = makeService();
+    armContractStage(prisma);
+    const e = await err(service.updateStage(PM, 'CONTRACT', completing));
+    expect(e.getStatus()).toBe(409);
+    expect(e.response.code).toBe('CONTRACT_VERIFY_REQUIRED');
+    expect(e.response.error).toContain('合同校验');
+    expect(prisma.projectManagementStage.update).not.toHaveBeenCalled();
+    // 读的是当前轮的键
+    expect(prisma.systemConfig.findUnique).toHaveBeenCalledWith({ where: { key: contractVerifyKey(PM, 1) } });
+  });
+
+  it('校验未通过（verified-fail）→ 409，文案点明未通过', async () => {
+    const { service, prisma, setVerdict } = makeService();
+    armContractStage(prisma);
+    setVerdict(1, { status: 'verified-fail', checks: { signedSealedOk: false, partyAOk: true, partyBOk: true } });
+    const e = await err(service.updateStage(PM, 'CONTRACT', completing));
+    expect(e.response.code).toBe('CONTRACT_VERIFY_REQUIRED');
+    expect(e.response.error).toContain('未通过');
+    expect(prisma.projectManagementStage.update).not.toHaveBeenCalled();
+  });
+
+  it('判定通过但尚未确认写入（verified-pass）→ 仍 409', async () => {
+    const { service, prisma, setVerdict } = makeService();
+    armContractStage(prisma);
+    setVerdict(1, { status: 'verified-pass' });
+    const e = await err(service.updateStage(PM, 'CONTRACT', completing));
+    expect(e.response.code).toBe('CONTRACT_VERIFY_REQUIRED');
+    expect(prisma.projectManagementStage.update).not.toHaveBeenCalled();
+  });
+
+  it('已确认写入（confirmed）→ 放行并置完成', async () => {
+    const { service, prisma, setVerdict } = makeService();
+    armContractStage(prisma);
+    setVerdict(1, { status: 'confirmed' });
+    await expect(service.updateStage(PM, 'CONTRACT', completing)).resolves.toMatchObject({ status: 'COMPLETED' });
+    expect(prisma.projectManagementStage.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'st-c' }, data: expect.objectContaining({ status: 'COMPLETED' }) }),
+    );
+  });
+
+  it('人工确认通过（manual-passed）→ 放行', async () => {
+    const { service, prisma, setVerdict } = makeService();
+    armContractStage(prisma);
+    setVerdict(1, { status: 'manual-passed', result: null, checks: null, manualPassReason: '模型误判，已人工核对原件' });
+    await expect(service.updateStage(PM, 'CONTRACT', completing)).resolves.toMatchObject({ status: 'COMPLETED' });
+  });
+
+  it('结论按轮读：dto.round=2 读第 2 轮的键（流标重采后新轮须重新校验）', async () => {
+    const { service, prisma, setVerdict } = makeService();
+    armContractStage(prisma, { currentRound: 2 });
+    setVerdict(1, { status: 'confirmed', round: 1 }); // 旧轮已确认
+    const e = await err(service.updateStage(PM, 'CONTRACT', { status: 'COMPLETED', round: 2 } as never));
+    expect(e.response.code).toBe('CONTRACT_VERIFY_REQUIRED');
+    expect(prisma.systemConfig.findUnique).toHaveBeenCalledWith({ where: { key: contractVerifyKey(PM, 2) } });
+  });
+
+  it('回退为进行中不过闸；其他阶段不读结论', async () => {
+    const a = makeService();
+    armContractStage(a.prisma);
+    await a.service.updateStage(PM, 'CONTRACT', { status: 'IN_PROGRESS' } as never);
+    expect(a.prisma.systemConfig.findUnique).not.toHaveBeenCalledWith({ where: { key: contractVerifyKey(PM, 1) } });
+
+    const b = makeService();
+    b.prisma.projectManagementItem.findUnique.mockResolvedValue({ id: PM, status: 'ACTIVE', currentStage: 'TENDER_DOCUMENT', currentRound: 1, procurementMethod: '谈判采购', stages: [] });
+    b.prisma.projectManagementStage.findFirst.mockResolvedValue({ id: 'st-td', stageKey: 'TENDER_DOCUMENT', stageOrder: 3, round: 1, officialTenderAttachmentId: 'att-official' });
+    await b.service.updateStage(PM, 'TENDER_DOCUMENT', completing);
+    expect(b.prisma.systemConfig.findUnique).not.toHaveBeenCalledWith({ where: { key: contractVerifyKey(PM, 1) } });
+  });
+
+  it('结论载荷损坏 → 按无结论拦（不放行）', async () => {
+    const { service, prisma, setVerdict } = makeService();
+    armContractStage(prisma);
+    setVerdict(1, '{not json');
+    const e = await err(service.updateStage(PM, 'CONTRACT', completing));
+    expect(e.response.code).toBe('CONTRACT_VERIFY_REQUIRED');
+  });
+
+  it('读结论时数据库出错原样上抛（不吞成「没有结论」误报，也不放行）', async () => {
+    const { service, prisma } = makeService();
+    armContractStage(prisma);
+    prisma.systemConfig.findUnique.mockRejectedValue(new Error('connection lost'));
+    await expect(service.updateStage(PM, 'CONTRACT', completing)).rejects.toThrow('connection lost');
+    expect(prisma.projectManagementStage.update).not.toHaveBeenCalled();
+  });
+
+  it('归档材料闸在前：缺件先报 ARCHIVE_GATE_MISSING，还没轮到读结论', async () => {
+    const { service, prisma, archiveScope } = makeService();
+    armContractStage(prisma);
+    archiveScope.checkStageGate.mockResolvedValueOnce(['合同']);
+    const e = await err(service.updateStage(PM, 'CONTRACT', completing));
+    expect(e.response.code).toBe('ARCHIVE_GATE_MISSING');
+    expect(prisma.systemConfig.findUnique).not.toHaveBeenCalledWith({ where: { key: contractVerifyKey(PM, 1) } });
+  });
+
+  it('归档豁免（waiveArchiveGate）不带过合同校验闸：豁免了材料缺口仍要结论', async () => {
+    const { service, prisma, archiveScope } = makeService();
+    armContractStage(prisma);
+    archiveScope.checkStageGate.mockResolvedValueOnce(['合同']);
+    const e = await err(service.updateStage(PM, 'CONTRACT', { status: 'COMPLETED', waiveArchiveGate: true, note: '框架协议无单件合同' } as never));
+    expect(e.response.code).toBe('CONTRACT_VERIFY_REQUIRED');
+  });
+});
+
+describe('completeProject 历史导入路径（allowIncomplete＋importedAt）不受合同校验闸约束', () => {
+  it('无结论也能归档，且全程不读合同校验结论', async () => {
+    const { service, prisma } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue({
+      id: PM, title: '2024年历史项目', requesterDepartment: '采购中心', procurementMethod: '谈判采购',
+      procurementCategory: '服务', budgetAmount: 100000, currentStage: 'AWARD_DECISION', status: 'ACTIVE',
+      importedAt: new Date('2026-11-30T08:00:00Z'), contractAmount: null, stages: [],
+    });
+    prisma.projectManagementStage.findMany.mockResolvedValue([{ stageKey: 'CONTRACT', status: 'NOT_STARTED', attachments: [] }]);
+    prisma.projectManagementItem.update.mockResolvedValue({ id: PM, status: 'ARCHIVED' });
+    await expect(
+      service.completeProject(PM, { confirmedCompleted: true, allowIncomplete: true, procurementDate: '2024-05-10' } as never, 'u-1'),
+    ).resolves.toMatchObject({ status: 'ARCHIVED' });
+    // 归档即全流程终结：未完成的合同步骤随归档收口，不经 updateStage 的合同校验闸
+    expect(prisma.projectManagementStage.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'COMPLETED' }) }),
+    );
+    const keys = (prisma.systemConfig.findUnique.mock.calls as Array<[{ where: { key: string } }]>).map(([a]) => a.where.key);
+    expect(keys).not.toContain(contractVerifyKey(PM, 1));
+  });
+});
+
+describe('getContractVerify 读结论', () => {
+  it('回当前轮结论；没有回 null', async () => {
+    const { service, prisma, setVerdict } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ currentRound: 3 });
+    setVerdict(3, { status: 'manual-passed', round: 3 });
+    await expect(service.getContractVerify(PM)).resolves.toMatchObject({ status: 'manual-passed', round: 3 });
+    expect(prisma.systemConfig.findUnique).toHaveBeenCalledWith({ where: { key: contractVerifyKey(PM, 3) } });
+
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ currentRound: 4 });
+    await expect(service.getContractVerify(PM)).resolves.toBeNull();
+  });
+
+  it('项目不存在 → 404', async () => {
+    const { service, prisma } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue(null);
+    await expect(service.getContractVerify(PM)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('verifyContract 发起校验', () => {
+  // 首部 7000「头」＋中段 6000「中」＋尾部 5000「尾」：送模型的是首部 7000 ＋ 尾部 5000，中段不进提示词
+  const LONG_TEXT = `${'头'.repeat(7_000)}${'中'.repeat(6_000)}${'尾'.repeat(5_000)}`;
+  const AI_PASS = {
+    signedSealed: true,
+    signedSealedEvidence: '落款处有甲乙双方公章及签署日期',
+    partyA: '四川省水利发展集团有限公司（集团本部）',
+    partyB: '四川水发建设有限公司',
+    contractNumber: 'E202604062',
+    contractAmount: 123456.78,
+    paymentPerformance: '预付款 30%\n到货款 60%\n质保金 10%',
+  };
+  const CONTRACT_STAGE = { stageKey: 'CONTRACT', round: 1 };
+  const armHappy = (svc: ReturnType<typeof makeService>, over: Record<string, unknown> = {}) => {
+    svc.prisma.projectManagementItem.findUnique.mockResolvedValue({
+      id: PM, status: 'ACTIVE', currentRound: 1, companyName: '四川省水利发展集团有限公司', awardedSupplier: '四川水发建设有限公司', stages: [],
+    });
+    svc.prisma.attachment.findUnique.mockResolvedValue({
+      id: 'att-1', fileName: '购销合同.pdf', objectKey: 'project-management/x.pdf', mimeType: 'application/pdf',
+      projectManagementItemId: PM, projectManagementStage: CONTRACT_STAGE, ...over,
+    });
+    jest.spyOn(internals(svc.service), 'ensureAttachmentLocal').mockResolvedValue('/tmp/x.pdf');
+    jest.spyOn(internals(svc.service), 'extractFileText').mockResolvedValue(LONG_TEXT);
+    svc.chatJson.mockResolvedValue(AI_PASS);
+  };
+
+  it('三项全过 → verified-pass 落当前轮键；期望值对照、正本、操作人齐全；不写基本信息', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    svc.prisma.user.findUnique.mockResolvedValue({ displayName: '张三', username: 'Swhi-CGZX-05' });
+    const r = await svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER);
+    expect(r).toMatchObject({
+      status: 'verified-pass',
+      round: 1,
+      checks: { signedSealedOk: true, partyAOk: true, partyBOk: true },
+      expected: { partyA: '四川省水利发展集团有限公司', partyB: '四川水发建设有限公司' },
+      masterAttachmentId: 'att-1',
+      masterAttachmentName: '购销合同.pdf',
+      verifiedBy: 'u-1',
+      verifiedByName: '张三',
+      result: { contractNumber: 'E202604062', contractAmount: 123456.78, paymentPerformance: AI_PASS.paymentPerformance },
+    });
+    const [up] = svc.verdictUpserts();
+    expect(up.where.key).toBe(contractVerifyKey(PM, 1));
+    expect(JSON.parse(up.create.value)).toMatchObject({ status: 'verified-pass', round: 1 });
+    expect(svc.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+    expect(svc.prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('模型调用：temperature 0.1、60 秒、重试 1 次；长文本送「首部＋尾部」——落款签章在文末，不能只送开头', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    await svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER);
+    const [system, userPrompt, temperature, , , options] = svc.chatJson.mock.calls[0];
+    expect(temperature).toBe(0.1);
+    expect(options).toEqual({ timeoutMs: 60_000, retries: 1 });
+    expect(system).toContain('合同');
+    expect(userPrompt).toContain('中间内容省略');
+    expect(userPrompt).toContain('头'.repeat(100));
+    expect(userPrompt).toContain('尾'.repeat(100));
+    expect(userPrompt).not.toContain('中'.repeat(100));
+    // 取文放宽截长到 60000（既有提取段默认 8000 会把落款切掉）
+    expect(internals(svc.service).extractFileText).toHaveBeenCalledWith('/tmp/x.pdf', 'application/pdf', '购销合同.pdf', 60_000);
+  });
+
+  it('短文本整篇送模型，不加省略标记', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    (internals(svc.service).extractFileText as jest.Mock).mockResolvedValue('短合同'.repeat(30));
+    await svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER);
+    expect(svc.chatJson.mock.calls[0][1]).not.toContain('中间内容省略');
+  });
+
+  it('任一项不符 → verified-fail（乙方对不上中标人）', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    svc.chatJson.mockResolvedValue({ ...AI_PASS, partyB: '四川水发设计有限公司' });
+    const r = await svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER);
+    expect(r.status).toBe('verified-fail');
+    expect(r.checks).toEqual({ signedSealedOk: true, partyAOk: true, partyBOk: false });
+  });
+
+  it('项目未登记中标人 → 乙方核对无从做起，按不过处理（走人工确认）', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    svc.prisma.projectManagementItem.findUnique.mockResolvedValue({ id: PM, status: 'ACTIVE', currentRound: 1, companyName: '甲公司', awardedSupplier: null });
+    const r = await svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER);
+    expect(r.checks?.partyBOk).toBe(false);
+    expect(r.status).toBe('verified-fail');
+  });
+
+  it('附件不存在 → 404 ATTACHMENT_NOT_FOUND；不取文不调模型', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    svc.prisma.attachment.findUnique.mockResolvedValue(null);
+    const e = await err(svc.service.verifyContract(PM, { masterAttachmentId: 'att-x' }, USER));
+    expect(e.response.code).toBe('ATTACHMENT_NOT_FOUND');
+    expect(svc.chatJson).not.toHaveBeenCalled();
+  });
+
+  it('附件属别的项目 → 400 ATTACHMENT_NOT_IN_PROJECT', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    svc.prisma.attachment.findUnique.mockResolvedValue({ id: 'att-1', fileName: 'x.pdf', objectKey: 'k', mimeType: 'application/pdf', projectManagementItemId: 'pm-other', projectManagementStage: CONTRACT_STAGE });
+    const e = await err(svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER));
+    expect(e.response.code).toBe('ATTACHMENT_NOT_IN_PROJECT');
+  });
+
+  it('附件不在「合同」步骤（定标步骤的中标通知书）→ 400 ATTACHMENT_NOT_IN_CONTRACT_STAGE', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    svc.prisma.attachment.findUnique.mockResolvedValue({ id: 'att-1', fileName: '中标通知书.pdf', objectKey: 'k', mimeType: 'application/pdf', projectManagementItemId: PM, projectManagementStage: { stageKey: 'AWARD_DECISION', round: 1 } });
+    const e = await err(svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER));
+    expect(e.response.code).toBe('ATTACHMENT_NOT_IN_CONTRACT_STAGE');
+    expect(e.response.error).toContain('合同');
+  });
+
+  it('附件挂旧轮合同步骤（已流标重采）→ 400，不接受旧轮正本', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    svc.prisma.attachment.findUnique.mockResolvedValue({ id: 'att-1', fileName: 'x.pdf', objectKey: 'k', mimeType: 'application/pdf', projectManagementItemId: PM, projectManagementStage: { stageKey: 'CONTRACT', round: 1 } });
+    svc.prisma.projectManagementItem.findUnique.mockResolvedValue({ id: PM, status: 'ACTIVE', currentRound: 2, companyName: '甲公司', awardedSupplier: '乙公司' });
+    const e = await err(svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER));
+    expect(e.response.code).toBe('ATTACHMENT_NOT_IN_CONTRACT_STAGE');
+  });
+
+  it('正本读不出文本 → 500 语义「文件解析失败，请确认上传的是合同文件」；不调模型、不写结论', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    (internals(svc.service).extractFileText as jest.Mock).mockResolvedValue('   ');
+    const e = await err(svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER));
+    expect(e.getStatus()).toBe(500);
+    expect(e.response.code).toBe('CONTRACT_TEXT_UNREADABLE');
+    expect(e.response.error).toBe('文件解析失败，请确认上传的是合同文件');
+    expect(svc.chatJson).not.toHaveBeenCalled();
+    expect(svc.prisma.systemConfig.upsert).not.toHaveBeenCalled();
+  });
+
+  it('正本文件本地与对象存储都缺 → 404 ATTACHMENT_FILE_MISSING', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    (internals(svc.service).ensureAttachmentLocal as jest.Mock).mockResolvedValue(null);
+    const e = await err(svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER));
+    expect(e.response.code).toBe('ATTACHMENT_FILE_MISSING');
+    expect(svc.chatJson).not.toHaveBeenCalled();
+  });
+
+  it('模型不可用/超时 → 503 CONTRACT_VERIFY_LLM_UNAVAILABLE，可重试，不写结论', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    svc.chatJson.mockRejectedValue(new Error('DeepSeek LLM request timed out after 60000ms'));
+    const e = await err(svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER));
+    expect(e.getStatus()).toBe(503);
+    expect(e.response.code).toBe('CONTRACT_VERIFY_LLM_UNAVAILABLE');
+    // 原始技术报错只进日志，不到用户眼前
+    expect(e.response.error).not.toContain('DeepSeek');
+    expect(e.response.error).toContain('稍后重试');
+    expect(svc.prisma.systemConfig.upsert).not.toHaveBeenCalled();
+  });
+
+  it('模型输出不是对象 → 503 CONTRACT_VERIFY_LLM_INVALID_OUTPUT，不写结论', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    svc.chatJson.mockResolvedValue('是');
+    const e = await err(svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER));
+    expect(e.getStatus()).toBe(503);
+    expect(e.response.code).toBe('CONTRACT_VERIFY_LLM_INVALID_OUTPUT');
+    expect(svc.prisma.systemConfig.upsert).not.toHaveBeenCalled();
+  });
+
+  it('重新校验覆盖旧结论（confirmed 回 verified-*，须重新确认）', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    svc.setVerdict(1, { status: 'confirmed', confirmedAt: '2026-12-22T01:00:00.000Z', confirmedFields: ['contractNumber'] });
+    const r = await svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER);
+    expect(r.status).toBe('verified-pass');
+    expect(r).not.toHaveProperty('confirmedFields');
+    expect(JSON.parse(svc.verdictUpserts()[0].create.value).status).toBe('verified-pass');
+  });
+
+  it('项目已归档 → 409 PMI_NOT_ACTIVE，不调模型', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    svc.prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ARCHIVED' });
+    const e = await err(svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER));
+    expect(e.response.code).toBe('PMI_NOT_ACTIVE');
+    expect(svc.chatJson).not.toHaveBeenCalled();
+  });
+});
+
+describe('confirmContractVerify 确认写入', () => {
+  it('没有结论 → 409 CONTRACT_VERIFY_NOT_PASSED，不写', async () => {
+    const { service, prisma } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', currentRound: 1 });
+    const e = await err(service.confirmContractVerify(PM, { contractNumber: 'E1' }, USER));
+    expect(e.response.code).toBe('CONTRACT_VERIFY_NOT_PASSED');
+    expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
+  });
+
+  it('校验未通过 / 人工确认通过（非 verified-pass）都不能确认写入', async () => {
+    const a = makeService();
+    a.prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', currentRound: 1 });
+    a.setVerdict(1, { status: 'verified-fail' });
+    expect((await err(a.service.confirmContractVerify(PM, { contractNumber: 'E1' }, USER))).response.code).toBe('CONTRACT_VERIFY_NOT_PASSED');
+
+    const b = makeService();
+    b.prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', currentRound: 1 });
+    b.setVerdict(1, { status: 'manual-passed' });
+    expect((await err(b.service.confirmContractVerify(PM, { contractNumber: 'E1' }, USER))).response.code).toBe('CONTRACT_VERIFY_NOT_PASSED');
+  });
+
+  it('verified-pass → 三字段写入＋结论置 confirmed＋审计，同一事务', async () => {
+    const { service, prisma, setVerdict } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', currentRound: 1 });
+    prisma.user.findUnique.mockResolvedValue({ displayName: '张三', username: 'Swhi-CGZX-05' });
+    setVerdict(1, { status: 'verified-pass' });
+    const r = await service.confirmContractVerify(
+      PM,
+      { contractNumber: ' E202604062 ', contractAmount: 123456.78, paymentPerformance: '预付款 30%' },
+      USER,
+    );
+    expect(r).toMatchObject({ status: 'confirmed', confirmedBy: 'u-1', confirmedByName: '张三', confirmedFields: ['contractNumber', 'contractAmount', 'paymentPerformance'] });
+    expect(r.confirmedAt).toEqual(expect.any(String));
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.projectManagementItem.update).toHaveBeenCalledWith({
+      where: { id: PM },
+      data: { contractNumber: 'E202604062', contractAmount: 123456.78, paymentPerformance: '预付款 30%' },
+    });
+    const [up] = (() => { const m = (prisma.systemConfig.upsert.mock.calls as Array<[{ where: { key: string }; create: { value: string } }]>); return m.map(([a]) => a); })();
+    expect(up.where.key).toBe(contractVerifyKey(PM, 1));
+    expect(JSON.parse(up.create.value)).toMatchObject({ status: 'confirmed', confirmedFields: ['contractNumber', 'contractAmount', 'paymentPerformance'] });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: 'u-1',
+        action: 'CONTRACT_VERIFY_CONFIRM',
+        resourceType: 'ProjectManagementItem',
+        resourceId: PM,
+        details: expect.objectContaining({ round: 1, fields: { contractNumber: 'E202604062', contractAmount: 123456.78, paymentPerformance: '预付款 30%' }, operatorName: '张三' }),
+      }),
+    });
+  });
+
+  it('只写传了且非空的字段；一个都没传 → 基本信息不动，结论仍置 confirmed 并审计；文本域回传的数字串也认', async () => {
+    const { service, prisma, setVerdict } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', currentRound: 1 });
+    setVerdict(1, { status: 'verified-pass' });
+    const r = await service.confirmContractVerify(PM, { contractNumber: '', contractAmount: null, paymentPerformance: '   ' } as never, USER);
+    expect(r).toMatchObject({ status: 'confirmed', confirmedFields: [] });
+    expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).toHaveBeenCalledTimes(1);
+
+    const b = makeService();
+    b.prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', currentRound: 1 });
+    b.setVerdict(1, { status: 'verified-pass' });
+    await b.service.confirmContractVerify(PM, { contractAmount: '100.5' as never }, USER);
+    expect(b.prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: PM }, data: { contractAmount: 100.5 } });
+  });
+
+  it('审计或写入任一步失败 → 整笔回滚（同一事务），不留下「字段写了、结论没置」', async () => {
+    const { service, prisma, setVerdict } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', currentRound: 1 });
+    setVerdict(1, { status: 'verified-pass' });
+    prisma.auditLog.create.mockRejectedValue(new Error('audit down'));
+    await expect(service.confirmContractVerify(PM, { contractNumber: 'E1' }, USER)).rejects.toThrow('audit down');
+    // 结论仍是 verified-pass（内存 Map 里没被改成 confirmed）
+    await expect(service.getContractVerify(PM)).resolves.toMatchObject({ status: 'verified-pass' });
+  });
+});
+
+describe('manualPassContractVerify 人工确认通过', () => {
+  it('理由空白 → 400 CONTRACT_VERIFY_REASON_REQUIRED；超过 200 字 → 400 CONTRACT_VERIFY_REASON_TOO_LONG；都不落库', async () => {
+    const { service, prisma } = makeService();
+    const blank = await err(service.manualPassContractVerify(PM, { reason: '   ' }, USER));
+    expect(blank.response.code).toBe('CONTRACT_VERIFY_REASON_REQUIRED');
+    const long = await err(service.manualPassContractVerify(PM, { reason: '长'.repeat(201) }, USER));
+    expect(long.response.code).toBe('CONTRACT_VERIFY_REASON_TOO_LONG');
+    expect(prisma.systemConfig.upsert).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('从未校验直接人工通过 → 结论 manual-passed（判定原文为空）、理由与操作人、审计 CONTRACT_VERIFY_MANUAL_PASS', async () => {
+    const { service, prisma } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', currentRound: 2 });
+    prisma.user.findUnique.mockResolvedValue({ displayName: '张三', username: 'Swhi-CGZX-05' });
+    const r = await service.manualPassContractVerify(PM, { reason: ' 扫描件签章识别不出，已人工核对原件 ' }, USER);
+    expect(r).toMatchObject({
+      status: 'manual-passed', round: 2, result: null, checks: null,
+      manualPassReason: '扫描件签章识别不出，已人工核对原件', manualPassedBy: 'u-1', manualPassedByName: '张三',
+    });
+    const keys = (prisma.systemConfig.upsert.mock.calls as Array<[{ where: { key: string } }]>).map(([a]) => a.where.key);
+    expect(keys).toEqual([contractVerifyKey(PM, 2)]);
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: 'u-1', action: 'CONTRACT_VERIFY_MANUAL_PASS', resourceId: PM,
+        details: expect.objectContaining({ round: 2, reason: '扫描件签章识别不出，已人工核对原件', previousStatus: null }),
+      }),
+    });
+    // 人工通过不写基本信息三字段
+    expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
+  });
+
+  it('校验未过后人工通过 → 保留判定原文与三项判定，审计记 previousStatus=verified-fail', async () => {
+    const { service, prisma, setVerdict } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', currentRound: 1 });
+    setVerdict(1, { status: 'verified-fail', checks: { signedSealedOk: false, partyAOk: true, partyBOk: true }, result: { signedSealed: false, signedSealedEvidence: '', partyA: '甲公司', partyB: '乙公司', contractNumber: null, contractAmount: null, paymentPerformance: null } });
+    const r = await service.manualPassContractVerify(PM, { reason: '模型误判' }, USER);
+    expect(r).toMatchObject({ status: 'manual-passed', checks: { signedSealedOk: false, partyAOk: true, partyBOk: true }, manualPassReason: '模型误判' });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ details: expect.objectContaining({ previousStatus: 'verified-fail', previousChecks: { signedSealedOk: false, partyAOk: true, partyBOk: true } }) }),
+    });
+  });
+
+  it('项目已归档 → 409 PMI_NOT_ACTIVE', async () => {
+    const { service, prisma } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ARCHIVED' });
+    const e = await err(service.manualPassContractVerify(PM, { reason: '补办' }, USER));
+    expect(e.response.code).toBe('PMI_NOT_ACTIVE');
+  });
+});
