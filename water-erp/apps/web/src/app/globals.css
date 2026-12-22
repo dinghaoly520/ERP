@@ -26,7 +26,8 @@
   /* 采购进度阶段色 — 每阶段唯一，驱动左栏图标、右栏hero、流程卡片文字 */
   --stage-demand: oklch(0.52 0.13 248);
   --stage-demand-soft: color-mix(in oklch, var(--stage-demand) 12%, transparent);
-  --stage-initiation: oklch(0.56 0.11 168);
+  /* 2026-12-22 用户裁定：采购立项原 168（青绿）与采购公告公示 188（青蓝）撞色——挪正绿 145（全套唯一空闲色相，语义合「开端」） */
+  --stage-initiation: oklch(0.55 0.12 145);
   --stage-initiation-soft: color-mix(in oklch, var(--stage-initiation) 12%, transparent);
   --stage-tender: oklch(0.55 0.16 250);
   --stage-tender-soft: color-mix(in oklch, var(--stage-tender) 12%, transparent);
