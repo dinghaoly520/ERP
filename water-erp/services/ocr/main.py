@@ -8,7 +8,8 @@ from typing import Optional
 from urllib.parse import urlsplit
 
 import numpy as np
-import pymupdf as fitz  # PyMuPDF：新导入名（1.24.3 起有）；本文件其余处仍写 fitz.
+import pymupdf as fitz
+from seal_detect import detect_seals as _seal_detect  # PyMuPDF：新导入名（1.24.3 起有）；本文件其余处仍写 fitz.
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
@@ -301,6 +302,19 @@ async def health():
         payload["busy_seconds"] = round(time.monotonic() - _busy["since"], 1)
         payload["busy_detail"] = _busy["detail"]
     return payload
+
+
+@app.post("/seal-detect")
+async def seal_detect(file: UploadFile = File(...)):
+    """红戳检测（2026-12-22，合同校验证据支撑）：PDF 各页低清渲染统计红色印记，纯像素统计。"""
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="空文件")
+    try:
+        result = _seal_detect(data)
+    except Exception:
+        raise HTTPException(status_code=400, detail="不是可渲染的 PDF")
+    return result
 
 
 @app.post("/ocr")

@@ -516,6 +516,24 @@ export class OcrService {
     );
   }
 
+  /** 红戳检测（2026-12-22，合同校验证据支撑）：PDF 低清渲染统计红色印记，OCR 服务 /seal-detect；
+   *  失败/不可用返回 null（调用方维持文本判断并留痕）。 */
+  async detectSeals(buffer: Buffer): Promise<{
+    detected: boolean;
+    rendered_pages: number;
+    pages: Array<{ page: number; red_pixels: number; red_ratio: number; seal_scale: boolean }>;
+  } | null> {
+    try {
+      const formData = new FormData();
+      formData.append('file', new Blob([toBlobPart(buffer)], { type: 'application/pdf' }), 'contract.pdf');
+      const res = await fetch(`${this.nextBaseUrl()}/seal-detect`, { method: 'POST', body: formData });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
+
   private async ocrPdfUncached(
     buffer: Buffer,
     maxPages: number,

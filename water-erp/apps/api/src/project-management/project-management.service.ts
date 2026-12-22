@@ -20,7 +20,9 @@ import { getTenderTextCachePath, isLabelLine, isTenderMainFile, normalizeStageMa
 import { parseArchiveTxt } from './docx/archive-txt-parser';
 import { decodeXmlText, extractPlainText, applyTextToParagraphXml } from './docx/paragraph-xml';
 import { extractBiddingUnitsFromText, extractAwardedSupplierFromText, extractContractAmountFromText, extractAwardedSupplierFromAwardTable, extractAwardedSupplierFromContract, extractContractNumberFromText, extractExpertInfoFromText, extractProjectOverviewFromText, capOverviewLength } from './docx/field-extractor';
+import * as fs from 'fs';
 import { ExtractedFieldWriter } from './extracted-field-writer';
+import { OcrService } from '../local-ai/ocr.service';
 import { assembleStageSources, STAGE_REQUIRED_MATERIALS } from './pmi-step-analysis-sources';
 import { type StageExtractionContext, type StageExtractionFile, type StageExtractedInfo } from './stage-extraction.types';
 import { patchDocx, ConcurrentEditError } from './docx/html-to-docx.patcher';
@@ -400,6 +402,7 @@ export class ProjectManagementService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly ocr: OcrService,
     private readonly gbCode: GbCodeService,
     private readonly aiService: AiService,
     private readonly llm: LlmService,
@@ -4739,6 +4742,31 @@ ${JSON.stringify(algorithmResult, null, 2)}
     const result = await this.judgeContractWithLlm(text, attachment.fileName);
     const expected = { partyA: project.companyName?.trim() || null, partyB: project.awardedSupplier?.trim() || null };
     const checks = buildContractVerifyChecks(result, expected);
+    // 红戳检测（2026-12-22 用户裁定：「签字盖章终版」须有盖章红戳支撑）——OCR 服务像素级
+    // 统计红色印记（不依赖视觉模型，DeepSeek 文本栈兼容）：检出为通过的前置；非 PDF 或
+    // 服务不可用时维持文本判断，但依据注明「未做红戳检测」。
+    if ((attachment.mimeType ?? '').includes('pdf')) {
+      try {
+        const absPath = resolveLocalAttachmentPath(attachment.objectKey);
+        const buf = absPath ? await fs.promises.readFile(absPath).catch(() => null) : null;
+        const seal = buf ? await this.ocr.detectSeals(buf) : null;
+        if (seal) {
+          const hitPages = seal.pages.filter((pg) => pg.seal_scale).map((pg) => pg.page);
+          checks.sealDetected = seal.detected;
+          checks.sealEvidence = seal.detected
+            ? `红戳检测：第 ${hitPages.join('、')} 页检出印章尺度红色印记（最大占比 ${(Math.max(...seal.pages.map((pg) => pg.red_ratio)) * 100).toFixed(2)}%）`
+            : '红戳检测：全部页面未检出印章尺度红色印记';
+          if (seal.detected !== true) checks.signedSealedOk = false;
+          if (seal.detected !== true) {
+            result.signedSealedEvidence = `${result.signedSealedEvidence ?? ''}；${checks.sealEvidence}`.replace(/^；/, '');
+          }
+        }
+      } catch (e) {
+        this.logger.warn(`[contract-verify] 红戳检测不可用，维持文本判断：${String(e)}`);
+      }
+    } else {
+      checks.sealEvidence = '未做红戳检测（正本非 PDF）';
+    }
     const record: ContractVerifyRecord = {
       status: allChecksPassed(checks) ? 'verified-pass' : 'verified-fail',
       round,

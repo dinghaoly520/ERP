@@ -14,6 +14,9 @@ export const CONTRACT_VERIFY_PASSED_STATUS: readonly ContractVerifyStatus[] = ['
 
 export interface ContractVerifyChecks {
   signedSealedOk: boolean;
+  /** 红戳检测（2026-12-22）：true/false=检出/未检出；undefined=未检测（非 PDF/服务不可用） */
+  sealDetected?: boolean;
+  sealEvidence?: string;
   partyAOk: boolean;
   partyBOk: boolean;
 }
