@@ -239,48 +239,4 @@ export class TenderWriteController {
     res.send(buffer);
   }
 
-  @Post('export-notification-ledger')
-  @ApiOperation({ summary: '导出中标通知书台账' })
-  async exportNotificationLedger(
-    @Body() dto: ExportNotificationLetterDto,
-    @CurrentUser() user: { sub?: string },
-    @Res() res: Response,
-  ) {
-    const { buffer, fileName } =
-      await this.tenderWriteService.exportNotificationLedger(dto);
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`,
-    );
-    res.setHeader(
-      'Content-Type',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    );
-    res.send(buffer);
-  }
-
-  @Get('notification-ledger')
-  @ApiOperation({ summary: '中标通知书台账' })
-  async getNotificationLedger() {
-    return this.tenderWriteService.getNotificationLedger();
-  }
-
-  @Post('notification-ledger')
-  @ApiOperation({ summary: '更新并导出中标通知书台账' })
-  async updateNotificationLedger(
-    @Body() dto: { rows: unknown[][] },
-    @Res() res: Response,
-  ) {
-    const { buffer, fileName } =
-      await this.tenderWriteService.updateAndExportNotificationLedger(dto.rows);
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`,
-    );
-    res.setHeader(
-      'Content-Type',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    );
-    res.send(buffer);
-  }
 }
