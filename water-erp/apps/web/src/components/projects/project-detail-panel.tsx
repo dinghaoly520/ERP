@@ -29,7 +29,7 @@ import {
 } from '@/lib/api/project-management';
 import { sha256File } from '@/lib/sha256-file';
 import { pendingStageExtractions, subscribeStageExtraction } from '@/lib/api/pmi-extraction-tracker';
-import { ensureBidProject, getBidProjectDetail, listScoreItems, type BidProjectDetail, type BidProjectRef, type BidScoreItem } from '@/lib/api/bid';
+import { ensureBidProject, getBidProjectDetail, listScoreItems, getAwardLetterStatus, type BidProjectDetail, type BidProjectRef, type BidScoreItem, type AwardLetterStatus } from '@/lib/api/bid';
 import { isPassFailCategory, bidDocumentLabel } from '@water-erp/shared';
 import { getProjectParticipants, type Participant } from '@/lib/api/announcement';
 import { isPublicEnrollMethod, isOpeningPassed, filterPublicEnrollRows } from '@/lib/procurement-participation';
@@ -597,6 +597,8 @@ export function ProjectDetailPanel({
   const [bpRefs, setBpRefs] = useState<Awaited<ReturnType<typeof fetchPmBidProjectRefs>>>([]);
   const [bpDetails, setBpDetails] = useState<Record<string, BidProjectDetail>>({});
   const [bpScoreItems, setBpScoreItems] = useState<Record<string, BidScoreItem[]>>({});
+  // 中标通知书送达/签收（2026-12-22 用户指令）：开标评标步骤卡的「已签收」标注数据源
+  const [bpAwardLetters, setBpAwardLetters] = useState<Record<string, AwardLetterStatus[]>>({});
   const [bpDataTick, setBpDataTick] = useState(0);
 
   // ★ 开标锁定（2026-11-13 时机修正，spec docs/superpowers/specs/2026-11-13-pmi-bid-lock-timing-design.md）：
@@ -677,11 +679,14 @@ export function ProjectDetailPanel({
         setBpRefs(refs);
         const details: Record<string, BidProjectDetail> = {};
         const itemsMap: Record<string, BidScoreItem[]> = {};
+        const lettersMap: Record<string, AwardLetterStatus[]> = {};
         await Promise.all(
           refs.map(async (r) => {
             const d = await getBidProjectDetail(r.id).catch(() => null);
             if (!d) return;
             details[r.id] = d;
+            const letters = await getAwardLetterStatus(r.id).catch(() => null);
+            if (letters && letters.length > 0) lettersMap[r.id] = letters;
             // 办法=none（不评分）免评分项，无需拉取评分项
             if (d.evaluationMethod !== 'none') {
               const its = await listScoreItems(r.id).catch(() => null);
@@ -2529,6 +2534,27 @@ export function ProjectDetailPanel({
                   </span>
                 </div>
               </div>
+
+              {/* 中标通知书已签收标注（2026-12-22 用户指令）：发出的通知书被供应商签收后，
+                  在「开标评标」步骤卡标注——按当前轮中标人逐家列名 */}
+              {selectedStage.stageKey === 'BID_EVALUATION' && (() => {
+                const letters = currentRoundBp ? bpAwardLetters[currentRoundBp.id] ?? [] : [];
+                const signed = letters.filter((d) => d.signedAt);
+                if (signed.length === 0) return null;
+                const names = signed.map((d) => d.supplierName);
+                return (
+                  <div
+                    className="mb-3 flex items-center gap-2 rounded-[12px] px-3.5 py-2.5"
+                    style={{ background: 'color-mix(in oklch, var(--success) 8%, transparent)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.6), 1px 2px 4px oklch(0.55 0.03 258 / 0.08)' }}
+                  >
+                    <CheckCircle2 size={15} className="shrink-0 text-[var(--success)]" />
+                    <span className="shrink-0 text-xs font-bold text-[var(--success)]">中标通知书已签收（{signed.length} 家）</span>
+                    <span className="min-w-0 flex-1 truncate text-xs text-[color:var(--muted-foreground)]" title={names.join('、')}>
+                      {names.join('、')}
+                    </span>
+                  </div>
+                );
+              })()}
 
               {/* 阶段描述 */}
               <p className="text-sm leading-6 text-[color:var(--muted-foreground)]">
