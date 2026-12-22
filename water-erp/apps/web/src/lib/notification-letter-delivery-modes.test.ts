@@ -91,3 +91,8 @@ test("发布预览多家切换（2026-12-21 用户指令）：预览栏头下拉
   assert.ok(dialog.includes('aria-label="切换预览的中标人"'), "切换器存在");
   assert.ok(/winnerOptions\.length > 1 && \([\s\S]{0,400}<select/.test(dialog), "多家才出下拉");
 });
+
+test("中标人下拉弹层不遮触发框（2026-12-22 用户裁定）：NeuSelect 替代原生 select（公告 2026-12-04 同款先例）", () => {
+  assert.ok(dialog.includes("<NeuSelect"), "NeuSelect 接入");
+  assert.ok(!/field\.type === "select" \? \([\s\S]{0,200}<select/.test(dialog), "select 分支不再用原生 select");
+});
