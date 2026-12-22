@@ -117,8 +117,8 @@ const TYPE_META: Record<AnnouncementType, MetaField[]> = {
   WIN_BID_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '采购方式' }, { key: 'budget', label: '最高限价' },
     { key: 'openTime', label: '开标时间', date: true }, { key: 'bidder1Name', label: '中标人' }, { key: 'bidder1Price', label: '中标金额' },
-    { key: 'remark', label: '备注' },
-    { key: 'publicityPeriod', label: '公示期', date: true }, // 2026-11-26 三门户对齐；值为格式化文本直出（渲染特判）
+    // 「备注」「公示期」两行已删（2026-12-22 用户裁定）——公示期由定标发布向导定值、详情页
+    // 芯片照常读取；两键在 buildMeta 隐式携带、保存原样回写（newDeadline 先例），不因删行丢数据
   ],
   CHANGE_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'changeRound', label: '变更轮次' },
@@ -613,6 +613,11 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
       // 对象值（WIN_NOTICE 的 winner）在输入框里只展示供应商名，保存时再还原对象（见 save）
       out[f.key] = v == null ? '' : (typeof v === 'object' ? (v.supplierName ?? v.name ?? '') : String(v));
     }
+    // 中标公告（2026-12-22 删行防丢）：备注/公示期两键不展示、随保存原样回写
+    if (t === 'WIN_BID_NOTICE') {
+      out.remark = m.remark == null ? '' : String(m.remark);
+      out.publicityPeriod = m.publicityPeriod == null ? '' : String(m.publicityPeriod);
+    }
     // 补遗公告「引用采购文件」开关与「开标时间调整」（不在 TYPE_META 通用网格，2026-11-06）；
     // newDeadline 为存量键隐性带走（保存时原样回写，不展示）
     if (t === 'ADDENDUM') {
@@ -629,7 +634,11 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
   const [wasRestricted] = useState(() => configFromMetadata(ann.metadata).visibility === 'RESTRICTED');
   const [publishConfig, setPublishConfig] = useState<PublishConfig>(() => {
     const init = configFromMetadata(ann.metadata);
-    return init.visibility === 'RESTRICTED' ? { ...init, visibility: 'PUBLIC', restrictedSupplierIds: [] } : init;
+    const normalized = init.visibility === 'RESTRICTED' ? { ...init, visibility: 'PUBLIC' as const, restrictedSupplierIds: [] } : init;
+    // 已发布公告编辑恒为立即语义（2026-12-22 用户裁定）：残留 scheduledPublishDate（定时发出后
+    // 键未清）是「编辑后仍显示设定时发布」的根——强制 immediate，保存即剥键；定时草稿（DRAFT）
+    // 不强制，隐藏保留（保存草稿不拆弹，2026-10-29 裁定）
+    return ann.status === 'PUBLISHED' ? { ...normalized, scheduleMode: 'immediate' as const, scheduledPublishDate: '' } : normalized;
   });
   const [busy, setBusy] = useState(false);
   const { confirm, dialog } = useConfirm();
@@ -1033,14 +1042,16 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
           </div>
         )}
         <div className="flex flex-col gap-2 pt-1">
-          {/* 采购公告（2026-12-07 用户裁定）：删「保存草稿」、「设定时发布/发布」改「立即更新」——
-              按本次编辑原位更新内容；发布与定时收口到发布向导。其他类型维持发布工作流 */}
-          {type === 'BID_NOTICE' ? (
+          {/* 采购公告（2026-12-07 用户裁定）/ 中标公告（2026-12-22 用户裁定「应当和采购公告一样
+              设置为更新并发布」）：删「保存草稿」与发布/定时，改「立即更新」——按本次编辑原位
+              更新内容；发布与定时收口到发布向导。其他类型维持发布工作流（2026-12-22 同日裁定：
+              编辑页删除「设定时发布」选项——按钮恒为「发布」） */}
+          {type === 'BID_NOTICE' || type === 'WIN_BID_NOTICE' ? (
             <button onClick={updateNow} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "更新中…" : "立即更新"}</button>
           ) : (
             <>
               <button onClick={saveDraft} disabled={busy} className="neu-btn-soft w-full justify-center disabled:opacity-50">{busy ? "保存中…" : "保存草稿"}</button>
-              <button onClick={startPublish} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "处理中…" : publishConfig.scheduleMode === 'scheduled' ? "设定时发布" : "发布"}</button>
+              <button onClick={startPublish} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "处理中…" : "发布"}</button>
             </>
           )}
         </div>
@@ -1052,7 +1063,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
           收口到发布向导；publishConfig 状态与保存链不动——存量定时/可见范围随保存原样带回，
           发布按钮仍按存量配置显「设定时发布」。定时警示在只读视图照常展示（viewDupPendingErr）。
           其他类型（补遗/资格预审/政策等）编辑仍是主配置入口，照常渲染 */}
-      {type !== 'BID_NOTICE' && (
+      {type !== 'BID_NOTICE' && type !== 'WIN_BID_NOTICE' && (
       <div className="neu-table-card p-5">
         <div className="text-xs font-bold text-[var(--accent-strong)] mb-4">发布配置</div>
         {/* 定时未生效警示（2026-10-29 审计 F）：定时时刻已过仍是草稿——发布被闸拒绝或服务异常滞留。
@@ -1082,7 +1093,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
             </span>
           </div>
         )}
-        <PublishConfigSection config={publishConfig} onChange={setPublishConfig} legacyRestricted={wasRestricted} />
+        <PublishConfigSection config={publishConfig} onChange={setPublishConfig} legacyRestricted={wasRestricted} hideSchedule />
       </div>
       )}
       {/* 编辑器内容区同款公文排版（.notice-doc-content 规则随编辑视图一并注入） */}
