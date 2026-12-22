@@ -435,7 +435,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
                         </a>
                       </h3>
                       <p className="announce-featured-content-preview">
-                        {featuredItem.aiSummary || featuredItem.desc || featuredItem.content.replace(/<h2>.*?<\/h2>/g, '').replace(/<[^>]+>/g, '').trim().slice(0, 200)}
+                        {featuredItem.aiSummary || featuredItem.desc || featuredItem.content.replace(/<h2>.*?<\/h2>/g, '').replace(/<[^>]+>/g, '').trim().slice(0, 320)}
                       </p>
                       <div className="flex items-center justify-between mt-auto">
                         <div className="flex items-center gap-5 text-xs min-w-0">

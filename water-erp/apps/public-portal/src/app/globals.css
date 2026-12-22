@@ -1730,7 +1730,7 @@ a.group:hover::after {
   font-size: 18px;
 }
 .announce-featured-duo .announce-featured-content-preview {
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 4;
 }
 .announce-side-item-row6 {
   padding: 10px 20px;
