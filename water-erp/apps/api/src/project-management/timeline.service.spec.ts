@@ -110,7 +110,23 @@ describe('TimelineService（B3 A-204，按轮分组）', () => {
     expect(sign.source).toBe('合同阶段完成');
   });
 
-  it('合同签订时间（2026-12-22）：有值 → 节点插在「合同签订」（合同登记/阶段完成）之前、定标类节点之后；无值 → 整节点不出现', async () => {
+  it('「合同阶段完成」节点标签（2026-12-22 用户裁定：原「合同签订」改名，与「合同签订时间」区分）；来源仍按取数口径标「合同」或「合同阶段完成」', async () => {
+    const fromRegistry = await nodesOf(mk(
+      { id: 'pmi-1', createdAt: new Date('2026-06-30T00:00:00Z'), initiationDate: null, bidOpeningTime: null, archivedAt: null },
+      [], { signedAt: new Date('2026-08-21T00:00:00Z') }, null,
+    ));
+    expect(fromRegistry.find(n => n.key === 'contractSign')).toMatchObject({ label: '合同阶段完成', source: '合同', time: '2026-08-21T00:00:00.000Z' });
+    const fromStage = await nodesOf(mk(
+      { id: 'pmi-1', createdAt: new Date('2026-06-30T00:00:00Z'), initiationDate: null, bidOpeningTime: null, archivedAt: null },
+      [], null, { completedAt: new Date('2026-09-07T05:00:00Z') },
+    ));
+    expect(fromStage.find(n => n.key === 'contractSign')).toMatchObject({ label: '合同阶段完成', source: '合同阶段完成' });
+    // 节点清单里不再有裸「合同签订」标签；没登记签订时间时「合同签订时间」节点不出现（两节点各自独立）
+    expect(fromRegistry.map(n => n.label)).not.toContain('合同签订');
+    expect(fromRegistry.some(n => n.key === 'contractSignDate')).toBe(false);
+  });
+
+  it('合同签订时间（2026-12-22）：有值 → 节点插在「合同阶段完成」之前、定标类节点之后；无值 → 整节点不出现', async () => {
     // 有值：PMI.contractSignDate 是北京零点构造的 DateTime（2026-04-02 00:00 +08 = 04-01T16:00Z）
     const prisma = mk(
       { id: 'pmi-1', createdAt: new Date('2026-06-30T00:00:00Z'), initiationDate: new Date('2026-07-01T00:00:00Z'), bidOpeningTime: null, archivedAt: null, contractSignDate: new Date('2026-04-01T16:00:00.000Z') },
@@ -127,8 +143,8 @@ describe('TimelineService（B3 A-204，按轮分组）', () => {
     expect(node).toEqual({ key: 'contractSignDate', label: '合同签订时间', time: '2026-04-01T16:00:00.000Z', source: '合同校验' });
     const bj = new Date(new Date(node.time!).getTime() + 8 * 3600_000);
     expect(`${bj.getUTCFullYear()}-${bj.getUTCMonth() + 1}-${bj.getUTCDate()}`).toBe('2026-4-2');
-    // 原有「合同签订」节点不受影响（合同登记优先）
-    expect(nodes.find(n => n.key === 'contractSign')!.time).toBe('2026-08-21T00:00:00.000Z');
+    // 原有「合同阶段完成」节点不受影响（合同登记优先），标签与新节点「合同签订时间」区分
+    expect(nodes.find(n => n.key === 'contractSign')).toMatchObject({ label: '合同阶段完成', time: '2026-08-21T00:00:00.000Z' });
 
     // 无值：不出现（其他缺值节点仍占位「未登记」）
     const none = await nodesOf(mk(
