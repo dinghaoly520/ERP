@@ -420,6 +420,8 @@ const BID_SPECS: NotificationTypeSpec[] = [
     audiences: [{ kind: 'PROJECT_CREATOR' }], // 2026-10-09 串号修复：退还经办=项目创建人（原 staff 全平台广播）
     channels: IN_APP,
     link: () => '/projects', // 项目管理-合同面板逐家登记退还
+    // 2026-12-21 用户裁定「暂不设计投标保证金部分，不再需要这项通知」：双生产通道（定标即时
+    // + 每日兜底）已删——本条目保留仅供存量行渲染与办结（stale-sweep/resolveOwn 出口照常）
   },
   {
     code: 'BID_ABORTED',

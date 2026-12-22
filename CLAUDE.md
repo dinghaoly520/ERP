@@ -520,6 +520,10 @@ In non-interactive environments, use `prisma migrate dev --create-only` → `pri
 - **管理方密钥轮转**：`POST /api/bid/admin-cert/generate` 置旧证 inactive；历史信封按 `envelope.adminCertId` 定位旧私钥（keystore 目录每证一文件，保留至其覆盖提交全部归档）。
 - **供应商证书有效期与验签口径（2026-09-17）**：`SupplierCert.notBefore/expiresAt`（null=长期——mock 存量介质/旧中间件实例证书）；mock 新证书发行即带 60 天有效期（D1v2 用户裁定）。时点闸门=绑定（`BIND_CERT_EXPIRED`）；投递/补传验签那一道（`CERT_EXPIRED`，`findActiveUnexpiredCert`）已随旧方式投递入口（2026-12-04）与存量补传（2026-12-07）退役，新投递与新版补传的时点判断走 `CaVerificationService`（`CA_CERT_NOT_YET_VALID`/`CA_CERT_EXPIRED`），**历史签名复验不因嗣后过期/撤销失效**——复验走签时快照（`receiptSignature`/`confirmSignature` 增 `certSn/certPublicKey`，存量无快照回退 `Supplier.sm2PublicKey` 旧列，旧列已 @deprecated 仅回填+回退读）。回执/开标确认验签公钥已统一 ACTIVE SupplierCert（`findActiveCertForSigning`，不再读旧列——revoke 不清旧列的抵赖窗口就此关闭）。A-13 到期提醒=Scheduler `scanSupplierCertExpiry`（每日 08:15，30/7 天两档+过期补发，`expiryNotifyStage` 0/1/2 幂等）。运行中的 :17999 mock 中间件实例须重启后才会对**新生成**证书带有效期（存量盾文件向后兼容=长期）。
 
+## 投标保证金退还通知停发（2026-12-21 用户裁定「暂不设计投标保证金部分，不再需要这项通知」）
+
+`BOND_REFUND_DUE` 双生产通道整体删除——①`deliverAwardLetter` 定标即时提醒（A-105）、②`scheduler.remindBondReturns` 每日 08:30 兜底（方法与 @Cron 一并移除，两处留墓碑注记）。**登记端点（逐家/按项目退还、bond-ledger）与台账 UI 不动**；registry 条目保留仅供存量行渲染与办结（stale-sweep 4f 与 resolveOwn 出口照常，resolution-coverage 声明不变）。守卫：`scheduler.service.spec`「remindBondReturns 已停发」读源码（去注释）钉方法/@Cron/类型不复活，`bid.service.spec`「已停发」行为级钉发放通知书零 BOND_REFUND_DUE、零 bond_return marker。勿再往 deliverAwardLetter/scheduler 加回该提醒；保证金功能正式设计时另立票。
+
 ## 多家中标体系（2026-12-08 用户裁定，spec docs/superpowers/specs/2026-12-08-multi-winner-design.md）
 
 **三种情形**：①联合体=第五点第一名填联合体全称一行（不改代码）；②分标段=每标段独立项目（不改代码）；③**同标段多家并列中标=真改造**——定标事实落评标结果层。

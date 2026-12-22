@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { stripComments } from '../../test/helpers/strip-comments';
+import { join } from 'node:path';
 import { buildExpiryNotification, buildCertExpiryNotification, SchedulerService, qualificationNoticeKey, parseQualificationNoticeKey } from './scheduler.service';
 import { BID_DEADLINE_BEFORE_OPENING_MS } from '@water-erp/shared';
-import { pendingBondReturnWhere } from '../bid/bond-pending.util';
 import { formatLocalDate } from '../common/local-date-format.util';
 
 describe('buildExpiryNotification', () => {
@@ -121,124 +123,14 @@ describe('scanConfirmTimeouts — #61回归A 确认超时扫描（10min cron 薄
   });
 });
 
-describe('remindBondReturns — A-105 pending 口径（终审 Critical#2 共享谓词）', () => {
-  const makeScheduler = () => {
-    const prisma: any = {
-      contract: { findMany: jest.fn() },
-      bidProject: { findMany: jest.fn() },
-      bidSupplier: { count: jest.fn(), findMany: jest.fn() },
-      projectManagementItem: { findUnique: jest.fn().mockResolvedValue(null) },
-      systemConfig: { findUnique: jest.fn(), upsert: jest.fn().mockResolvedValue({}) }, // 源码 upsert 链 .catch，须回 Promise
-    };
-    const notification: any = { create: jest.fn(), sendToRole: jest.fn().mockResolvedValue({}), sendToUser: jest.fn().mockResolvedValue({}) }; // 源码发送链 .catch，须回 Promise
-    const scheduler = new SchedulerService(prisma, notification, {} as any, {} as any, {} as any);
-    return { scheduler, prisma, notification };
-  };
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  it('count 与名单两处 where 都走共享谓词（已提交 + 未退还 + 无不予退还终局）', async () => {
-    const { scheduler, prisma } = makeScheduler();
-    prisma.contract.findMany.mockResolvedValue([{ projectId: 'p1' }]);
-    prisma.bidProject.findMany.mockResolvedValue([{ id: 'p1', projectCode: 'GK-1', name: '项目一', projectManagementItemId: 'pm1' }]);
-    prisma.projectManagementItem.findUnique.mockResolvedValue({ createdById: 'creator-1', createdBy: { isActive: true } });
-    prisma.systemConfig.findUnique.mockResolvedValue(null);
-    prisma.bidSupplier.count.mockResolvedValue(2);
-    prisma.bidSupplier.findMany.mockResolvedValue([{ supplierName: '乙公司' }]);
-
-    await scheduler.remindBondReturns();
-
-    expect(prisma.bidSupplier.count).toHaveBeenCalledWith({ where: pendingBondReturnWhere({ projectId: 'p1' }) });
-    expect(prisma.bidSupplier.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: pendingBondReturnWhere({ projectId: 'p1' }), select: { supplierName: true }, take: 5 }),
-    );
-  });
-
-  it('不予退还（reason 有值）不计入 pending：仅剩终局/已退还/未提交行 → 视为收口不提醒', async () => {
-    const { scheduler, prisma, notification } = makeScheduler();
-    prisma.contract.findMany.mockResolvedValue([{ projectId: 'p1' }]);
-    prisma.bidProject.findMany.mockResolvedValue([{ id: 'p1', projectCode: 'GK-1', name: '项目一' }]);
-    prisma.systemConfig.findUnique.mockResolvedValue(null);
-    // 内存实现 Prisma null 匹配语义：where 值为 null 的键要求行值恰为 null——旧口径（漏 bondReturnReason）
-    // 会把「弄虚作假不予退还」行误计 1 家并发提醒；新谓词下 count=0 视为收口
-    const rows = [
-      { projectId: 'p1', supplierName: '甲公司', submitStatus: '已提交', bondReturnedAt: null, bondReturnReason: '弄虚作假' },
-      { projectId: 'p1', supplierName: '乙公司', submitStatus: '已提交', bondReturnedAt: new Date(), bondReturnReason: null },
-      { projectId: 'p1', supplierName: '丙公司', submitStatus: '待提交', bondReturnedAt: null, bondReturnReason: null },
-    ];
-    const matches = (where: any) =>
-      rows.filter(r => Object.entries(where).every(([k, v]) => (v === null ? r[k] === null : JSON.stringify(r[k]) === JSON.stringify(v))));
-    prisma.bidSupplier.count.mockImplementation(async ({ where }: any) => matches(where).length);
-
-    await scheduler.remindBondReturns();
-
-    expect(prisma.systemConfig.upsert).not.toHaveBeenCalled();
-    expect(notification.sendToRole).not.toHaveBeenCalled();
-  });
-
-  it('D2：逐项目定向创建人（2026-10-09 串号修复）——两项目各发各的创建人，5 家截断带「…」', async () => {
-    const { scheduler, prisma, notification } = makeScheduler();
-    prisma.contract.findMany.mockResolvedValue([{ projectId: 'p1' }, { projectId: 'p2' }]);
-    prisma.bidProject.findMany.mockResolvedValue([
-      { id: 'p1', projectCode: 'GK-1', name: '项目一', projectManagementItemId: 'pm1' },
-      { id: 'p2', projectCode: 'GK-2', name: '项目二', projectManagementItemId: 'pm2' },
-    ]);
-    prisma.systemConfig.findUnique.mockResolvedValue(null);
-    prisma.bidSupplier.count.mockResolvedValue(6); // 触发 slice(0,5)+「…」截断
-    prisma.bidSupplier.findMany.mockResolvedValue([
-      { supplierName: '甲公司' }, { supplierName: '乙公司' }, { supplierName: '丙公司' }, { supplierName: '丁公司' }, { supplierName: '戊公司' },
-    ]);
-    prisma.projectManagementItem.findUnique.mockImplementation(async ({ where }: any) =>
-      where.id === 'pm1' ? { createdById: 'creator-1', createdBy: { isActive: true } } : { createdById: 'creator-2', createdBy: { isActive: true } },
-    );
-
-    await scheduler.remindBondReturns();
-
-    // 不再按 staff 全平台广播；两项目各定向自己的创建人
-    expect(notification.sendToRole).not.toHaveBeenCalled();
-    expect(notification.sendToUser).toHaveBeenCalledTimes(2);
-    const [p1Call, p2Call] = notification.sendToUser.mock.calls;
-    expect(p1Call[0]).toBe('creator-1');
-    // 深链直达（2026-11-03 与定标即时通道同款）：有 PMI id → /projects?projectId=…
-    expect(p1Call[2]).toMatchObject({ type: 'BOND_REFUND_DUE', title: '投标保证金待退还提醒', link: '/projects?projectId=pm1' });
-    expect(p1Call[2].content).toContain('投标保证金未登记逐家退还');
-    expect(p1Call[2].content).toContain('项目一（GK-1）尚有 6 家');
-    expect(p1Call[2].content).toContain('甲公司、乙公司、丙公司、丁公司、戊公司…。');
-    expect(p2Call[0]).toBe('creator-2');
-    expect(p2Call[2].content).toContain('项目二（GK-2）');
-    // marker 在成功发送后逐项目写入（失败不占坑）
-    expect(prisma.systemConfig.upsert).toHaveBeenCalledTimes(2);
-  });
-
-  it('创建人不可解析（无宿主 PMI）→ 跳过不发送且不占坑（明日重扫）', async () => {
-    const { scheduler, prisma, notification } = makeScheduler();
-    prisma.contract.findMany.mockResolvedValue([{ projectId: 'p1' }]);
-    prisma.bidProject.findMany.mockResolvedValue([{ id: 'p1', projectCode: 'GK-1', name: '项目一', projectManagementItemId: null }]);
-    prisma.systemConfig.findUnique.mockResolvedValue(null);
-    prisma.bidSupplier.count.mockResolvedValue(2);
-
-    await scheduler.remindBondReturns();
-
-    expect(notification.sendToRole).not.toHaveBeenCalled();
-    expect(notification.sendToUser).not.toHaveBeenCalled();
-    expect(prisma.systemConfig.upsert).not.toHaveBeenCalled();
-  });
-
-  it('创建人已停用（isActive=false）→ 跳过不发送且不占坑（法定提醒不被死信空耗）', async () => {
-    const { scheduler, prisma, notification } = makeScheduler();
-    prisma.contract.findMany.mockResolvedValue([{ projectId: 'p1' }]);
-    prisma.bidProject.findMany.mockResolvedValue([{ id: 'p1', projectCode: 'GK-1', name: '项目一', projectManagementItemId: 'pm1' }]);
-    prisma.projectManagementItem.findUnique.mockResolvedValue({ createdById: 'creator-1', createdBy: { isActive: false } });
-    prisma.systemConfig.findUnique.mockResolvedValue(null);
-    prisma.bidSupplier.count.mockResolvedValue(2);
-
-    await scheduler.remindBondReturns();
-
-    expect(notification.sendToRole).not.toHaveBeenCalled();
-    expect(notification.sendToUser).not.toHaveBeenCalled();
-    expect(prisma.systemConfig.upsert).not.toHaveBeenCalled();
+describe('remindBondReturns 已停发（2026-12-21 用户裁定「暂不设计投标保证金部分」）', () => {
+  // 双通道（定标即时 + 每日兜底）整体移除。读源码守卫：方法与 @Cron 入口不得复活——
+  // 复活即重新产生 BOND_REFUND_DUE 待办（登记端点/台账与存量行办结不受影响）。
+  const src = stripComments(readFileSync(join(process.cwd(), 'src/scheduler/scheduler.service.ts'), 'utf8'));
+  it('方法与定时入口均已移除（仅墓碑注记在）', () => {
+    expect(src.includes('async remindBondReturns()')).toBe(false);
+    expect(src.includes("@Cron('30 8 * * *')")).toBe(false);
+    expect(src.includes('BOND_REFUND_DUE')).toBe(false);
   });
 });
 

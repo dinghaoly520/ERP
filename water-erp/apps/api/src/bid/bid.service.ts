@@ -51,7 +51,6 @@ import { buildOcrAttention } from '../ai-bid-analysis/utils/ocr-attention';
 import { checkScoreAnomaly, type ScoreRecordInput } from '../common/scoring/expert-deviation';
 import { Prisma, AiBidderStatus, AnnouncementType } from '@prisma/client';
 import { classifyUserAgent } from '../common/session-device.util';
-import { pendingBondReturnWhere } from './bond-pending.util';
 import { createIntegrityStamp } from '../common/crypto/integrity-stamp';
 import { recomputeAllExpertsProgress } from './score-recalculate.helper';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -5310,49 +5309,9 @@ export class BidService {
       }
     } catch { /* 通知失败不阻塞 */ }
 
-    // A-105：定标联动——发出中标通知书即提醒经办逐家退还未中标供应商的响应担保
-    //（实施条例第57条：合同签订后5日内向中标人和未中标人退还；GB/T 43711 7.5.4.4）。
-    // 幂等：systemConfig marker bond_return_reminder_award:<projectId>（每项目只提醒一次，仅在发送成功后写入——
-    // 失败不占坑，日调度 bond_return_reminded:* 第二通道兜底）；失败不阻塞通知书。
-    try {
-      const markerKey = `bond_return_reminder_award:${projectId}`;
-      const reminded = await this.prisma.systemConfig.findUnique({ where: { key: markerKey } });
-      if (!reminded) {
-        const pending = await this.prisma.bidSupplier.findMany({
-          // pending 谓词收口共享 util——补 submitStatus=已提交（hook 原漏）与
-          // bondReturnReason=null（不予退还=终局，三处原都漏）；winner 排除保留（保守方向）
-          where: pendingBondReturnWhere({ projectId, supplierName: { not: supplierName } }),
-          select: { supplierName: true },
-        });
-        if (pending.length > 0) {
-          const names = pending.slice(0, 5).map(s => s.supplierName).join('、');
-          try {
-            // 2026-10-09 串号修复：退还经办=项目创建人，定向提醒（原按 staff 全平台广播）。
-            // 解析失败不发送也不占坑（marker 仅在成功发送后写入，同「失败不占坑」语义）
-            const creatorId = await resolveProjectCreatorId(this.prisma, project.projectManagementItemId);
-            if (creatorId) {
-              await this.notificationService.sendToUser(creatorId, ['in_app'], {
-                type: 'BOND_REFUND_DUE',
-                // 标题与日调度扫描通道（scheduler scanBondReturns）统一为「响应担保待退还提醒」
-                // ——2026-10-29 文案治理：双通道（定标即时+每日兜底）此前标题各一词、已漂移
-                title: '投标保证金待退还提醒',
-                content: `${project.name}已发出中标通知书，尚有 ${pending.length} 家未中标人的投标保证金未登记退还（实施条例第57条：合同签订后5日内退还）：${names}${pending.length > 5 ? '…' : ''}。请在项目管理-合同面板逐家登记退还。`,
-                // 深链 ID 空间修正（2026-10-09 复核）：/projects?projectId= 按 PMI id 匹配，
-                // 原传 BidProject id 面板永不定位（旧广播同病，现唯一收件人恰是点击人，必须修）
-                link: project.projectManagementItemId ? `/projects?projectId=${project.projectManagementItemId}` : '/projects',
-              });
-              await this.prisma.systemConfig.upsert({
-                where: { key: markerKey },
-                update: { value: new Date().toISOString() },
-                create: { key: markerKey, value: new Date().toISOString() },
-              });
-            }
-          } catch (e) {
-            this.logger.warn(`A-105 定标提醒发送失败 project=${projectId}: ${String(e)}`);
-          }
-        }
-      }
-    } catch { /* 逐家退还提醒失败不阻塞中标通知书 */ }
+    // A-105 定标联动保证金退还提醒已于 2026-12-21 用户裁定停发（「暂不设计投标保证金部分，
+    // 不再需要这项通知」）——原双通道（本处定标即时 + scheduler.remindBondReturns 每日兜底）
+    // 一并移除；登记端点/台账 UI 不动，存量 BOND_REFUND_DUE 行仍可渲染与办结（registry 保留）。
 
     // 定标即定向通知所有未中标投标人（《招标投标法》第45条；公开预成交公示不构成定向通知）。
     // 口径：已投递家（status='submitted'）排除中标人（BidSupplier.id→Supplier.id）；幂等：
