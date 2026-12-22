@@ -440,12 +440,13 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
                       <div className="flex items-center justify-between mt-auto">
                         <div className="flex items-center gap-5 text-xs min-w-0">
                           {featuredItem.code && <span className="announce-meta">项目编号 <span className="announce-meta-val">{featuredItem.code}</span></span>}
-                          {featuredItem.companyName && (
-                            <span className="announce-company">
+                          {/* 发布单位为空补「/」——2026-12-08 裁定口径，随 2026-12-22 远端 70faa4def 移植进双大卡 */}
+                          <span className="announce-company">
+                            {featuredItem.companyName && (
                               <span className="announce-company-dot" style={{ backgroundColor: companyColorMap.get(featuredItem.companyName) ?? 'oklch(0.62 0.02 258)' }} />
-                              <span className="truncate">{featuredItem.companyName}</span>
-                            </span>
-                          )}
+                            )}
+                            <span className="truncate">{featuredItem.companyName || '/'}</span>
+                          </span>
                           {featuredItem.deadline && (
                             <span className="announce-meta">{featuredItem.deadlineLabel} <em className="announce-deadline">{featuredItem.deadline}</em></span>
                           )}
