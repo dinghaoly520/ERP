@@ -72,10 +72,19 @@ test("台账删除（2026-12-21 用户指令）：弹窗零台账痕迹＋两个
   assert.ok(!existsSync(new URL("../components/tender-write/notification-hub-dialog.tsx", import.meta.url)), "通知书 hub（台账中枢）文件已删");
 });
 
-test("所属项目下拉化（2026-12-21 用户指令）：combo 退场、原生 select、选项含归属项目", () => {
-  assert.ok(dialog.includes('label: "所属项目"'), "字段更名「所属项目」");
-  assert.ok(dialog.includes("projectSelectOptions"), "选项=归属项目∪当前值");
-  assert.ok(!dialog.includes('"combo"'), "combo 类型已退场");
+test("模板外字段删除（2026-12-22 用户指令）：字段清单＝模板填写项", () => {
+  for (const gone of ["类别", "所属项目", "采购方式", "需求部门", "最高限价（元）", "备注"]) {
+    assert.ok(!dialog.includes(`label: "${gone}"`), `模板外字段「${gone}」已删`);
+  }
+  for (const need of ["项目名称", "中标人名称", "中标金额（元）", "中标金额（大写）", "联系人", "联系电话", "联系邮箱", "落款日期"]) {
+    assert.ok(dialog.includes(`label: "${need}"`), `模板字段「${need}」仍在`);
+  }
+  assert.ok(!dialog.includes("projectSelectOptions"), "归属项目支撑已随字段下线");
+});
+
+test("联系人按钮统一（2026-12-22）：与采购文件编写/公告编写同款 chip", () => {
+  assert.ok(/tender-action-chip tender-action-chip--primary/.test(dialog), "同款 chip 类");
+  assert.ok(/<Users size=\{14\}[^>]*>\s*联系人/.test(dialog), "Users 图标＋文字标签");
 });
 
 test("发布预览多家切换（2026-12-21 用户指令）：预览栏头下拉切换当前编制家", () => {

@@ -8,7 +8,6 @@ import {
   Upload,
   FileText,
   Loader2,
-  UserCircle,
   Users,
   FileTextIcon,
   Wand2,
@@ -31,7 +30,7 @@ import {
   uploadFile,
   type NotificationLetterDraft,
 } from "@/lib/api/announcement";
-import { fetchProjectAttributions, updateProjectExtractedInfo, getPmBidProject, uploadProjectStageAttachment, type ProjectAttribution } from "@/lib/api/project-management";
+import { updateProjectExtractedInfo, getPmBidProject, uploadProjectStageAttachment } from "@/lib/api/project-management";
 import { getBidProjectDetail, getPublicityStatus, deliverAwardLetter, getAwardLetterStatus, validateAwardLetterFile, type PublicityStatus } from "@/lib/api/bid";
 import { mergeDeliveryState, type WinnerOptionRow } from "@/lib/notification-letter-batch";
 import type { ProjectManagementItem } from "@/lib/types/project-management";
@@ -96,26 +95,7 @@ function formatWinnerPriceContent(raw: string | number): string {
 
 type Step = "upload" | "edit" | "publish" | "deliver";
 
-const CATEGORY_OPTIONS = [
-  "生产技术类采购",
-  "EPC项目采购",
-  "EPC管理采购",
-  "公用集中采购",
-  "科技研发类采购",
-  "信息化采购",
-  "其他",
-];
 
-const PROCUREMENT_METHOD_OPTIONS = [
-  "公开招标",
-  "邀请招标",
-  "竞价采购",
-  "谈判采购",
-  "询比采购",
-  "单一来源采购",
-  "框架协议采购",
-  "直接签订合同",
-];
 
 const EMPTY_DRAFT: NotificationLetterDraft = {
   projectName: "",
@@ -174,7 +154,6 @@ export function NotificationLetterDialog({
       alive = false;
     };
   }, []);
-  const [projectOptions, setProjectOptions] = useState<ProjectAttribution[]>([]);
   const [draft, setDraft] = useState<NotificationLetterDraft>({ ...EMPTY_DRAFT });
 
   // ── 独立编制入口（无项目关联）：终点动作 = 导出落盘——不经发布链（发布须项目定标锚点；
@@ -276,11 +255,6 @@ export function NotificationLetterDialog({
         winnerName: winner?.supplierName || p.awardedSupplier || prev.winnerName || '',
         winnerPrice: price || prev.winnerPrice,
         winnerPriceChinese: price ? numberToChineseAmount(price) : prev.winnerPriceChinese,
-        department: p.requesterDepartment || prev.department || '',
-        controlPrice: p.budgetAmount != null ? String(p.budgetAmount) : prev.controlPrice || '',
-        category: p.procurementCategory || prev.category || '',
-        procurementMethod: p.procurementMethod || prev.procurementMethod || '',
-        project: p.demandProject || prev.project || '',
         contactName: prev.contactName || p.requesterName || '',
         signatureDate: prev.signatureDate
           || `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`,
@@ -538,14 +512,6 @@ export function NotificationLetterDialog({
 
   useEffect(() => {
     if (isOpen) {
-      fetchProjectAttributions()
-        .then(setProjectOptions)
-        .catch(() => setProjectOptions([]));
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (isOpen) {
       setStep("upload");
       setErrorMessage(null);
       setSuccessMessage(null);
@@ -593,24 +559,15 @@ export function NotificationLetterDialog({
     }));
   };
 
-  /** 所属项目下拉选项：归属项目列表 ∪ 当前值（自动填入值可能不在列表，并入防 select 空显） */
-  const projectSelectOptions = useMemo(
-    () => [...new Set([...projectOptions.map((p) => p.name), ...(draft.project?.trim() ? [draft.project.trim()] : [])])],
-    [projectOptions, draft.project],
-  );
-
+  /** 字段清单＝模板填写项（2026-12-22 用户指令：删除不属于模板的内容字段——
+   *  类别/所属项目/采购方式/需求部门/最高限价/备注 均不在通知书模板 token 中，整组下线） */
   const fields = useMemo(() => [
-    { key: "category" as const, label: "类别", type: "select" as const, options: CATEGORY_OPTIONS },
-    { key: "project" as const, label: "所属项目", type: "select" as const, options: projectSelectOptions },
-    { key: "procurementMethod" as const, label: "采购方式", type: "select" as const, options: PROCUREMENT_METHOD_OPTIONS },
     { key: "projectName" as const, label: "项目名称", placeholder: "项目名称" },
     // 选择化（2026-12-21，spec §2）：有 winner 集合时为原生 select（单家也显示、选中回填金额）；
     // 无集合（独立编制入口/无评标结果）回退文本输入
     winnerOptions.length > 0
       ? { key: "winnerName" as const, label: "中标人名称", type: "select" as const, options: winnerOptions.map((w) => w.supplierName) }
       : { key: "winnerName" as const, label: "中标人名称", placeholder: "中标人名称" },
-    { key: "department" as const, label: "需求部门", placeholder: "需求部门" },
-    { key: "controlPrice" as const, label: "最高限价（元）", placeholder: "最高限价" },
     // 金额锁定（2026-12-21 终审用户裁定 a）：有 winner 集合时随下拉选中回填、集合价是权威——批量发出取的就是
     // 集合各家金额，可编辑只会造成「改了、预览可见、实际被丢弃」；readOnly 走与大写同款渲染路径。
     // 无集合（独立编制入口/无评标结果）保持可编辑
@@ -622,8 +579,7 @@ export function NotificationLetterDialog({
     { key: "contactPhone" as const, label: "联系电话", placeholder: "联系电话" },
     { key: "contactEmail" as const, label: "联系邮箱", placeholder: "联系邮箱" },
     { key: "signatureDate" as const, label: "落款日期", placeholder: "选择日期", type: "date" as const },
-    { key: "remark" as const, label: "备注", placeholder: "备注（选填）" },
-  ], [winnerOptions, projectSelectOptions]);
+  ], [winnerOptions]);
 
   const filledCount = fields.filter((f) => draft[f.key]?.trim()).length;
   const totalCount = fields.length;
@@ -1123,13 +1079,17 @@ export function NotificationLetterDialog({
                           <span className="text-sm font-medium text-[color:var(--foreground)]">{field.label}</span>
                           <div className="flex items-center gap-1.5">
                             {isContactField && (
+                              /* 联系人按钮（2026-12-22 统一裁定）：与采购文件编写/公告编写 TenderFieldActions 同款
+                                 chip 设计——Users 图标＋文字标签（两处同为 PurchaserPickerDialog 选择器） */
                               <button
                                 type="button"
                                 onClick={() => setContactPickerOpen(true)}
-                                className="flex h-6 w-6 items-center justify-center rounded-[10px] border border-[rgba(107,149,240,0.2)] bg-[rgba(107,149,240,0.06)] text-[rgba(75,110,200,1)] transition-all hover:bg-[rgba(107,149,240,0.12)]"
-                                title="从联系人选择"
+                                aria-label="选择联系人"
+                                title="选择联系人"
+                                className="tender-action-chip tender-action-chip--primary !text-[11px] !px-2 !py-1 text-[rgba(76,111,189,1)]"
                               >
-                                <UserCircle size={13} />
+                                <Users size={14} className="text-[rgba(76,111,189,1)]" />
+                                联系人
                               </button>
                             )}
                             <span

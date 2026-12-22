@@ -147,7 +147,6 @@ test("采购公告预览：现公告如下、供应商资格条件及采购文�
 test("中标通知书预览：顺通语病、「最高限价」（台账已删，2026-12-21 用户指令）", () => {
   assert.ok(letterDialog.includes("项目评标工作已结束，现确定贵单位为中标人。"), "通知书正文与模板同句");
   assert.ok(!letterDialog.includes("现通知贵单位中标"), "旧病句不得残留");
-  assert.ok(letterDialog.includes('label: "最高限价（元）"'), "字段名");
   assert.ok(!letterDialog.includes("控制价"), "「控制价」不得残留");
 });
 
