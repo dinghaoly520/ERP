@@ -12,6 +12,7 @@ describe('流标再采第二轮隔离', () => {
       {} as never,
       { analyzeProjectDetail: jest.fn().mockResolvedValue({ summary: {}, fileAnalyses: [] }) } as never,
       {} as never,
+      {} as never, // ocr（第 5 位必选，df6127cfa 挪入必选区）
       {} as never,
       {} as never,
       { checkStageGate: jest.fn().mockResolvedValue([]) } as never,

@@ -65,6 +65,7 @@ function makeService(overrides: { llm?: unknown } = {}) {
     {} as never, // gbCode
     {} as never, // aiService
     (overrides.llm ?? {}) as never, // llm（合同的 AI 提取）
+    {} as never, // ocr（第 5 位必选，df6127cfa 挪入必选区；本文件不走红戳检测）
     documentParser as never,
     {} as never, // storage
     {} as never, // archiveScope

@@ -547,6 +547,7 @@ describe('ProjectManagementService', () => {
       { allocateProjectCode: async () => 'GB-TEST', allocateProcureCode: async () => 'GB-PROC-TEST' } as never, // gbCode
       aiService as never,
       {} as never, // llm（合同 AI 提取用；单测不触达）
+      {} as never, // ocr（第 5 位必选，df6127cfa 挪入必选区；单测不触达）
       documentParser as never,
       storage as never,
       archiveScope as never, // archiveScope（DA/T103 归档范围闸门，测试可覆写缺失清单）

@@ -29,6 +29,7 @@ const mk = (attachments: unknown[]) => {
     {} as never, // gbCode
     {} as never, // aiService
     {} as never, // llm
+    {} as never, // ocr（第 5 位必选，df6127cfa 挪入必选区）
     {} as never, // documentParser
     {} as never, // storage
     {} as never, // archiveScope
