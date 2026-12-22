@@ -13,6 +13,7 @@ import type {
 } from '@/lib/types/project-management';
 import { apiFetch } from './api-fetch';
 import { PM_PENDING_MAX_WAIT_MS, parseJsonWithPending, resolvePending, type PendingPollOptions } from './pm-pending';
+import type { ContractVerifyRecord } from '../contract-verify';
 import { trackStageExtraction } from './pmi-extraction-tracker';
 import { api } from '../api';
 
@@ -274,6 +275,68 @@ export async function extractQualificationClauses(
   const pollOpts: PendingPollOptions = { signal: opts?.signal, maxWaitMs: opts?.maxWaitMs ?? PM_PENDING_MAX_WAIT_MS };
   const result = await parseJsonResponse<QualificationClauseExtractResult>(response, pollOpts);
   return resolvePending(result, pollOpts);
+}
+
+// ── 合同校验（spec 2026-12-22-contract-verify-design §2.1）：四个端点，结论形状与判定见 lib/contract-verify.ts ──
+
+/** 当前轮合同校验结论；没有结论（或载荷损坏）回 null */
+export async function getContractVerify(projectId: string): Promise<ContractVerifyRecord | null> {
+  const response = await apiFetch(`${API_BASE}/project-management/${projectId}/contract-verify`, {
+    method: 'GET',
+    credentials: 'include',
+  });
+  return parseJsonResponse<ContractVerifyRecord | null>(response);
+}
+
+/**
+ * 发起校验：对所选合同正本做单次模型判定（60s×2，扫描件另有识别耗时）——慢接口，等待上限内没跑完时回 202，
+ * 这里凭单号重取到结论才返回；轮询总上限显式设为 20 分钟（PM_PENDING_MAX_WAIT_MS，与资格条款提取同款）。
+ * 取消信号对首发和重取都生效，弹窗关闭时据此中止等待（接口侧的判定不因此停下，结论照常落库）。
+ */
+export async function verifyContract(
+  projectId: string,
+  masterAttachmentId: string,
+  opts?: { signal?: AbortSignal; maxWaitMs?: number },
+): Promise<ContractVerifyRecord> {
+  const response = await apiFetch(`${API_BASE}/project-management/${projectId}/contract-verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ masterAttachmentId }),
+    signal: opts?.signal,
+  });
+  const pollOpts: PendingPollOptions = { signal: opts?.signal, maxWaitMs: opts?.maxWaitMs ?? PM_PENDING_MAX_WAIT_MS };
+  const result = await parseJsonResponse<ContractVerifyRecord>(response, pollOpts);
+  return resolvePending(result, pollOpts);
+}
+
+/** 确认写入的请求体：只写传了且非空的；金额是文本域原文（数字串由接口转数字），空串=不写 */
+export interface ContractVerifyConfirmBody {
+  contractNumber?: string;
+  contractAmount?: number;
+  paymentPerformance?: string;
+}
+
+/** 确认写入：前置本轮结论为判定通过（否则 409 CONTRACT_VERIFY_NOT_PASSED）；回置为 confirmed 的结论 */
+export async function confirmContractVerify(projectId: string, body: ContractVerifyConfirmBody): Promise<ContractVerifyRecord> {
+  const response = await apiFetch(`${API_BASE}/project-management/${projectId}/contract-verify/confirm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(body),
+  });
+  return parseJsonResponse<ContractVerifyRecord>(response);
+}
+
+/** 人工确认通过（模型误判的兜底）：理由必填并进审计；回置为 manual-passed 的结论 */
+export async function manualPassContractVerify(projectId: string, reason: string): Promise<ContractVerifyRecord> {
+  const response = await apiFetch(`${API_BASE}/project-management/${projectId}/contract-verify/manual-pass`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ reason }),
+  });
+  return parseJsonResponse<ContractVerifyRecord>(response);
 }
 
 /** 历史数据导入（2026-11-30 台账向导）：识别文件（≤4 件）提取台账字段草稿。

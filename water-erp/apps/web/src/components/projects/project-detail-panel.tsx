@@ -24,9 +24,11 @@ import {
   optimizeInitiationFields,
   polishInitiationField,
   fetchProjectManagementList,
+  getContractVerify,
   type ExtractedInfo,
   type UploadStageAttachmentResult,
 } from '@/lib/api/project-management';
+import { contractVerifyPassed, type ContractVerifyRecord } from '@/lib/contract-verify';
 import { sha256File } from '@/lib/sha256-file';
 import { pendingStageExtractions, subscribeStageExtraction } from '@/lib/api/pmi-extraction-tracker';
 import { ensureBidProject, getBidProjectDetail, listScoreItems, getAwardLetterStatus, type BidProjectDetail, type BidProjectRef, type BidScoreItem, type AwardLetterStatus } from '@/lib/api/bid';
@@ -65,7 +67,7 @@ import { AnnouncementPublishWizard } from './announcement-publish-wizard';
 import { BidConfirmPanel } from './bid-confirm-panel';
 import { AbortRestartDialog } from './abort-restart-dialog';
 import { AwardFileMaker } from './award-file-maker';
-import { ContractStageModal } from '../contracts/contract-stage-modal';
+import { ContractVerifyDialog } from '../contracts/contract-verify-dialog';
 import { TenderFileEditorModal } from './tender-file-editor-modal';
 import { ScoreStandardCard } from './score-standard-card';
 import { OPENING_FIELD_LOCKED_STAGES } from '@/lib/opening-field-lock';
@@ -635,8 +637,36 @@ export function ProjectDetailPanel({
   const stageLocked =
     (selectedStage.status === 'NOT_STARTED' && !isSupplementStage) || isLockedByBid(selectedStage.stageKey) || isPastRound;
   const stageProcessing = uploading || analysisLoading;
+  // 合同步骤完成闸镜像（2026-12-22，spec 2026-12-22-contract-verify-design §3.2.4）：接口只在本轮结论为
+  //「已确认写入／人工确认通过」时放行标完成；这里读到结论且未过就禁用按钮并指路「合同校验」。
+  // 快照按项目＋轮次存：结论按轮隔离、面板实例会被复用到别的项目——对不上就当没读到（undefined），
+  // 不拦（接口未上线/读失败时由接口闸兜底，报错文案同样指路），免得在 effect 里同步重置状态
+  const [contractVerifySnapshot, setContractVerifySnapshot] = useState<{
+    projectId: string; round: number; verdict: ContractVerifyRecord | null;
+  } | null>(null);
+  const contractVerifyRound = localItem.currentRound ?? 1;
+  const contractVerify: ContractVerifyRecord | null | undefined =
+    contractVerifySnapshot && contractVerifySnapshot.projectId === item.id && contractVerifySnapshot.round === contractVerifyRound
+      ? contractVerifySnapshot.verdict
+      : undefined;
+  const contractVerifyRequired =
+    selectedStage.stageKey === 'CONTRACT' && contractVerify !== undefined && !contractVerifyPassed(contractVerify);
+  // 进入面板与换轮时读一次当前轮结论（弹窗内的变化经 onVerdictChange 回写快照）
+  useEffect(() => {
+    let alive = true;
+    getContractVerify(item.id)
+      .then((verdict) => { if (alive) setContractVerifySnapshot({ projectId: item.id, round: contractVerifyRound, verdict }); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [item.id, contractVerifyRound]);
+  // 合同校验弹窗的正本候选：当前轮「合同」步骤的附件（校验只认本轮，接口侧同样按当前轮核对归属）
+  const contractVerifyAttachments = useMemo(
+    () => localItem.stages.find((s) => s.stageKey === 'CONTRACT' && (s.round ?? 1) === contractVerifyRound)?.attachments ?? [],
+    [localItem.stages, contractVerifyRound],
+  );
   const canCompleteStage =
-    (isCurrentStage || isSupplementStage) && selectedStage.status !== 'COMPLETED' && !stageLocked && !stageProcessing;
+    (isCurrentStage || isSupplementStage) && selectedStage.status !== 'COMPLETED' && !stageLocked && !stageProcessing
+    && !contractVerifyRequired;
   const canArchive = archiveStepState === 'READY' && canModify;
 
 	const heroVisual = STAGE_HERO_VISUAL[selectedStage.stageKey] ?? { Icon: UploadCloud, colorVar: 'var(--accent)' };
@@ -818,7 +848,8 @@ export function ProjectDetailPanel({
     }
   }, [autoOpenBidConfirm, canModify]);
   const [awardFileMakerOpen, setAwardFileMakerOpen] = useState(false);
-  const [contractStageOpen, setContractStageOpen] = useState(false);
+  // 合同校验弹窗（2026-12-22，spec 2026-12-22-contract-verify-design）：流程卡「合同校验」打开
+  const [contractVerifyOpen, setContractVerifyOpen] = useState(false);
   // 09 直接采购备案表编写弹窗（2026-09-28，附件6）
   const [filingWriteOpen, setFilingWriteOpen] = useState(false);
   // 供应商参与（非谈判）：公告自动收集的参与供应商名单，优先于手动维护的 invitedSuppliers
@@ -1358,7 +1389,7 @@ export function ProjectDetailPanel({
     errorMessage != null || timelineOpen || terminateOpen || supplierExtractOpen || expertExtractOpen
     || changeModalOpen || announcementPublishOpen || abortRestartOpen || scorePanelRound != null || openingFieldsPanelRound != null
     || directConfirmStage != null || tenderWizardRound != null || bidConfirmOpen || awardFileMakerOpen
-    || contractStageOpen || filingWriteOpen || aiResult != null || waiveTarget != null
+    || contractVerifyOpen || filingWriteOpen || aiResult != null || waiveTarget != null
     || editingFile != null || tenderWriteStageAction != null || attrOpen,
   );
   // 订阅回调（早于此处声明）读的实时镜像
@@ -1904,7 +1935,7 @@ export function ProjectDetailPanel({
                 } else if (stageKey === 'AWARD_DECISION') {
                   setAwardFileMakerOpen(true);
                 } else if (stageKey === 'CONTRACT') {
-                  setContractStageOpen(true);
+                  setContractVerifyOpen(true);
                 } else if (stageKey === 'DIRECT_PURCHASE_FILING') {
                   setFilingWriteOpen(true);
                 }
@@ -2476,7 +2507,7 @@ export function ProjectDetailPanel({
                     : selectedStage.stageKey === 'AWARD_DECISION' && isCurrentStage
                       ? '请上传评标报告和定标文件，确认中标人信息。'
                     : selectedStage.stageKey === 'CONTRACT' && isCurrentStage
-                      ? '请点击流程卡「合同订立」发起结构化合同：校验→内审→签署→公告→履行台账→验收；亦可直接上传合同文件。'
+                      ? '请上传合同文件后点击流程卡「合同校验」：AI 判定签字盖章终版并核对双方单位，确认后写入合同信息。'
                     : selectedStage.stageKey === 'DIRECT_PURCHASE_FILING' && isCurrentStage
                       ? '请点击流程卡「备案表编写」按附件6生成直接采购备案表，自动填入项目与合同信息，完成后即可归档。'
                     : !canModify
@@ -2671,7 +2702,7 @@ export function ProjectDetailPanel({
                     /* 取消上传（2026-11-26 随聚合条移入操作行）：中止队列，已传完成的文件保留 */
                     <button type="button" onClick={stageUploads.cancel} className="neu-btn-soft !px-3 !py-1.5 !text-[11px]"><X size={12} />取消上传</button>
                   )}
-                  <button type="button" onClick={() => void markStageCompleted(selectedStage)} disabled={!canCompleteStage || submitting} className="neu-btn-primary is-success">
+                  <button type="button" onClick={() => void markStageCompleted(selectedStage)} disabled={!canCompleteStage || submitting} title={contractVerifyRequired ? '请先完成合同校验' : undefined} className="neu-btn-primary is-success">
                     {submitting ? (<><Loader2 size={15} className="animate-spin" />提交中…</>) : selectedStage.status === 'COMPLETED' ? (<><CheckCircle2 size={15} />已完成</>) : stageProcessing ? (<><Loader2 size={15} className="animate-spin opacity-50" />等待分析完成…</>) : isSupplementStage ? (<><CheckCircle2 size={15} />补录完成</>) : (<><CheckCircle2 size={15} />标记本阶段完成</>)}
                   </button>
                   {selectedFiles.length > 0 && !uploading && (
@@ -3413,13 +3444,17 @@ export function ProjectDetailPanel({
         onPublished={handleUpdated}
       />
 
-      {/* C2/C3/C4：合同订立·履行·验收（GB/T 43711 7.5.4/7.6） */}
-      <ContractStageModal
-        open={contractStageOpen}
-        onClose={() => setContractStageOpen(false)}
-        item={{ id: item.id, projectCode: item.projectCode || `PMI-${item.id.slice(-6)}`, awardedSupplier: item.awardedSupplier, contractAmount: item.contractAmount }}
-        onUpdated={handleUpdated}
-      />
+      {/* 合同校验（2026-12-22，spec 2026-12-22-contract-verify-design）：选正本→AI 三项判定→确认写入／人工兜底。
+          开即挂、关即卸（每次进入重读当前轮结论）；结论变化回写快照镜像完成闸；确认写入后刷新项目基本信息 */}
+      {contractVerifyOpen && (
+        <ContractVerifyDialog
+          onClose={() => setContractVerifyOpen(false)}
+          project={localItem}
+          attachments={contractVerifyAttachments}
+          onVerdictChange={(verdict) => setContractVerifySnapshot({ projectId: item.id, round: contractVerifyRound, verdict })}
+          onConfirmed={() => { void handleUpdated(); }}
+        />
+      )}
 
       {/* 09 直接采购备案表编写（附件6，2026-09-28）：生成后自动上传到本步骤附件 */}
       {filingWriteOpen && (

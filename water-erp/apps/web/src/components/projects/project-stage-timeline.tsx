@@ -90,7 +90,7 @@ const STAGE_ACTION_LABELS: Record<string, string> = {
   EXPERT_SELECTION: '专家抽取',
   BID_EVALUATION: '开标确认',
   AWARD_DECISION: '文件制作',
-  CONTRACT: '合同编制',
+  CONTRACT: '合同校验',
   DIRECT_PURCHASE_FILING: '备案表编写',
 };
 
