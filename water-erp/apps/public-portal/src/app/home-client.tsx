@@ -483,7 +483,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="text-[13px] text-[#aaa] shrink-0 tabular-nums">{item.date.slice(5)}</span>
                               {item.companyName && (
-                                <span className="announce-company min-w-0">
+                                <span className="announce-company ml-auto min-w-0">
                                   <span className="announce-company-dot" style={{ backgroundColor: companyColorMap.get(item.companyName) ?? 'oklch(0.62 0.02 258)' }} />
                                   <span className="truncate">{item.companyName}</span>
                                 </span>
@@ -502,7 +502,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="text-[13px] text-[#aaa] shrink-0 tabular-nums">{item.date.slice(5)}</span>
                               {item.companyName && (
-                                <span className="announce-company min-w-0">
+                                <span className="announce-company ml-auto min-w-0">
                                   <span className="announce-company-dot" style={{ backgroundColor: companyColorMap.get(item.companyName) ?? 'oklch(0.62 0.02 258)' }} />
                                   <span className="truncate">{item.companyName}</span>
                                 </span>
