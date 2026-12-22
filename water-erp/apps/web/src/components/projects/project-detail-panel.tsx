@@ -2366,6 +2366,23 @@ export function ProjectDetailPanel({
                         style={{ background: 'color-mix(in oklch, var(--success) 6%, transparent)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
                         <Award size={14} className="shrink-0" style={{ color: 'var(--success)' }} />
                         <span className="text-sm font-semibold text-[color:var(--foreground)]">{(extractedInfoOverride?.awardedSupplier ?? item.awardedSupplier) || <span className="text-[color:var(--muted-foreground)]/50">待确定</span>}</span>
+                        {/* 中标通知书已签收标注（2026-12-22 用户指令，修正位置）：左侧项目基本信息·
+                            开标评标·中标人——当前轮发出的通知书被签收即标；多家逐家列名（悬浮看全名） */}
+                        {(() => {
+                          const letters = currentRoundBp ? bpAwardLetters[currentRoundBp.id] ?? [] : [];
+                          const signedNames = letters.filter((d) => d.signedAt).map((d) => d.supplierName);
+                          if (signedNames.length === 0) return null;
+                          return (
+                            <span
+                              className="inline-flex min-w-0 shrink items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-[var(--success)]"
+                              style={{ background: 'color-mix(in oklch, var(--success) 12%, transparent)' }}
+                              title={`中标通知书已签收：${signedNames.join('、')}`}
+                            >
+                              <CheckCircle2 size={10} className="shrink-0" />
+                              通知书已签收{signedNames.length > 1 ? `（${signedNames.length} 家）` : ''}
+                            </span>
+                          );
+                        })()}
                         <Pencil size={10} className="opacity-0 transition group-hover:opacity-100 ml-auto text-[color:var(--muted-foreground)]" />
                       </button>
                     )}
@@ -2534,27 +2551,6 @@ export function ProjectDetailPanel({
                   </span>
                 </div>
               </div>
-
-              {/* 中标通知书已签收标注（2026-12-22 用户指令）：发出的通知书被供应商签收后，
-                  在「开标评标」步骤卡标注——按当前轮中标人逐家列名 */}
-              {selectedStage.stageKey === 'BID_EVALUATION' && (() => {
-                const letters = currentRoundBp ? bpAwardLetters[currentRoundBp.id] ?? [] : [];
-                const signed = letters.filter((d) => d.signedAt);
-                if (signed.length === 0) return null;
-                const names = signed.map((d) => d.supplierName);
-                return (
-                  <div
-                    className="mb-3 flex items-center gap-2 rounded-[12px] px-3.5 py-2.5"
-                    style={{ background: 'color-mix(in oklch, var(--success) 8%, transparent)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.6), 1px 2px 4px oklch(0.55 0.03 258 / 0.08)' }}
-                  >
-                    <CheckCircle2 size={15} className="shrink-0 text-[var(--success)]" />
-                    <span className="shrink-0 text-xs font-bold text-[var(--success)]">中标通知书已签收（{signed.length} 家）</span>
-                    <span className="min-w-0 flex-1 truncate text-xs text-[color:var(--muted-foreground)]" title={names.join('、')}>
-                      {names.join('、')}
-                    </span>
-                  </div>
-                );
-              })()}
 
               {/* 阶段描述 */}
               <p className="text-sm leading-6 text-[color:var(--muted-foreground)]">
