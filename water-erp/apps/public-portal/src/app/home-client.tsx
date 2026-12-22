@@ -19,7 +19,6 @@ import { FlowBackdrop } from '@/components/flow-stage';
 export default function HomeClient({ initialAnnouncements }: { initialAnnouncements: AnnouncementItem[] }) {
   const router = useRouter();
   const [announceTab, setAnnounceTab] = useState(0);
-  const [featuredIndex, setFeaturedIndex] = useState(0);
   const [heroIndex, setHeroIndex] = useState(0);
 
   useEffect(() => {
@@ -147,49 +146,32 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   });
 
-  // 网格取数（2026-12-21 四~五轮·用户裁定累积）：两列×5排=封顶 10 张。排序分层：
+  // 排序取数（2026-12-21 四~六轮·用户裁定累积）：封顶 10 条。排序分层：
   // ①未过期·公告类（重要在前）②未过期·政策法规/平台通知（重要在前）③过期·公告类
   // ④过期·政策/平台——公告类恒前、政策平台相对后放；同层内保持发布日期倒序。
   // 未过期=非壳行且（无截止或截止日不早于今天）。
-  const gridItems = useMemo(() => {
+  // 六轮（左右结构）：左侧大屏双卡**只取未过期**前 2 条，其余（含过期）进右侧排序列表。
+  const rankedItems = useMemo(() => {
     if (!currentAnnounce) return [] as NonNullable<typeof currentAnnounce>['items'];
-    const rest = currentAnnounce.items.filter((_, i) => i !== featuredIndex);
+    const rest = currentAnnounce.items;
     const isExpired = (i: (typeof rest)[number]) => i.titleOnly || (!!i.deadline && i.deadline.slice(0, 10) < todayStr);
     const isNotice = (i: (typeof rest)[number]) => i.type === 'POLICY' || i.type === 'PLATFORM';
     const layer = (i: (typeof rest)[number]) => (isExpired(i) ? 2 : 0) + (isNotice(i) ? 1 : 0);
     return [...rest]
       .sort((a, b) => (layer(a) - layer(b)) || ((a.urgent ? 0 : 1) - (b.urgent ? 0 : 1)))
       .slice(0, 10);
-  }, [currentAnnounce, featuredIndex, todayStr]);
-
-  // 当前轮播项（安全兜底：数据变化导致越界时回退到第一条）
-  const featuredItem = currentAnnounce
-    ? currentAnnounce.items[Math.min(featuredIndex, currentAnnounce.items.length - 1)]
-    : undefined;
+  }, [currentAnnounce, todayStr]);
+  const isExpiredItem = (i: (typeof rankedItems)[number]) =>
+    i.titleOnly || (!!i.deadline && i.deadline.slice(0, 10) < todayStr);
+  /** 左侧大屏双卡：仅未过期（2026-12-22 用户裁定），取排序前 2 */
+  const duoItems = useMemo(() => rankedItems.filter(i => !isExpiredItem(i)).slice(0, 2), [rankedItems, todayStr]);
+  /** 右侧排序列表：大屏之外的其余条目（含过期） */
+  const duoIds = useMemo(() => new Set(duoItems.map(i => i.id)), [duoItems]);
+  const sideItems = useMemo(() => rankedItems.filter(i => !duoIds.has(i.id)), [rankedItems, duoIds]);
 
   useEffect(() => {
     if (announceData.length > 0 && announceTab >= announceData.length) setAnnounceTab(0);
   }, [announceData.length, announceTab]);
-
-  useEffect(() => {
-    const items = announceData[announceTab]?.items;
-    if (!items || items.length <= 1) return;
-    const timer = setInterval(() => {
-      setFeaturedIndex(prev => (prev + 1) % items.length);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [announceTab, announceData]);
-
-  useEffect(() => {
-    setFeaturedIndex(0);
-  }, [announceTab]);
-
-  useEffect(() => {
-    const items = announceData[announceTab]?.items;
-    if (items && featuredIndex >= items.length) {
-      setFeaturedIndex(0);
-    }
-  }, [announceData, announceTab, featuredIndex]);
 
   // ── 滚动位置恢复 ──
   // 从公告详情页返回时，恢复离开首页时的滚动位置（router.back() + bfcache 的补充保障）
@@ -412,7 +394,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
             {/* ── 内容网格 ── */}
             {/* 空态那一支要求「没有出错」（2026-12-04）：公告读取失败、手上又没有数据时，
                 此前落到空态、按「暂无公告」显示，下面「公告加载失败」那一支走不到 */}
-            {currentAnnounce && !featuredItem && !announcementsLoading && !announcementsError ? (
+            {currentAnnounce && rankedItems.length === 0 && !announcementsLoading && !announcementsError ? (
               /* 空类型 tab：固定 8 分类后，无数据的类型呈空态卡片而非隐藏 */
               <div className="h-[300px] rounded-xl flex flex-col items-center justify-center gap-3 text-[#9aa6b8] text-sm"
                 style={{ background: 'linear-gradient(135deg, rgba(238,243,251,.9), rgba(230,238,250,.6))' }}>
@@ -420,122 +402,125 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
                 <span className="text-xs opacity-70">该分类下没有已发布的公告，发布后将在此展示</span>
                 <span className="text-xs text-[#b6c0cf]">共 0 项</span>
               </div>
-            ) : currentAnnounce && featuredItem ? (
-            <div className="flex flex-col gap-4">
-              {/* 头版式（2026-12-21 三轮·用户看图选版 A）：全宽精选富卡（内容填满不留白）
-                  + 下方两列公告卡片网格——一屏 13 条级、无内滚动、卡片语言与整站一致 */}
-              {/* 精选富卡 — 全宽（div + onClick 导航，标题内嵌 <a> 保证 SEO/右键） */}
-              <div
-                className="announce-featured group"
-                style={{ '--card-color': currentAnnounce.color, ...(featuredItem.titleOnly ? { opacity: 0.72 } : {}) } as React.CSSProperties}
-                onClick={() => { saveHomeScroll(); router.push(`/announcements/${featuredItem.id}?from=home`); }}
-                role="article">
-                <div className="announce-featured-border" />
-                <div className="announce-featured-inner">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="announce-tag shrink-0" style={{ backgroundColor: currentAnnounce.color }}>{featuredItem.tag}</span>
-                    <span className="text-xs text-[#999] shrink-0">{featuredItem.date}</span>
-                    {featuredItem.titleOnly && (
-                      <span className="text-xs bg-[#eef1f6] text-[#8a96aa] px-2 py-0.5 rounded-full font-bold shrink-0">{featuredItem.offlinedReason === 'PUBLICITY_ENDED' ? '公示期满' : '已下线'}</span>
-                    )}
-                    {featuredItem.urgent && (
-                      <span className="announce-tag-urgent shrink-0">
-                        <span className="announce-tag-urgent-dot" />
-                        重要
-                      </span>
-                    )}
-                    {/* 轮播进度指示器 — 右置（stopPropagation 阻止冒泡到 div onClick） */}
-                    {currentAnnounce.items.length > 1 && (
-                      <div className="announce-progress-dots ml-auto shrink-0">
-                        {currentAnnounce.items.map((_, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            aria-label={`切换到第 ${i + 1} 条公告`}
-                            className={`announce-progress-dot ${i === featuredIndex ? 'is-active' : ''}`}
-                            onClick={(e) => { e.stopPropagation(); setFeaturedIndex(i); }}
-                          />
-                        ))}
+            ) : currentAnnounce && rankedItems.length > 0 ? (
+            <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 items-stretch">
+              {/* 左右结构（2026-12-22 六轮·用户裁定）：左 3/5=上下两张大屏卡（只放有效期内公告），
+                  右 2/5=排序列表（四层序，含过期件）——无内滚动，右列行均匀填充与大屏等高 */}
+              <div className="lg:col-span-3 flex flex-col gap-4">
+                {duoItems.map(featuredItem => (
+                  <div
+                    key={featuredItem.id}
+                    className="announce-featured announce-featured-duo group flex-1"
+                    style={{ '--card-color': featuredItem.color } as React.CSSProperties}
+                    onClick={() => { saveHomeScroll(); router.push(`/announcements/${featuredItem.id}?from=home`); }}
+                    role="article">
+                    <div className="announce-featured-border" />
+                    <div className="announce-featured-inner">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="announce-tag shrink-0" style={{ backgroundColor: featuredItem.color }}>{featuredItem.tag}</span>
+                        <span className="text-xs text-[#999] shrink-0">{featuredItem.date}</span>
+                        {featuredItem.urgent && (
+                          <span className="announce-tag-urgent shrink-0">
+                            <span className="announce-tag-urgent-dot" />
+                            重要
+                          </span>
+                        )}
                       </div>
-                    )}
-                  </div>
-                  {/* 标题 — 内嵌 <a> 提供真实链接（SEO + 右键新窗口）；已下线壳灰态可点 */}
-                  <h3 key={featuredItem.id} className="announce-featured-title" style={{ animation: 'announceContentIn 0.4s ease' }}>
-                    <a href={`/announcements/${featuredItem.id}?from=home`}
-                      onClick={(e) => { e.stopPropagation(); saveHomeScroll(); }}
-                      className="announce-featured-title-link"
-                      style={featuredItem.titleOnly ? { color: '#8a96aa' } : undefined}>
-                      {featuredItem.title}
-                    </a>
-                  </h3>
-                  <p key={`content-${featuredItem.id}`} className="announce-featured-content-preview" style={{ animation: 'announceContentIn 0.4s ease 0.05s both' }}>
-                    {featuredItem.titleOnly
-                      ? (featuredItem.offlinedReason === 'PUBLICITY_ENDED' ? '该公告公示期已过，不再显示公示内容。' : '该公告已下线。')
-                      : (featuredItem.aiSummary || featuredItem.desc || featuredItem.content.replace(/<h2>.*?<\/h2>/g, '').replace(/<[^>]+>/g, '').trim().slice(0, 320))}
-                  </p>
-                  <div className="flex items-center justify-between mt-auto">
-                    <div className="flex items-center gap-5 text-xs min-w-0">
-                      <span className="announce-meta">项目编号 <span className="announce-meta-val">{featuredItem.code}</span></span>
-                      {featuredItem.companyName && (
-                        <span className="announce-company">
-                          <span className="announce-company-dot" style={{ backgroundColor: companyColorMap.get(featuredItem.companyName) ?? 'oklch(0.62 0.02 258)' }} />
-                          <span className="truncate">{featuredItem.companyName}</span>
-                        </span>
-                      )}
-                      {featuredItem.deadline && (
-                        <span className="announce-meta">{featuredItem.deadlineLabel} <em className="announce-deadline">{featuredItem.deadline}</em></span>
-                      )}
+                      {/* 标题 — 内嵌 <a> 提供真实链接（SEO + 右键新窗口） */}
+                      <h3 className="announce-featured-title">
+                        <a href={`/announcements/${featuredItem.id}?from=home`}
+                          onClick={(e) => { e.stopPropagation(); saveHomeScroll(); }}
+                          className="announce-featured-title-link">
+                          {featuredItem.title}
+                        </a>
+                      </h3>
+                      <p className="announce-featured-content-preview">
+                        {featuredItem.aiSummary || featuredItem.desc || featuredItem.content.replace(/<h2>.*?<\/h2>/g, '').replace(/<[^>]+>/g, '').trim().slice(0, 200)}
+                      </p>
+                      <div className="flex items-center justify-between mt-auto">
+                        <div className="flex items-center gap-5 text-xs min-w-0">
+                          {featuredItem.code && <span className="announce-meta">项目编号 <span className="announce-meta-val">{featuredItem.code}</span></span>}
+                          {featuredItem.companyName && (
+                            <span className="announce-company">
+                              <span className="announce-company-dot" style={{ backgroundColor: companyColorMap.get(featuredItem.companyName) ?? 'oklch(0.62 0.02 258)' }} />
+                              <span className="truncate">{featuredItem.companyName}</span>
+                            </span>
+                          )}
+                          {featuredItem.deadline && (
+                            <span className="announce-meta">{featuredItem.deadlineLabel} <em className="announce-deadline">{featuredItem.deadline}</em></span>
+                          )}
+                        </div>
+                        <span className="announce-detail-btn shrink-0">查看详情</span>
+                      </div>
                     </div>
-                    {featuredItem.titleOnly
-                      ? <span className="text-xs font-semibold text-[#8a96aa] shrink-0">{featuredItem.offlinedReason === 'PUBLICITY_ENDED' ? '公示期满' : '已下线'} · 查看提示</span>
-                      : <span className="announce-detail-btn shrink-0">查看详情</span>}
                   </div>
-                </div>
+                ))}
+                {duoItems.length === 0 && (
+                  /* 该类型下暂无有效期内公告：大屏位出占位卡（列表照常展示过期件） */
+                  <div className="flex-1 rounded-xl flex flex-col items-center justify-center gap-2 text-[#9aa6b8] text-sm"
+                    style={{ background: 'linear-gradient(135deg, rgba(238,243,251,.9), rgba(230,238,250,.6))' }}>
+                    <span>「{currentAnnounce.label}」暂无有效期内的公告</span>
+                    <span className="text-xs opacity-70">右侧列表按发布时间展示全部记录</span>
+                  </div>
+                )}
               </div>
 
-              {/* 两列公告卡片网格（2026-12-21 三轮头版式＋四轮取数）：封顶 10 张（5 排），
-                  重要且未过期前排 → 其余未过期 → 过期补位 */}
-              <div className="announce-grid">
-                {gridItems.map(item => (
-                  item.titleOnly ? (
-                    /* 已下线标题壳（2026-10-20 改可点）：详情为「公示期已过/已下线」提示页 */
-                    <a key={item.id} href={`/announcements/${item.id}?from=home`} className="announce-card group" onClick={saveHomeScroll}
-                      style={{ '--type-color': '#8a96aa', opacity: 0.72 } as React.CSSProperties}>
-                      <div className="announce-card-row">
-                        <span className="announce-tag" style={{ backgroundColor: '#8a96aa' }}>{item.tag}</span>
-                        <span className="text-xs text-[#999]">{item.date}</span>
-                        {item.companyName && (
-                          <span className="announce-company ml-auto min-w-0">
-                            <span className="announce-company-dot" style={{ backgroundColor: companyColorMap.get(item.companyName) ?? 'oklch(0.62 0.02 258)' }} />
-                            <span className="truncate">{item.companyName}</span>
-                          </span>
-                        )}
-                      </div>
-                      <span className="announce-card-title" style={{ color: '#8a96aa' }}>{item.title}</span>
-                      <span className="text-xs text-[#b6c0cf]">{item.offlinedReason === 'PUBLICITY_ENDED' ? '公示期满，不再显示公示内容' : '该公告已下线'}</span>
-                    </a>
-                  ) : (
-                    <a key={item.id} href={`/announcements/${item.id}?from=home`} className="announce-card group" onClick={saveHomeScroll}
-                      style={{ '--type-color': item.color } as React.CSSProperties}>
-                      <div className="announce-card-row">
-                        <span className="announce-tag" style={{ backgroundColor: item.color }}>{item.tag}</span>
-                        <span className="text-xs text-[#999]">{item.date}</span>
-                        {item.companyName && (
-                          <span className="announce-company ml-auto min-w-0">
-                            <span className="announce-company-dot" style={{ backgroundColor: companyColorMap.get(item.companyName) ?? 'oklch(0.62 0.02 258)' }} />
-                            <span className="truncate">{item.companyName}</span>
-                          </span>
-                        )}
-                      </div>
-                      <span className="announce-card-title">{item.title}</span>
-                      {item.deadline && (
-                        <span className="announce-row-deadline self-start" title={`${item.deadlineLabel ?? '截止'} ${item.deadline}`}>
-                          {item.deadlineLabel ?? '截止'} {item.deadline}
-                        </span>
+              {/* 右列：排序显示（四层序）——行均匀填充与大屏等高、无内滚动 */}
+              <div className="announce-side lg:col-span-2">
+                <div className="announce-side-header">
+                  <span className="announce-side-title">最新公告</span>
+                  <span className="announce-side-count">共 {currentAnnounce.items.length} 项</span>
+                </div>
+                <div className="announce-side-list">
+                  {sideItems.map((item, idx, arr) => (
+                    <React.Fragment key={item.id}>
+                      {item.titleOnly ? (
+                        /* 已下线标题壳（2026-10-20 改可点）：详情为「公示期已过/已下线」提示页 */
+                        <a href={`/announcements/${item.id}?from=home`} className="announce-side-item announce-side-item-row6 group" onClick={saveHomeScroll}
+                          style={{ '--rank-color': '#b6c0cf', opacity: 0.75 } as React.CSSProperties}>
+                          <div className="announce-side-item-rank">{String(idx + 1).padStart(2, '0')}</div>
+                          <div className="flex flex-col gap-1 flex-1 min-w-0">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-[13px] text-[#aaa] shrink-0 tabular-nums">{item.date.slice(5)}</span>
+                              {item.companyName && (
+                                <span className="announce-company min-w-0">
+                                  <span className="announce-company-dot" style={{ backgroundColor: companyColorMap.get(item.companyName) ?? 'oklch(0.62 0.02 258)' }} />
+                                  <span className="truncate">{item.companyName}</span>
+                                </span>
+                              )}
+                            </div>
+                            <span className="announce-side-item-title" style={{ color: '#8a96aa' }}>{item.title}</span>
+                          </div>
+                        </a>
+                      ) : (
+                        <a href={`/announcements/${item.id}?from=home`}
+                          className="announce-side-item announce-side-item-row6 group"
+                          onClick={saveHomeScroll}
+                          style={{ '--rank-color': item.color } as React.CSSProperties}>
+                          <div className="announce-side-item-rank">{String(idx + 1).padStart(2, '0')}</div>
+                          <div className="flex flex-col gap-1 flex-1 min-w-0">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-[13px] text-[#aaa] shrink-0 tabular-nums">{item.date.slice(5)}</span>
+                              {item.companyName && (
+                                <span className="announce-company min-w-0">
+                                  <span className="announce-company-dot" style={{ backgroundColor: companyColorMap.get(item.companyName) ?? 'oklch(0.62 0.02 258)' }} />
+                                  <span className="truncate">{item.companyName}</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="announce-side-item-title flex-1 min-w-0">{item.title}</span>
+                              {item.deadline && (
+                                <span className="announce-row-deadline shrink-0">{item.deadline}</span>
+                              )}
+                            </div>
+                          </div>
+                        </a>
                       )}
-                    </a>
-                  )
-                ))}
+                      {idx < arr.length - 1 && <div className="announce-side-divider" aria-hidden="true" />}
+                    </React.Fragment>
+                  ))}
+                </div>
               </div>
             </div>
             ) : announcementsLoading ? (
