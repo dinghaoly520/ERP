@@ -62,8 +62,8 @@ test("中标公告预览：标题中标公告、五六节去重、第七节公�
   );
   assert.ok(
     winningPreview.includes("{objectionParty}对公示内容有异议的，{objectionPeriod}通过本平台或书面形式{objectionTarget}。受理单位：{company}") &&
-      // 异议期限（2026-12-16 裁定）：非招标「知道公示内容之日起 2 日内且在公示期内」，招标维持「公示期内」
-      winningPreview.includes('const objectionPeriod = isNonTender ? "应当在知道公示内容之日起 2 日内且在公示期内" : "应当在公示期内";'),
+      // 异议期限（2026-12-22 用户裁定，推翻 12-16 双期限）：恒「公示期内」，无「2 日内」固定说法
+      winningPreview.includes('const objectionPeriod = "应当在公示期内";'),
     "异议句经两变量出词",
   );
   assert.ok(

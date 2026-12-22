@@ -3060,9 +3060,8 @@ export function buildWinningBidAnnouncementPlan(
             { targetText: '投标人（供应商）名称', replacementText: '供应商名称', highlight: false, matchLiteralParagraph: true },
             // 第八节异议句（2026-12-16 终审）：非招标含直接采购——供应商、采购人
             { targetText: '投标人（供应商）或者其他利害关系人', replacementText: '供应商或者其他利害关系人', highlight: false, matchLiteralSubstring: true },
-            // 异议期限（2026-12-16 裁定）：非招标两套期限并存（采购文件「知道之日起 2 日内」、公告「公示期内」）——
-            // 公告句写成「知道公示内容之日起 2 日内且在公示期内」，与采购文件同口径；招标维持法定「公示期内」
-            { targetText: '应当在公示期内通过本平台或书面形式', replacementText: '应当在知道公示内容之日起 2 日内且在公示期内通过本平台或书面形式', highlight: false, matchLiteralSubstring: true },
+            // 异议期限（2026-12-22 用户裁定，推翻 12-16 双期限写法）：删除「知道公示内容之日起 2 日内且」
+            // 固定说法——公告句保持模板原话「应当在公示期内通过本平台或书面形式…」
             { targetText: '向招标人（采购人）提出', replacementText: '向采购人提出', highlight: false, matchLiteralSubstring: true },
           ] as TemplateReplacement[])
         : []),
