@@ -132,7 +132,15 @@ export default function AnnouncementDetailPage() {
             const fields = (ANNOUNCEMENT_TYPE_META[item.type] || [])
               .filter(f => f.key !== 'projectCode' && meta[f.key])
               .map(f => (f.key === 'bidder1Price' ? { ...f, label: valueLabel } : f));
-            if (fields.length === 0) return null;
+            // 无结构化字段：AI 摘要按兜底口径独立成块（正文上方，与移位前位置一致）
+            if (fields.length === 0) {
+              return item.aiSummary ? (
+                <div className="mb-6 neu-card p-5">
+                  <div className="mb-2 text-sm font-bold text-[#064ea2]">AI 摘要</div>
+                  <p className="text-[15px] leading-8 text-[#26364e]">{item.aiSummary}</p>
+                </div>
+              ) : null;
+            }
             const shortFields = fields.filter(f => !f.area);
             const areaFields = fields.filter(f => f.area);
             // 关键信息分组（2026-11-24 用户裁定，与 :3004 同款）：基本信息/时间节点两组同排一行
@@ -211,10 +219,9 @@ export default function AnnouncementDetailPage() {
             );
           })()}
 
-          {/* AI 摘要兜底（2026-12-21 移位）：主体位置已上移进关键信息区（芯片下方、段落字段上方）；
-              仅当该区缺席（标题壳/无结构化字段）时独立成块居正文上方——口径与原位置一致 */}
-          {item.aiSummary && (item.titleOnly || (ANNOUNCEMENT_TYPE_META[item.type] || [])
-            .every(f => f.key === 'projectCode' || !(withAddendumTimeFallback(item.type, item.metadata || {})[f.key]))) && (
+          {/* AI 摘要兜底（2026-12-21 移位）：标题壳时独立成块居正文上方；
+              非标题壳的主体位置在关键信息区（芯片下方、段落字段上方），无结构化字段时由关键信息区就地出兜底块 */}
+          {item.aiSummary && item.titleOnly && (
             <div className="mb-6 neu-card p-5">
               <div className="mb-2 text-sm font-bold text-[#064ea2]">AI 摘要</div>
               <p className="text-[15px] leading-8 text-[#26364e]">{item.aiSummary}</p>
