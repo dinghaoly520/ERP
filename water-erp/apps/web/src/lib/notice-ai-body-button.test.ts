@@ -64,12 +64,18 @@ for (const [name, page] of [["新建页", newPage], ["编辑页", editPage]] as 
   });
 
   test(`${name}：发布拆两段——按钮只校验并弹预览，确认才落库`, () => {
-    // 发布按钮绑定校验段（文案不变）
+    // 发布按钮绑定校验段
     assert.ok(page.includes("onClick={startPublish}"), `${name}发布按钮应绑定 startPublish`);
+    // 按钮文案：新建页按定时/即时切换（2026-12-09 起不变）；编辑页 2026-12-22 用户裁定删除
+    // 「设定时发布」选项后恒为「发布」——那一版只改了页面、没同步这份用例
     assert.ok(
-      page.includes("scheduleMode === 'scheduled' ? '设定时发布' : '发布'") ||
-        page.includes('scheduleMode === \'scheduled\' ? "设定时发布" : "发布"'),
-      `${name}发布按钮文案应维持不变`,
+      name === "编辑页"
+        ? page.includes('{busy ? "处理中…" : "发布"}')
+        : page.includes("scheduleMode === 'scheduled' ? '设定时发布' : '发布'") ||
+          page.includes('scheduleMode === \'scheduled\' ? "设定时发布" : "发布"'),
+      name === "编辑页"
+        ? "编辑页发布按钮应恒为「发布」——2026-12-22 用户裁定删除「设定时发布」选项"
+        : "新建页发布按钮文案应维持不变",
     );
     // 校验段不通过原地 toast 返回、通过则弹预览（无 saveNew/save 夹在中间）
     assert.ok(page.includes("setPreviewOpen(true);"), `${name}校验通过应弹发布预览`);

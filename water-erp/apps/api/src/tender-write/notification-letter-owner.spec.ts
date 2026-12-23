@@ -146,7 +146,27 @@ describe('中标通知书落款：带项目按项目归属公司，否则登录�
     expect(text).not.toContain(LOGIN_COMPANY);
   }, DOCX_TIMEOUT_MS);
 
+  it('登录人与项目都没有公司名：落款保持模板里的平台主公司', async () => {
+    const { svc } = build();
+    const r = await svc.exportNotificationLetter({ ...DRAFT, pmiProjectId: 'pmi-missing' } as never, { sub: 'u-nobody' });
+    const text = await docxText(r.buffer);
+    expect(text).toContain(TENANT_OWNER_COMPANY_TOKEN);
+    expect(text).not.toContain(LOGIN_COMPANY);
+    expect(text).not.toContain(PROJECT_COMPANY);
+  }, DOCX_TIMEOUT_MS);
+});
 
+/** 请求体到服务之间的数据契约：全局校验管道开着白名单模式，数据契约里没声明的字段会被剥掉——
+ *  服务端实现了「按项目出落款」而契约没收这个字段，线上照样按登录人公司出（直接调服务的用例测不到）。 */
+describe('导出中标通知书的数据契约 × ValidationPipe 白名单', () => {
+  const pipe = new ValidationPipe({ whitelist: true, transform: true });
+  const meta = { type: 'body' as const, metatype: ExportNotificationLetterDto, data: '' };
+  const body: Record<string, unknown> = { ...draft };
+
+  it('带项目编号：经管道后字段还在', async () => {
+    const v = (await pipe.transform({ ...body, pmiProjectId: 'pmi-1' }, meta)) as ExportNotificationLetterDto;
+    expect(v.pmiProjectId).toBe('pmi-1');
+  });
 
   it('不带项目编号：照常通过（独立编制入口）', async () => {
     const v = (await pipe.transform(body, meta)) as ExportNotificationLetterDto;
