@@ -198,9 +198,50 @@ test("账号管理改密弹窗：「原密码」标签不带括号说明，没�
     "标签只写「原密码」",
   );
   assert.ok(!modal.includes("系统存档的当前密码"), "括号里的说明已删");
-  assert.equal(modal.split("重置一次后即可查看").length - 1, 1, "没有存档密码时留这一句，只写一处");
+  assert.ok(modal.includes("{NO_STORED_PASSWORD_HINT}"), "没有存档密码时显示共用的那一句（字面见 stored-password-copy.test.ts）");
   assert.ok(
     !modal.includes("旧审批流程") && !modal.includes("查不到；重置一次"),
     "讲来龙去脉的那几句已删",
   );
+});
+
+// 2026-12-23 用户裁定：读取失败与「没有存档密码」分开说。
+// 此前读失败也走 setCurrentPassword(null)，断网、服务出错时窗口照样说「重置一次后即可查看」
+test("账号管理改密弹窗：读取失败显示失败原因，不再当成没有存档密码", () => {
+  const modal = resetModalSource();
+
+  assert.ok(
+    /\.then\(\(r\) => \{ if \(alive\) setCurrentPassword\(r\.password\); \}\) \.catch\(\((\w+)\) => \{ if \(alive\) setReadError\(storedPasswordFailureText\(\1\)\); \}\)/.test(modal),
+    "读到了就存密码，读失败记下失败原因——两条路分开",
+  );
+  assert.ok(!modal.includes("setCurrentPassword(null)"), "读失败不再把密码置空（置空等于「没有存档密码」）");
+
+  // 框里的四种样子按先后排：读取中 → 失败原因 → 密码 → 没有存档密码的那一句
+  const looks = ["正在读取存档的密码…", ") : readError ? (", '{showCurrent ? currentPassword : "••••••••"}', "{NO_STORED_PASSWORD_HINT}"];
+  const at = looks.map((s) => modal.indexOf(s));
+  assert.ok(at.every((i) => i > 0), `四种样子都在弹窗里：${JSON.stringify(at)}`);
+  assert.deepEqual(at, [...at].sort((a, b) => a - b), "失败原因排在密码与「没有存档密码」前面");
+});
+
+test("账号管理供应商列表：「查看密码」与改密窗口说同样的话", () => {
+  const panel = stripComments(read("../components/admin/account-management-panel.tsx"));
+  const flatPanel = flat(panel);
+  const start = flatPanel.indexOf("const toggleReveal = async (id: string) =>");
+  const end = flatPanel.indexOf("const saveSupplierCompanies = async", start);
+  assert.ok(start > 0 && end > start, "在源码里定位到「查看密码」的处理函数");
+  const toggle = flatPanel.slice(start, end);
+
+  assert.ok(!toggle.includes("toast.info("), "没有存档密码时不再另弹提示——格子里直接写那句话");
+  assert.ok(toggle.includes("toast.error(storedPasswordFailureText(error));"), "读取失败弹失败原因");
+  assert.ok(!toggle.includes("获取密码失败"), "旧的「获取密码失败」不再出现");
+
+  assert.ok(flatPanel.includes("{revealed[s.id] ?? NO_STORED_PASSWORD_HINT}"), "格子里没有存档密码时显示同一句话");
+  assert.ok(!panel.includes("（无副本）"), "格子里的「（无副本）」已换掉");
+  assert.ok(
+    !panel.includes("或者不是供应商账号") && !panel.includes("下次改密后可以查看"),
+    "过时的那句提示已删",
+  );
+  // 两句话与判法只有 lib 这一份，面板只引用、不再各写各的
+  assert.ok(panel.includes('from "@/lib/stored-password-copy";'), "面板从共用的模块引入");
+  assert.ok(!panel.includes('"重置一次后即可查看"') && !panel.includes('"存档的密码读取失败'), "面板里不再各写一份字面");
 });

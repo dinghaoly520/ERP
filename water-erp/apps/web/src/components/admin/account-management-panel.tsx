@@ -25,6 +25,7 @@ import { Modal } from "@/components/workbench";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { userFacingMessage } from "@water-erp/client";
+import { NO_STORED_PASSWORD_HINT, SESSION_CHANGED_403, storedPasswordFailureText } from "@/lib/stored-password-copy";
 import { fetchCurrentUser, type AuthRole } from "@/lib/api/auth";
 import { isPasswordAcceptable, PASSWORD_POLICY_MESSAGE } from "@water-erp/shared";
 import { PasswordStrengthMeter } from "@/components/password-strength-meter";
@@ -139,9 +140,7 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
  * 明确告知用户怎么办，而不是干巴巴一句「无权访问」。
  */
 function friendlyError(e: unknown, fallback: string): string {
-  if (e instanceof ApiError && e.status === 403) {
-    return "当前会话身份已变化（可能被其他标签页的登录覆盖），请刷新页面后重试。";
-  }
+  if (e instanceof ApiError && e.status === 403) return SESSION_CHANGED_403;
   return userFacingMessage(e, fallback);
 }
 
@@ -279,12 +278,10 @@ export function AccountManagementPanel() {
     setRevealingId(id);
     try {
       const r = await revealAccountPassword(id);
+      // 没有存档密码（密码为空）不另弹提示：格子里直接写「重置一次后即可查看」，与改密窗口同一句（2026-12-23 用户裁定）
       setRevealed((prev) => ({ ...prev, [id]: r.password }));
-      if (r.password === null) {
-        toast.info("该账号没有存档的密码（密码是在本功能上线前改的，或者不是供应商账号），下次改密后可以查看。");
-      }
     } catch (error) {
-      toast.error(friendlyError(error, "获取密码失败。"));
+      toast.error(storedPasswordFailureText(error));
     } finally {
       setRevealingId(null);
     }
@@ -715,7 +712,15 @@ export function AccountManagementPanel() {
                       <td className="px-4 py-3 text-center">
                         <div className="inline-flex items-center gap-2 whitespace-nowrap">
                           {revealed[s.id] !== undefined ? (
-                            <span className="font-mono text-xs tracking-wide text-[color:var(--foreground)]">{revealed[s.id] ?? "（无副本）"}</span>
+                            <span
+                              className={
+                                revealed[s.id] === null
+                                  ? "text-xs text-[color:var(--muted-foreground)]"
+                                  : "font-mono text-xs tracking-wide text-[color:var(--foreground)]"
+                              }
+                            >
+                              {revealed[s.id] ?? NO_STORED_PASSWORD_HINT}
+                            </span>
                           ) : (
                             <span className="tracking-[2px] text-[color:var(--muted-foreground)]">••••••</span>
                           )}
@@ -1050,13 +1055,16 @@ function ResetPasswordModal({
   // 2026-12 审计第 6 处曾收窄成「只有供应商账号才查」；而这个按钮只出现在工作人员列表里，区块等于对谁都不显示
   const [currentPassword, setCurrentPassword] = useState<string | null>(null);
   const [currentLoading, setCurrentLoading] = useState(true);
+  // 2026-12-23 用户裁定：读取失败与「没有存档密码」分开说——失败原因记在这里，不再把密码置空
+  // （置空等于告诉人「重置一次后即可查看」，断网、服务出错时是误导）
+  const [readError, setReadError] = useState<string | null>(null);
   const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
   useEffect(() => {
     let alive = true;
     revealAccountPassword(account.id)
       .then((r) => { if (alive) setCurrentPassword(r.password); })
-      .catch(() => { if (alive) setCurrentPassword(null); })
+      .catch((e) => { if (alive) setReadError(storedPasswordFailureText(e)); })
       .finally(() => { if (alive) setCurrentLoading(false); });
     return () => { alive = false; };
   }, [account.id]);
@@ -1116,6 +1124,8 @@ function ResetPasswordModal({
               <span className="flex flex-1 items-center gap-2 text-xs text-[color:var(--muted-foreground)]">
                 <Loader2 size={12} className="animate-spin" /> 正在读取存档的密码…
               </span>
+            ) : readError ? (
+              <span className="flex-1 text-xs leading-5 text-[color:var(--danger)]">{readError}</span>
             ) : currentPassword ? (
               <>
                 <span className="flex-1 truncate font-mono text-sm tracking-wider text-[color:var(--foreground)]">
@@ -1132,7 +1142,7 @@ function ResetPasswordModal({
               </>
             ) : (
               <span className="flex-1 text-xs leading-5 text-[color:var(--muted-foreground)]">
-                重置一次后即可查看
+                {NO_STORED_PASSWORD_HINT}
               </span>
             )}
           </div>
