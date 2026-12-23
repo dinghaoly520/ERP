@@ -30,10 +30,9 @@ test("账号管理：建号与改密两个弹窗都按注册同款策略拦（�
   );
   assert.ok(!panel.includes("密码不少于 6 位"), "不再提示「密码不少于 6 位」");
   assert.ok(!panel.includes('placeholder="至少 6 位"'), "占位符不再写「至少 6 位」");
-  assert.equal(
-    panel.match(/placeholder="至少 8 位，含大写、小写、数字、特殊字符中的 3 种"/g)?.length ?? 0,
-    1,
-    "建号的初始密码框仍用与注册弹窗同款的占位符；改密框的那句 2026-12-23 挪进了问号气泡（见 password-reset.test.ts）",
+  assert.ok(
+    !panel.includes('placeholder="至少 8 位'),
+    "两个口令输入框都不在占位文字里写规则——2026-12-23 挪进了标签旁的问号气泡（见 password-reset.test.ts）",
   );
 });
 

@@ -144,6 +144,23 @@ function friendlyError(e: unknown, fallback: string): string {
   return userFacingMessage(e, fallback);
 }
 
+/**
+ * 口令规则的问号气泡（2026-12-23 用户裁定：规则原写在输入框的占位文字里，一输入就看不见了）。
+ * 建号弹窗的「初始密码」与改密弹窗的「新密码」共用：与项目管理弹窗是同一套
+ * （pm-help-anchor / pm-help-dot / pm-help-tip）——鼠标悬停、键盘 Tab 聚焦问号时弹出；
+ * 读屏软件靠输入框的 aria-describedby 念出规则（指回这里传进去的 id）。
+ */
+function PasswordRuleHint({ id }: { id: string }) {
+  return (
+    <span className="pm-help-anchor" tabIndex={0}>
+      <span className="pm-help-dot" role="img" aria-label="口令规则说明">?</span>
+      <span className="pm-help-tip !w-max whitespace-nowrap" id={id} role="tooltip">
+        至少 8 位，含大写、小写、数字、特殊字符中的 3 种
+      </span>
+    </span>
+  );
+}
+
 export function AccountManagementPanel() {
   const [currentUser, setCurrentUser] = useState<AuthRole | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
@@ -981,14 +998,15 @@ function AccountFormModal({
         </div>
         {mode === "create" ? (
           <label className="block">
-            <span className="mb-1 block text-xs font-medium text-[color:var(--muted-foreground)]">
+            <span className="mb-1 flex items-center gap-1 text-xs font-medium text-[color:var(--muted-foreground)]">
               初始密码 <span className="text-[color:var(--danger)]">*</span>
+              <PasswordRuleHint id="initial-password-rule" />
             </span>
             <input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="至少 8 位，含大写、小写、数字、特殊字符中的 3 种"
+              aria-describedby="initial-password-rule"
               className={inputCls}
               autoComplete="new-password"
             />
@@ -1147,19 +1165,11 @@ function ResetPasswordModal({
             )}
           </div>
         </div>
-        {/* 新密码：neu-input + 显隐切换。
-            口令规则收进标签旁的问号气泡（2026-12-23 用户裁定）：原先写在输入框的占位文字里。
-            气泡与项目管理弹窗是同一套（pm-help-anchor / pm-help-dot / pm-help-tip）——鼠标悬停、键盘 Tab 聚焦问号时弹出；
-            读屏软件靠输入框的 aria-describedby 念出规则。建号弹窗的「初始密码」没动，规则仍写在占位文字里 */}
+        {/* 新密码：neu-input + 显隐切换；口令规则在标签旁的问号气泡里（PasswordRuleHint） */}
         <label className="block">
           <span className="mb-1.5 flex items-center gap-1 text-xs font-medium text-[color:var(--muted-foreground)]">
             新密码 <span className="text-[color:var(--danger)]">*</span>
-            <span className="pm-help-anchor" tabIndex={0}>
-              <span className="pm-help-dot" role="img" aria-label="口令规则说明">?</span>
-              <span className="pm-help-tip !w-max whitespace-nowrap" id="reset-password-rule" role="tooltip">
-                至少 8 位，含大写、小写、数字、特殊字符中的 3 种
-              </span>
-            </span>
+            <PasswordRuleHint id="reset-password-rule" />
           </span>
           <div className="relative">
             <input

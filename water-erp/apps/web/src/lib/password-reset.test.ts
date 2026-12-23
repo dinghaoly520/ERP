@@ -130,49 +130,69 @@ test("账号管理改密弹窗：进窗口即查存档密码并显示「原密�
   assert.ok(!supplierAccount.includes("passwordVault:"), "列表项里没有密文字段");
 });
 
-// 2026-12-23 用户裁定：改密窗口里口令规则从输入框的占位文字挪进「新密码」旁的问号气泡
-// （占位文字一输入就看不见了）。气泡沿用工作台现成的那一套（pm-help-anchor / pm-help-dot / pm-help-tip）。
+// 2026-12-23 用户裁定：口令规则从输入框的占位文字挪进标签旁的问号气泡（占位文字一输入就看不见了），
+// 建号弹窗的「初始密码」与改密弹窗的「新密码」用同一个部件。气泡沿用工作台现成的那一套
+// （pm-help-anchor / pm-help-dot / pm-help-tip）。
 const RULE = "至少 8 位，含大写、小写、数字、特殊字符中的 3 种";
-const LABEL_ROW =
-  '<span className="mb-1.5 flex items-center gap-1 text-xs font-medium text-[color:var(--muted-foreground)]"> ' +
-  '新密码 <span className="text-[color:var(--danger)]">*</span> ' +
+const HINT =
+  "function PasswordRuleHint({ id }: { id: string }) { return ( " +
   '<span className="pm-help-anchor" tabIndex={0}> ' +
   '<span className="pm-help-dot" role="img" aria-label="口令规则说明">?</span> ' +
-  `<span className="pm-help-tip !w-max whitespace-nowrap" id="reset-password-rule" role="tooltip"> ${RULE} </span> ` +
-  "</span> </span> " +
+  `<span className="pm-help-tip !w-max whitespace-nowrap" id={id} role="tooltip"> ${RULE} </span> ` +
+  "</span> ); }";
+const RESET_LABEL_ROW =
+  '<span className="mb-1.5 flex items-center gap-1 text-xs font-medium text-[color:var(--muted-foreground)]"> ' +
+  '新密码 <span className="text-[color:var(--danger)]">*</span> <PasswordRuleHint id="reset-password-rule" /> ' +
+  "</span> " +
   '<div className="relative"> ';
+const CREATE_FIELD =
+  '<span className="mb-1 flex items-center gap-1 text-xs font-medium text-[color:var(--muted-foreground)]"> ' +
+  '初始密码 <span className="text-[color:var(--danger)]">*</span> <PasswordRuleHint id="initial-password-rule" /> ' +
+  "</span> " +
+  '<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} ' +
+  'aria-describedby="initial-password-rule" className={inputCls} autoComplete="new-password" />';
+
+function panelSource() {
+  return flat(stripComments(read("../components/admin/account-management-panel.tsx")));
+}
+
+function formModalSource() {
+  const panel = panelSource();
+  const start = panel.indexOf("function AccountFormModal(");
+  const end = panel.indexOf("function ResetPasswordModal(");
+  assert.ok(start > 0 && end > start, "在源码里定位到建号弹窗");
+  return panel.slice(start, end);
+}
 
 function resetModalSource() {
-  const panel = stripComments(read("../components/admin/account-management-panel.tsx"));
+  const panel = panelSource();
   const start = panel.indexOf("function ResetPasswordModal(");
   const end = panel.indexOf("function ConfirmActionModal(");
   assert.ok(start > 0 && end > start, "在源码里定位到改密弹窗");
-  return flat(panel.slice(start, end));
+  return panel.slice(start, end);
 }
 
-function newPasswordInput(modal: string) {
-  const at = modal.indexOf('<input type={showNew ? "text" : "password"}');
-  assert.ok(at > 0, "定位到新密码输入框");
-  return modal.slice(at, modal.indexOf("/>", at) + 2);
-}
+test("账号管理：口令规则写成问号气泡这一个部件，建号与改密两个口令输入框都用它、不再拿规则当占位文字", () => {
+  const panel = panelSource();
 
-test("账号管理改密弹窗：口令规则收进「新密码」旁的问号气泡，输入框不再拿规则当占位文字", () => {
-  const modal = resetModalSource();
+  assert.equal(panel.split(HINT).length - 1, 1, "部件本体只有一个：问号可键盘聚焦、气泡里写规则全文、单行不折行");
+  assert.equal(panel.split(RULE).length - 1, 1, "规则全文只写这一处");
+  assert.ok(!panel.includes('placeholder="至少 8 位'), "两个口令输入框都不再拿规则当占位文字——占位文字一输入就没了");
 
-  const labelAt = modal.indexOf(LABEL_ROW);
-  assert.ok(labelAt > 0, "标签行＝「新密码」＋必填星号＋问号气泡：原样连着、不包任何条件，行内居中排开");
-  assert.equal(modal.split(LABEL_ROW).length - 1, 1, "问号气泡只有这一个");
-  assert.equal(modal.split(RULE).length - 1, 1, "规则在弹窗里只写这一处");
+  const reset = resetModalSource();
+  assert.equal(reset.split(RESET_LABEL_ROW).length - 1, 1, "改密弹窗：「新密码」＋必填星号＋问号气泡，原样连着、不包任何条件");
+  assert.ok(reset.includes('aria-describedby="reset-password-rule"'), "改密弹窗的输入框指回气泡");
 
-  const input = newPasswordInput(modal);
-  assert.ok(!input.includes("placeholder="), "输入框里不再写规则——占位文字一输入就没了");
+  const form = formModalSource();
+  assert.equal(form.split(CREATE_FIELD).length - 1, 1, "建号弹窗：「初始密码」＋必填星号＋问号气泡，输入框指回气泡");
 });
 
-test("账号管理改密弹窗：问号气泡不靠鼠标也看得到", () => {
-  const modal = resetModalSource();
+test("账号管理：口令规则的问号气泡不靠鼠标也看得到", () => {
+  const panel = panelSource();
 
   // 键盘：问号能 Tab 聚焦，聚焦时气泡照常弹出（弹窗一开就把焦点放在标题上，不会自己弹）
-  assert.ok(modal.includes('<span className="pm-help-anchor" tabIndex={0}>'), "问号可以键盘聚焦");
+  assert.ok(HINT.includes('<span className="pm-help-anchor" tabIndex={0}>'), "问号可以键盘聚焦");
+  assert.equal(panel.split(HINT).length - 1, 1, "部件就是用例里钉的这一份");
   const css = read("../app/globals.css");
   assert.ok(
     css.includes(".pm-help-anchor:hover .pm-help-tip,") && css.includes(".pm-help-anchor:focus-visible .pm-help-tip"),
@@ -180,12 +200,19 @@ test("账号管理改密弹窗：问号气泡不靠鼠标也看得到", () => {
   );
 
   // 读屏：规则原来在占位文字里，读屏软件会当输入框的说明念出来——挪走后靠 aria-describedby 接回输入框
-  const tipId = /<span className="pm-help-tip[^"]*" id="([^"]+)" role="tooltip">/.exec(modal)?.[1];
-  assert.ok(tipId, "气泡上带着一个 id");
-  assert.ok(
-    newPasswordInput(modal).includes(`aria-describedby="${tipId}"`),
-    "输入框用 aria-describedby 指向气泡上的那个 id",
-  );
+  for (const [name, source, inputStart] of [
+    ["改密弹窗", resetModalSource(), '<input type={showNew ? "text" : "password"}'],
+    ["建号弹窗", formModalSource(), '<input type="password" value={password}'],
+  ] as const) {
+    const hintId = /<PasswordRuleHint id="([^"]+)" \/>/.exec(source)?.[1];
+    assert.ok(hintId, `${name}：标签旁挂着问号气泡`);
+    const at = source.indexOf(inputStart);
+    assert.ok(at > 0, `${name}：定位到口令输入框`);
+    assert.ok(
+      source.slice(at, source.indexOf("/>", at)).includes(`aria-describedby="${hintId}"`),
+      `${name}：输入框用 aria-describedby 指向气泡上的 id`,
+    );
+  }
 });
 
 // 2026-12-23 用户裁定：「原密码」标签去掉括号里的说明；没有存档密码时不再讲来龙去脉，只留一句怎么办。
