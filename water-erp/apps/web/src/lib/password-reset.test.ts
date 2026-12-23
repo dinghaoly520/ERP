@@ -115,7 +115,7 @@ test("账号管理改密弹窗：进窗口即查存档密码并显示「原密�
   );
   assert.equal(modal.split("revealAccountPassword(").length - 1, 1, "弹窗里只有这一处调用");
   const body = modal.indexOf('<div className="space-y-4">');
-  const labelAt = modal.indexOf("原密码（系统存档的当前密码）");
+  const labelAt = modal.indexOf("原密码");
   assert.ok(body >= 0 && labelAt > body, "定位到弹窗正文容器与「原密码」标签");
   // 从正文容器的开标签到标签之间，只应是区块自己的两个开标签——多出任何条件都说明区块被包起来了
   assert.equal(
@@ -123,7 +123,6 @@ test("账号管理改密弹窗：进窗口即查存档密码并显示「原密�
     '<div className="space-y-4"> <div> <span className="mb-1.5 block text-xs font-medium text-[color:var(--muted-foreground)]"> ',
     "「原密码」区块不在任何条件里",
   );
-  assert.ok(modal.includes("查不到；重置一次后就可以查看。"), "没有副本时提示重置一次后就可以查看");
 
   // 供应商账号列表只带「有没有副本」：接口不下发密文
   const supplierAccount = exportSegment(read("../lib/api/accounts.ts"), "export type SupplierAccount = {");
@@ -186,5 +185,22 @@ test("账号管理改密弹窗：问号气泡不靠鼠标也看得到", () => {
   assert.ok(
     newPasswordInput(modal).includes(`aria-describedby="${tipId}"`),
     "输入框用 aria-describedby 指向气泡上的那个 id",
+  );
+});
+
+// 2026-12-23 用户裁定：「原密码」标签去掉括号里的说明；没有存档密码时不再讲来龙去脉，只留一句怎么办。
+// 这句话对能出现在这个窗口里的账号都成立——「改密」只在工作人员列表里，这些账号重置口令后系统都存密码
+test("账号管理改密弹窗：「原密码」标签不带括号说明，没有存档密码时只说怎么才能看到", () => {
+  const modal = resetModalSource();
+
+  assert.ok(
+    modal.includes('<span className="mb-1.5 block text-xs font-medium text-[color:var(--muted-foreground)]"> 原密码 </span>'),
+    "标签只写「原密码」",
+  );
+  assert.ok(!modal.includes("系统存档的当前密码"), "括号里的说明已删");
+  assert.equal(modal.split("重置一次后即可查看").length - 1, 1, "没有存档密码时留这一句，只写一处");
+  assert.ok(
+    !modal.includes("旧审批流程") && !modal.includes("查不到；重置一次"),
+    "讲来龙去脉的那几句已删",
   );
 });

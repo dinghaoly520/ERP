@@ -1108,7 +1108,7 @@ function ResetPasswordModal({
         {/* 原密码：内凹展示盒（carved，与代码块同语言）+ 显隐切换 */}
         <div>
           <span className="mb-1.5 block text-xs font-medium text-[color:var(--muted-foreground)]">
-            原密码（系统存档的当前密码）
+            原密码
           </span>
           <div className="neu-pre flex items-center gap-2.5 rounded-[10px] px-3 py-2.5">
             <Fingerprint size={14} strokeWidth={1.9} className="shrink-0 text-[color:var(--muted-foreground)]" />
@@ -1132,7 +1132,7 @@ function ResetPasswordModal({
               </>
             ) : (
               <span className="flex-1 text-xs leading-5 text-[color:var(--muted-foreground)]">
-                没有存档的密码——这个密码是在旧审批流程里改的，或在本功能上线前设置的，查不到；重置一次后就可以查看。
+                重置一次后即可查看
               </span>
             )}
           </div>
