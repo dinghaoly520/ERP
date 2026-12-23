@@ -240,19 +240,20 @@ export function KnowledgePanel({ open, onClose }: { open: boolean; onClose: () =
               )}
             </div>
           ))}
-          {/* 「AI 未收录」的处理办法写在正文里——只放悬浮提示等于没解释 */}
-          {kb.files.some((f) => f.status === 'READY' && f.indexed === false) && (
-            <p className="pt-1 text-[11px] leading-5 text-[var(--muted-foreground)]">
-              标了「AI 未收录」的文件，AI 暂时读不到。等 AI 服务恢复后{editable ? '点「重新收录」' : '由这个库的主人点「重新收录」'}。
-            </p>
-          )}
         </div>
       )}
     </div>
   );
 
   return (
-    <Modal open={open} onClose={onClose} size="md">
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="md"
+      icon={<BookOpen size={14} />}
+      title="知识库"
+      description="上传自己的资料，水叮当回答时自动检索引用；「所有人可用」的库全体用户可检索"
+    >
       <input
         ref={fileInputRef}
         type="file"
@@ -264,15 +265,8 @@ export function KnowledgePanel({ open, onClose }: { open: boolean; onClose: () =
           if (f && uploadKbRef.current) void handleUpload(uploadKbRef.current, f);
         }}
       />
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h3 className="text-base font-bold text-[color:var(--foreground)]">知识库</h3>
-          <p className="mt-1 text-xs text-[var(--muted-foreground)]">上传自己的资料，水叮当回答时自动检索引用；「所有人可用」的库全体用户可检索</p>
-        </div>
-      </div>
-
       {/* 新建 */}
-      <div className="mt-4 flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <input
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
