@@ -805,10 +805,10 @@ export function ArchiveDetailModal({ procurementRoundId, onClose }: ArchiveDetai
                         </div>
                       )}
 
-                      {/* 终止详情专属·阶段级步骤分析：仅缓存直出（2026-11-20 用户裁定「台账不做
+                      {/* 阶段级步骤分析：仅缓存直出（2026-12-23 用户裁定「放宽」：不限终止详情，所有归档有缓存即直出；沿 2026-11-20
                           分析」）——与文件数无关：无附件但有分析缓存的阶段（如供应商邀请/专家选取）
                           同样直出；未生成不显示任何占位；分析生成归项目管理详情链路 */}
-                      {data.kind === 'terminated' && selectedStage.stageAnalysis ? (
+                      {selectedStage.stageAnalysis ? (
                         <div className="px-3 pb-3 pt-0">
                           <div className="rounded-[12px] bg-[oklch(0.975_0.01_248_/_0.6)] shadow-[inset_0_1px_0_oklch(1_0_0_/_0.5)] px-3 py-2.5">
                             <div className="text-xs font-semibold uppercase tracking-wide text-[color-mix(in_oklch,var(--accent)_70%,black)] mb-1.5">
