@@ -268,17 +268,32 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
             ))}
           </div>
 
-          {/* 弧线装饰边 */}
-          <div className="absolute left-[-10%] right-[-10%] bottom-[clamp(-50px,-3.5vw,-24px)] h-[clamp(70px,6vw,120px)] bg-transparent border-t-[clamp(3px,.4vw,6px)] border-r-[clamp(3px,.5vw,8px)] border-t-[#0b59ad] border-r-[#18a56c] rounded-[50%_50%_0_0/76%_76%_0_0] z-20 pointer-events-none" />
-
-          {/* 弧线光影 — stroke-dashoffset 动画，光斑严格沿弧线路径运动 */}
+          {/* 弧线装饰边＋光影（2026-12-23 修复离缝）：与深蓝内容区/clipPath 同框（-4% 外扩、
+              同一 objectBoundingBox 归一化路径）——装饰弧与图片裁切底边恒为同一条曲线，
+              任意视口宽度/缩放比例下都贴合；旧版 border 圆角近似是独立几何，部分比例下离缝 */}
           <svg
-            className="absolute left-[-10%] right-[-10%] bottom-[clamp(-50px,-3.5vw,-24px)] h-[clamp(70px,6vw,120px)] z-20 pointer-events-none"
+            className="absolute pointer-events-none z-20"
+            style={{ left: '-4%', right: '-4%', top: 0, bottom: 0 }}
             viewBox="0 0 1 1"
             preserveAspectRatio="none"
             aria-hidden="true"
           >
-            {/* 弧线路径：与 clipPath 完全一致 */}
+            <defs>
+              {/* 左蓝右绿渐变描边——视觉等价旧版 border-t 蓝 / border-r 绿 */}
+              <linearGradient id="heroArcStroke" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0" stopColor="#0b59ad" />
+                <stop offset="1" stopColor="#18a56c" />
+              </linearGradient>
+            </defs>
+            {/* 装饰边线：与 clipPath 完全同一条弧 */}
+            <path
+              d="M 0,1 A 0.5,0.11 0 0,0 1,1"
+              fill="none"
+              stroke="url(#heroArcStroke)"
+              strokeWidth="0.007"
+              strokeLinecap="round"
+            />
+            {/* 光影一：stroke-dashoffset 动画，光斑严格沿弧线路径运动 */}
             <path
               d="M 0,1 A 0.5,0.11 0 0,0 1,1"
               fill="none"
@@ -289,7 +304,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
               style={{ animation: 'arcDashTravel 6s ease-in-out infinite' }}
             >
             </path>
-            {/* 第二条更亮的光点，不同速，形成追逐效果 */}
+            {/* 光影二：更亮光点，不同速，形成追逐效果 */}
             <path
               d="M 0,1 A 0.5,0.11 0 0,0 1,1"
               fill="none"
