@@ -232,6 +232,18 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
             </defs>
           </svg>
 
+          {/* 弧线装饰边（2026-12-23 定版·结构性方案）：与图片同框同 clipPath 的渐变色底副本
+              下移 5px 垫在图片底下——恒 5px 实色弧沿从图片弧边下缘透出；与裁切弧是同一几何，
+              任何视口/缩放比例下贴合（此前两版：border 圆角近似会离缝、归一化 viewBox 描边
+              光栅化不稳） */}
+          <div className="absolute" aria-hidden="true"
+            style={{
+              left: '-4%', right: '-4%', top: 0, bottom: 0,
+              clipPath: 'url(#heroArcClip)',
+              transform: 'translateY(5px)',
+              background: 'linear-gradient(90deg, #2f86c9 0%, #0b59ad 82%, #18a56c 100%)',
+            }} />
+
           {/* 深蓝内容区 — clip-path 弧形裁切底部，与装饰弧线同范围外扩 8%，确保两端对齐 */}
           <div className="absolute" style={{ left: '-4%', right: '-4%', top: 0, bottom: 0, clipPath: 'url(#heroArcClip)' }}>
             <div className="absolute inset-0 bg-[#0b3d7a]" />
@@ -268,9 +280,8 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
             ))}
           </div>
 
-          {/* 弧线装饰边＋光影（2026-12-23 修复离缝）：与深蓝内容区/clipPath 同框（-4% 外扩、
-              同一 objectBoundingBox 归一化路径）——装饰弧与图片裁切底边恒为同一条曲线，
-              任意视口宽度/缩放比例下都贴合；旧版 border 圆角近似是独立几何，部分比例下离缝 */}
+          {/* 弧线光影 — stroke-dashoffset 动画，光斑严格沿弧线路径运动（与图片容器同框，
+              装饰实色弧沿见上方 clipPath 垫层；描边宽度用既有可见的归一化值） */}
           <svg
             className="absolute pointer-events-none z-20"
             style={{ left: '-4%', right: '-4%', top: 0, bottom: 0 }}
@@ -278,22 +289,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
             preserveAspectRatio="none"
             aria-hidden="true"
           >
-            <defs>
-              {/* 左蓝右绿渐变描边——视觉等价旧版 border-t 蓝 / border-r 绿 */}
-              <linearGradient id="heroArcStroke" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0" stopColor="#0b59ad" />
-                <stop offset="1" stopColor="#18a56c" />
-              </linearGradient>
-            </defs>
-            {/* 装饰边线：与 clipPath 完全同一条弧 */}
-            <path
-              d="M 0,1 A 0.5,0.11 0 0,0 1,1"
-              fill="none"
-              stroke="url(#heroArcStroke)"
-              strokeWidth="0.007"
-              strokeLinecap="round"
-            />
-            {/* 光影一：stroke-dashoffset 动画，光斑严格沿弧线路径运动 */}
+            {/* 光影一 */}
             <path
               d="M 0,1 A 0.5,0.11 0 0,0 1,1"
               fill="none"
