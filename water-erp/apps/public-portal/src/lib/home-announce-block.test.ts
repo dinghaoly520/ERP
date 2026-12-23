@@ -18,11 +18,13 @@ function lineOf(text: string, from = 0): number {
   return lines.findIndex((l, i) => i >= from && l.trim() === text);
 }
 
-/** 公告区那一段条件链的五个分支开头，按先后顺序（每一行都是源码里去掉缩进以后的整行） */
+/** 公告区那一段条件链的五个分支开头，按先后顺序（每一行都是源码里去掉缩进以后的整行）。
+ *  2026-12-22 六轮改版：featuredItem 轮播退役，空态/内容分支的条件改读 rankedItems（排序取数结果），
+ *  「空态须含 !announcementsError、出错殿后」的结构语义不变。 */
 const BRANCHES = [
   // 空态：读完了、没出错、这个分类下没有公告。必须要求「没有出错」——读取失败时手上也没有数据，只看「没有数据」会走到这里
-  "{currentAnnounce && !featuredItem && !announcementsLoading && !announcementsError ? (",
-  ") : currentAnnounce && featuredItem ? (",
+  "{currentAnnounce && rankedItems.length === 0 && !announcementsLoading && !announcementsError ? (",
+  ") : currentAnnounce && rankedItems.length > 0 ? (",
   ") : announcementsLoading ? (",
   ") : announcementsError ? (",
   ") : (",

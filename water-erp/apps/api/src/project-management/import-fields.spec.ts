@@ -44,6 +44,7 @@ describe('历史数据导入（台账向导）后端', () => {
       { allocateProjectCode: async () => 'GB-TEST' } as never,
       aiService as never,
       llm as never,
+      {} as never, // ocr（第 5 位必选，df6127cfa 挪入必选区）
       documentParser as never,
       {} as never, // storage
       { checkStageGate: jest.fn().mockResolvedValue([]) } as never,

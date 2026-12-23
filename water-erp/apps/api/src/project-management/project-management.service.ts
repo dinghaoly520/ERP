@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, InternalServerErrorException, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { mkdir, readFile, unlink, writeFile, copyFile, access, stat, rename } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname, extname, join, resolve } from 'node:path';
@@ -20,7 +20,9 @@ import { getTenderTextCachePath, isLabelLine, isTenderMainFile, normalizeStageMa
 import { parseArchiveTxt } from './docx/archive-txt-parser';
 import { decodeXmlText, extractPlainText, applyTextToParagraphXml } from './docx/paragraph-xml';
 import { extractBiddingUnitsFromText, extractAwardedSupplierFromText, extractContractAmountFromText, extractAwardedSupplierFromAwardTable, extractAwardedSupplierFromContract, extractContractNumberFromText, extractExpertInfoFromText, extractProjectOverviewFromText, capOverviewLength } from './docx/field-extractor';
+import * as fs from 'fs';
 import { ExtractedFieldWriter } from './extracted-field-writer';
+import { OcrService } from '../local-ai/ocr.service';
 import { assembleStageSources, STAGE_REQUIRED_MATERIALS } from './pmi-step-analysis-sources';
 import { type StageExtractionContext, type StageExtractionFile, type StageExtractedInfo } from './stage-extraction.types';
 import { patchDocx, ConcurrentEditError } from './docx/html-to-docx.patcher';
@@ -50,6 +52,19 @@ import { ScoreStandardValidator } from '../bid/score-standard-validator.service'
 import { resolveActiveUserId } from '../bid/bid-project-notify.util';
 import { SelectOfficialTenderDto } from './dto/select-official-tender.dto';
 import { UpdateProjectStageDto } from './dto/update-project-stage.dto';
+import { ContractVerifyConfirmDto, ContractVerifyDto, ContractVerifyManualPassDto } from './dto/contract-verify.dto';
+import {
+  CONTRACT_VERIFY_PASSED_STATUS,
+  allChecksPassed,
+  buildContractVerifyChecks,
+  coerceContractVerifyLlmResult,
+  confirmFieldsToPmiData,
+  contractVerifyKey,
+  normalizeConfirmFields,
+  parseContractVerifyRecord,
+  type ContractVerifyLlmResult,
+  type ContractVerifyRecord,
+} from './contract-verify.util';
 import { BID_TAIL_STAGE_KEYS, LOCKED_STAGES, PROJECT_WORKFLOW_STAGES } from './project-management.types';
 import { getStageComplianceRules } from './stage-compliance-rules';
 import { stripAnnouncementTitlePrefix } from '../common/announcement-title.util';
@@ -246,6 +261,17 @@ function formatNoteTimestamp(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** 合同校验结论落库（SystemConfig 键值表，键按轮）：服务本体与确认/人工通过事务里的 tx 同一个写法。
+ *  写失败原样上抛——结论写不进去，完成闸打不开，不能悄悄当成功 */
+async function upsertContractVerifyRecord(
+  db: Pick<Prisma.TransactionClient, 'systemConfig'>,
+  key: string,
+  record: ContractVerifyRecord,
+): Promise<void> {
+  const value = JSON.stringify(record);
+  await db.systemConfig.upsert({ where: { key }, create: { key, value }, update: { value } });
+}
+
 @Injectable()
 export class ProjectManagementService {
   private readonly logger = new Logger(ProjectManagementService.name);
@@ -380,6 +406,7 @@ export class ProjectManagementService {
     private readonly gbCode: GbCodeService,
     private readonly aiService: AiService,
     private readonly llm: LlmService,
+    private readonly ocr: OcrService,
     private readonly documentParser: DocumentParserService,
     // storage：本服务里已无调用点（2026-12 审计第 2 处起附件读写删都走 attachment-object-store 与解析函数）。
     // 参数保留——模块装配与多份 spec 都按位置传参，删掉要连带改七处
@@ -2278,19 +2305,18 @@ ${shortlist}
       }
     }
 
-    // For CONTRACT stage, extract contract fields via AI (contract PDFs vary in format —
-    // regex extractors are unreliable; use LLM structured extraction)
+    // For CONTRACT stage — 2026-12-22「合同校验」（spec 2026-12-22-contract-verify-design §2.3）：
+    // 上传不再自动写入基本信息。合同编号/合同金额/支付及履约内容改由「合同校验」判定签字盖章终版、
+    // 核对双方单位、经办人确认后写入（POST :id/contract-verify/confirm）；评审表/审批表同属本步骤
+    // 附件，同样只记日志不写库。供应商名也不再从合同文本回写——校验要拿项目已存的中标人核对
+    // 合同乙方，从合同里再取一遍写回去会让核对变成自己比自己。提取与日志保留：运维能从日志
+    // 看出上传时模型对这份合同的识别情况，便于排查校验结论（合同 PDF 格式多样，正则不可靠，
+    // 沿用 LLM 结构化提取）。
     if (stageKey === 'CONTRACT') {
       try {
         const text = await this.extractFileText(absolutePath, file.mimetype, file.originalname);
         const fileName = decodedFileName;
         this.logger.log(`[CONTRACT] Extracted ${text.length} chars from ${file.originalname}`);
-
-        // Guard: read current project to avoid overwriting existing values
-        const currentProject = await this.prisma.projectManagementItem.findUnique({
-          where: { id: projectId },
-          select: { contractAmount: true, awardedSupplier: true, contractNumber: true, paymentPerformance: true },
-        });
 
         // LLM structured extraction: 评审表/审批表 → 编号+金额；合同本体 → 编号+金额+支付及履约条款
         const isReviewOrApproval = /评审|审批/.test(fileName);
@@ -2309,7 +2335,10 @@ ${shortlist}
 paymentPerformance 要求：提炼 3-6 条要点，涵盖支付方式与比例节点（如预付款/到货款/质保金）、履约保证（履约保证金/保函）、交付与验收、质保期与售后；每条一句话（30-60字），用换行分隔；合同中无相关条款则输出 null。不得编造。`,
         ].join('\n');
 
-        const updateData: { contractAmount?: number; contractNumber?: string | null; awardedSupplier?: string; paymentPerformance?: string } = {};
+        // 只为日志而提取（写入已停，见上）：不再读项目现值做「仅空值回填」判断，也没有 updateData
+        const extracted: { contractNumber: string | null; contractAmount: number | null; paymentPerformance: string | null } = {
+          contractNumber: null, contractAmount: null, paymentPerformance: null,
+        };
         try {
           const ai = await this.llm.chatJson<{ contractNumber?: string | null; contractAmount?: number | null; paymentPerformance?: string | null }>(
             '你是采购合同信息提取助手，只输出 json，不添加任何解释。',
@@ -2322,47 +2351,40 @@ paymentPerformance 要求：提炼 3-6 条要点，涵盖支付方式与比例�
           // 合同编号优先取文件名括号内的正式编号（如「购销合同（E202604062）」→ E202604062）：
           // 归档命名规范中括号内即合同编号；正文常为扫描件 OCR（编号可能落在截断段之外），
           // AI 又易误取审批单号/登记号（如 SCN0CK…）。正则限定字母开头编号格式防误取日期/页码。
-          // 注意 decodedFileName 已被 normalize 小写化（e202604062），写入时恢复大写。
+          // 注意 decodedFileName 已被 normalize 小写化（e202604062），日志里恢复大写。
           const fnNo = decodedFileName.match(/[（(]([A-Za-z][A-Za-z0-9-]{4,})[）)]/)?.[1];
           const provenNo = fnNo ? fnNo.toUpperCase() : null;
-          if (!currentProject?.contractNumber && (provenNo || ai?.contractNumber)) {
-            updateData.contractNumber = (provenNo ?? String(ai!.contractNumber).trim()).slice(0, 64);
+          if (provenNo || ai?.contractNumber) {
+            extracted.contractNumber = (provenNo ?? String(ai!.contractNumber).trim()).slice(0, 64);
           }
-          if (currentProject?.contractAmount == null && ai?.contractAmount != null && Number.isFinite(Number(ai.contractAmount))) {
-            updateData.contractAmount = Number(ai.contractAmount);
+          if (ai?.contractAmount != null && Number.isFinite(Number(ai.contractAmount))) {
+            extracted.contractAmount = Number(ai.contractAmount);
           }
-          if (!isReviewOrApproval && !currentProject?.paymentPerformance && ai?.paymentPerformance) {
-            updateData.paymentPerformance = String(ai.paymentPerformance).trim().slice(0, 800);
+          if (!isReviewOrApproval && ai?.paymentPerformance) {
+            extracted.paymentPerformance = String(ai.paymentPerformance).trim().slice(0, 800);
           }
           this.logger.log(
-            `[CONTRACT][AI] ${fileName} → contractNumber=${updateData.contractNumber ?? '(skip)'}, ` +
-            `contractAmount=${updateData.contractAmount ?? '(skip)'}, ` +
-            `paymentPerformance=${updateData.paymentPerformance ? `${updateData.paymentPerformance.length}字` : '(skip)'}`,
+            `[CONTRACT][AI] ${fileName} → contractNumber=${extracted.contractNumber ?? '(skip)'}, ` +
+            `contractAmount=${extracted.contractAmount ?? '(skip)'}, ` +
+            `paymentPerformance=${extracted.paymentPerformance ? `${extracted.paymentPerformance.length}字` : '(skip)'}`,
           );
         } catch (aiErr) {
-          // AI 失败回退旧正则提取（编号/金额），支付履约留待人工
+          // AI 失败回退旧正则提取（编号/金额）记进日志，支付履约留待合同校验
           this.logger.warn(`[CONTRACT][AI] 提取失败，回退正则: ${aiErr instanceof Error ? aiErr.message : aiErr}`);
-          if (!currentProject?.contractNumber) {
-            const n = extractContractNumberFromText(text);
-            if (n) updateData.contractNumber = n;
-          }
-          if (currentProject?.contractAmount == null) {
-            const a = extractContractAmountFromText(text);
-            if (a !== null) updateData.contractAmount = a;
-          }
+          extracted.contractNumber = extractContractNumberFromText(text);
+          extracted.contractAmount = extractContractAmountFromText(text);
         }
 
-        // 供应商名沿用正则（AI 职责聚焦编号/金额/支付履约）
+        // 供应商名沿用正则（AI 职责聚焦编号/金额/支付履约）——同样只进日志
         const awardedSupplier = fileName.includes('合同') || fileName.includes('购销')
           ? extractAwardedSupplierFromContract(text)
           : extractAwardedSupplierFromText(text);
-        if (awardedSupplier) {
-          updateData.awardedSupplier = awardedSupplier;
-        }
-
-        if (Object.keys(updateData).length > 0) {
-          await writer.update(updateData);
-        }
+        this.logger.log(
+          `[CONTRACT] 已提取、待合同校验确认后写入（上传不写基本信息；合同校验通过并确认后才写入）: ` +
+          `contractNumber=${extracted.contractNumber ?? '(skip)'}, contractAmount=${extracted.contractAmount ?? '(skip)'}, ` +
+          `paymentPerformance=${extracted.paymentPerformance ? `${extracted.paymentPerformance.length}字` : '(skip)'}, ` +
+          `supplier=${awardedSupplier ?? '(skip)'}`,
+        );
       } catch (err) {
         this.logger.warn(`Failed to extract info from contract document: ${err}`);
         // Don't throw - attachment upload should succeed even if extraction fails
@@ -4238,6 +4260,14 @@ ${JSON.stringify(algorithmResult, null, 2)}
           });
         }
       }
+      // 合同校验完成闸（2026-12-22 spec §2.2）：合同步骤完成前须已经「合同校验」——AI 判定签字盖章
+      // 终版并核对双方单位后确认写入，或人工确认通过（带理由留痕）。结论按轮键隔离，流标重采后新轮
+      // 须重新校验；补录（isBackfill）同样要过。历史导入/allowIncomplete 归档走 completeProject，
+      // 不经本闸。不受归档豁免（waiveArchiveGate）影响：豁免说的是「确无归档材料」，合同校验的人工
+      // 兜底另有自己的理由留痕（manual-pass）。
+      if (stageKey === 'CONTRACT') {
+        await this.assertContractVerified(projectId, targetRound);
+      }
       if (stageKey === 'SUPPLIER_INVITATION') {
         // 完成门槛：确认参加回执数达用户设定满足数量（默认 3）即完成；以 InvitationRsvp 实数核验
         // （不信任前端计数），达标蕴含通知已发（原「须先发送邀请通知」核查被覆盖）。回执 projectId
@@ -4655,6 +4685,325 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
     this.logger.log(`步骤重开：项目 ${projectId} 的 ${stageKey}(round=${stage.round}) → 进行中，后续步骤已重置为待解锁`);
     return { success: true };
+  }
+
+  /* ── 合同校验（2026-12-22 spec docs/superpowers/specs/2026-12-22-contract-verify-design.md）──────
+   * 合同步骤「合同校验」：选合同正本 → 单次模型判定（是否签字盖章终版＋甲乙方全称＋合同编号/金额/
+   * 支付及履约/签订时间）→ 与项目归属公司（甲方）、中标人（乙方）核对 → 结论落 SystemConfig（按轮键隔离）
+   * → 经办人确认后才写基本信息四字段。结论四种状态：verified-pass / verified-fail（校验产出）、
+   * confirmed（确认写入）、manual-passed（人工确认通过，理由留痕）；完成闸只认后两种。
+   * 重新校验整体覆盖结论（confirmed 回 verified-*，须重新确认）。 */
+
+  /** 读当前轮结论（弹窗回显/闸态显示）：没有、载荷损坏一律回 null */
+  async getContractVerify(projectId: string): Promise<ContractVerifyRecord | null> {
+    const project = await this.prisma.projectManagementItem.findUnique({
+      where: { id: projectId },
+      select: { currentRound: true },
+    });
+    if (!project) throw new NotFoundException('未找到对应项目。');
+    return this.readContractVerifyRecord(projectId, project.currentRound ?? 1);
+  }
+
+  /** 发起校验：正本须属本项目当前轮「合同」步骤；读不出文本 500 语义、模型不可用 503（都不写结论） */
+  async verifyContract(projectId: string, dto: ContractVerifyDto, user?: AuthenticatedUser): Promise<ContractVerifyRecord> {
+    await this.assertPmiMutable(projectId);
+    const project = await this.prisma.projectManagementItem.findUnique({
+      where: { id: projectId },
+      select: { currentRound: true, companyName: true, awardedSupplier: true },
+    });
+    if (!project) throw new NotFoundException('未找到对应项目。');
+    const round = project.currentRound ?? 1;
+
+    const attachment = await this.prisma.attachment.findUnique({
+      where: { id: dto.masterAttachmentId },
+      select: {
+        id: true,
+        fileName: true,
+        objectKey: true,
+        mimeType: true,
+        projectManagementItemId: true,
+        projectManagementStage: { select: { stageKey: true, round: true } },
+      },
+    });
+    if (!attachment) {
+      throw new NotFoundException({ error: '所选附件不存在，请刷新后重新选择。', code: 'ATTACHMENT_NOT_FOUND' });
+    }
+    if (attachment.projectManagementItemId !== projectId) {
+      throw new BadRequestException({ error: '该附件不属于当前项目。', code: 'ATTACHMENT_NOT_IN_PROJECT' });
+    }
+    const stage = attachment.projectManagementStage;
+    if (!stage || stage.stageKey !== 'CONTRACT' || (stage.round ?? 1) !== round) {
+      throw new BadRequestException({
+        error: '请选择本轮「合同」步骤里上传的合同正本（评审表、审批表以外的合同文件）。',
+        code: 'ATTACHMENT_NOT_IN_CONTRACT_STAGE',
+      });
+    }
+
+    const text = await this.extractContractMasterText(attachment.objectKey, attachment.mimeType, attachment.fileName);
+    const result = await this.judgeContractWithLlm(text, attachment.fileName);
+    const expected = { partyA: project.companyName?.trim() || null, partyB: project.awardedSupplier?.trim() || null };
+    const checks = buildContractVerifyChecks(result, expected);
+    // 红戳检测（2026-12-22 用户裁定：「签字盖章终版」须有盖章红戳支撑）——OCR 服务像素级
+    // 统计红色印记（不依赖视觉模型，DeepSeek 文本栈兼容）：检出为通过的前置；非 PDF 或
+    // 服务不可用时维持文本判断，但依据注明「未做红戳检测」。
+    if ((attachment.mimeType ?? '').includes('pdf')) {
+      try {
+        const absPath = resolveLocalAttachmentPath(attachment.objectKey);
+        const buf = absPath ? await fs.promises.readFile(absPath).catch(() => null) : null;
+        const seal = buf ? await this.ocr.detectSeals(buf) : null;
+        if (seal) {
+          const hitPages = seal.pages.filter((pg) => pg.seal_scale).map((pg) => pg.page);
+          checks.sealDetected = seal.detected;
+          checks.sealEvidence = seal.detected
+            ? `红戳检测：第 ${hitPages.join('、')} 页检出印章尺度红色印记（最大占比 ${(Math.max(...seal.pages.map((pg) => pg.red_ratio)) * 100).toFixed(2)}%）`
+            : '红戳检测：全部页面未检出印章尺度红色印记';
+          if (seal.detected !== true) checks.signedSealedOk = false;
+          if (seal.detected !== true) {
+            result.signedSealedEvidence = `${result.signedSealedEvidence ?? ''}；${checks.sealEvidence}`.replace(/^；/, '');
+          }
+        }
+      } catch (e) {
+        this.logger.warn(`[contract-verify] 红戳检测不可用，维持文本判断：${String(e)}`);
+      }
+    } else {
+      checks.sealEvidence = '未做红戳检测（正本非 PDF）';
+    }
+    const record: ContractVerifyRecord = {
+      status: allChecksPassed(checks) ? 'verified-pass' : 'verified-fail',
+      round,
+      result,
+      checks,
+      expected,
+      masterAttachmentId: attachment.id,
+      masterAttachmentName: attachment.fileName,
+      verifiedAt: new Date().toISOString(),
+      verifiedBy: user?.sub ?? null,
+      verifiedByName: await this.operatorLabel(user?.sub),
+    };
+    await upsertContractVerifyRecord(this.prisma, contractVerifyKey(projectId, round), record);
+    this.logger.log(
+      `[contract-verify] 项目 ${projectId} 第 ${round} 轮 校验=${record.status} ` +
+        `（签字盖章=${checks.signedSealedOk} 甲方=${checks.partyAOk} 乙方=${checks.partyBOk} 正本=${attachment.fileName}）`,
+    );
+    return record;
+  }
+
+  /** 确认写入：前置本轮结论为 verified-pass；只写传了且非空的四字段（签订时间按北京零点落 DateTime 列）；
+   *  结论置 confirmed＋审计，与字段写入同事务。审计 details.fields 与 confirmedFields 用可序列化形态（签订时间是 YYYY-MM-DD） */
+  async confirmContractVerify(
+    projectId: string,
+    dto: ContractVerifyConfirmDto,
+    user?: AuthenticatedUser,
+  ): Promise<ContractVerifyRecord> {
+    await this.assertPmiMutable(projectId);
+    const project = await this.prisma.projectManagementItem.findUnique({
+      where: { id: projectId },
+      select: { currentRound: true },
+    });
+    if (!project) throw new NotFoundException('未找到对应项目。');
+    const round = project.currentRound ?? 1;
+    const current = await this.readContractVerifyRecord(projectId, round);
+    if (current?.status !== 'verified-pass') {
+      throw new ConflictException({
+        error: '合同校验尚未判定通过，不能确认写入；请先重新校验，或人工确认通过并写明理由。',
+        code: 'CONTRACT_VERIFY_NOT_PASSED',
+      });
+    }
+    const fields = normalizeConfirmFields(dto);
+    const operator = await this.operatorLabel(user?.sub);
+    const next: ContractVerifyRecord = {
+      ...current,
+      status: 'confirmed',
+      confirmedAt: new Date().toISOString(),
+      confirmedBy: user?.sub ?? null,
+      confirmedByName: operator,
+      confirmedFields: Object.keys(fields),
+    };
+    await this.prisma.$transaction(async (tx) => {
+      if (Object.keys(fields).length > 0) {
+        await tx.projectManagementItem.update({ where: { id: projectId }, data: confirmFieldsToPmiData(fields) });
+      }
+      await upsertContractVerifyRecord(tx, contractVerifyKey(projectId, round), next);
+      await tx.auditLog.create({
+        data: {
+          userId: user?.sub ?? null,
+          action: 'CONTRACT_VERIFY_CONFIRM',
+          resourceType: 'ProjectManagementItem',
+          resourceId: projectId,
+          details: {
+            round,
+            fields,
+            masterAttachmentId: current.masterAttachmentId,
+            verifiedBy: current.verifiedBy ?? null,
+            operatorName: operator,
+          },
+        },
+      });
+    });
+    return next;
+  }
+
+  /** 人工确认通过：模型误判的兜底——理由必填（trim 后非空、≤200 字），结论置 manual-passed＋审计 */
+  async manualPassContractVerify(
+    projectId: string,
+    dto: ContractVerifyManualPassDto,
+    user?: AuthenticatedUser,
+  ): Promise<ContractVerifyRecord> {
+    const reason = dto.reason?.trim() ?? '';
+    if (!reason) {
+      throw new BadRequestException({ error: '请填写人工确认通过的理由。', code: 'CONTRACT_VERIFY_REASON_REQUIRED' });
+    }
+    if (reason.length > 200) {
+      throw new BadRequestException({ error: '理由不超过 200 字。', code: 'CONTRACT_VERIFY_REASON_TOO_LONG' });
+    }
+    await this.assertPmiMutable(projectId);
+    const project = await this.prisma.projectManagementItem.findUnique({
+      where: { id: projectId },
+      select: { currentRound: true },
+    });
+    if (!project) throw new NotFoundException('未找到对应项目。');
+    const round = project.currentRound ?? 1;
+    const current = await this.readContractVerifyRecord(projectId, round);
+    const operator = await this.operatorLabel(user?.sub);
+    const next: ContractVerifyRecord = {
+      ...(current ?? {
+        round,
+        result: null,
+        checks: null,
+        expected: { partyA: null, partyB: null },
+        masterAttachmentId: null,
+        masterAttachmentName: null,
+        verifiedAt: null,
+        verifiedBy: null,
+        verifiedByName: null,
+      }),
+      status: 'manual-passed',
+      round,
+      manualPassReason: reason,
+      manualPassedAt: new Date().toISOString(),
+      manualPassedBy: user?.sub ?? null,
+      manualPassedByName: operator,
+    };
+    await this.prisma.$transaction(async (tx) => {
+      await upsertContractVerifyRecord(tx, contractVerifyKey(projectId, round), next);
+      await tx.auditLog.create({
+        data: {
+          userId: user?.sub ?? null,
+          action: 'CONTRACT_VERIFY_MANUAL_PASS',
+          resourceType: 'ProjectManagementItem',
+          resourceId: projectId,
+          details: {
+            round,
+            reason,
+            previousStatus: current?.status ?? null,
+            previousChecks: current?.checks ? { ...current.checks } : null,
+            operatorName: operator,
+          },
+        },
+      });
+    });
+    this.logger.warn(`[contract-verify] 项目 ${projectId} 第 ${round} 轮 人工确认通过（操作人 ${operator ?? user?.sub ?? '未知'}）：${reason}`);
+    return next;
+  }
+
+  /** 完成闸（spec §2.2）：当前轮结论须为 confirmed / manual-passed；没有结论、校验未过、尚未确认一律 409 */
+  private async assertContractVerified(projectId: string, round: number): Promise<void> {
+    const verdict = await this.readContractVerifyRecord(projectId, round);
+    if (verdict && CONTRACT_VERIFY_PASSED_STATUS.includes(verdict.status)) return;
+    throw new ConflictException({
+      error: verdict?.status === 'verified-fail'
+        ? '合同校验未通过（签字盖章终版或双方单位核对有不符项）：请先在「合同校验」重新校验，或人工确认通过并写明理由，再标记合同阶段完成。'
+        : '请先完成「合同校验」（判定签字盖章终版并核对双方单位后确认写入，或人工确认通过），再标记合同阶段完成。',
+      code: 'CONTRACT_VERIFY_REQUIRED',
+    });
+  }
+
+  /** 读某轮结论：数据库出错原样上抛（结论是完成闸的依据，读不到不能当「没有」放行或误拦） */
+  private async readContractVerifyRecord(projectId: string, round: number): Promise<ContractVerifyRecord | null> {
+    const key = contractVerifyKey(projectId, round);
+    const row = await this.prisma.systemConfig.findUnique({ where: { key } });
+    const record = parseContractVerifyRecord(row?.value);
+    if (row && !record) this.logger.warn(`[contract-verify] 结论载荷损坏，按无结论处理 ${key}`);
+    return record;
+  }
+
+  /**
+   * 合同正本取文：双轨读（本地→对象存储副本）→ 既有解析链（文本层→识别兜底，与上传提取同一条）。
+   * 读不出文本按 500 语义报「文件解析失败」（spec §5）。截长放宽到 60000：落款签章在文末，
+   * 送模型时取「首部＋尾部」（judgeContractWithLlm），首部有当事人与编号金额、尾部有签章。
+   */
+  private async extractContractMasterText(objectKey: string, mimeType: string, fileName: string): Promise<string> {
+    const localPath = await this.ensureAttachmentLocal(objectKey);
+    if (!localPath) {
+      throw new NotFoundException({
+        error: '附件文件缺失（本地与对象存储均未找到），请重新上传合同正本。',
+        code: 'ATTACHMENT_FILE_MISSING',
+      });
+    }
+    const text = stripMojibake(await this.extractFileText(localPath, mimeType ?? '', fileName, 60_000));
+    if (text.trim().length < 50) {
+      throw new InternalServerErrorException({ error: '文件解析失败，请确认上传的是合同文件', code: 'CONTRACT_TEXT_UNREADABLE' });
+    }
+    return text;
+  }
+
+  /** 单次模型判定（temperature 0.1，60 秒、重试 1 次）；不可用/超时/输出不是对象 → 503 可重试，不写结论 */
+  private async judgeContractWithLlm(text: string, fileName: string): Promise<ContractVerifyLlmResult> {
+    const head = text.slice(0, 7_000);
+    const tail = text.length > 12_000 ? text.slice(-5_000) : '';
+    const body = tail ? `${head}\n……（中间内容省略，全文共 ${text.length} 字）……\n${tail}` : head;
+    const userPrompt = [
+      '下面是一份采购合同文件的文本（扫描件经文字识别，可能有错字）。请完成两件事：',
+      '一、判定这份文件是否为「签字盖章的最终合同版」：依据是文中对签字、盖章、骑缝章、合同专用章等签章迹象的文字描述或识别出的印章、签名痕迹，以及文末落款处是否列出甲乙双方单位名称与签署日期。尚未签署的合同草稿、合同评审表、合同审批表、中标通知书都不算签字盖章终版。',
+      '二、提取：',
+      '- partyA：甲方（采购人／发包方／需方）单位全称，取首部当事人栏或落款处的完整名称；',
+      '- partyB：乙方（供应商／中标人／承包方／供方）单位全称；',
+      '- contractNumber：合同正式编号（形如 E202604062），不要取审批单号、登记号、订单号；',
+      '- contractAmount：合同金额，数字（元）；多处金额不一致时取合同总价或「合同金额」栏；',
+      '- paymentPerformance：支付及履约条款要点，3-6 条，每条一句话，用换行分隔；',
+      '- contractSignDate：合同签订时间，取落款处的签署日期（甲乙双方日期不同取较晚的一天），归一为 YYYY-MM-DD（如 2026-04-02）；',
+      '  扫描件识别出的错字按上下文纠正（如「2o26年4月2日」→ 2026-04-02），纠正不了的填 null，不要原样输出无法归一的串；',
+      '文本中没有依据的项目填 null，不得编造。',
+      '',
+      '输出 json：',
+      '{"signedSealed": true或false, "signedSealedEvidence": "判定签字盖章所依据的原文片段或签章迹象描述（一两句）", "partyA": "甲方全称或null", "partyB": "乙方全称或null", "contractNumber": "编号或null", "contractAmount": 金额数字或null, "paymentPerformance": "要点或null", "contractSignDate": "YYYY-MM-DD或null"}',
+      '',
+      '=== 文件内容 ===',
+      body,
+    ].join('\n');
+    let raw: unknown;
+    try {
+      raw = await this.llm.chatJson<unknown>(
+        '你是采购合同核验助手。只依据给出的合同文本作判断，不编造文本里没有的内容，只输出 json，不添加任何解释。',
+        userPrompt,
+        0.1,
+        undefined,
+        undefined,
+        { timeoutMs: 60_000, retries: 1 },
+      );
+    } catch (e) {
+      this.logger.warn(`[contract-verify] 模型判定失败（可重试）${fileName}: ${(e as Error).message}`);
+      throw new ServiceUnavailableException({
+        error: 'AI 服务暂时不可用，合同校验未完成，请稍后重试。',
+        code: 'CONTRACT_VERIFY_LLM_UNAVAILABLE',
+      });
+    }
+    const result = coerceContractVerifyLlmResult(raw);
+    if (!result) {
+      this.logger.warn(`[contract-verify] 模型输出不是对象 ${fileName}: ${JSON.stringify(raw)?.slice(0, 200)}`);
+      throw new ServiceUnavailableException({
+        error: 'AI 服务返回的判定结果无法识别，请稍后重试。',
+        code: 'CONTRACT_VERIFY_LLM_INVALID_OUTPUT',
+      });
+    }
+    return result;
+  }
+
+  /** 操作人显示名（留痕口径：显示名优先，回退账号名）；没有登录人或查不到回 null */
+  private async operatorLabel(userId: string | undefined): Promise<string | null> {
+    if (!userId) return null;
+    const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { displayName: true, username: true } });
+    return u ? (u.displayName?.trim() || u.username) : null;
   }
 
   async completeProject(projectId: string, dto: CompleteProjectDto, userId?: string) {
@@ -7212,6 +7561,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
     filePath: string,
     mimeType: string,
     fileName: string,
+    /** 返回文本的截长上限；默认 8000 与既有各段提取一致 */
+    maxChars = 8000,
   ): Promise<string> {
     try {
       const buffer = await readFile(filePath);
@@ -7223,7 +7574,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       const garbledRatio = garbled / Math.max(1, text.length);
       // If text extraction yielded meaningful content, return it
       if (text.trim().length > 50 && garbledRatio < 0.005) {
-        return text.slice(0, 8000);
+        return text.slice(0, maxChars);
       }
       // Text too sparse or garbled — fall back to OCR
       if (garbledRatio >= 0.005) {
@@ -7234,16 +7585,16 @@ ${JSON.stringify(algorithmResult, null, 2)}
       const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.pmiAttachment });
       const ocrGarbledRatio = (ocrText.match(/\uFFFD/g) || []).length / Math.max(1, ocrText.length);
       if (ocrText.trim().length > text.trim().length && ocrGarbledRatio <= garbledRatio) {
-        return ocrText.slice(0, 8000);
+        return ocrText.slice(0, maxChars);
       }
-      return text.slice(0, 8000);
+      return text.slice(0, maxChars);
     } catch (error) {
       this.logger.error(`Failed to extract text from ${fileName}:`, error);
       // Last resort: try OCR even on parse failure
       try {
         const buffer = await readFile(filePath);
         const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.pmiAttachment });
-        return ocrText.slice(0, 8000);
+        return ocrText.slice(0, maxChars);
       } catch {
         return '';
       }

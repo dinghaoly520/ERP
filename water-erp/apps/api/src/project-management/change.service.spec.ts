@@ -138,6 +138,30 @@ describe('ProjectChangeService.register', () => {
       .rejects.toMatchObject({ response: { code: 'NO_CHANGE' } });
   });
 
+  it('合同签订时间变更（2026-12-22）：合同组标后字段——开标确认后可改；ISO 入库为 Date + 中文(+08)纯日期留痕；不触发公告；格式不对 400 点名字段', async () => {
+    // 标后组：未开标锁死
+    const locked = mk({ pmi: { ...PMI, contractSignDate: null } });
+    await expect(locked.svc.register('p1', 'u1', '张三', { type: 'CHANGE', reason: 'r', fields: { contractSignDate: '2026-04-01T16:00:00.000Z' } }))
+      .rejects.toMatchObject({ response: { code: 'POST_BID_LOCKED' } });
+
+    const { prisma, svc } = mk({ bp: { ...BP, stage: 'OPENING' }, pmi: { ...PMI, contractSignDate: new Date('2026-03-31T16:00:00.000Z') } });
+    // 前端 localInputToIso('2026-04-02') 产北京零点 ISO
+    const r = await svc.register('p1', 'u1', '张三', { type: 'CHANGE', reason: '更正签订时间', fields: { contractSignDate: '2026-04-01T16:00:00.000Z' } });
+    expect(r.needsAnnouncement).toBe(false);
+    expect(prisma.projectManagementItem.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ contractSignDate: new Date('2026-04-01T16:00:00.000Z') }),
+    }));
+    const cs = (r.record.changeset as Array<{ field: string; label: string; from: string; to: string }>).find((c) => c.field === 'contractSignDate')!;
+    expect(cs).toMatchObject({ label: '签订时间', from: '2026年4月1日', to: '2026年4月2日' });
+
+    // 同日（北京墙上同日）→ NO_CHANGE；格式不对 → 400 且文案点「签订时间」
+    const same = mk({ bp: { ...BP, stage: 'OPENING' }, pmi: { ...PMI, contractSignDate: new Date('2026-04-01T16:00:00.000Z') } });
+    await expect(same.svc.register('p1', 'u1', '张三', { type: 'CHANGE', reason: 'r', fields: { contractSignDate: '2026-04-02T02:30:00.000Z' } }))
+      .rejects.toMatchObject({ response: { code: 'NO_CHANGE' } });
+    await expect(svc.register('p1', 'u1', '张三', { type: 'CHANGE', reason: 'r', fields: { contractSignDate: '不是日期' } }))
+      .rejects.toMatchObject({ response: { code: 'BAD_FIELD_VALUE', error: '签订时间格式不正确' } });
+  });
+
   it('采购文件域字段（资格要求等）→ 400 FIELD_NOT_ALLOWED（2026-11-11 用户裁定：变更范围=项目基本信息）', async () => {
     const { svc } = mk({ pmi: { ...PMI, currentStage: 'TENDER_DOCUMENT' } });
     await expect(svc.register('p1', 'u1', '张三', { type: 'CHANGE', reason: 'r', fields: { qualification: '新资格' } }))

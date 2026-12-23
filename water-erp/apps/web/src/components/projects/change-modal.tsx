@@ -60,7 +60,10 @@ export function datetimeLocalMinusMs(dtLocal: string, ms: number): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/** 变更正文展示值：开标时间「YYYY-MM-DD HH:mm」、立项日期「YYYY-MM-DD」（ISO 先转北京墙上） */
+/** 纯日期的 DateTime 列字段（date 控件、北京零点落库、留痕不带时分）：立项日期、合同签订时间 */
+const DATE_ONLY_PMI_FIELDS = new Set(['initiationDate', 'contractSignDate']);
+
+/** 变更正文展示值：开标时间「YYYY-MM-DD HH:mm」、立项日期/签订时间「YYYY-MM-DD」（ISO 先转北京墙上） */
 function datetimeDisplay(f: string, v: string): string {
   // 公告字段（2026-12-07）：datetime-local → 中文墙上（变更内容成文口径，字符串直解不穿时区）
   if (f === 'announcementStart' || f === 'announcementEnd' || f === 'procurementTime') {
@@ -68,9 +71,9 @@ function datetimeDisplay(f: string, v: string): string {
     if (!m) return v ?? '';
     return `${m[1]}年${parseInt(m[2], 10)}月${parseInt(m[3], 10)}日${m[4] ? ` ${m[4]}:${m[5]}` : ''}`;
   }
-  if (f !== 'bidOpeningTime' && f !== 'initiationDate') return v;
+  if (f !== 'bidOpeningTime' && !DATE_ONLY_PMI_FIELDS.has(f)) return v;
   const local = v.endsWith('Z') || v.includes('+') ? isoToDatetimeLocal(v) : v;
-  return f === 'initiationDate' ? local.slice(0, 10) : local.replace('T', ' ');
+  return f === 'bidOpeningTime' ? local.replace('T', ' ') : local.slice(0, 10);
 }
 
 /** 变更内容正式表述（2026-12-07 用户裁定）：已抽至 lib/change-content——与 03 卡下
@@ -187,8 +190,8 @@ export function ChangeModal({
   };
   const currentOf = (f: string): string => {
     if (f === 'bidOpeningTime') return cnToDatetimeLocal(pm.bidOpeningTime as string);
-    // 立项日期=DateTime 列（API 返 ISO UTC）→ 北京墙上日期（纯日期控件，不带时分）
-    if (f === 'initiationDate') return isoToDatetimeLocal(pm.initiationDate as string).slice(0, 10);
+    // 立项日期 / 合同签订时间=DateTime 列（API 返 ISO UTC）→ 北京墙上日期（纯日期控件，不带时分）
+    if (DATE_ONLY_PMI_FIELDS.has(f)) return isoToDatetimeLocal(pm[f] as string).slice(0, 10);
     // 公告字段组（target=ANN）——值源=已发布公告，不走 PMI
     if (CHANGE_FIELD_GROUPS.find(g => g.key === 'announcement')?.fields.some(x => x.field === f)) {
       return annCurrentOf(f);
@@ -318,8 +321,8 @@ export function ChangeModal({
         for (const f of g.fields) {
           const v = values[f.field] ?? '';
           if (v === '' || v === currentOf(f.field)) continue;
-          // 两个 DateTime 链字段统一 +08 墙钟转 ISO——后端对裸 datetime-local 串按服务器时区解释
-          if (f.field === 'bidOpeningTime' || f.field === 'initiationDate') { fields[f.field] = localInputToIso(v); continue; }
+          // DateTime 链字段（开标时间 / 立项日期 / 签订时间）统一 +08 墙钟转 ISO——后端对裸 datetime-local 串按服务器时区解释
+          if (f.field === 'bidOpeningTime' || DATE_ONLY_PMI_FIELDS.has(f.field)) { fields[f.field] = localInputToIso(v); continue; }
           fields[f.field] = v;
         }
       }

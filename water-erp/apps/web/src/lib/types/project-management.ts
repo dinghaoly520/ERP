@@ -288,6 +288,8 @@ export type ProjectManagementItem = {
   biddingUnits?: string | null;
   awardedSupplier?: string | null;
   contractAmount?: number | null;
+  /** 合同签订时间（2026-12-22）：接口回 ISO（北京零点时刻）；展示按 +08 墙钟取 YYYY-MM-DD（contractVerify 库 isoToYmd） */
+  contractSignDate?: string | null;
   archivedAt?: string | null;
   // 项目终止（2026-09-20）
   terminationReason?: string | null;

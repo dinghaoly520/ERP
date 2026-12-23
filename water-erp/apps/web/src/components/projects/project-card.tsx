@@ -1,5 +1,4 @@
 import {
-  PROJECT_MANAGEMENT_STATUS_LABELS,
   isCompletedEarlyStageWithoutFiles,
   type ProjectManagementItem,
 } from '@/lib/types/project-management';
@@ -96,12 +95,17 @@ export function ProjectCard({
             {item.requesterDepartment} · {item.requesterName}
           </div>
         </div>
-        <div className="flex flex-col items-end gap-2">
+        <div className="flex shrink-0 flex-col items-end gap-2">
           {cornerAction}
-          {/* 已终止卡右上角不放状态徽标（2026-11-12 用户裁定）——底部横栏已有「已终止·原因·日期」，避免重复 */}
-          {variant !== 'terminated' && (
-            <span className="rounded-full bg-[color-mix(in_oklch,var(--accent)_12%,transparent)] px-3 py-1 text-[11px] font-semibold text-[color:var(--accent)] transition-colors duration-200 group-hover:bg-[color-mix(in_oklch,var(--accent)_18%,transparent)]">
-              {PROJECT_MANAGEMENT_STATUS_LABELS[item.status]}
+          {/* 右上角徽标=当前阶段（2026-12-22 用户裁定）：状态恒为「进行中」零信息量，改为随进度
+              变化的阶段名（带阶段色）。已归档/已终止不放（2026-11-12 已终止先例）——底栏已表达。 */}
+          {variant === 'active' && (
+            <span
+              className="shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold transition-colors duration-200"
+              style={{ background: `color-mix(in oklch, ${currentStageColor} 12%, transparent)`, color: currentStageColor }}
+              title="当前阶段"
+            >
+              {currentStage?.stageName ?? currentStage?.stageKey ?? '待启动'}
             </span>
           )}
         </div>
@@ -111,7 +115,7 @@ export function ProjectCard({
         <div>采购类别：{item.procurementCategory || '待补充'}</div>
         <div>预算金额：{item.budgetAmountText?.trim() || `${item.budgetAmount.toLocaleString('zh-CN')} 元`}</div>
         <div>
-          当前阶段：<span className="font-semibold" style={{ color: currentStageColor }}>{round > 1 ? `第 ${round} 轮 · ` : ''}{currentStage?.stageName ?? item.currentStage}</span>
+          立项时间：<span className="font-semibold text-[color:var(--foreground)]">{item.initiationDate ? new Date(item.initiationDate).toLocaleDateString('zh-CN') : '待补充'}</span>
         </div>
       </div>
       {variant === 'archived' ? (

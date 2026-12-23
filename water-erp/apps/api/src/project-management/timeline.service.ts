@@ -7,12 +7,14 @@ import { parseFlexibleDate } from '../common/parse-date.util';
  * B3 项目时间信息轴（CTS-EBS01 A-204：项目相关时间信息的建立和维护）。
  * 聚合 PMI / BidProject / BidSignPacket / Contract / Announcement 五域时间节点：
  * 采购立项 · 采购公告发布 · 投标截止 · 开标 · 评标结束 · 中标公告发布 ·
- * 流标公告发布 · 合同签订 · 归档（「采购文件获取」节点已随字段退役删除，2026-11-20）。
+ * 流标公告发布 · 合同签订时间 · 合同阶段完成 · 归档（「采购文件获取」节点已随字段退役删除，2026-11-20；
+ * 「合同阶段完成」原名「合同签订」，2026-12-22 用户裁定改名，与「合同签订时间」区分）。
  * 输出：固定业务顺序——此前有值节点按时间升序，
  * 时间压缩/回填场景下「归档」会插进中间（实测 6/23 归档排在 9/7 文件获取
  * 之前），阅读割裂；缺值节点原地灰显占位（前端「未登记」）。
  * 兜底：采购立项 initiationDate 缺 → PMI.createdAt（建档即立项下限）；
- * 合同签订 Contract.signedAt 缺 → CONTRACT 阶段 completedAt（阶段完成≈签订完成）。
+ * 合同阶段完成：Contract.signedAt 缺 → CONTRACT 阶段 completedAt（阶段完成≈签订完成）；
+ * 合同签订时间（2026-12-22）= PMI.contractSignDate（合同上写的签署日期，合同校验确认写入），无值不出现。
  * 公告发布：取项目关联公告的最后一次发布时刻——采购公告=BID_NOTICE/PREQUAL_NOTICE，
  * 中标公告=WIN_BID_NOTICE/PRE_WIN_NOTICE/WIN_NOTICE，流标公告=FAILED_BID_NOTICE；
  * 关联口径与 syncBidProject 一致（relatedProjectCode 兼容 PMI 编码与 BidProject 编码两个编码空间）。
@@ -70,12 +72,12 @@ export class TimelineService {
   /**
    * 按轮次输出（2026-11-03 用户裁定：流标后再次采购不得清掉第一轮时间轴——
    * 每轮一条完整时间轴，公告/截止/开标/评标结束按轮归属解析；项目级节点归位：
-   * 采购立项=首轮、合同签订/归档=末轮）。
+   * 采购立项=首轮、合同阶段完成/归档=末轮）。
    */
   async getTimeline(pmiId: string): Promise<{ rounds: TimelineRound[]; currentRound: number }> {
     const item = await this.prisma.projectManagementItem.findUnique({
       where: { id: pmiId },
-      select: { id: true, projectCode: true, procurementMethod: true, createdAt: true, initiationDate: true, bidOpeningTime: true, archivedAt: true, currentRound: true },
+      select: { id: true, projectCode: true, procurementMethod: true, createdAt: true, initiationDate: true, bidOpeningTime: true, archivedAt: true, currentRound: true, contractSignDate: true },
     });
     if (!item) throw new NotFoundException('未找到对应项目');
 
@@ -289,7 +291,7 @@ export class TimelineService {
       .filter((c) => c.type === undefined || c.type === 'CHANGE') // 双保险：select 未含 type（真查询）恒过，全行 mock 再滤补遗
       .reduce<string>((m, c) => maxIso(m, toIso(c.createdAt) ?? ''), '') || null;
 
-    // 合同签订：合同登记优先，缺则 CONTRACT 阶段完成兜底（均为项目级 → 末轮）
+    // 合同阶段完成（节点 contractSign）：合同登记优先，缺则 CONTRACT 阶段完成兜底（均为项目级 → 末轮）
     const contract = await this.prisma.contract.findFirst({
       where: { projectManagementItemId: pmiId },
       select: { signedAt: true },
@@ -310,6 +312,10 @@ export class TimelineService {
     }
 
     const initiationIso = toIso(item.initiationDate) ?? toIso(item.createdAt);
+    // 合同签订时间（2026-12-22 用户裁定）：项目基本信息里的签订日期（合同校验确认写入 / 变更弹窗维护），
+    // 项目级 → 末轮；与上面的「合同阶段完成」节点（合同登记或合同阶段完成时刻）是两回事——这个是合同上写的
+    // 签署日期。没有值整节点不出现（不像其他节点占位「未登记」）。
+    const contractSignDateIso = toIso(item.contractSignDate);
 
     const rounds: TimelineRound[] = roundList.map((r) => {
       const bp = bpRound(r)[0]; // 同轮多行取最新（与全库当前轮解析口径一致）
@@ -339,7 +345,13 @@ export class TimelineService {
         { key: 'failedNoticePublish', label: '流标公告发布', time: publishTimeOf(r, ['FAILED_BID_NOTICE']), source: '公告' },
         ...(isLast
           ? [
-              { key: 'contractSign', label: '合同签订', time: contractSignIso, source: contractSignSource } as TimelineNode,
+              // 合同签订时间：插在定标类节点之后、「合同阶段完成」之前；无值不出现
+              ...(contractSignDateIso
+                ? [{ key: 'contractSignDate', label: '合同签订时间', time: contractSignDateIso, source: '合同校验' } as TimelineNode]
+                : []),
+              // 「合同阶段完成」（2026-12-22 用户裁定，原名「合同签订」）：合同登记的签署时刻，缺则合同步骤完成时刻——
+              // 与上一行的「合同签订时间」（合同上写的签署日期）是两回事，改名区分
+              { key: 'contractSign', label: '合同阶段完成', time: contractSignIso, source: contractSignSource } as TimelineNode,
               { key: 'archived', label: '归档', time: toIso(item.archivedAt), source: '归档' } as TimelineNode,
             ]
           : []),

@@ -24,12 +24,14 @@ import {
   optimizeInitiationFields,
   polishInitiationField,
   fetchProjectManagementList,
+  getContractVerify,
   type ExtractedInfo,
   type UploadStageAttachmentResult,
 } from '@/lib/api/project-management';
+import { contractVerifyPassed, isoToYmd, type ContractVerifyRecord } from '@/lib/contract-verify';
 import { sha256File } from '@/lib/sha256-file';
 import { pendingStageExtractions, subscribeStageExtraction } from '@/lib/api/pmi-extraction-tracker';
-import { ensureBidProject, getBidProjectDetail, listScoreItems, type BidProjectDetail, type BidProjectRef, type BidScoreItem } from '@/lib/api/bid';
+import { ensureBidProject, getBidProjectDetail, listScoreItems, getAwardLetterStatus, type BidProjectDetail, type BidProjectRef, type BidScoreItem, type AwardLetterStatus } from '@/lib/api/bid';
 import { isPassFailCategory, bidDocumentLabel } from '@water-erp/shared';
 import { getProjectParticipants, type Participant } from '@/lib/api/announcement';
 import { isPublicEnrollMethod, isOpeningPassed, filterPublicEnrollRows } from '@/lib/procurement-participation';
@@ -65,7 +67,7 @@ import { AnnouncementPublishWizard } from './announcement-publish-wizard';
 import { BidConfirmPanel } from './bid-confirm-panel';
 import { AbortRestartDialog } from './abort-restart-dialog';
 import { AwardFileMaker } from './award-file-maker';
-import { ContractStageModal } from '../contracts/contract-stage-modal';
+import { ContractVerifyDialog } from '../contracts/contract-verify-dialog';
 import { TenderFileEditorModal } from './tender-file-editor-modal';
 import { ScoreStandardCard } from './score-standard-card';
 import { OPENING_FIELD_LOCKED_STAGES } from '@/lib/opening-field-lock';
@@ -597,6 +599,8 @@ export function ProjectDetailPanel({
   const [bpRefs, setBpRefs] = useState<Awaited<ReturnType<typeof fetchPmBidProjectRefs>>>([]);
   const [bpDetails, setBpDetails] = useState<Record<string, BidProjectDetail>>({});
   const [bpScoreItems, setBpScoreItems] = useState<Record<string, BidScoreItem[]>>({});
+  // 中标通知书送达/签收（2026-12-22 用户指令）：开标评标步骤卡的「已签收」标注数据源
+  const [bpAwardLetters, setBpAwardLetters] = useState<Record<string, AwardLetterStatus[]>>({});
   const [bpDataTick, setBpDataTick] = useState(0);
 
   // ★ 开标锁定（2026-11-13 时机修正，spec docs/superpowers/specs/2026-11-13-pmi-bid-lock-timing-design.md）：
@@ -633,8 +637,36 @@ export function ProjectDetailPanel({
   const stageLocked =
     (selectedStage.status === 'NOT_STARTED' && !isSupplementStage) || isLockedByBid(selectedStage.stageKey) || isPastRound;
   const stageProcessing = uploading || analysisLoading;
+  // 合同步骤完成闸镜像（2026-12-22，spec 2026-12-22-contract-verify-design §3.2.4）：接口只在本轮结论为
+  //「已确认写入／人工确认通过」时放行标完成；这里读到结论且未过就禁用按钮并指路「合同校验」。
+  // 快照按项目＋轮次存：结论按轮隔离、面板实例会被复用到别的项目——对不上就当没读到（undefined），
+  // 不拦（接口未上线/读失败时由接口闸兜底，报错文案同样指路），免得在 effect 里同步重置状态
+  const [contractVerifySnapshot, setContractVerifySnapshot] = useState<{
+    projectId: string; round: number; verdict: ContractVerifyRecord | null;
+  } | null>(null);
+  const contractVerifyRound = localItem.currentRound ?? 1;
+  const contractVerify: ContractVerifyRecord | null | undefined =
+    contractVerifySnapshot && contractVerifySnapshot.projectId === item.id && contractVerifySnapshot.round === contractVerifyRound
+      ? contractVerifySnapshot.verdict
+      : undefined;
+  const contractVerifyRequired =
+    selectedStage.stageKey === 'CONTRACT' && contractVerify !== undefined && !contractVerifyPassed(contractVerify);
+  // 进入面板与换轮时读一次当前轮结论（弹窗内的变化经 onVerdictChange 回写快照）
+  useEffect(() => {
+    let alive = true;
+    getContractVerify(item.id)
+      .then((verdict) => { if (alive) setContractVerifySnapshot({ projectId: item.id, round: contractVerifyRound, verdict }); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [item.id, contractVerifyRound]);
+  // 合同校验弹窗的正本候选：当前轮「合同」步骤的附件（校验只认本轮，接口侧同样按当前轮核对归属）
+  const contractVerifyAttachments = useMemo(
+    () => localItem.stages.find((s) => s.stageKey === 'CONTRACT' && (s.round ?? 1) === contractVerifyRound)?.attachments ?? [],
+    [localItem.stages, contractVerifyRound],
+  );
   const canCompleteStage =
-    (isCurrentStage || isSupplementStage) && selectedStage.status !== 'COMPLETED' && !stageLocked && !stageProcessing;
+    (isCurrentStage || isSupplementStage) && selectedStage.status !== 'COMPLETED' && !stageLocked && !stageProcessing
+    && !contractVerifyRequired;
   const canArchive = archiveStepState === 'READY' && canModify;
 
 	const heroVisual = STAGE_HERO_VISUAL[selectedStage.stageKey] ?? { Icon: UploadCloud, colorVar: 'var(--accent)' };
@@ -677,11 +709,14 @@ export function ProjectDetailPanel({
         setBpRefs(refs);
         const details: Record<string, BidProjectDetail> = {};
         const itemsMap: Record<string, BidScoreItem[]> = {};
+        const lettersMap: Record<string, AwardLetterStatus[]> = {};
         await Promise.all(
           refs.map(async (r) => {
             const d = await getBidProjectDetail(r.id).catch(() => null);
             if (!d) return;
             details[r.id] = d;
+            const letters = await getAwardLetterStatus(r.id).catch(() => null);
+            if (letters && letters.length > 0) lettersMap[r.id] = letters;
             // 办法=none（不评分）免评分项，无需拉取评分项
             if (d.evaluationMethod !== 'none') {
               const its = await listScoreItems(r.id).catch(() => null);
@@ -692,6 +727,7 @@ export function ProjectDetailPanel({
         if (cancelled) return;
         setBpDetails(details);
         setBpScoreItems(itemsMap);
+        setBpAwardLetters(lettersMap);
       } catch {
         // 徽标/卡片数据尽力而为——失败不阻塞抽屉，服务端闸门兜底
       }
@@ -812,7 +848,8 @@ export function ProjectDetailPanel({
     }
   }, [autoOpenBidConfirm, canModify]);
   const [awardFileMakerOpen, setAwardFileMakerOpen] = useState(false);
-  const [contractStageOpen, setContractStageOpen] = useState(false);
+  // 合同校验弹窗（2026-12-22，spec 2026-12-22-contract-verify-design）：流程卡「合同校验」打开
+  const [contractVerifyOpen, setContractVerifyOpen] = useState(false);
   // 09 直接采购备案表编写弹窗（2026-09-28，附件6）
   const [filingWriteOpen, setFilingWriteOpen] = useState(false);
   // 供应商参与（非谈判）：公告自动收集的参与供应商名单，优先于手动维护的 invitedSuppliers
@@ -1352,7 +1389,7 @@ export function ProjectDetailPanel({
     errorMessage != null || timelineOpen || terminateOpen || supplierExtractOpen || expertExtractOpen
     || changeModalOpen || announcementPublishOpen || abortRestartOpen || scorePanelRound != null || openingFieldsPanelRound != null
     || directConfirmStage != null || tenderWizardRound != null || bidConfirmOpen || awardFileMakerOpen
-    || contractStageOpen || filingWriteOpen || aiResult != null || waiveTarget != null
+    || contractVerifyOpen || filingWriteOpen || aiResult != null || waiveTarget != null
     || editingFile != null || tenderWriteStageAction != null || attrOpen,
   );
   // 订阅回调（早于此处声明）读的实时镜像
@@ -1898,7 +1935,7 @@ export function ProjectDetailPanel({
                 } else if (stageKey === 'AWARD_DECISION') {
                   setAwardFileMakerOpen(true);
                 } else if (stageKey === 'CONTRACT') {
-                  setContractStageOpen(true);
+                  setContractVerifyOpen(true);
                 } else if (stageKey === 'DIRECT_PURCHASE_FILING') {
                   setFilingWriteOpen(true);
                 }
@@ -2361,7 +2398,24 @@ export function ProjectDetailPanel({
                         style={{ background: 'color-mix(in oklch, var(--success) 6%, transparent)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
                         <Award size={14} className="shrink-0" style={{ color: 'var(--success)' }} />
                         <span className="text-sm font-semibold text-[color:var(--foreground)]">{(extractedInfoOverride?.awardedSupplier ?? item.awardedSupplier) || <span className="text-[color:var(--muted-foreground)]/50">待确定</span>}</span>
-                        <Pencil size={10} className="opacity-0 transition group-hover:opacity-100 ml-auto text-[color:var(--muted-foreground)]" />
+                        {/* 中标通知书已签收标注（2026-12-22 用户指令，修正位置）：左侧项目基本信息·
+                            开标评标·中标人——当前轮发出的通知书被签收即标；多家逐家列名（悬浮看全名） */}
+                        {(() => {
+                          const letters = currentRoundBp ? bpAwardLetters[currentRoundBp.id] ?? [] : [];
+                          const signedNames = letters.filter((d) => d.signedAt).map((d) => d.supplierName);
+                          if (signedNames.length === 0) return null;
+                          return (
+                            <span
+                              className="ml-auto inline-flex min-w-0 shrink items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-[var(--success)]"
+                              style={{ background: 'color-mix(in oklch, var(--success) 12%, transparent)' }}
+                              title={`中标通知书已签收：${signedNames.join('、')}`}
+                            >
+                              <CheckCircle2 size={10} className="shrink-0" />
+                              通知书已签收{signedNames.length > 1 ? `（${signedNames.length} 家）` : ''}
+                            </span>
+                          );
+                        })()}
+                        <Pencil size={10} className="opacity-0 transition group-hover:opacity-100 text-[color:var(--muted-foreground)]" />
                       </button>
                     )}
                   </div>
@@ -2392,6 +2446,22 @@ export function ProjectDetailPanel({
                         <Pencil size={10} className="opacity-0 transition group-hover:opacity-100 text-[color:var(--muted-foreground)]" />
                       </button>
                     )}
+                  </div>
+                  {/* 合同签订时间（2026-12-22）：合同校验确认写入 / 变更弹窗维护；展示 YYYY-MM-DD（北京零点时刻取日历日）。
+                      同其他基本信息字段——点击指向标题栏「变更 / 补遗」，不在此直改 */}
+                  <div>
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">签订时间</span>
+                    <button
+                      type="button"
+                      onClick={() => handleStartEdit('contractSignDate', item.contractSignDate ?? '')}
+                      className="group mt-0.5 flex items-center gap-1"
+                      title={item.contractSignDate ? '修改请走标题栏「变更 / 补遗」' : '合同校验确认写入，或经标题栏「变更 / 补遗」补填'}
+                    >
+                      <span className={`text-sm tabular-nums ${item.contractSignDate ? 'text-[color:var(--foreground)]' : 'text-[color:var(--muted-foreground)]/50'}`}>
+                        {isoToYmd(item.contractSignDate) || '待补充'}
+                      </span>
+                      <Pencil size={10} className="opacity-0 transition group-hover:opacity-100 text-[color:var(--muted-foreground)]" />
+                    </button>
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">支付及履约内容</span>
@@ -2453,7 +2523,7 @@ export function ProjectDetailPanel({
                     : selectedStage.stageKey === 'AWARD_DECISION' && isCurrentStage
                       ? '请上传评标报告和定标文件，确认中标人信息。'
                     : selectedStage.stageKey === 'CONTRACT' && isCurrentStage
-                      ? '请点击流程卡「合同订立」发起结构化合同：校验→内审→签署→公告→履行台账→验收；亦可直接上传合同文件。'
+                      ? '请上传合同文件后点击流程卡「合同校验」：AI 判定签字盖章终版并核对双方单位，确认后写入合同信息。'
                     : selectedStage.stageKey === 'DIRECT_PURCHASE_FILING' && isCurrentStage
                       ? '请点击流程卡「备案表编写」按附件6生成直接采购备案表，自动填入项目与合同信息，完成后即可归档。'
                     : !canModify
@@ -2648,7 +2718,7 @@ export function ProjectDetailPanel({
                     /* 取消上传（2026-11-26 随聚合条移入操作行）：中止队列，已传完成的文件保留 */
                     <button type="button" onClick={stageUploads.cancel} className="neu-btn-soft !px-3 !py-1.5 !text-[11px]"><X size={12} />取消上传</button>
                   )}
-                  <button type="button" onClick={() => void markStageCompleted(selectedStage)} disabled={!canCompleteStage || submitting} className="neu-btn-primary is-success">
+                  <button type="button" onClick={() => void markStageCompleted(selectedStage)} disabled={!canCompleteStage || submitting} title={contractVerifyRequired ? '请先完成合同校验' : undefined} className="neu-btn-primary is-success">
                     {submitting ? (<><Loader2 size={15} className="animate-spin" />提交中…</>) : selectedStage.status === 'COMPLETED' ? (<><CheckCircle2 size={15} />已完成</>) : stageProcessing ? (<><Loader2 size={15} className="animate-spin opacity-50" />等待分析完成…</>) : isSupplementStage ? (<><CheckCircle2 size={15} />补录完成</>) : (<><CheckCircle2 size={15} />标记本阶段完成</>)}
                   </button>
                   {selectedFiles.length > 0 && !uploading && (
@@ -3390,13 +3460,17 @@ export function ProjectDetailPanel({
         onPublished={handleUpdated}
       />
 
-      {/* C2/C3/C4：合同订立·履行·验收（GB/T 43711 7.5.4/7.6） */}
-      <ContractStageModal
-        open={contractStageOpen}
-        onClose={() => setContractStageOpen(false)}
-        item={{ id: item.id, projectCode: item.projectCode || `PMI-${item.id.slice(-6)}`, awardedSupplier: item.awardedSupplier, contractAmount: item.contractAmount }}
-        onUpdated={handleUpdated}
-      />
+      {/* 合同校验（2026-12-22，spec 2026-12-22-contract-verify-design）：选正本→AI 三项判定→确认写入／人工兜底。
+          开即挂、关即卸（每次进入重读当前轮结论）；结论变化回写快照镜像完成闸；确认写入后刷新项目基本信息 */}
+      {contractVerifyOpen && (
+        <ContractVerifyDialog
+          onClose={() => setContractVerifyOpen(false)}
+          project={localItem}
+          attachments={contractVerifyAttachments}
+          onVerdictChange={(verdict) => setContractVerifySnapshot({ projectId: item.id, round: contractVerifyRound, verdict })}
+          onConfirmed={() => { void handleUpdated(); }}
+        />
+      )}
 
       {/* 09 直接采购备案表编写（附件6，2026-09-28）：生成后自动上传到本步骤附件 */}
       {filingWriteOpen && (

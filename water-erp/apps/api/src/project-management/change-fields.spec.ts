@@ -27,6 +27,14 @@ describe('变更字段分组与阶段闸门（2026-11-11 spec §2）', () => {
     expect(FORBIDDEN_FIELDS).toContain('biddingUnits');
   });
 
+  it('合同签订时间（2026-12-22）登记在合同组：date 类、写 PMI——变更弹窗按纯日期控件渲染，服务端与立项日期同一 DateTime 分支', () => {
+    const group = findFieldGroup('contractSignDate');
+    expect(group?.key).toBe('contract');
+    expect(group?.zone).toBe('post');
+    const def = group?.fields.find(f => f.field === 'contractSignDate');
+    expect(def).toEqual({ field: 'contractSignDate', label: '签订时间', kind: 'date', target: 'PMI' });
+  });
+
   it('stageReached：立项期 → basic 解锁、document/notice 锁；到采购文件期 → 全解锁', () => {
     expect(stageReached('INITIATION', 'INITIATION')).toBe(true);
     expect(stageReached('INITIATION', 'TENDER_DOCUMENT')).toBe(false);

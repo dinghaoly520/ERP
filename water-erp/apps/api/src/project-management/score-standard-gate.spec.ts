@@ -8,7 +8,7 @@ import { ScoreStandardValidator } from '../bid/score-standard-validator.service'
  *  2026-11-18 直接采购改道：不走盖章版指针/评分标准向导——完成闸=当轮已上传 ≥1 文件
  *  （DIRECT_TENDER_FILE_REQUIRED），validator 不参与。 */
 describe('updateStage 评分标准闸（SCORE_STANDARD_REQUIRED）', () => {
-  // 构造器 12 参：prisma, gbCode, ai, llm, documentParser, storage, archiveScope,
+  // 构造器 13 参：prisma, gbCode, ai, llm, ocr（2026-12-22 df6127cfa 挪入必选区）, documentParser, storage, archiveScope,
   // archiveFlow, stageCompliance, notificationService, scoreStandardValidator（2026-09-24 新增末位）,
   // companyScope（2026-10-10 leader 公司视野新增末位）
   const mkService = (
@@ -21,6 +21,7 @@ describe('updateStage 评分标准闸（SCORE_STANDARD_REQUIRED）', () => {
       {} as never,
       { analyzeProjectDetail: jest.fn().mockResolvedValue({ summary: {}, fileAnalyses: [] }) } as never,
       {} as never,
+      {} as never, // ocr
       {} as never,
       {} as never,
       (archiveScope ?? { checkStageGate: jest.fn().mockResolvedValue([]) }) as never,
@@ -324,7 +325,7 @@ describe('updateStage 评分标准闸（SCORE_STANDARD_REQUIRED）', () => {
 describe('listBidProjectRefs（只读解析，不创建）', () => {
   const mkService = (prisma: Record<string, any>) =>
     new ProjectManagementService(
-      prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+      prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
       {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
     );
 

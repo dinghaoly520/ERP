@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
+import { resolveProjectCreatorId } from '../bid/bid-project-notify.util';
 import { NotificationService } from '../notification/notification.service';
 import { ExpertAdminService } from '../expert/expert-admin.service';
 import { BID_CONFIRM_TIMEOUT_AFTER_WINDOW_MS } from '@water-erp/shared';
@@ -8,8 +9,6 @@ import { AnnouncementService } from '../announcement/announcement.service';
 import { parseScheduledPublishDate, isPendingScheduledDraft, scheduledDuplicateKey, SCHEDULED_DUPLICATE_PENDING_CODE } from '../announcement/scheduled-publish.util';
 import { BidService } from '../bid/bid.service';
 import { nudgeWindowOpen } from '../bid/opening-deadline.util';
-import { pendingBondReturnWhere } from '../bid/bond-pending.util';
-import { resolveProjectCreatorId } from '../bid/bid-project-notify.util';
 import { BID_DEADLINE_BEFORE_OPENING_MS, renderNotificationPayload } from '@water-erp/shared';
 import { formatLocalDate, formatLocalDateTime } from '../common/local-date-format.util';
 
@@ -442,65 +441,9 @@ export class SchedulerService {
     }
   }
 
-  /** C4（GB/T 43711 7.5.4.4）/ A-105 逐家口径：每日 08:30 已签署/已验收合同与已归档项目、
-   *  已提交供应商中仍有响应担保未登记逐家退还 → 提醒经办（附未退供应商名单）。
-   *  幂等：systemConfig 记 marker（bond_return_reminded_at），同一项目只提醒一次。 */
-  @Cron('30 8 * * *')
-  async remindBondReturns() {
-    const contracts = await this.prisma.contract.findMany({
-      where: { status: { in: ['signed', 'performing', 'accepted'] } },
-      select: { projectId: true },
-    });
-    const signedProjectIds = contracts.map(c => c.projectId).filter((id): id is string => !!id);
-    const projects = await this.prisma.bidProject.findMany({
-      where: {
-        OR: [{ id: { in: signedProjectIds } }, { stage: 'ARCHIVED' }],
-        bondRequired: true,
-      },
-      select: { id: true, projectCode: true, name: true, projectManagementItemId: true },
-      take: 50,
-    });
-    if (projects.length === 0) return;
-
-    let sent = 0;
-    for (const p of projects) {
-      const marker = await this.prisma.systemConfig.findUnique({ where: { key: `bond_return_reminded:${p.id}` } });
-      if (marker) continue;
-      // A-105：逐家口径——项目级 bondReturnedAt 不再参与判定，已提交、未退还且无不予退还终局理由的家数为 0 则视为收口
-      //（终审 Critical#2：pending 谓词与定标 hook 收口共享 bond-pending.util，防口径漂移）
-      const pendingCount = await this.prisma.bidSupplier.count({
-        where: pendingBondReturnWhere({ projectId: p.id }),
-      });
-      if (pendingCount === 0) continue;
-      // 2026-10-09 串号修复：与定标 hook 同口径——只提醒项目创建人（原聚合后按 staff
-      // 全平台广播，多公司账号下串号）；解析失败跳过且不占坑，明日重扫
-      const creatorId = await resolveProjectCreatorId(this.prisma, p.projectManagementItemId);
-      if (!creatorId) continue;
-      const pending = await this.prisma.bidSupplier.findMany({
-        where: pendingBondReturnWhere({ projectId: p.id }),
-        select: { supplierName: true },
-        take: 5,
-      });
-      const names = pending.map(s => s.supplierName).join('、');
-      try {
-        await this.notification.sendToUser(creatorId, ['in_app'], {
-          type: 'BOND_REFUND_DUE',
-          // 标题与定标即时通道（bid.service A-105 hook）统一——2026-10-29 文案治理防漂移
-          title: '投标保证金待退还提醒',
-          content: `项目${p.name}（${p.projectCode}）尚有 ${pendingCount} 家供应商投标保证金未登记逐家退还（GB/T 43711 7.5.4.4 按约定及时退还）：${names}${pendingCount > 5 ? '…' : ''}。请在项目管理-合同或归档面板逐家登记退还。`,
-          // 直达该项目（2026-11-03：与定标即时通道同款深链，按 PMI id 定位面板）
-          link: p.projectManagementItemId ? `/projects?projectId=${p.projectManagementItemId}` : '/projects',
-        });
-        await this.prisma.systemConfig.upsert({
-          where: { key: `bond_return_reminded:${p.id}` },
-          update: { value: new Date().toISOString() },
-          create: { key: `bond_return_reminded:${p.id}`, value: new Date().toISOString() },
-        });
-        sent++;
-      } catch { /* 发送失败不占坑——明日重扫重发 */ }
-    }
-    if (sent > 0) this.logger.log(`[C4] 响应担保逐家退还提醒已发 ${sent} 项`);
-  }
+  // C4/A-105 响应担保逐家退还每日提醒已于 2026-12-21 用户裁定停发（「暂不设计投标保证金
+  // 部分，不再需要这项通知」）——remindBondReturns 方法整体移除；定标即时通道（bid.service
+  // deliverAwardLetter 内）同批移除。登记端点/台账不动，存量 BOND_REFUND_DUE 通知仍可办结。
 
   /** 每分钟扫描定时公告（status=DRAFT + metadata.scheduledPublishDate），到期发布。
    *  P0-2（2026-09-09 审查）：改走 announcementService.update 的发布转换——旧实现裸

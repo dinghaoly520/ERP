@@ -95,6 +95,8 @@ export const CHANGE_FIELD_GROUPS = [
       { field: 'contractNumber', label: '合同编号', kind: 'text', target: 'PMI' },
       { field: 'contractAmount', label: '合同金额', kind: 'number', target: 'PMI' },
       { field: 'paymentPerformance', label: '履约情况', kind: 'text', target: 'PMI' },
+      // 合同签订时间（2026-12-22）：DateTime 列，值按北京零点构造——变更服务与 initiationDate 同一分支处理
+      { field: 'contractSignDate', label: '签订时间', kind: 'date', target: 'PMI' },
     ],
   },
 ] as const satisfies ReadonlyArray<{

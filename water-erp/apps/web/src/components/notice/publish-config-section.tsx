@@ -14,11 +14,16 @@ export function PublishConfigSection({
   config,
   onChange,
   legacyRestricted = false,
+  hideSchedule = false,
 }: {
   config: PublishConfig;
   onChange: (next: PublishConfig) => void;
   /** 编辑存量「部分供应商可见」公告时提示：保存后转为全部可见（选项已删，2026-11-06 用户裁定） */
   legacyRestricted?: boolean;
+  /** 隐藏「定时发布」选项（2026-12-22 用户裁定「删除设定时发布这个选项」）：编辑页用——
+   *  不渲染定时 tab 与时刻输入，config 里的定时状态原样保留（定时草稿保存草稿不拆弹，
+   *  2026-10-29 裁定语义不变）；新建页不传，定时能力照常 */
+  hideSchedule?: boolean;
 }) {
   const update = (patch: Partial<PublishConfig>) => onChange({ ...config, ...patch });
 
@@ -51,6 +56,9 @@ export function PublishConfigSection({
         <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.06em] text-[var(--muted-foreground)] mb-2">
           <Clock size={12} />发布时间
         </label>
+        {hideSchedule ? (
+          <div className="text-sm font-bold text-[var(--foreground)]">立即发布</div>
+        ) : (
         <div className="neu-tab-bar inline-flex">
           <button
             type="button"
@@ -67,7 +75,8 @@ export function PublishConfigSection({
             定时发布
           </button>
         </div>
-        {config.scheduleMode === 'scheduled' && (
+        )}
+        {!hideSchedule && config.scheduleMode === 'scheduled' && (
           <div className="mt-2">
             <input
               type="datetime-local"

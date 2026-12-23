@@ -62,8 +62,8 @@ test("中标公告预览：标题中标公告、五六节去重、第七节公�
   );
   assert.ok(
     winningPreview.includes("{objectionParty}对公示内容有异议的，{objectionPeriod}通过本平台或书面形式{objectionTarget}。受理单位：{company}") &&
-      // 异议期限（2026-12-16 裁定）：非招标「知道公示内容之日起 2 日内且在公示期内」，招标维持「公示期内」
-      winningPreview.includes('const objectionPeriod = isNonTender ? "应当在知道公示内容之日起 2 日内且在公示期内" : "应当在公示期内";'),
+      // 异议期限（2026-12-22 用户裁定，推翻 12-16 双期限）：恒「公示期内」，无「2 日内」固定说法
+      winningPreview.includes('const objectionPeriod = "应当在公示期内";'),
     "异议句经两变量出词",
   );
   assert.ok(
@@ -147,7 +147,6 @@ test("采购公告预览：现公告如下、供应商资格条件及采购文�
 test("中标通知书预览：顺通语病、「最高限价」（台账已删，2026-12-21 用户指令）", () => {
   assert.ok(letterDialog.includes("项目评标工作已结束，现确定贵单位为中标人。"), "通知书正文与模板同句");
   assert.ok(!letterDialog.includes("现通知贵单位中标"), "旧病句不得残留");
-  assert.ok(letterDialog.includes('label: "最高限价（元）"'), "字段名");
   assert.ok(!letterDialog.includes("控制价"), "「控制价」不得残留");
 });
 

@@ -16,36 +16,29 @@ test('取数密度：服务端预取与客户端补拉 pageSize 均为 10（原 
   assert.ok(!home.match(/pageSize:\s*5\b/), '客户端不得残留 5');
 });
 
-test('侧列不再 slice(0,3)：渲染除 featured 外全量', () => {
-  assert.ok(!home.includes('.slice(0, 3)'));
-});
-
-test('三轮头版式：全宽精选富卡（摘要 320 字）＋两列公告卡片网格——无分栏、无内滚动', () => {
-  assert.match(home, /announce-grid/);
-  assert.match(home, /announce-card-title/);
-  assert.match(home, /slice\(0, 320\)/, '精选富卡摘要恢复 320 字（内容填满不留白）');
-  assert.ok(!home.includes('announce-featured-banner'), '横幅档退役');
-  assert.ok(!home.includes('announce-side-list-scroll'), '不得有内滚动容器');
-  assert.ok(!home.includes('lg:col-span-2'), '公告区不再左右分栏');
-  assert.ok(!home.includes('.slice(0, 3)'));
-});
-
-test('四~五轮取数：封顶 10 张；公告类恒前、政策/平台相对后放；未过期前、过期补位；同层重要在前', () => {
-  assert.match(home, /slice\(0, 10\)/, '封顶 10 张');
+test('排序取数：封顶 10 条；公告类恒前、政策/平台相对后放；未过期前、过期补位；同层重要在前', () => {
+  assert.match(home, /slice\(0, 10\)/, '封顶 10 条');
   assert.match(home, /i\.type === 'POLICY' \|\| i\.type === 'PLATFORM'/, '政策法规/平台通知单列后层');
   assert.match(home, /\(isExpired\(i\) \? 2 : 0\) \+ \(isNotice\(i\) \? 1 : 0\)/, '四层：未过期公告→未过期政策平台→过期公告→过期政策平台');
   assert.match(home, /\(a\.urgent \? 0 : 1\) - \(b\.urgent \? 0 : 1\)/, '同层重要在前');
   assert.match(home, /i\.deadline\.slice\(0, 10\) < todayStr/, '过期=壳行或截止日早于今天');
-  assert.match(home, /gridItems\.map/, '网格渲染走 gridItems');
 });
 
-test('五轮类型色：卡片左上角色角与徽章用公告自身类型色（--type-color）', () => {
-  assert.match(home, /color: a\.color/, 'announceData 映射透传 item 自身类型色');
-  assert.match(home, /'--type-color': item\.color/, '正常卡片挂 --type-color');
-  assert.match(home, /backgroundColor: item\.color/, '徽章用类型色（非 tab 色）');
-  assert.match(home, /'--type-color': '#8a96aa'/, '壳卡灰色角');
+test('六轮左右结构：左 3/5 双大卡只放有效期内公告、右 2/5 排序列表', () => {
+  assert.match(home, /lg:col-span-3/, '左列 3/5');
+  assert.match(home, /announce-side lg:col-span-2/, '右列 2/5');
+  assert.match(home, /duoItems = useMemo\(\(\) => rankedItems\.filter\(i => !isExpiredItem\(i\)\)\.slice\(0, 2\)/, '大屏双卡=未过期前 2 条');
+  assert.match(home, /sideItems = useMemo\(\(\) => rankedItems\.filter\(i => !duoIds\.has\(i\.id\)\)/, '右列=大屏之外的其余条目');
+  assert.match(home, /announce-featured-duo/, '双大卡档样式');
+  assert.match(home, /announce-side-item-row6/, '右列紧凑行样式');
+  assert.match(home, /duoItems\.length === 0/, '无有效期内公告时大屏占位卡');
+  assert.ok(!home.includes('announce-progress-dots'), '轮播退役');
+  assert.ok(!home.includes('announce-grid'), '卡片网格退役');
+  assert.ok(!home.includes('.slice(0, 3)'));
 });
 
-test('公司色标：行内消费 buildCompanyColorMap', () => {
+test('公司色标：行内消费 buildCompanyColorMap（含类型色透传）', () => {
   assert.match(home, /buildCompanyColorMap/);
+  assert.match(home, /color: a\.color/, 'announceData 映射透传 item 自身类型色');
+  assert.match(home, /'--rank-color': item\.color/, '右列序号随类型色');
 });

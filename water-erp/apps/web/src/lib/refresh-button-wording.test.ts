@@ -302,7 +302,6 @@ test('改过名的按钮，文字都是「刷新」（按文件数，只数下�
     ["app/(main)/supplier/dashboard/page.tsx", 1],
     ["app/(main)/supplier/repository/page.tsx", 1],
     ["components/admin/health/operation-log-tab.tsx", 1],
-    ["components/contracts/contract-stage-modal.tsx", 1],
     ["components/expert/expert-evaluation-dialog.tsx", 1],
     ["components/home/dashboard-home.tsx", 1],
     ["components/profile/personal-center-page.tsx", 1],

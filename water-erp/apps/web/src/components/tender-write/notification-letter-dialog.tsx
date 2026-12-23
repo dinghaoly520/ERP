@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Modal } from "@/components/workbench";
+import { NeuSelect } from "@/components/workbench/neu-select";
 import {
   FileDown,
   Upload,
   FileText,
   Loader2,
-  UserCircle,
   Users,
   FileTextIcon,
   Wand2,
@@ -31,7 +31,7 @@ import {
   uploadFile,
   type NotificationLetterDraft,
 } from "@/lib/api/announcement";
-import { fetchProjectAttributions, updateProjectExtractedInfo, getPmBidProject, uploadProjectStageAttachment, type ProjectAttribution } from "@/lib/api/project-management";
+import { updateProjectExtractedInfo, getPmBidProject, uploadProjectStageAttachment } from "@/lib/api/project-management";
 import { getBidProjectDetail, getPublicityStatus, deliverAwardLetter, getAwardLetterStatus, validateAwardLetterFile, type PublicityStatus } from "@/lib/api/bid";
 import { mergeDeliveryState, type WinnerOptionRow } from "@/lib/notification-letter-batch";
 import type { ProjectManagementItem } from "@/lib/types/project-management";
@@ -96,26 +96,7 @@ function formatWinnerPriceContent(raw: string | number): string {
 
 type Step = "upload" | "edit" | "publish" | "deliver";
 
-const CATEGORY_OPTIONS = [
-  "生产技术类采购",
-  "EPC项目采购",
-  "EPC管理采购",
-  "公用集中采购",
-  "科技研发类采购",
-  "信息化采购",
-  "其他",
-];
 
-const PROCUREMENT_METHOD_OPTIONS = [
-  "公开招标",
-  "邀请招标",
-  "竞价采购",
-  "谈判采购",
-  "询比采购",
-  "单一来源采购",
-  "框架协议采购",
-  "直接签订合同",
-];
 
 const EMPTY_DRAFT: NotificationLetterDraft = {
   projectName: "",
@@ -174,17 +155,27 @@ export function NotificationLetterDialog({
       alive = false;
     };
   }, []);
-  const [projectOptions, setProjectOptions] = useState<ProjectAttribution[]>([]);
   const [draft, setDraft] = useState<NotificationLetterDraft>({ ...EMPTY_DRAFT });
 
   // ── 独立编制入口（无项目关联）：终点动作 = 导出落盘——不经发布链（发布须项目定标锚点；
   //    2026-10-23 用户裁定：该入口下「下一步：发布配置」改为「导出通知书」）──
+  /** 导出载荷兜底（2026-12-21 实录修复）：中标金额为纯数字时大写以数值重算为权威（防历史
+   *  草稿/旧会话带来的带菌大写串），落款日期为空按当日——单家路径与独立导出共用；批量
+   *  deliverOne 已按集合行各家数值重算，不走此函数。 */
+  const withLetterFallbacks = (d: NotificationLetterDraft): NotificationLetterDraft => ({
+    ...d,
+    winnerPriceChinese: /^\s*\d+(\.\d+)?\s*$/.test(d.winnerPrice ?? '')
+      ? numberToChineseAmount(d.winnerPrice)
+      : d.winnerPriceChinese,
+    signatureDate: d.signatureDate?.trim() || new Date().toISOString().slice(0, 10),
+  });
+
   const handleExportOnly = async () => {
     setExporting(true);
     setErrorMessage(null);
     try {
       // 独立入口没有 project：不带项目编号，服务端按登录人公司出落款
-      const { blob, fileName } = await exportNotificationLetter(draft, { pmiProjectId: project?.id || undefined });
+      const { blob, fileName } = await exportNotificationLetter(withLetterFallbacks(draft), { pmiProjectId: project?.id || undefined });
       await saveFileWithPicker(blob, fileName, ["docx"]);
     } catch (e) {
       setErrorMessage(userFacingMessage(e, "导出失败，请稍后重试"));
@@ -233,13 +224,15 @@ export function NotificationLetterDialog({
     return () => { alive = false; };
   }, [isOpen, project]);
 
-  /** 选一家中标人 → 回填中标单位/金额（大小写）——每家各出一份通知书 */
+  /** 选一家中标人 → 回填中标单位/金额（大小写）——每家各出一份通知书；
+   *  落款日期为空时顺手补当日（防重置清空后经此路走到发布没有日期，2026-12-21） */
   const pickWinner = (w: { supplierName: string; bidPrice?: string | null }) => {
     setDraft((prev) => ({
       ...prev,
       winnerName: w.supplierName,
       winnerPrice: w.bidPrice != null ? String(w.bidPrice) : prev.winnerPrice,
       winnerPriceChinese: w.bidPrice != null ? numberToChineseAmount(String(w.bidPrice)) : prev.winnerPriceChinese,
+      signatureDate: prev.signatureDate?.trim() || new Date().toISOString().slice(0, 10),
     }));
   };
 
@@ -263,11 +256,6 @@ export function NotificationLetterDialog({
         winnerName: winner?.supplierName || p.awardedSupplier || prev.winnerName || '',
         winnerPrice: price || prev.winnerPrice,
         winnerPriceChinese: price ? numberToChineseAmount(price) : prev.winnerPriceChinese,
-        department: p.requesterDepartment || prev.department || '',
-        controlPrice: p.budgetAmount != null ? String(p.budgetAmount) : prev.controlPrice || '',
-        category: p.procurementCategory || prev.category || '',
-        procurementMethod: p.procurementMethod || prev.procurementMethod || '',
-        project: p.demandProject || prev.project || '',
         contactName: prev.contactName || p.requesterName || '',
         signatureDate: prev.signatureDate
           || `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`,
@@ -385,6 +373,9 @@ export function NotificationLetterDialog({
       winnerName: w.supplierName,
       winnerPrice: price,
       winnerPriceChinese: numberToChineseAmount(price),
+      // 落款日期兜底（2026-12-21 实录修复）：草稿可能被弹窗重置效应静默清空（tenderDraft 对象
+      // 身份变更触发），经下拉重选中标人不补日期——为空时按发出当日落款，不再出无日期文书
+      signatureDate: draft.signatureDate?.trim() || new Date().toISOString().slice(0, 10),
     };
     const docxResult = await exportNotificationLetter(perDraft, { pmiProjectId: project?.id || undefined });
     // 文件名带该家中标人（2026-12-21 终审）：多份同名 docx 落盘、挂到定标附件后无从区分——
@@ -483,7 +474,7 @@ export function NotificationLetterDialog({
         throw new Error(`通知书中标人（${draft.winnerName}）与定标中标人（${winnerSet.map(w => w.supplierName).join('、')}）不一致，请修正`);
       }
       // 1. 生成通知书 docx（后端模板渲染；落款由服务端按项目归属公司解析，与预览同口径）
-      const docxResult = await exportNotificationLetter(draft, { pmiProjectId: project?.id || undefined });
+      const docxResult = await exportNotificationLetter(withLetterFallbacks(draft), { pmiProjectId: project?.id || undefined });
       // 2. 上传为 FileAsset（与开标确认「中标通知书发出」同款 category）
       const file = new File([docxResult.blob], docxResult.fileName, {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -519,14 +510,6 @@ export function NotificationLetterDialog({
       setPublishing(false);
     }
   };
-
-  useEffect(() => {
-    if (isOpen) {
-      fetchProjectAttributions()
-        .then(setProjectOptions)
-        .catch(() => setProjectOptions([]));
-    }
-  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -577,24 +560,15 @@ export function NotificationLetterDialog({
     }));
   };
 
-  /** 所属项目下拉选项：归属项目列表 ∪ 当前值（自动填入值可能不在列表，并入防 select 空显） */
-  const projectSelectOptions = useMemo(
-    () => [...new Set([...projectOptions.map((p) => p.name), ...(draft.project?.trim() ? [draft.project.trim()] : [])])],
-    [projectOptions, draft.project],
-  );
-
+  /** 字段清单＝模板填写项（2026-12-22 用户指令：删除不属于模板的内容字段——
+   *  类别/所属项目/采购方式/需求部门/最高限价/备注 均不在通知书模板 token 中，整组下线） */
   const fields = useMemo(() => [
-    { key: "category" as const, label: "类别", type: "select" as const, options: CATEGORY_OPTIONS },
-    { key: "project" as const, label: "所属项目", type: "select" as const, options: projectSelectOptions },
-    { key: "procurementMethod" as const, label: "采购方式", type: "select" as const, options: PROCUREMENT_METHOD_OPTIONS },
     { key: "projectName" as const, label: "项目名称", placeholder: "项目名称" },
     // 选择化（2026-12-21，spec §2）：有 winner 集合时为原生 select（单家也显示、选中回填金额）；
     // 无集合（独立编制入口/无评标结果）回退文本输入
     winnerOptions.length > 0
       ? { key: "winnerName" as const, label: "中标人名称", type: "select" as const, options: winnerOptions.map((w) => w.supplierName) }
       : { key: "winnerName" as const, label: "中标人名称", placeholder: "中标人名称" },
-    { key: "department" as const, label: "需求部门", placeholder: "需求部门" },
-    { key: "controlPrice" as const, label: "最高限价（元）", placeholder: "最高限价" },
     // 金额锁定（2026-12-21 终审用户裁定 a）：有 winner 集合时随下拉选中回填、集合价是权威——批量发出取的就是
     // 集合各家金额，可编辑只会造成「改了、预览可见、实际被丢弃」；readOnly 走与大写同款渲染路径。
     // 无集合（独立编制入口/无评标结果）保持可编辑
@@ -606,8 +580,7 @@ export function NotificationLetterDialog({
     { key: "contactPhone" as const, label: "联系电话", placeholder: "联系电话" },
     { key: "contactEmail" as const, label: "联系邮箱", placeholder: "联系邮箱" },
     { key: "signatureDate" as const, label: "落款日期", placeholder: "选择日期", type: "date" as const },
-    { key: "remark" as const, label: "备注", placeholder: "备注（选填）" },
-  ], [winnerOptions, projectSelectOptions]);
+  ], [winnerOptions]);
 
   const filledCount = fields.filter((f) => draft[f.key]?.trim()).length;
   const totalCount = fields.length;
@@ -1107,13 +1080,17 @@ export function NotificationLetterDialog({
                           <span className="text-sm font-medium text-[color:var(--foreground)]">{field.label}</span>
                           <div className="flex items-center gap-1.5">
                             {isContactField && (
+                              /* 联系人按钮（2026-12-22 统一裁定）：与采购文件编写/公告编写 TenderFieldActions 同款
+                                 chip 设计——Users 图标＋文字标签（两处同为 PurchaserPickerDialog 选择器） */
                               <button
                                 type="button"
                                 onClick={() => setContactPickerOpen(true)}
-                                className="flex h-6 w-6 items-center justify-center rounded-[10px] border border-[rgba(107,149,240,0.2)] bg-[rgba(107,149,240,0.06)] text-[rgba(75,110,200,1)] transition-all hover:bg-[rgba(107,149,240,0.12)]"
-                                title="从联系人选择"
+                                aria-label="选择联系人"
+                                title="选择联系人"
+                                className="tender-action-chip tender-action-chip--primary !text-[11px] !px-2 !py-1 !text-[rgba(76,111,189,1)]"
                               >
-                                <UserCircle size={13} />
+                                <Users size={14} className="text-[rgba(76,111,189,1)]" />
+                                联系人
                               </button>
                             )}
                             <span
@@ -1129,10 +1106,12 @@ export function NotificationLetterDialog({
                           </div>
                         </div>
 
-                        {/* Select dropdown */}
+                        {/* Select dropdown——NeuSelect（2026-12-22 用户裁定：弹层出现在选择器下方、
+                            不覆盖选择器——macOS 原生 select 弹层与选中项对齐绘制会盖住触发框；
+                            与公告编写 2026-12-04 同款先例；onChange 收 {target:{value}} 假事件，受控绑定零改动） */}
                         {field.type === "select" ? (
-                          <div className="relative mt-2">
-                            <select
+                          <div className="mt-2">
+                            <NeuSelect
                               value={draft[field.key]}
                               onChange={(e) => {
                                 handleFieldChange(field.key, e.target.value);
@@ -1141,18 +1120,14 @@ export function NotificationLetterDialog({
                                   if (w) pickWinner(w);
                                 }
                               }}
-                              className="w-full appearance-none rounded-[18px] border border-[oklch(0.6_0.04_258_/_0.25)] bg-[oklch(1_0_0_/_0.5)] px-4 py-3 pr-10 text-sm text-[color:var(--foreground)] outline-none transition-all duration-200 focus:border-[rgba(107,149,240,0.34)] focus:bg-[oklch(1_0_0_/_0.7)] focus:shadow-[0_0_0_4px_rgba(113,152,242,0.08)] hover:border-[oklch(0.6_0.04_258_/_0.35)]"
+                              className="w-full"
+                              placeholder="请选择"
+                              aria-label={field.label}
                             >
-                              <option value="" disabled>请选择</option>
                               {field.options!.map((opt) => (
                                 <option key={opt} value={opt}>{opt}</option>
                               ))}
-                            </select>
-                            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-4">
-                              <svg className="h-4 w-4 text-[color:var(--muted-foreground)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                              </svg>
-                            </div>
+                            </NeuSelect>
                           </div>
                         ) : (
                           /* Regular input */

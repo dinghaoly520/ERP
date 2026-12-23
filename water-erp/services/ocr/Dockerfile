@@ -66,7 +66,7 @@ RUN set -eux; \
     fi
 
 COPY main.py ocr_engine.py online_ocr.py reqlog.py \
-     page_image.py page_orientation.py region_rescue.py text_fusion.py \
+     page_image.py page_orientation.py region_rescue.py text_fusion.py seal_detect.py \
      config_gpu.yaml ./
 
 # 镜像出厂默认 rapid/CPU + 8 核机 6 核预算预设；compose 覆盖层 env 优先级更高

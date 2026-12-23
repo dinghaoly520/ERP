@@ -706,8 +706,8 @@ function WinningBidAnnouncementPreview({
   // 非招标（含直接采购）→供应商／采购人；未带方式维持模板通用词
   const objectionParty = isLegalTender ? "投标人或者其他利害关系人" : isNonTender ? "供应商或者其他利害关系人" : "投标人（供应商）或者其他利害关系人";
   const objectionTarget = isLegalTender ? "向招标人提出" : isNonTender ? "向采购人提出" : "向招标人（采购人）提出";
-  // 异议期限（2026-12-16 裁定）：非招标写「知道公示内容之日起 2 日内且在公示期内」（与采购文件的 2 日同口径）；招标维持法定「公示期内」
-  const objectionPeriod = isNonTender ? "应当在知道公示内容之日起 2 日内且在公示期内" : "应当在公示期内";
+  // 异议期限（2026-12-22 用户裁定，推翻 12-16 双期限写法）：删「2 日内且」固定说法，恒按模板原话「公示期内」
+  const objectionPeriod = "应当在公示期内";
 
   // Build dynamic bidder rows from draft
   const rankLabels = ["第一名", "第二名", "第三名", "第四名", "第五名", "第六名", "第七名", "第八名", "第九名", "第十名"];
