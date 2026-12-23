@@ -130,3 +130,61 @@ test("账号管理改密弹窗：进窗口即查存档密码并显示「原密�
   assert.ok(supplierAccount.includes("hasVault: boolean"), "列表项用 hasVault 表示有没有存档密码");
   assert.ok(!supplierAccount.includes("passwordVault:"), "列表项里没有密文字段");
 });
+
+// 2026-12-23 用户裁定：改密窗口里口令规则从输入框的占位文字挪进「新密码」旁的问号气泡
+// （占位文字一输入就看不见了）。气泡沿用工作台现成的那一套（pm-help-anchor / pm-help-dot / pm-help-tip）。
+const RULE = "至少 8 位，含大写、小写、数字、特殊字符中的 3 种";
+const LABEL_ROW =
+  '<span className="mb-1.5 flex items-center gap-1 text-xs font-medium text-[color:var(--muted-foreground)]"> ' +
+  '新密码 <span className="text-[color:var(--danger)]">*</span> ' +
+  '<span className="pm-help-anchor" tabIndex={0}> ' +
+  '<span className="pm-help-dot" role="img" aria-label="口令规则说明">?</span> ' +
+  `<span className="pm-help-tip !w-max whitespace-nowrap" id="reset-password-rule" role="tooltip"> ${RULE} </span> ` +
+  "</span> </span> " +
+  '<div className="relative"> ';
+
+function resetModalSource() {
+  const panel = stripComments(read("../components/admin/account-management-panel.tsx"));
+  const start = panel.indexOf("function ResetPasswordModal(");
+  const end = panel.indexOf("function ConfirmActionModal(");
+  assert.ok(start > 0 && end > start, "在源码里定位到改密弹窗");
+  return flat(panel.slice(start, end));
+}
+
+function newPasswordInput(modal: string) {
+  const at = modal.indexOf('<input type={showNew ? "text" : "password"}');
+  assert.ok(at > 0, "定位到新密码输入框");
+  return modal.slice(at, modal.indexOf("/>", at) + 2);
+}
+
+test("账号管理改密弹窗：口令规则收进「新密码」旁的问号气泡，输入框不再拿规则当占位文字", () => {
+  const modal = resetModalSource();
+
+  const labelAt = modal.indexOf(LABEL_ROW);
+  assert.ok(labelAt > 0, "标签行＝「新密码」＋必填星号＋问号气泡：原样连着、不包任何条件，行内居中排开");
+  assert.equal(modal.split(LABEL_ROW).length - 1, 1, "问号气泡只有这一个");
+  assert.equal(modal.split(RULE).length - 1, 1, "规则在弹窗里只写这一处");
+
+  const input = newPasswordInput(modal);
+  assert.ok(!input.includes("placeholder="), "输入框里不再写规则——占位文字一输入就没了");
+});
+
+test("账号管理改密弹窗：问号气泡不靠鼠标也看得到", () => {
+  const modal = resetModalSource();
+
+  // 键盘：问号能 Tab 聚焦，聚焦时气泡照常弹出（弹窗一开就把焦点放在标题上，不会自己弹）
+  assert.ok(modal.includes('<span className="pm-help-anchor" tabIndex={0}>'), "问号可以键盘聚焦");
+  const css = read("../app/globals.css");
+  assert.ok(
+    css.includes(".pm-help-anchor:hover .pm-help-tip,") && css.includes(".pm-help-anchor:focus-visible .pm-help-tip"),
+    "样式表里悬停与键盘聚焦都弹出气泡，且用 focus-visible（程序化聚焦不弹）",
+  );
+
+  // 读屏：规则原来在占位文字里，读屏软件会当输入框的说明念出来——挪走后靠 aria-describedby 接回输入框
+  const tipId = /<span className="pm-help-tip[^"]*" id="([^"]+)" role="tooltip">/.exec(modal)?.[1];
+  assert.ok(tipId, "气泡上带着一个 id");
+  assert.ok(
+    newPasswordInput(modal).includes(`aria-describedby="${tipId}"`),
+    "输入框用 aria-describedby 指向气泡上的那个 id",
+  );
+});
