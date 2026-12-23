@@ -618,8 +618,11 @@ export function ContractVerifyDialog({
                     value={fields.contractSignDate}
                     onChange={(e) => setFields((f) => ({ ...f, contractSignDate: e.target.value }))}
                     disabled={!canConfirm || busy}
-                    title="合同落款处的签署日期；未提取到可手填，留空不写入"
                   />
+                  {/* 说明写在字段下方，不写在悬浮提示里——日期框没有占位文字，但只靠悬停才看得到的话触屏上看不到（文案巡检闸） */}
+                  <span className="mt-1 block text-[11px] leading-4 text-[var(--muted-foreground)]">
+                    合同落款处的签署日期；未提取到可手填，留空不写入
+                  </span>
                 </label>
               </div>
               <label className="mt-3 block">
