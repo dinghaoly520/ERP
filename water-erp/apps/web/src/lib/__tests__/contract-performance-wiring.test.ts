@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { stripComments } from './helpers/strip-comments';
 import {
   CONTRACT_PERFORMANCE_TYPE_LABEL,
+  allContractsTerminated,
   contractCanPerform,
   countPendingPerformance,
   pickPerformanceContract,
@@ -12,10 +13,11 @@ import {
 
 /**
  * 合同履约管理前端接线守卫（spec docs/superpowers/specs/2026-12-25-contract-performance-design.md §前端，
- * 计划 Task 5）。组件带路由跑不了行为测试，接线照本目录其他用例的做法按源码断言（去注释后读）：
+ * 计划 Task 5 / 5c）。组件带路由跑不了行为测试，接线照本目录其他用例的做法按源码断言（去注释后读）：
  * ① 「合同履约」按钮出现条件绑定校验结论的履约节点提案、无提案不渲染；② 完成按钮禁用并入 performancePending；
- * ③ 弹窗两态——已生成后无批量入口、未生成时核对表可编辑且提交走批量端点；④ 完成闸的豁免复用既有对话框；
- * ⑤ 接口封装的路径与请求体；⑥ 文案无英文。纯函数（待办计数 / 目标合同挑选）直接跑行为用例。
+ * ③ 弹窗三态——合同全终止只出提示、已生成后无批量入口、未生成时核对表可编辑且提交走批量端点；④ 完成闸的豁免复用既有对话框；
+ * ⑤ 接口封装的路径与请求体；⑥ 文案无英文；⑦ 台账行操作补全（删除 / 重新打开 / 编辑）与 proofExempt 免凭证分流。
+ * 纯函数（待办计数 / 目标合同挑选 / 合同全终止判定）直接跑行为用例。
  */
 
 const read = (p: string) => stripComments(readFileSync(new URL(p, import.meta.url), 'utf8'));
@@ -32,6 +34,15 @@ const decl = (src: string, name: string) => {
   assert.notEqual(from, -1, `找不到 ${name}`);
   const next = src.indexOf('\nexport ', from + name.length);
   return src.slice(from, next === -1 ? undefined : next);
+};
+
+/** 取 startMarker 到 endMarker 之间的源码（两个标记都须存在） */
+const between = (src: string, startMarker: string, endMarker: string) => {
+  const from = src.indexOf(startMarker);
+  assert.notEqual(from, -1, `找不到起始标记 ${startMarker}`);
+  const to = src.indexOf(endMarker, from + startMarker.length);
+  assert.notEqual(to, -1, `找不到结束标记 ${endMarker}`);
+  return src.slice(from, to);
 };
 
 /** 含汉字的字符串 / 模板串字面量（用户看得到的文案；注释已去；模板串里的 ${…} 占位先剥掉再查英文） */
@@ -107,6 +118,20 @@ test('contractCanPerform / pickPerformanceContract：目标合同须已签署或
   assert.equal(pickPerformanceContract([contract({ id: 'a', status: 'drafting' }), contract({ id: 'b', status: 'terminated' })])?.id, 'a', '没有能登记的也回其余未终止的（只读查看）');
 });
 
+test('allContractsTerminated：有合同且每一份都已终止才为真——此时目标合同挑不出来（同「尚无合同记录」），弹窗靠它区分两种提示；没读到 / 没有合同回 false', () => {
+  assert.equal(allContractsTerminated(null), false);
+  assert.equal(allContractsTerminated(undefined), false);
+  assert.equal(allContractsTerminated([]), false, '没有合同不是「均已终止」');
+  assert.equal(allContractsTerminated([contract({ id: 'a', status: 'terminated' })]), true);
+  assert.equal(allContractsTerminated([contract({ id: 'a', status: 'terminated' }), contract({ id: 'b', status: 'terminated' })]), true);
+  assert.equal(allContractsTerminated([contract({ id: 'a', status: 'terminated' }), contract({ id: 'b', status: 'signed' })]), false, '还有未终止的');
+  assert.equal(allContractsTerminated([contract({ id: 'a', status: 'accepted' })]), false, '验收办结不等于终止');
+  // 与目标合同挑选的关系：全终止 → 挑不出目标合同（contract=null），正是弹窗需要换提示的那种「null」
+  const all = [contract({ id: 'a', status: 'terminated' }), contract({ id: 'b', status: 'terminated' })];
+  assert.equal(pickPerformanceContract(all), null);
+  assert.equal(allContractsTerminated(all), true);
+});
+
 test('类型标签表四值齐全，milestone 叫「履约节点」', () => {
   assert.deepEqual(CONTRACT_PERFORMANCE_TYPE_LABEL, { delivery: '交付', payment: '付款', acceptance: '验收', milestone: '履约节点' });
 });
@@ -161,28 +186,46 @@ test('面板：履约完成闸的 409 复用既有豁免对话框（waiveArchive
   assert.match(panel, /'合同履约尚未完成' : '归档必选材料缺失'/);
   assert.match(panel, /'取消，先去处理' : '取消，先去上传'/);
   assert.match(panel, /waiveKind === 'performance' \? '已豁免履约检查并完成该阶段' : '已豁免归档检查并完成该阶段'/);
-  // 弹窗挂载：合同数据由面板传入，每次操作后重读台账并刷新项目
+  // 弹窗挂载：合同数据由面板传入，每次操作后重读台账并刷新项目；合同全终止标记由面板按全部合同判（弹窗只拿到挑出的那一份）
   assert.match(panel, /import \{ ContractPerformanceModal \} from '\.\/contract-performance-modal';/);
-  assert.match(panel, /\{contractPerformanceOpen && \(\s*<ContractPerformanceModal\s+open\s+onClose=\{\(\) => setContractPerformanceOpen\(false\)\}\s+project=\{localItem\}\s+contract=\{performanceContract\}\s+verifyRecord=\{contractVerify \?\? null\}\s+readOnly=\{actionsDisabled\}\s+onChanged=\{async \(\) => \{ await reloadPerformance\(\); await handleUpdated\(\); \}\}/);
+  assert.match(panel, /import \{ allContractsTerminated, countPendingPerformance, listContractsByProject, pickPerformanceContract, type ContractPerformanceContract \} from '@\/lib\/api\/contract-performance';/);
+  assert.match(panel, /\{contractPerformanceOpen && \(\s*<ContractPerformanceModal\s+open\s+onClose=\{\(\) => setContractPerformanceOpen\(false\)\}\s+project=\{localItem\}\s+contract=\{performanceContract\}\s+allTerminated=\{allContractsTerminated\(performanceContracts\)\}\s+verifyRecord=\{contractVerify \?\? null\}\s+readOnly=\{actionsDisabled\}\s+onChanged=\{async \(\) => \{ await reloadPerformance\(\); await handleUpdated\(\); \}\}/);
 });
 
-// ── ③ 弹窗两态 ───────────────────────────────────────────────────────────
+// ── ③ 弹窗三态 ───────────────────────────────────────────────────────────
 
-test('弹窗：壳走 workbench Modal（size lg、图标 CalendarClock、标题「合同履约」），两态按合同有没有台账节点切换', () => {
+test('弹窗：壳走 workbench Modal（size lg、图标 CalendarClock、标题「合同履约」）；合同全终止只出提示，否则按合同有没有台账节点切两态', () => {
   assert.match(modal, /<Modal\s+open=\{open\}[\s\S]*?size="lg"\s+icon=\{<CalendarClock size=\{14\} strokeWidth=\{1\.5\} \/>\}\s+title="合同履约"/);
   assert.match(modal, /const generated = nodes\.length > 0;/);
-  assert.match(modal, /\{generated \? ledgerBody : reviewBody\}/);
-  assert.match(modal, /const footer = generated \? \(/);
+  // 面板挑不出目标合同（contract=null）有两种成因：尚无合同 / 合同全终止——后者靠 allTerminated 区分
+  assert.match(modal, /allTerminated = false,\n  verifyRecord,/);
+  assert.match(modal, /const nothingToManage = allTerminated && !contract;/);
+  assert.match(modal, /\{nothingToManage \? null : generated \? ledgerBody : reviewBody\}/);
+  assert.match(modal, /description=\{nothingToManage\s*\? `\$\{project\.title\} · 无需履约管理`/);
+  assert.match(modal, /const footer = nothingToManage \? \([\s\S]*?\n  \) : generated \? \(/);
+  // 全终止：底栏只剩「关闭」，没有「返回」「确认生成」「新增节点」
+  const closedFooter = between(modal, 'const footer = nothingToManage ? (', ') : generated ? (');
+  assert.match(closedFooter, /onClick=\{onClose\}[^>]*>关闭<\/button>/);
+  assert.doesNotMatch(closedFooter, /返回|确认生成|新增节点/);
+});
+
+test('弹窗：blockNotice——合同全终止说「无需履约管理」（不再误报「尚无合同记录」）；验收办结 / 未签署 / 只读各有提示；已终止分支已删（挑出的目标合同从不是 terminated）', () => {
+  const notice = between(modal, 'const blockNotice = nothingToManage', 'const reviewBody = (');
+  assert.match(notice, /const blockNotice = nothingToManage\s*\? <Notice>本项目的合同均已终止，无需履约管理<\/Notice>/);
+  assert.match(notice, /: !contract\s*\? <Notice>本项目尚无合同记录，暂不能生成履约节点；/);
+  assert.match(notice, /: contract\.status === 'accepted'\s*\? <Notice>合同已验收办结，履约节点仅供查看。<\/Notice>/);
+  assert.match(notice, /: !canPerform\s*\? <Notice>合同尚未登记签署，暂不能生成或修改履约节点。<\/Notice>/);
+  assert.match(notice, /: readOnly\s*\? <Notice>当前为查看模式，内容仅供查阅。<\/Notice>\s*: null;/);
+  assert.doesNotMatch(modal, /合同已验收办结或已终止/, '旧文案把「已终止」算在挑出的合同上——那种情况根本挑不出合同');
+  assert.doesNotMatch(modal, /contract\.status === 'terminated'/);
 });
 
 test('弹窗：已生成（fulfillments>0）时没有「确认生成」/批量入口，只剩台账列表与单条操作', () => {
-  const ledger = modal.slice(modal.indexOf('const ledgerBody = ('), modal.indexOf('const footer = generated ? ('));
+  const ledger = between(modal, 'const ledgerBody = (', 'const footer = nothingToManage ? (');
   assert.ok(ledger.length > 0, '找不到台账态代码块');
   assert.doesNotMatch(ledger, /batchFulfillments|确认生成/, '台账态不得再有批量生成入口（防重拆清掉已完成进度）');
-  const footer = modal.slice(modal.indexOf('const footer = generated ? ('), modal.indexOf('return (\n    <Modal'));
-  const ledgerFooter = footer.slice(0, footer.indexOf(') : (\n    <div className="neu-btn-group">\n      <button type="button" onClick={onClose} disabled={busy != null} className="neu-btn-soft">返回</button>'));
-  assert.ok(ledgerFooter.length > 0, '找不到台账态底栏');
-  assert.match(ledgerFooter, /关闭/);
+  const ledgerFooter = between(modal, ') : generated ? (', ') : (\n    <div className="neu-btn-group">\n      <button type="button" onClick={onClose} disabled={busy != null} className="neu-btn-soft">返回</button>');
+  assert.match(ledgerFooter, /onClick=\{onClose\}[^>]*>关闭<\/button>/);
   assert.match(ledgerFooter, /新增节点/);
   assert.doesNotMatch(ledgerFooter, /batchFulfillments|确认生成/);
   // 台账态的单条操作都走既有更新 / 新增端点（已完成 / 标记异常 / 恢复待履约 / 新增）
@@ -200,7 +243,10 @@ test('弹窗：未生成时核对表可编辑（类型四值下拉 / 内容 / �
   assert.match(review, /value=\{row\.title\}\s+onChange=\{\(e\) => updateRow\(row\.key, \{ title: e\.target\.value \}\)\}/);
   assert.match(review, /<input\s+type="date"\s+className="workbench-input w-\[160px\]"\s+value=\{row\.dueDate\}/);
   assert.match(review, /onClick=\{\(\) => removeRow\(row\.key\)\}/);
-  assert.match(modal, /const addRow = \(\) =>\s*setRows\(\(rs\) => \[\.\.\.rs, \{ key: `n\$\{Date\.now\(\)\}`, type: 'milestone', title: '', dueDate: '', anchorKnown: true, evidence: '' \}\]\);/);
+  // 加行的行键用自增 ref（同一毫秒连点两次 Date.now 会撞键），不再用时间戳；自增在更新函数之外（更新函数须纯）
+  assert.match(modal, /const rowSeq = useRef\(0\);/);
+  assert.match(modal, /const addRow = \(\) => \{\s*const key = `n\$\{\+\+rowSeq\.current\}`;\s*setRows\(\(rs\) => \[\.\.\.rs, \{ key, type: 'milestone', title: '', dueDate: '', anchorKnown: true, evidence: '' \}\]\);\s*\};/);
+  assert.doesNotMatch(modal, /Date\.now\(\)/);
   // 锚不明且日期留空的行才提示；锚已知而无日期 = 真无期限，不强求
   assert.match(review, /\{row\.anchorKnown === false && !row\.dueDate && \(/);
   assert.match(review, /该节点的期限依赖前一节点完成，请人工推算填写/);
@@ -213,16 +259,130 @@ test('弹窗：未生成时核对表可编辑（类型四值下拉 / 内容 / �
   assert.match(modal, /const canBatch = editable && canPerform && rowsReady && busy == null;/);
 });
 
-test('弹窗：只读视野与合同不可登记节点时收起写操作；已完成须带履约证明（接口口径）', () => {
+test('弹窗：只读视野与合同不可登记节点时收起写操作', () => {
   assert.match(modal, /const writable = !readOnly && canPerform;/);
   assert.match(modal, /const editable = !readOnly;/);
   assert.match(modal, /\{editable && \(\s*<button type="button" onClick=\{\(\) => void runBatch\(\)\}/);
   assert.match(modal, /\{writable && node\.status === 'pending' && \(/);
-  assert.match(modal, /if \(!doneForm\.file && !node\.proofAssetId\) \{ setActionError\('请选择履约证明文件'\); return; \}/);
-  assert.match(modal, /uploadContractPerformanceProof\(doneForm\.file, \{/);
+  assert.match(modal, /\{writable && node\.status === 'exception' && \(/);
+  assert.match(modal, /\{writable && node\.status === 'done' && \(/);
   // 失败说明一律经 userFacingMessage 取中文，不把异常的 message 直接放进提示
-  assert.ok((modal.match(/userFacingMessage\(error, /g) ?? []).length >= 5);
+  assert.ok((modal.match(/userFacingMessage\(error, /g) ?? []).length >= 8, '九类操作各有取中文的失败说明');
   assert.doesNotMatch(modal, /error\.message|e\.message/);
+});
+
+// ── ⑦ 台账行操作补全 + proofExempt 免凭证（Task 5c）────────────────────────
+
+/** 台账三种状态行的操作块（pending / exception / done 各一段，止于下一段或表单行） */
+function statusBlock(status: 'pending' | 'exception' | 'done'): string {
+  const start = `{writable && node.status === '${status}' && (`;
+  const next = status === 'pending'
+    ? "{writable && node.status === 'exception' && ("
+    : status === 'exception'
+      ? "{writable && node.status === 'done' && ("
+      : '{doneForm?.id === node.id && (';
+  return between(modal, start, next);
+}
+
+test('行操作按状态分流：待履约 = 已完成 / 标记异常 / 编辑 / 删除；异常 = 恢复待履约 / 删除；已完成锁定只读，只留重新打开（无编辑 / 删除）', () => {
+  const pending = statusBlock('pending');
+  const exception = statusBlock('exception');
+  const done = statusBlock('done');
+  // 待履约
+  assert.match(pending, /className="neu-btn-xs is-success">\s*<Check size=\{12\} \/>已完成/);
+  assert.match(pending, /className="neu-btn-xs is-warning">\s*<AlertTriangle size=\{12\} \/>标记异常/);
+  assert.match(pending, /<Pencil size=\{12\} \/>编辑/);
+  assert.match(pending, /: <Trash2 size=\{12\} \/>\}删除/, '删除按钮带进行中转圈态');
+  // 异常：恢复 + 删除，没有编辑（要改先恢复为待履约）
+  assert.match(exception, /: <RotateCcw size=\{12\} \/>\}恢复待履约/);
+  assert.match(exception, /: <Trash2 size=\{12\} \/>\}删除/);
+  assert.doesNotMatch(exception, /编辑|已完成/);
+  // 已完成：只有重新打开
+  assert.match(done, /: <Undo2 size=\{12\} \/>\}重新打开/);
+  assert.doesNotMatch(done, /编辑|删除|标记异常|恢复待履约/);
+  // 三段都受 writable 约束（只读 / 合同不可登记时整段不出）
+  for (const block of [pending, exception, done]) assert.match(block, /^\{writable && node\.status === '[a-z]+' && \(/);
+});
+
+test('删除接线：确认框（danger）→ DELETE 端点 → 刷新；接口封装走 api.delete、路径复数 contracts', () => {
+  assert.match(modal, /import \{ useConfirm \} from '@\/components\/workbench\/use-confirm';/);
+  assert.match(modal, /const \{ confirm, dialog \} = useConfirm\(\);/);
+  // 确认框与弹窗同级渲染（z-[700] 盖在 Modal 之上，这是 useConfirm 的既定叠层做法）
+  assert.match(modal, /return \(\s*<>\s*\{dialog\}\s*<Modal\s+open=\{open\}/);
+  const runDelete = between(modal, 'const runDelete = async (node: ContractPerformanceNode) => {', 'const runAdd = async () => {');
+  assert.match(runDelete, /const ok = await confirm\(\{\s*title: '删除履约节点',\s*message: `确认删除「\$\{node\.title\}」？删除后不可恢复，如仍需跟踪请重新新增节点。`,\s*danger: true,\s*\}\);\s*if \(!ok\) return;/);
+  assert.match(runDelete, /setBusy\(`delete:\$\{node\.id\}`\);/);
+  assert.match(runDelete, /await deleteFulfillment\(contract\.id, node\.id\);\s*toast\.success\('已删除'\);\s*closeForm\(\);\s*await onChanged\(\);/);
+  // 两处删除按钮都走 runDelete
+  assert.equal((modal.match(/onClick=\{\(\) => void runDelete\(node\)\}/g) ?? []).length, 2, '待履约行与异常行各一处');
+  // 接口封装
+  assert.match(api, /export function deleteFulfillment\(contractId: string, fulfillmentId: string\) \{\s*return api\.delete<\{ id: string; deleted: boolean \}>\(\s*`\/contracts\/\$\{encodeURIComponent\(contractId\)\}\/fulfillments\/\$\{encodeURIComponent\(fulfillmentId\)\}`,\s*\);\s*\}/);
+});
+
+test('重新打开接线：确认框 → 既有更新端点传 {status:pending}（接口回待履约、清完成时间、凭证不摘；合同步骤已完成后 409）→ 刷新', () => {
+  const runReopen = between(modal, 'const runReopen = async (node: ContractPerformanceNode) => {', 'const runEdit = async () => {');
+  assert.match(runReopen, /const ok = await confirm\(\{\s*title: '重新打开履约节点',\s*message: `确认重新打开「\$\{node\.title\}」？节点将回到待履约，须重新确认完成后才能标记合同步骤完成。`,\s*danger: true,\s*\}\);\s*if \(!ok\) return;/);
+  assert.match(runReopen, /await updateFulfillment\(contract\.id, node\.id, \{ status: 'pending' \}\);\s*toast\.success\('已重新打开'\);\s*await onChanged\(\);/);
+  assert.match(statusBlock('done'), /onClick=\{\(\) => void runReopen\(node\)\}/);
+});
+
+test('编辑接线：仅待履约行有「编辑」，行内小表单（类型 / 内容 / 到期日 / 备注）→ 既有更新端点传 title / dueDate / type / note → 刷新', () => {
+  assert.match(modal, /const \[editForm, setEditForm\] = useState<EditForm \| null>\(null\);/);
+  assert.match(modal, /interface EditForm \{\s*id: string;\s*type: ContractPerformanceType;\s*title: string;\s*dueDate: string;\s*note: string;\s*\}/);
+  // 起底：类型 / 内容 / 备注取节点现值，到期日取日历日（date 控件原文）
+  assert.match(modal, /setEditForm\(\{ id: node\.id, type: node\.type, title: node\.title, dueDate: isoToYmd\(node\.dueDate\), note: node\.note \?\? '' \}\)/);
+  const runEdit = between(modal, 'const runEdit = async () => {', 'const runDelete = async (node: ContractPerformanceNode) => {');
+  assert.match(runEdit, /if \(!title\) \{ setActionError\('请填写节点内容'\); return; \}/);
+  assert.match(runEdit, /await updateFulfillment\(contract\.id, node\.id, \{\s*type: editForm\.type,\s*title,\s*dueDate: editForm\.dueDate \|\| null,\s*note: editForm\.note\.trim\(\),\s*\}\);\s*toast\.success\('已保存'\);\s*setEditForm\(null\);\s*await onChanged\(\);/);
+  assert.doesNotMatch(runEdit, /new Date\(/, '到期日不在前端换算，固定传 YYYY-MM-DD');
+  // 行内表单：类型下拉 / 内容 / 到期日 date / 备注 + 保存 / 取消
+  const form = between(modal, '{editForm?.id === node.id && (', '</Fragment>');
+  assert.match(form, /<NeuSelect\s+value=\{editForm\.type\}/);
+  assert.match(form, /value=\{editForm\.title\}[\s\S]*?aria-label="编辑节点内容"/);
+  assert.match(form, /<input\s+type="date"\s+className="workbench-input w-full"\s+value=\{editForm\.dueDate\}/);
+  assert.match(form, /value=\{editForm\.note\}[\s\S]*?aria-label="编辑节点备注"/);
+  assert.match(form, /onClick=\{\(\) => void runEdit\(\)\} disabled=\{busy != null \|\| !editForm\.title\.trim\(\)\} className="neu-btn-xs is-success">/);
+  assert.match(form, /onClick=\{closeForm\}/);
+  // 接口封装：更新端点的类型放开 title / dueDate / type
+  const update = decl(api, 'export function updateFulfillment');
+  assert.match(update, /title\?: string;\s*dueDate\?: string \| null;\s*type\?: ContractPerformanceType;/);
+  assert.match(update, /`\/contracts\/\$\{encodeURIComponent\(contractId\)\}\/fulfillments\/\$\{encodeURIComponent\(fulfillmentId\)\}`,\s*data,/);
+});
+
+test('proofExempt 分流：true → 「已完成」不出文件选择、填可选备注即可确认（请求不带 proofAssetId）；false → 维持证明上传硬要求', () => {
+  // 口径从合同对象读（by-project 已带），只认严格的 true
+  assert.match(api, /proofExempt\?: boolean;/);
+  assert.match(modal, /const proofExempt = contract\?\.proofExempt === true;/);
+  const doneRow = between(modal, '{doneForm?.id === node.id && (', '{exceptionForm?.id === node.id && (');
+  // 文件选择只在「要凭证且节点还没有凭证」时出现
+  assert.match(doneRow, /\{!proofExempt && !node\.proofAssetId && \(\s*<label className=\{`neu-btn-xs cursor-pointer gap-1 \$\{doneForm\.file \? 'is-success' : ''\}`\}>/);
+  // 确认按钮：免凭证时不再要求文件
+  assert.match(doneRow, /onClick=\{\(\) => void runDone\(\)\} disabled=\{busy != null \|\| \(!proofExempt && !doneForm\.file && !node\.proofAssetId\)\}/);
+  assert.match(doneRow, /placeholder="备注（可不填）"\s+value=\{doneForm\.note\}/);
+  // 提交：要凭证的校验仍拦；免凭证直接提交（status:'done' + 可选 note，不带 proofAssetId）
+  const runDone = between(modal, 'const runDone = async () => {', 'const runException = async () => {');
+  assert.match(runDone, /const needProof = !proofExempt && !node\.proofAssetId;/);
+  assert.match(runDone, /if \(needProof && !doneForm\.file && !doneForm\.uploadedAssetId\) \{ setActionError\('请选择履约证明文件'\); return; \}/);
+  assert.match(runDone, /await updateFulfillment\(contract\.id, node\.id, \{\s*status: 'done',\s*\.\.\.\(note \? \{ note \} : \{\}\),\s*\.\.\.\(proofAssetId \? \{ proofAssetId \} : \{\}\),\s*\}\);/);
+  assert.match(runDone, /uploadContractPerformanceProof\(file, \{/);
+  // 提示文案按口径分流
+  assert.match(doneRow, /\{proofExempt\s*\? '本合同的履约节点由合同条款拆分而来，确认完成不要求履约证明；确认后如需调整可重新打开。'/);
+  assert.match(doneRow, /: node\.proofAssetId\s*\? '已关联履约证明，确认后节点锁定；如需调整可重新打开。'/);
+  assert.match(doneRow, /: '须附履约证明（PDF \/ Word \/ 图片，可不填备注）；确认后节点锁定，如需调整可重新打开。'\}/);
+});
+
+test('证明上传成功但确认失败：toast 提示重试确认，重试复用已上传的文件（doneForm.uploadedAssetId），换文件即作废；失败说明按步给', () => {
+  const runDone = between(modal, 'const runDone = async () => {', 'const runException = async () => {');
+  assert.match(runDone, /const file = doneForm\.file;/);
+  assert.match(modal, /interface DoneForm \{\s*id: string;\s*note: string;\s*file: File \| null;\s*uploadedAssetId\?: string;\s*\}/);
+  // 只在「选了文件且本次填写期间还没上传过」时上传
+  assert.match(runDone, /if \(file && !doneForm\.uploadedAssetId\) \{\s*stage = 'upload';/);
+  assert.match(runDone, /uploadedThisTime = true;\s*setDoneForm\(\(s\) => \(s && s\.id === node\.id \? \{ \.\.\.s, uploadedAssetId: uploaded\.id \} : s\)\);\s*stage = 'confirm';/);
+  // 确认失败且证明已在（本次上传成功或复用）→ toast 重试确认
+  assert.match(runDone, /\} else if \(stage === 'confirm'\) \{\s*if \(uploadedThisTime \|\| doneForm\.uploadedAssetId\) toast\.error\('证明已上传但确认失败，请重试确认'\);/);
+  assert.match(runDone, /if \(stage === 'upload'\) \{\s*setActionError\(userFacingMessage\(error, '履约证明上传失败，请重试'\)\);/);
+  // 换文件时清掉已上传的那份（不同文件不能复用）
+  assert.match(modal, /if \(f\) setDoneForm\(\(s\) => \(s \? \{ \.\.\.s, file: f, uploadedAssetId: undefined \} : s\)\);/);
 });
 
 test('弹窗：逾期 = 到期日早于今天且仍待履约（日历日串比较）；到期日显示取日历日', () => {

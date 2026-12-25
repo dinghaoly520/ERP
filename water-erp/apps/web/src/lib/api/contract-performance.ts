@@ -5,12 +5,13 @@ import type { ContractPerformanceProposalType } from '../contract-verify';
  * 合同履约（spec docs/superpowers/specs/2026-12-25-contract-performance-design.md）：履约台账的接口封装。
  *
  * 接口前缀是复数 `/contracts`（contract.controller.ts）。台账节点复用既有 ContractFulfillment：
- * 「确认生成」的批量端点是 2026-12-25 新增（仅当合同尚无节点时可用），单条新增 / 更新是既有端点。
- * 写请求一律走 client.post——不用 raw：手动拼请求体漏了 Content-Type 会让空请求体 200 假成功，
+ * 「确认生成」的批量端点是 2026-12-25 新增（仅当合同尚无节点时可用），单条新增 / 更新 / 删除是既有端点。
+ * 写请求一律走 client.post / client.delete——不用 raw：手动拼请求体漏了 Content-Type 会让空请求体 200 假成功，
  * 且 fetch 的 4xx 是 resolve、错误会被静默吞掉。
  *
- * 既有 updateFulfillment 只收 status / doneDate / note / proofAssetId / amount——节点名称、类型、到期日
- * 生成后不可改，也没有删除与「重新打开」（已完成的节点接口锁定）。要改内容走「标记异常 + 新增节点」。
+ * 更新端点按节点状态分流（接口一把尺）：待履约 / 异常节点可改名称、到期日（null=清除）、类型与备注；已完成节点锁定
+ * （409 FULFILLMENT_LOCKED），唯独 status:'pending' 是「重新打开」——回待履约、清完成时间，已挂的凭证不摘；
+ * 项目管理项「合同」步骤已完成后 409 FULFILLMENT_REOPEN_LOCKED。只有待履约 / 异常节点可删。
  */
 
 export type ContractPerformanceType = ContractPerformanceProposalType;
@@ -55,6 +56,8 @@ export interface ContractPerformanceContract {
   supplierName: string;
   status: string;
   signedAssetId?: string | null;
+  /** 免凭证口径（by-project 已带）：节点由「合同履约」按合同正本拆分生成的合同，置 done 不要求履约证明；没带 / false 维持硬要求 */
+  proofExempt?: boolean;
   fulfillments: ContractPerformanceNode[];
   createdAt: string;
 }
@@ -92,11 +95,20 @@ export function addFulfillment(contractId: string, item: ContractPerformanceItem
   return api.post<ContractPerformanceNode>(`/contracts/${encodeURIComponent(contractId)}/fulfillments`, item);
 }
 
-/** 更新节点：已完成（接口要求带履约证明）/ 标记异常 / 恢复待履约 / 改备注 */
+/** 更新节点：已完成（免凭证合同可不带履约证明，其余须带）/ 标记异常 / 恢复待履约 / 重新打开（done → pending）/ 编辑内容与备注 */
 export function updateFulfillment(
   contractId: string,
   fulfillmentId: string,
-  data: { status?: ContractPerformanceStatus; doneDate?: string; note?: string; proofAssetId?: string },
+  data: {
+    status?: ContractPerformanceStatus;
+    doneDate?: string;
+    note?: string;
+    proofAssetId?: string;
+    /** 节点内容编辑（待履约 / 异常态可改；已完成态随重新打开一并生效）；到期日传 date 控件原文 YYYY-MM-DD，null = 清除 */
+    title?: string;
+    dueDate?: string | null;
+    type?: ContractPerformanceType;
+  },
 ) {
   return api.post<ContractPerformanceNode>(
     `/contracts/${encodeURIComponent(contractId)}/fulfillments/${encodeURIComponent(fulfillmentId)}`,
@@ -104,7 +116,14 @@ export function updateFulfillment(
   );
 }
 
-/** 履约证明上传（合同文档类目，须本人上传；接口要求「完成节点」必须带证明文件） */
+/** 删除节点：只有待履约 / 异常节点可删（已完成 409 FULFILLMENT_LOCKED）；节点上已挂的履约证明文件不删，记录仍归上传人 */
+export function deleteFulfillment(contractId: string, fulfillmentId: string) {
+  return api.delete<{ id: string; deleted: boolean }>(
+    `/contracts/${encodeURIComponent(contractId)}/fulfillments/${encodeURIComponent(fulfillmentId)}`,
+  );
+}
+
+/** 履约证明上传（合同文档类目，须本人上传；接口要求「完成节点」带证明文件——免凭证合同除外） */
 export function uploadContractPerformanceProof(
   file: File,
   opts?: { onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal },
@@ -133,4 +152,13 @@ export function contractCanPerform(contract: ContractPerformanceContract | null 
 export function pickPerformanceContract(contracts: ContractPerformanceContract[] | null | undefined): ContractPerformanceContract | null {
   const live = (contracts ?? []).filter((c) => c.status !== 'terminated');
   return live.find((c) => contractCanPerform(c)) ?? live[0] ?? null;
+}
+
+/**
+ * 项目下的合同是否已全部终止（有合同、且每一份都是 terminated）——此时目标合同挑不出来（同「尚无合同记录」），
+ * 弹窗据此改提示「无需履约管理」而不是「尚无合同记录」。没读到 / 没有合同回 false。
+ */
+export function allContractsTerminated(contracts: ContractPerformanceContract[] | null | undefined): boolean {
+  if (!contracts || contracts.length === 0) return false;
+  return contracts.every((c) => c.status === 'terminated');
 }

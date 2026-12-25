@@ -29,7 +29,7 @@ import {
   type UploadStageAttachmentResult,
 } from '@/lib/api/project-management';
 import { contractVerifyPassed, isoToYmd, type ContractVerifyRecord } from '@/lib/contract-verify';
-import { countPendingPerformance, listContractsByProject, pickPerformanceContract, type ContractPerformanceContract } from '@/lib/api/contract-performance';
+import { allContractsTerminated, countPendingPerformance, listContractsByProject, pickPerformanceContract, type ContractPerformanceContract } from '@/lib/api/contract-performance';
 import { sha256File } from '@/lib/sha256-file';
 import { pendingStageExtractions, subscribeStageExtraction } from '@/lib/api/pmi-extraction-tracker';
 import { ensureBidProject, getBidProjectDetail, listScoreItems, getAwardLetterStatus, type BidProjectDetail, type BidProjectRef, type BidScoreItem, type AwardLetterStatus } from '@/lib/api/bid';
@@ -3528,6 +3528,7 @@ export function ProjectDetailPanel({
           onClose={() => setContractPerformanceOpen(false)}
           project={localItem}
           contract={performanceContract}
+          allTerminated={allContractsTerminated(performanceContracts)}
           verifyRecord={contractVerify ?? null}
           readOnly={actionsDisabled}
           onChanged={async () => { await reloadPerformance(); await handleUpdated(); }}
