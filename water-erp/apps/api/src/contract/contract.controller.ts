@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Body, Param, Query, Request } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { Roles } from '../common/decorators/roles.decorator';
-import { ContractService } from './contract.service';
+import { ContractService, type BatchFulfillmentDto } from './contract.service';
 import { CompanyScopeService } from '../company/company-scope';
 
 /**
@@ -114,6 +114,13 @@ export class ContractController {
   @ApiOperation({ summary: '登记履行节点（交付/付款/验收）' })
   async addFulfillment(@Param('id') id: string, @Body() dto: any, @Request() req: any) {
     return this.contractService.addFulfillment(id, dto, await this.resolveActor(req));
+  }
+
+  // 须声明在 :fid 路由之前——否则 POST …/fulfillments/batch 会被 :fid 吃掉
+  @Post(':id/fulfillments/batch')
+  @ApiOperation({ summary: '批量生成履约节点（合同履约核对后落库；仅当尚无节点）' })
+  async batchFulfillments(@Param('id') id: string, @Body() dto: BatchFulfillmentDto, @Request() req: any) {
+    return this.contractService.batchFulfillments(id, dto, await this.resolveActor(req));
   }
 
   @Post(':id/fulfillments/:fid')

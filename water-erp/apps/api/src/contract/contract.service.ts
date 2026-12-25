@@ -20,11 +20,19 @@ import type { CompanyWhere } from '../company/company-scope';
 const CONTRACT_STATUSES = [
   'drafting', 'internal_review', 'approved_for_signing', 'signed', 'performing', 'accepted', 'terminated',
 ] as const;
-const FULFILLMENT_TYPES = ['delivery', 'payment', 'acceptance'] as const;
+/** 履约节点类型：milestone 是通用节点（培训/质保/保险等归不上前三类的），2026-12-25 合同履约新增 */
+const FULFILLMENT_TYPES = ['delivery', 'payment', 'acceptance', 'milestone'] as const;
+const FULFILLMENT_TYPE_LABEL = FULFILLMENT_TYPES.join('|');
 const CLOSED_CONTRACT_STATUSES = ['accepted', 'terminated'] as const;
 
 type CompanyFilter = CompanyWhere;
 type ContractActor = { userId: string; username?: string } & CompanyFilter;
+
+/** 合同履约「确认生成」请求体（核对表核对后的节点；source 为 AI 提案来源留痕：提示词版本、正本附件） */
+export interface BatchFulfillmentDto {
+  items: Array<{ type: string; title: string; dueDate?: string | null; note?: string }>;
+  source?: { promptVersion?: string; masterAttachmentId?: string };
+}
 
 @Injectable()
 export class ContractService {
@@ -673,7 +681,7 @@ export class ContractService {
     type: string; title: string; dueDate?: string; amount?: number; note?: string;
   }, actor: ContractActor) {
     if (!FULFILLMENT_TYPES.includes(dto.type as any)) {
-      throw new BadRequestException({ error: '节点类型不合法（delivery|payment|acceptance）', code: 'BAD_TYPE' });
+      throw new BadRequestException({ error: `节点类型不合法（${FULFILLMENT_TYPE_LABEL}）`, code: 'BAD_TYPE' });
     }
     if (!dto.title?.trim()) throw new BadRequestException({ error: '请填写节点名称', code: 'BAD_PARAMS' });
     const scopedWhere = this.companyWhere(actor);
@@ -729,6 +737,108 @@ export class ContractService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
+  /**
+   * 合同履约「确认生成」（2026-12-25 spec docs/superpowers/specs/2026-12-25-contract-performance-design.md）：
+   * 校验拆出的履约节点提案经经办在核对表核对后，一次事务落成台账节点。**仅当该合同尚无任何节点时可用**——
+   * 提案只用于首次生成，重新校验会覆盖提案，若允许再生成就会把已完成的进度清掉；追加走 addFulfillment。
+   * 字段校验与 addFulfillment 同一把尺（逐条先校完再动库，任一条不合法整批不落）。
+   * 来源留痕（提示词版本／正本附件／生成时刻）落 SystemConfig `contract_perf_source:<contractId>`，事务外 best-effort。
+   */
+  async batchFulfillments(id: string, dto: BatchFulfillmentDto, actor: ContractActor): Promise<{ created: number }> {
+    const items = Array.isArray(dto?.items) ? dto.items : [];
+    if (items.length === 0) {
+      throw new BadRequestException({ error: '请至少提供一条履约节点', code: 'BAD_PARAMS' });
+    }
+    const rows = items.map((item, index) => {
+      if (!FULFILLMENT_TYPES.includes(item?.type as any)) {
+        throw new BadRequestException({
+          error: `第 ${index + 1} 条：节点类型不合法（${FULFILLMENT_TYPE_LABEL}）`,
+          code: 'BAD_TYPE',
+        });
+      }
+      const title = (item?.title ?? '').trim();
+      if (!title) {
+        throw new BadRequestException({ error: `第 ${index + 1} 条：请填写节点名称`, code: 'BAD_PARAMS' });
+      }
+      const dueDate = item.dueDate ? new Date(item.dueDate) : null;
+      if (dueDate && Number.isNaN(dueDate.getTime())) {
+        throw new BadRequestException({ error: `第 ${index + 1} 条：到期日无法识别`, code: 'BAD_PARAMS' });
+      }
+      return {
+        contractId: id,
+        type: item.type,
+        title,
+        dueDate,
+        note: item.note?.trim() || null,
+      };
+    });
+
+    const scopedWhere = this.companyWhere(actor);
+    const contract = await this.get(id, scopedWhere);
+    this.assertContractCanPerform(contract.status, contract.signedAssetId);
+    const existing = await this.prisma.contractFulfillment.count({ where: { contractId: id } });
+    if (existing > 0) {
+      throw new ConflictException({
+        error: '该合同已生成履约节点，追加请用单条新增',
+        code: 'PERFORMANCE_ALREADY_GENERATED',
+      });
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      // 乐观锁同 addFulfillment：按读取时的 updatedAt 占位，两个并发「确认生成」只有一个能过
+      const claimed = await tx.contract.updateMany({
+        where: {
+          id,
+          ...scopedWhere,
+          status: { in: ['signed', 'performing'] },
+          updatedAt: contract.updatedAt,
+        },
+        data: { status: 'performing' },
+      });
+      if (claimed.count !== 1) {
+        const current = await tx.contract.findFirst({
+          where: { id, ...scopedWhere },
+          select: { status: true, signedAssetId: true },
+        });
+        if (!current) throw new NotFoundException({ error: '合同不存在', code: 'NOT_FOUND' });
+        this.assertContractCanPerform(current.status, current.signedAssetId);
+        throw new ConflictException({ error: '合同版本已变更，请刷新后重试', code: 'CONTRACT_VERSION_CHANGED' });
+      }
+
+      const result = await tx.contractFulfillment.createMany({ data: rows });
+      await tx.auditLog.create({
+        data: {
+          userId: actor.userId,
+          action: 'CONTRACT_FULFILLMENT_ADDED',
+          resourceType: 'Contract',
+          resourceId: id,
+          details: {
+            username: actor.username ?? null,
+            contractId: id,
+            batch: true,
+            count: result.count,
+            fromStatus: contract.status,
+            toStatus: 'performing',
+            source: dto.source ?? null,
+          },
+        },
+      });
+      return result.count;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+    // 来源留痕在事务外：写不进只是少了溯源信息，不能让已建好的节点跟着报错（重试会撞「已生成」）
+    const sourceKey = `contract_perf_source:${id}`;
+    const sourceValue = JSON.stringify({ at: new Date().toISOString(), ...dto.source });
+    await this.prisma.systemConfig.upsert({
+      where: { key: sourceKey },
+      create: { key: sourceKey, value: sourceValue, updatedBy: actor.userId },
+      update: { value: sourceValue, updatedBy: actor.userId },
+    }).catch((e) => {
+      this.logger.warn(`[contract-performance] 履约节点来源留痕写入失败 合同=${id}: ${String(e?.message ?? e)}`);
+    });
+    return { created };
+  }
+
   async updateFulfillment(contractId: string, fulfillmentId: string, dto: {
     status?: string; doneDate?: string; amount?: number; proofAssetId?: string; note?: string;
   }, actor: ContractActor) {
@@ -736,7 +846,7 @@ export class ContractService {
     const fulfillment = await this.prisma.contractFulfillment.findFirst({
       where: { id: fulfillmentId, contractId, contract: scopedWhere },
       include: {
-        contract: { select: { id: true, status: true, supplierId: true, signedAssetId: true } },
+        contract: { select: { id: true, status: true, supplierId: true, signedAssetId: true, projectManagementItemId: true } },
       },
     });
     if (!fulfillment) throw new NotFoundException({ error: '履行节点不存在', code: 'NOT_FOUND' });
@@ -754,7 +864,7 @@ export class ContractService {
       });
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       let proofAssetId: string | undefined;
       const requestedProofAssetId = dto.proofAssetId?.trim() || undefined;
       if (requestedProofAssetId && requestedProofAssetId === fulfillment.proofAssetId) {
@@ -785,7 +895,7 @@ export class ContractService {
         const current = await tx.contractFulfillment.findFirst({
           where: { id: fulfillmentId, contractId, contract: scopedWhere },
           include: {
-            contract: { select: { id: true, status: true, supplierId: true, signedAssetId: true } },
+            contract: { select: { id: true, status: true, supplierId: true, signedAssetId: true, projectManagementItemId: true } },
           },
         });
         if (!current) throw new NotFoundException({ error: '履行节点不存在', code: 'NOT_FOUND' });
@@ -821,6 +931,15 @@ export class ContractService {
       if (!updated) throw new NotFoundException({ error: '履行节点不存在', code: 'NOT_FOUND' });
       return updated;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+    // 节点确认完成 → 消解该合同的到期提醒待办（合同履约 2026-12-25；通知类型 CONTRACT_PERFORMANCE_DUE 由提醒调度产生，
+    // 深链 /projects?projectId=<PMI>）。没挂项目管理项的合同无从定位项目，不消解。best-effort：消解失败不影响已完成动作。
+    if (dto.status === 'done' && fulfillment.contract.projectManagementItemId) {
+      void this.notifications
+        ?.resolveActionable('CONTRACT_PERFORMANCE_DUE', '/projects?projectId=' + fulfillment.contract.projectManagementItemId)
+        .catch(() => {});
+    }
+    return updated;
   }
 
   /** 签署合同转履行中（首次登记履行节点时自动） */

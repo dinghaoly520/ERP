@@ -485,6 +485,24 @@ describe('verifyContract 发起校验', () => {
     expect(svc.prisma.systemConfig.upsert).not.toHaveBeenCalled();
   });
 
+  it('履约拆分那次调用失败（第二次 chatJson 抛错）→ 只降级 performanceSplit=failed：三项判定照常落结论，提案为空', async () => {
+    const svc = makeService();
+    armHappy(svc);
+    svc.chatJson
+      .mockResolvedValueOnce(AI_PASS)
+      .mockRejectedValueOnce(new Error('DeepSeek LLM request timed out after 60000ms'));
+    const r = await svc.service.verifyContract(PM, { masterAttachmentId: 'att-1' }, USER);
+    expect(svc.chatJson).toHaveBeenCalledTimes(2);
+    expect(r.status).toBe('verified-pass');
+    expect(r.checks).toEqual({ signedSealedOk: true, partyAOk: true, partyBOk: true });
+    expect(r.performanceSplit).toBe('failed');
+    expect(r.performanceNodes).toEqual([]);
+    // 结论照常落库（拆分失败不拖垮校验），两键随结论写入
+    const [up] = svc.verdictUpserts();
+    expect(up.where.key).toBe(contractVerifyKey(PM, 1));
+    expect(JSON.parse(up.create.value)).toMatchObject({ status: 'verified-pass', performanceSplit: 'failed', performanceNodes: [] });
+  });
+
   it('模型输出不是对象 → 503 CONTRACT_VERIFY_LLM_INVALID_OUTPUT，不写结论', async () => {
     const svc = makeService();
     armHappy(svc);

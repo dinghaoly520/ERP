@@ -244,7 +244,8 @@ describe('ContractService — 合同履约资产与状态安全', () => {
         contract: { companyId: 'company-a' },
       },
       include: {
-        contract: { select: { id: true, status: true, supplierId: true, signedAssetId: true } },
+        // projectManagementItemId：节点完成时按项目消解到期提醒待办（2026-12-25 合同履约）
+        contract: { select: { id: true, status: true, supplierId: true, signedAssetId: true, projectManagementItemId: true } },
       },
     });
     expect(prisma.contractFulfillment.updateMany).toHaveBeenCalledWith(expect.objectContaining({
