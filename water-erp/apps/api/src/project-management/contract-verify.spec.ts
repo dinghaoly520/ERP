@@ -93,6 +93,8 @@ function makeService(opts: { llm?: unknown } = {}) {
     invitationRsvp: { findMany: jest.fn().mockResolvedValue([]) },
     bidSupplier: { findMany: jest.fn().mockResolvedValue([]) },
     bidExpert: { findMany: jest.fn().mockResolvedValue([]) },
+    // 合同履约完成闸（2026-12-25）会读项目关联合同：本文件只考察合同校验，默认「没有合同」= 不卡
+    contract: { findMany: jest.fn().mockResolvedValue([]) },
     // 事务替身：回调抛错时把结论表恢复到事务前的样子（模拟回滚——确认写入的「字段＋结论＋审计」要么都成要么都不成）
     $transaction: jest.fn(async (arg: unknown) => {
       if (typeof arg !== 'function') return Promise.resolve(arg);

@@ -10,6 +10,7 @@ import { BID_DEADLINE_BEFORE_OPENING_MS, STAGE_LABEL } from '@water-erp/shared';
 import { AiService, isDegradedFileAnalysis } from '../ai/ai.service';
 import { parseFlexibleDate } from '../common/parse-date.util';
 import { normalizeMultipartFilename } from '../common/filename-encoding.util';
+import { formatLocalDate } from '../common/local-date-format.util';
 import { assertAttachmentRules } from '../upload/attachment-rules';
 import { generateProjectCode, generatePmiProjectCode, resolveHostedProjectCode, stageCodeFor } from '../common/project-code.util';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -4271,8 +4272,13 @@ ${JSON.stringify(algorithmResult, null, 2)}
       // 须重新校验；补录（isBackfill）同样要过。历史导入/allowIncomplete 归档走 completeProject，
       // 不经本闸。不受归档豁免（waiveArchiveGate）影响：豁免说的是「确无归档材料」，合同校验的人工
       // 兜底另有自己的理由留痕（manual-pass）。
+      // 合同履约完成闸（2026-12-25 spec docs/superpowers/specs/2026-12-25-contract-performance-design.md
+      // §完成闸）：已生成的履约节点（核对表「确认生成」落的台账节点）还有待办 → 不可完成合同步骤；
+      // 没有节点不卡（合同无履约内容或拆分失败，校验通过即可完成），异常节点视同已处置。豁免与归档闸
+      // 同款——勾选豁免（waiveArchiveGate）＋备注理由经阶段备注留痕。排在校验闸之后：两闸并存，先报校验结论。
       if (stageKey === 'CONTRACT') {
         await this.assertContractVerified(projectId, targetRound);
+        await this.assertContractPerformanceDone(projectId, dto.waiveArchiveGate === true);
       }
       if (stageKey === 'SUPPLIER_INVITATION') {
         // 完成门槛：确认参加回执数达用户设定满足数量（默认 3）即完成；以 InvitationRsvp 实数核验
@@ -4932,6 +4938,38 @@ ${JSON.stringify(algorithmResult, null, 2)}
         ? '合同校验未通过（签字盖章终版或双方单位核对有不符项）：请先在「合同校验」重新校验，或人工确认通过并写明理由，再标记合同阶段完成。'
         : '请先完成「合同校验」（判定签字盖章终版并核对双方单位后确认写入，或人工确认通过），再标记合同阶段完成。',
       code: 'CONTRACT_VERIFY_REQUIRED',
+    });
+  }
+
+  /**
+   * 履约完成闸（2026-12-25 spec §完成闸）：项目关联合同（未终止）已生成的履约节点里还有待办 → 409。
+   * 有节点才卡——没有关联合同、或合同没生成过节点，一律放行；已完成 / 异常节点不计（异常视同已处置），
+   * 查询只认 pending。豁免（waiveArchiveGate 同款）：放行并打一行告警，理由经阶段备注留痕。
+   * 数据库出错原样上抛：读不到节点不能当「没有」放行。
+   */
+  private async assertContractPerformanceDone(projectId: string, waived: boolean): Promise<void> {
+    const contracts = await this.prisma.contract.findMany({
+      where: { projectManagementItemId: projectId, status: { not: 'terminated' } },
+      select: { id: true },
+    });
+    if (contracts.length === 0) return;
+    const rows = await this.prisma.contractFulfillment.findMany({
+      where: { contractId: { in: contracts.map((c) => c.id) }, status: 'pending' },
+      select: { dueDate: true },
+    });
+    if (rows.length === 0) return;
+    if (waived) {
+      this.logger.warn(`[contract-performance] 项目 ${projectId} 履约豁免：合同步骤完成闸放行，剩余 ${rows.length} 条未确认`);
+      return;
+    }
+    // 最近到期：待办节点里非空到期日的最小值，按本地时区出年月日；都没有到期日就不出括号段
+    const dueTimes = rows.flatMap((r) => (r.dueDate ? [r.dueDate.getTime()] : []));
+    const nearest = dueTimes.length > 0 ? formatLocalDate(new Date(Math.min(...dueTimes))) : null;
+    throw new ConflictException({
+      error:
+        `合同履约尚未完成：还有 ${rows.length} 个节点未确认${nearest ? `（最近到期 ${nearest}）` : ''}。`
+        + '请到「合同履约」逐条确认已完成；节点拆分有误可在该弹窗删除后完成，或勾选豁免并填写理由。',
+      code: 'CONTRACT_PERFORMANCE_PENDING',
     });
   }
 

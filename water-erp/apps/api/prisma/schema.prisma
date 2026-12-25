@@ -1433,7 +1433,7 @@ model Contract {
 model ContractFulfillment {
   id           String    @id @default(cuid())
   contractId   String
-  type         String // delivery 交付 | payment 付款 | acceptance 验收
+  type         String // delivery 交付 | payment 付款 | acceptance 验收 | milestone 履约节点
   title        String
   dueDate      DateTime?
   doneDate     DateTime?
