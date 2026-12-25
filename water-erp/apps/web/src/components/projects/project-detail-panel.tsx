@@ -669,7 +669,8 @@ export function ProjectDetailPanel({
     [localItem.stages, contractVerifyRound],
   );
   // 合同履约（2026-12-25，spec 2026-12-25-contract-performance-design）：
-  // ①「合同履约」入口出现条件 = 当前轮校验结论拆出了履约节点提案（无提案不渲染按钮，也没有闸）；
+  // ①「合同履约」入口出现条件 = 当前轮校验结论拆出了履约节点提案、或合同已生成节点，且校验已通过（confirmed/manual-passed）
+  //    （终审 I-2/M-g：verified-pass 未确认写入时合同行还没建，点进去是「尚无合同记录」死胡同；无提案且未生成不渲染按钮，也没有闸）；
   // ② 完成闸镜像读项目下的合同台账——存在待履约节点就禁用「标记本阶段完成」并指路「合同履约」（与接口闸同口径：
   //    项目下全部未终止合同）。读失败或接口未上线时当没读到（null，不拦），由接口闸兜底——409 文案同样指路，
   //    且经 completeStageCore 弹豁免对话框。
@@ -688,6 +689,8 @@ export function ProjectDetailPanel({
   const performancePending = performancePendingCount > 0;
   const contractPerformanceRequired = selectedStage.stageKey === 'CONTRACT' && performancePending;
   const performanceProposalCount = contractVerify?.performanceNodes?.length ?? 0;
+  // 已生成节点：未终止合同里任一份带履约节点（台账没读到当没有）——入口出现条件的另一半（终审 I-2）
+  const hasGeneratedNodes = (performanceContracts ?? []).some((c) => c.status !== 'terminated' && (c.fulfillments ?? []).length > 0);
   const performanceContract = useMemo(() => pickPerformanceContract(performanceContracts), [performanceContracts]);
   const [contractPerformanceOpen, setContractPerformanceOpen] = useState(false);
   const canCompleteStage =
@@ -1994,9 +1997,10 @@ export function ProjectDetailPanel({
                 setBidConfirmViewOnly(true);
                 setBidConfirmOpen(true);
               }}
-              // 合同履约（2026-12-25）：当前轮校验结论拆出了履约节点提案才传回调——流程卡才渲染「合同履约」按钮；
-              // 无提案传 undefined 即不渲染（非禁用）。只读视野也可进（弹窗内按 readOnly 收起写操作）
-              onContractPerformance={performanceProposalCount > 0 ? () => setContractPerformanceOpen(true) : undefined}
+              // 合同履约（2026-12-25）：有提案或已生成节点、且校验已通过（confirmed/manual-passed）才传回调——流程卡才渲染「合同履约」按钮；
+              // 否则传 undefined 即不渲染（非禁用）——verified-pass 未确认写入时合同行还没建，点进去是「尚无合同记录」死胡同（终审 I-2/M-g）。
+              // 只读视野也可进（弹窗内按 readOnly 收起写操作）
+              onContractPerformance={(performanceProposalCount > 0 || hasGeneratedNodes) && contractVerifyPassed(contractVerify) ? () => setContractPerformanceOpen(true) : undefined}
               roundHasBidProject={(round) => bpRefs.some(r => (r.round ?? 1) === round)}
               onReopenStage={actionsDisabled ? undefined : async (stageKey, round) => {
                 // 旧轮全部只读（2026-10-23 流标统一流）：历史轮次不可重开扰动（后端闸不认旧轮，前端先拦）
@@ -3509,14 +3513,15 @@ export function ProjectDetailPanel({
       />
 
       {/* 合同校验（2026-12-22，spec 2026-12-22-contract-verify-design）：选正本→AI 三项判定→确认写入／人工兜底。
-          开即挂、关即卸（每次进入重读当前轮结论）；结论变化回写快照镜像完成闸；确认写入后刷新项目基本信息 */}
+          开即挂、关即卸（每次进入重读当前轮结论）；结论变化回写快照镜像完成闸；确认写入后刷新项目基本信息，
+          并重读合同台账——确认写入同事务建合同行，不重读则面板开着时看不到、「合同履约」弹窗恒显「尚无合同记录」（终审 I-1） */}
       {contractVerifyOpen && (
         <ContractVerifyDialog
           onClose={() => setContractVerifyOpen(false)}
           project={localItem}
           attachments={contractVerifyAttachments}
           onVerdictChange={(verdict) => setContractVerifySnapshot({ projectId: item.id, round: contractVerifyRound, verdict })}
-          onConfirmed={() => { void handleUpdated(); }}
+          onConfirmed={() => { void reloadPerformance(); void handleUpdated(); }}
         />
       )}
 

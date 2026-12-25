@@ -137,6 +137,8 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+/** 告警行全集。「没打豁免告警」须写成 `.some(t => t.includes('履约豁免'))` 为 false——
+ *  `not.toContain('履约豁免')` 是整串相等比较，而真实告警行是「[contract-performance] 项目 … 履约豁免：…」，永不相等、断言恒真（终审 M-f） */
 const warnTexts = () => warnSpy.mock.calls.map(([message]) => String(message));
 
 /** 取被拒的原因：没被拒（promise 兑现）直接判用例失败 */
@@ -169,7 +171,7 @@ describe('履约完成闸（私有闸直调）', () => {
       where: { contractId: { in: ['c-1', 'c-2'] }, status: 'pending' },
       select: { dueDate: true },
     });
-    expect(warnTexts()).not.toContain('履约豁免');
+    expect(warnTexts().some((t) => t.includes('履约豁免'))).toBe(false);
   });
 
   it('待办 2 条（最早到期 2026-12-30）→ 409 CONTRACT_PERFORMANCE_PENDING，文案列条数与最近到期、指路「合同履约」', async () => {
@@ -182,7 +184,7 @@ describe('履约完成闸（私有闸直调）', () => {
     expect(e.response.error).toContain('2 个节点');
     expect(e.response.error).toContain('最近到期 2026-12-30');
     expect(e.response.error).toBe(`合同履约尚未完成：还有 2 个节点未确认（最近到期 2026-12-30）。${GUIDE}`);
-    expect(warnTexts()).not.toContain('履约豁免');
+    expect(warnTexts().some((t) => t.includes('履约豁免'))).toBe(false);
   });
 
   it('待办节点都没有到期日 → 文案略去括号段', async () => {
@@ -238,18 +240,18 @@ describe('履约完成闸（私有闸直调）', () => {
       expect(e.response.code).toBe('WAIVE_NOTE_REQUIRED');
       expect(e.response.error).toBe(WAIVE_NOTE_REQUIRED_COPY);
     }
-    expect(warnTexts()).not.toContain('履约豁免');
+    expect(warnTexts().some((t) => t.includes('履约豁免'))).toBe(false);
   });
 
   it('豁免理由只在真有待办节点时才要求：没有节点时勾了豁免、不填理由也照常放行，不打豁免告警（豁免说的是「放行未确认的节点」，没有节点就无从豁免）', async () => {
     const a = makeService();
     await expect(gate(a.service, true)).resolves.toBeUndefined();
-    expect(warnTexts()).not.toContain('履约豁免');
+    expect(warnTexts().some((t) => t.includes('履约豁免'))).toBe(false);
 
     const b = makeService();
     b.prisma.contract.findMany.mockResolvedValue([{ id: 'c-1' }]);
     await expect(gate(b.service, true)).resolves.toBeUndefined();
-    expect(warnTexts()).not.toContain('履约豁免');
+    expect(warnTexts().some((t) => t.includes('履约豁免'))).toBe(false);
   });
 
   it('读合同或节点时数据库出错原样上抛（不吞成放行，也不报成「未完成」）', async () => {
@@ -261,7 +263,7 @@ describe('履约完成闸（私有闸直调）', () => {
     b.prisma.contract.findMany.mockResolvedValue([{ id: 'c-1' }]);
     b.prisma.contractFulfillment.findMany.mockRejectedValue(new Error('connection lost'));
     await expect(gate(b.service, true, '节点拆分有误')).rejects.toThrow('connection lost');
-    expect(warnTexts()).not.toContain('履约豁免');
+    expect(warnTexts().some((t) => t.includes('履约豁免'))).toBe(false);
   });
 });
 
@@ -328,7 +330,7 @@ describe('updateStage 接线：合同步骤完成前过履约闸', () => {
     expect(e.response.code).toBe('WAIVE_NOTE_REQUIRED');
     expect(e.response.error).toBe(WAIVE_NOTE_REQUIRED_COPY);
     expect(prisma.projectManagementStage.update).not.toHaveBeenCalled();
-    expect(warnTexts()).not.toContain('履约豁免');
+    expect(warnTexts().some((t) => t.includes('履约豁免'))).toBe(false);
   });
 
   it('两闸并存、校验闸在前：没有校验结论＋有待办节点 → 先报 CONTRACT_VERIFY_REQUIRED，还没读合同', async () => {

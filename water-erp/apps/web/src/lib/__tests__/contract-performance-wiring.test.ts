@@ -14,7 +14,8 @@ import {
 /**
  * 合同履约管理前端接线守卫（spec docs/superpowers/specs/2026-12-25-contract-performance-design.md §前端，
  * 计划 Task 5 / 5c）。组件带路由跑不了行为测试，接线照本目录其他用例的做法按源码断言（去注释后读）：
- * ① 「合同履约」按钮出现条件绑定校验结论的履约节点提案、无提案不渲染；② 完成按钮禁用并入 performancePending；
+ * ① 「合同履约」按钮出现条件 = 有提案或已生成节点、且校验已通过（confirmed/manual-passed），否则不渲染；①' 合同校验确认写入后重读合同台账；
+ * ② 完成按钮禁用并入 performancePending；
  * ③ 弹窗三态——合同全终止只出提示、已生成后无批量入口、未生成时核对表可编辑且提交走批量端点；④ 完成闸的豁免复用既有对话框；
  * ⑤ 接口封装的路径与请求体；⑥ 文案无英文；⑦ 台账行操作补全（删除 / 重新打开 / 编辑）与 proofExempt 免凭证分流。
  * 纯函数（待办计数 / 目标合同挑选 / 合同全终止判定）直接跑行为用例。
@@ -136,11 +137,18 @@ test('类型标签表四值齐全，milestone 叫「履约节点」', () => {
   assert.deepEqual(CONTRACT_PERFORMANCE_TYPE_LABEL, { delivery: '交付', payment: '付款', acceptance: '验收', milestone: '履约节点' });
 });
 
-// ── ① 入口：出现条件绑定履约节点提案，无提案不渲染 ───────────────────────
+// ── ① 入口：有提案或已生成节点、且校验已通过才渲染（终审 I-2/M-g）───────────
 
-test('面板：「合同履约」入口出现条件 = 当前轮校验结论的 performanceNodes 条数 > 0；无提案传 undefined（流程卡不渲染，不是禁用）', () => {
+test('面板：「合同履约」入口出现条件 = （当前轮校验结论的 performanceNodes 条数 > 0 或 合同已生成节点）且 校验已通过（confirmed/manual-passed）；否则传 undefined（流程卡不渲染，不是禁用）', () => {
   assert.match(panel, /const performanceProposalCount = contractVerify\?\.performanceNodes\?\.length \?\? 0;/);
-  assert.match(panel, /onContractPerformance=\{performanceProposalCount > 0 \? \(\) => setContractPerformanceOpen\(true\) : undefined\}/);
+  // 已生成节点：未终止合同里任一份带履约节点（台账没读到当没有）
+  assert.match(panel, /const hasGeneratedNodes = \(performanceContracts \?\? \[\]\)\.some\(\(c\) => c\.status !== 'terminated' && \(c\.fulfillments \?\? \[\]\)\.length > 0\);/);
+  // 条件：「有提案 或 已生成节点」且「校验已通过」——括号保证 && 不被 ?: 抢先；
+  // verified-pass 未确认写入时合同行还没建（确认写入同事务才建），点进去是「尚无合同记录」死胡同，故不算通过（contractVerifyPassed 只认 confirmed/manual-passed）
+  assert.match(panel, /onContractPerformance=\{\(performanceProposalCount > 0 \|\| hasGeneratedNodes\) && contractVerifyPassed\(contractVerify\) \? \(\) => setContractPerformanceOpen\(true\) : undefined\}/);
+  // 旧条件（只看提案、不看校验是否通过、不看已生成节点）不得回潮
+  assert.doesNotMatch(panel, /onContractPerformance=\{performanceProposalCount > 0 \?/);
+  assert.match(verifyLib, /export const CONTRACT_VERIFY_PASSED_STATUS: readonly ContractVerifyStatus\[\] = \['confirmed', 'manual-passed'\];/);
   // 不是「渲染但禁用」：没有按提案条数禁用的写法
   assert.doesNotMatch(panel, /disabled=\{[^}]*performanceProposalCount/);
   assert.doesNotMatch(panel, /performanceNodes\?\.length === 0/);
@@ -190,6 +198,15 @@ test('面板：履约完成闸的 409 复用既有豁免对话框（waiveArchive
   assert.match(panel, /import \{ ContractPerformanceModal \} from '\.\/contract-performance-modal';/);
   assert.match(panel, /import \{ allContractsTerminated, countPendingPerformance, listContractsByProject, pickPerformanceContract, type ContractPerformanceContract \} from '@\/lib\/api\/contract-performance';/);
   assert.match(panel, /\{contractPerformanceOpen && \(\s*<ContractPerformanceModal\s+open\s+onClose=\{\(\) => setContractPerformanceOpen\(false\)\}\s+project=\{localItem\}\s+contract=\{performanceContract\}\s+allTerminated=\{allContractsTerminated\(performanceContracts\)\}\s+verifyRecord=\{contractVerify \?\? null\}\s+readOnly=\{actionsDisabled\}\s+onChanged=\{async \(\) => \{ await reloadPerformance\(\); await handleUpdated\(\); \}\}/);
+});
+
+test('面板：合同校验确认写入后重读合同台账（终审 I-1）——确认写入同事务才建合同行，不重读则面板开着时看不到、「合同履约」弹窗恒显「尚无合同记录」', () => {
+  // 钉在 ContractVerifyDialog 的挂载块上（onConfirmed 与 onVerdictChange 同一块；结论先回写快照、再 onConfirmed）
+  const dialog = between(panel, '<ContractVerifyDialog', '/>');
+  assert.match(dialog, /onVerdictChange=\{\(verdict\) => setContractVerifySnapshot\(\{ projectId: item\.id, round: contractVerifyRound, verdict \}\)\}/);
+  assert.match(dialog, /onConfirmed=\{\(\) => \{ void reloadPerformance\(\); void handleUpdated\(\); \}\}/);
+  // 旧写法（只刷新项目、不重读台账）不得回潮
+  assert.doesNotMatch(dialog, /onConfirmed=\{\(\) => \{ void handleUpdated\(\); \}\}/);
 });
 
 // ── ③ 弹窗三态 ───────────────────────────────────────────────────────────

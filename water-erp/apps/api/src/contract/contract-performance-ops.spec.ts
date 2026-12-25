@@ -356,6 +356,16 @@ describe('ContractService — 免凭证完成（contract_perf_source 存在的�
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('来源留痕键查询出错 → 原样上抛（硬闸：不当「没有」报 FULFILLMENT_PROOF_REQUIRED，也不当「有」免凭证放行）；不进事务、不审计、不消解', async () => {
+    const { svc, prisma, notifications } = mk({ performanceSource: true });
+    prisma.systemConfig.findUnique.mockRejectedValue(new Error('db down'));
+    await expect(svc.updateFulfillment('contract-1', 'fulfillment-1', { status: 'done' }, ACTOR)).rejects.toThrow('db down');
+    expect(prisma.systemConfig.findUnique).toHaveBeenCalledWith({ where: { key: SOURCE_KEY }, select: { key: true } });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+    expect(notifications.resolveActionable).not.toHaveBeenCalled();
+  });
+
   it('免凭证合同带了凭证 → 照常校验并落凭证（不记 proofExempt）；节点已有凭证 → 不查来源键', async () => {
     const { svc, prisma } = mk({ performanceSource: true });
     await svc.updateFulfillment('contract-1', 'fulfillment-1', { status: 'done', proofAssetId: 'asset-1' }, ACTOR);
