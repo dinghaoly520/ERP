@@ -56,6 +56,27 @@ export function buildCertExpiryNotification(input: { certSn: string; expiresAt: 
       };
 }
 
+/** 履约到期提醒覆盖的合同状态：已签署 / 履行中 / 已验收（草拟、内审、待签署、已终止不提醒） */
+const PERFORMANCE_REMIND_CONTRACT_STATUSES = ['signed', 'performing', 'accepted'];
+
+/** 本地日历日序号（自 1970-01-01 起的天数）：按宿主时区取年月日，再按 UTC 求差——按日历日算、不受夏令时影响。
+ *  履约节点 dueDate 落库为 UTC 午夜（batchFulfillments 用 new Date('YYYY-MM-DD') 解析），宿主为北京时间或 UTC
+ *  时本地日历日就是那个 YYYY-MM-DD（与合同步骤完成闸的「最近到期」同一前提）。 */
+function localDayNumber(d: Date): number {
+  return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+}
+
+/** 合同履约到期提醒分档（2026-12-25）：diff = 本地日历日差（到期日 − 今天）。
+ *  1 → pre（明天到期）、0 → due（今天到期）、负数 → overdue:<第 N 个 7 天>（已逾期 −diff 天，每满 7 天进一档）；
+ *  其余（后天及更远）不提醒，返回 null。到期前那档错过不补（当日才扫到只发 due）；同档只发一条由调用方按 marker 去重。 */
+export function contractPerformanceTier(dueDate: Date, now: Date = new Date()): { tier: string; text: string } | null {
+  const diff = localDayNumber(dueDate) - localDayNumber(now);
+  if (diff === 1) return { tier: 'pre', text: '明天到期' };
+  if (diff === 0) return { tier: 'due', text: '今天到期' };
+  if (diff < 0) return { tier: `overdue:${Math.floor(-diff / 7) + 1}`, text: `已逾期 ${-diff} 天` };
+  return null;
+}
+
 @Injectable()
 export class SchedulerService {
   private readonly logger = new Logger(SchedulerService.name);
@@ -444,6 +465,79 @@ export class SchedulerService {
   // C4/A-105 响应担保逐家退还每日提醒已于 2026-12-21 用户裁定停发（「暂不设计投标保证金
   // 部分，不再需要这项通知」）——remindBondReturns 方法整体移除；定标即时通道（bid.service
   // deliverAwardLetter 内）同批移除。登记端点/台账不动，存量 BOND_REFUND_DUE 通知仍可办结。
+
+  /** 合同履约到期提醒（2026-12-25，spec：docs/superpowers/specs/2026-12-25-contract-performance-design.md）：每日 08:35。
+   *  扫描待办履约节点，按本地日历日差分档提醒项目创建人去「合同履约」逐条确认——到期前 1 天（pre）、
+   *  到期当日（due）、逾期后每满 7 天一档（overdue:N），分档见 contractPerformanceTier。
+   *  范围：节点 pending + dueDate 非空 + 合同 status ∈ {signed, performing, accepted} + 合同挂了项目管理项且其 ACTIVE
+   *  （项目归档/终止/回收后不再提醒）。
+   *  去重：同节点同档只发一次——SystemConfig marker `contract_perf_remind:<fid>:<档>`，发送成功后才写；
+   *  发送失败不占坑，下一轮重试。消解在动作侧（节点确认完成 → contract.service 按合同维度 resolveActionable，
+   *  深链精确匹配——这里的 link 不带页签参数，两侧须逐字一致）。 */
+  @Cron('35 8 * * *')
+  async remindContractPerformance() {
+    const nodes = await this.prisma.contractFulfillment.findMany({
+      where: { status: 'pending', dueDate: { not: null } },
+      select: {
+        id: true, dueDate: true, title: true, type: true,
+        contract: { select: { id: true, projectManagementItemId: true, status: true, projectCode: true, supplierName: true } },
+      },
+      take: 500,
+    });
+
+    // 合同在履约期且挂了项目管理项的节点才提醒；没挂项目的不发（深链无处可去，消解也无从定位）
+    const inScope = nodes.filter(
+      (n) => PERFORMANCE_REMIND_CONTRACT_STATUSES.includes(n.contract.status) && n.contract.projectManagementItemId !== null,
+    );
+    const pmiIds = [...new Set(inScope.flatMap((n) => (n.contract.projectManagementItemId ? [n.contract.projectManagementItemId] : [])))];
+    if (pmiIds.length === 0) return;
+
+    // 项目管理项须在进行中（一次对账，同项目多节点不重复查）
+    const activePmiIds = new Set(
+      (await this.prisma.projectManagementItem.findMany({
+        where: { id: { in: pmiIds }, status: 'ACTIVE' },
+        select: { id: true },
+      })).map((p) => p.id),
+    );
+
+    const now = new Date();
+    let sent = 0;
+    let skipped = 0;
+    for (const n of inScope) {
+      const { contract } = n;
+      const pmiId = contract.projectManagementItemId;
+      if (!pmiId || !activePmiIds.has(pmiId) || !n.dueDate) continue;
+      const tier = contractPerformanceTier(n.dueDate, now);
+      if (!tier) continue; // 不在提醒档（后天及更远）
+
+      const markerKey = `contract_perf_remind:${n.id}:${tier.tier}`;
+      try {
+        if (await this.prisma.systemConfig.findUnique({ where: { key: markerKey } })) {
+          skipped++;
+          continue; // 同档已提醒
+        }
+        // 只发项目创建人（2026-10-09 串号修复口径：不回退角色广播）；解析失败不发送不占坑
+        const creatorId = await resolveProjectCreatorId(this.prisma, pmiId).catch(() => null);
+        if (!creatorId) continue;
+        await this.notification.sendToUser(creatorId, ['in_app'], {
+          type: 'CONTRACT_PERFORMANCE_DUE',
+          title: `合同履约提醒：${n.title.slice(0, 30)}`,
+          content: `项目 ${contract.projectCode} 的履约节点「${n.title}」${tier.text}，请到项目管理-合同步骤「合同履约」确认完成。`,
+          link: `/projects?projectId=${pmiId}`,
+        });
+        await this.prisma.systemConfig.upsert({
+          where: { key: markerKey },
+          create: { key: markerKey, value: new Date().toISOString() },
+          update: { value: new Date().toISOString() },
+        });
+        sent += 1;
+      } catch (e) {
+        // 单条失败不中断其余节点；没写上 marker 的下一轮重试
+        this.logger.warn(`合同履约到期提醒处理失败 节点=${n.id} 项目=${pmiId}: ${(e as Error).message}`);
+      }
+    }
+    if (sent > 0 || skipped > 0) this.logger.log(`合同履约到期提醒扫描：发送 ${sent} 条，同档已提醒跳过 ${skipped} 条`);
+  }
 
   /** 每分钟扫描定时公告（status=DRAFT + metadata.scheduledPublishDate），到期发布。
    *  P0-2（2026-09-09 审查）：改走 announcementService.update 的发布转换——旧实现裸

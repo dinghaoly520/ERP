@@ -51,6 +51,7 @@ describe('通知消解覆盖守护', () => {
   const PERSONAL_EXIT = [
     'AWARD_LETTER', // 供应商下载/确认中标通知书
     'BOND_REFUND_DUE', // 创建人记录保证金退还（归档后仍是真实工作，禁入阶段窗口）
+    'CONTRACT_PERFORMANCE_DUE', // 创建人在合同履约逐条确认（消解钩子 + 本人 resolveOwn）
     'QUALIFICATION_EXPIRING', // 资质到期提醒：底态（资质有效期）持续存在
     'CERT_EXPIRY_REMINDER', // 证照到期提醒：同上
     'CA_CERT_EXPIRY', // CA 证书到期提醒：同上

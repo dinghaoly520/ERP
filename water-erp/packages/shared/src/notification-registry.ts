@@ -423,6 +423,21 @@ const BID_SPECS: NotificationTypeSpec[] = [
     // 2026-12-21 用户裁定「暂不设计投标保证金部分，不再需要这项通知」：双生产通道（定标即时
     // + 每日兜底）已删——本条目保留仅供存量行渲染与办结（stale-sweep/resolveOwn 出口照常）
   },
+  // 2026-12-25 合同履约到期提醒（spec：docs/superpowers/specs/2026-12-25-contract-performance-design.md）：
+  // scheduler 每日 08:35 扫描待办履约节点，按到期前 1 天 / 当日 / 逾期每满 7 天分档，同节点同档只发一次；
+  // 只发项目创建人（解析失败不发送）；节点确认完成时按合同维度消解（contract.service 钩子——深链精确匹配，
+  // 发送侧带 projectId 不带页签参数）。条目置于 BOND_REFUND_DUE 之后：同是「到期提醒·项目创建人」一族
+  {
+    code: 'CONTRACT_PERFORMANCE_DUE',
+    label: '合同履约到期提醒',
+    domain: 'contract',
+    icon: 'CalendarClock',
+    tone: 'orange',
+    actionable: true,
+    audiences: [{ kind: 'PROJECT_CREATOR' }],
+    channels: IN_APP,
+    link: () => '/projects',
+  },
   {
     code: 'BID_ABORTED',
     label: '流标通知',
