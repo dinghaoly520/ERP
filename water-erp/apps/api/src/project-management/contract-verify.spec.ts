@@ -44,6 +44,9 @@ function record(over: Partial<ContractVerifyRecord>): ContractVerifyRecord {
     verifiedAt: '2026-12-22T00:00:00.000Z',
     verifiedBy: 'u-1',
     verifiedByName: '张三',
+    // 2026-12-25 履约拆分两键（本文件不考察拆分；默认「无履约内容」）
+    performanceNodes: [],
+    performanceSplit: 'none',
     ...over,
   };
 }

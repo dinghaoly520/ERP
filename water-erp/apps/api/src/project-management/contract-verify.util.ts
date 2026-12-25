@@ -5,6 +5,10 @@
  * 结论（下称 verdict）落 SystemConfig 键 `pmi:contract-verify:<pmiId>:r<round>`（json 字符串），
  * 按轮隔离：流标重采后新轮没有旧轮结论，须重新校验。完成闸只认 `confirmed`（判定通过后确认写入）
  * 与 `manual-passed`（人工确认通过，带理由留痕）两种状态。
+ *
+ * 2026-12-25 合同履约（spec docs/superpowers/specs/2026-12-25-contract-performance-design.md）：校验顺带
+ * 把合同里的履约义务拆成逐条节点提案（`performanceNodes`），存进同一份结论；经办在「合同履约」核对表
+ * 核对后才生成台账节点。拆分失败只降级（`performanceSplit:'failed'`），不影响三项判定。
  */
 
 export type ContractVerifyStatus = 'verified-pass' | 'verified-fail' | 'confirmed' | 'manual-passed';
@@ -34,6 +38,33 @@ export interface ContractVerifyLlmResult {
   contractSignDate: string | null;
 }
 
+/** 履约节点类型：AI 归类优先 delivery/payment/acceptance，归不上的（培训、质保、保险等）落 milestone */
+export type ContractPerformanceProposalType = 'delivery' | 'payment' | 'acceptance' | 'milestone';
+
+/** ok=拆出了节点；none=合同没有履约内容（或模型回了空集）；failed=拆分失败（三项判定不受影响） */
+export type ContractPerformanceSplit = 'ok' | 'none' | 'failed';
+
+/** AI 从合同正本拆出的一条履约义务节点提案——存校验结论，经办核对后才生成台账节点（不直接落库） */
+export interface ContractPerformanceProposal {
+  type: ContractPerformanceProposalType;
+  /** 以合同原文为基底，≤120 字 */
+  title: string;
+  /** 绝对到期日 YYYY-MM-DD；换算不出为 null（无期限节点只做清单勾完成、不提醒） */
+  dueDate: string | null;
+  /** false = 相对期限的锚不明（如「验收合格后12个月」）或签订时间缺失算不出——日期留空交人工补 */
+  anchorKnown: boolean;
+  /** 原文依据片段，≤80 字 */
+  evidence: string;
+}
+
+export interface ContractPerformanceSplitResult {
+  nodes: ContractPerformanceProposal[];
+  split: ContractPerformanceSplit;
+}
+
+/** 提案条数上限：一份合同的履约义务到不了这个数，超出只会是模型失控输出（结论是 SystemConfig 里的一段 json） */
+export const PERFORMANCE_NODES_MAX = 100;
+
 export interface ContractVerifyRecord {
   status: ContractVerifyStatus;
   round: number;
@@ -48,6 +79,10 @@ export interface ContractVerifyRecord {
   verifiedAt: string | null;
   verifiedBy: string | null;
   verifiedByName: string | null;
+  /** 履约节点提案（2026-12-25）；拆分失败、无履约内容、人工确认通过（没有模型判定）都是 [] */
+  performanceNodes: ContractPerformanceProposal[];
+  /** 拆分结果三态；2026-12-25 之前的结论没有这两键，读取时兜底 [] / 'none'（无按钮、无闸） */
+  performanceSplit: ContractPerformanceSplit;
   confirmedAt?: string | null;
   confirmedBy?: string | null;
   confirmedByName?: string | null;
@@ -259,7 +294,91 @@ export function coerceContractVerifyLlmResult(raw: unknown): ContractVerifyLlmRe
   };
 }
 
-/** 从 SystemConfig 的 json 字符串读结论：没有、损坏、形状不对（缺 status）一律按「没有结论」回 null */
+/** 节点类型归类：中文或英文写法都认（大小写、首尾空白不限）；其余与缺失一律 milestone */
+function performanceProposalType(value: unknown): ContractPerformanceProposalType {
+  const t = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (t === 'delivery' || t === '交付') return 'delivery';
+  if (t === 'payment' || t === '付款') return 'payment';
+  if (t === 'acceptance' || t === '验收') return 'acceptance';
+  return 'milestone';
+}
+
+/** 「签订后 N 天」的天数：非负有限数（数字或数字串，取整）；更长的时间只可能是编造，按没有处理 */
+const PERFORMANCE_MAX_DAYS = 3650;
+
+function performanceDays(value: unknown): number | null {
+  if (value == null || value === '') return null;
+  const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value.trim()) : Number.NaN;
+  if (!Number.isFinite(n) || n < 0 || n > PERFORMANCE_MAX_DAYS) return null;
+  return Math.floor(n);
+}
+
+/** YYYY-MM-DD 加 N 天：按年月日分量做纯日历运算（UTC 分量只是载体，与宿主时区、夏令时无关——
+ *  `new Date('YYYY-MM-DD')` 按 UTC 午夜解析，在 UTC 以西的宿主上取本地日期会差一天）；越出 2000–2100 回 null */
+function addDaysToYmd(ymd: string, days: number): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return null;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days));
+  return toCalendarYmd(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+}
+
+/**
+ * 单条提案的收敛。期限的取法按优先级：① 模型给了绝对日期且是真实日历日 → 直接用；② 模型没明说锚不明
+ * （anchorKnown:false）、给了「签订后 N 天」、签订时间已知 → 以签订时间为锚换算；③ 其余留空。
+ * anchorKnown：换算出了日期即 true（模型明说 false 除外）；没有日期时只有「模型明说 true 且根本没给期限」
+ * 才算 true（无期限节点不是待补），其余 false——宁可多高亮一行交人工补，不把算不出的日期藏起来。
+ * 没有可核对的内容（title 去空白后为空）的条目整条丢弃，回 null。
+ */
+function coercePerformanceProposal(entry: Record<string, unknown>, signDate: string | null): ContractPerformanceProposal | null {
+  const title = asText(entry.title, 120);
+  if (!title) return null;
+  const anchorFlag = typeof entry.anchorKnown === 'boolean' ? entry.anchorKnown : null;
+  let dueDate = normalizeContractSignDate(entry.dueDate);
+  if (!dueDate && anchorFlag !== false) {
+    const days = performanceDays(entry.dueInDays);
+    if (days != null && signDate) dueDate = addDaysToYmd(signDate, days);
+  }
+  const wantsDeadline =
+    (entry.dueInDays != null && entry.dueInDays !== '') || (entry.dueDate != null && entry.dueDate !== '');
+  const anchorKnown = dueDate != null ? anchorFlag !== false : anchorFlag === true && !wantsDeadline;
+  return {
+    type: performanceProposalType(entry.type),
+    title,
+    dueDate,
+    anchorKnown,
+    evidence: asText(entry.evidence, 80) ?? '',
+  };
+}
+
+/**
+ * 模型拆分输出的收敛（合同履约 2026-12-25）：条目形如
+ * `{type, title, dueInDays?, dueDate?, anchorKnown?, evidence?}`；按提示词回的是 `{"nodes":[…]}`，裸数组也认。
+ * `signDate` 是判定出的合同签订时间（YYYY-MM-DD），作相对期限的锚；为 null 或不是真实日历日时一律算不出日期。
+ * 非数组或空集 → `none`（无履约内容）；数组但一条都收敛不出 → `failed`（模型没按格式回）。
+ */
+export function coercePerformanceNodes(raw: unknown, signDate: string | null): ContractPerformanceSplitResult {
+  const list: unknown = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object' && Array.isArray((raw as { nodes?: unknown }).nodes)
+      ? (raw as { nodes: unknown[] }).nodes
+      : null;
+  if (!Array.isArray(list) || list.length === 0) return { nodes: [], split: 'none' };
+  const anchor = signDate && isRealCalendarDate(signDate) ? signDate : null;
+  const nodes: ContractPerformanceProposal[] = [];
+  for (const item of list) {
+    const node =
+      item && typeof item === 'object' && !Array.isArray(item) ? coercePerformanceProposal(item as Record<string, unknown>, anchor) : null;
+    if (node) nodes.push(node);
+  }
+  if (nodes.length === 0) return { nodes: [], split: 'failed' };
+  return { nodes: nodes.slice(0, PERFORMANCE_NODES_MAX), split: 'ok' };
+}
+
+/** 三态合法值（读结论时兜底用） */
+const PERFORMANCE_SPLIT_VALUES: readonly ContractPerformanceSplit[] = ['ok', 'none', 'failed'];
+
+/** 从 SystemConfig 的 json 字符串读结论：没有、损坏、形状不对（缺 status）一律按「没有结论」回 null；
+ *  2026-12-25 之前的结论没有履约两键，读到时兜底 `performanceNodes:[] / performanceSplit:'none'`（无按钮、无闸） */
 export function parseContractVerifyRecord(value: string | null | undefined): ContractVerifyRecord | null {
   if (!value) return null;
   try {
@@ -267,7 +386,13 @@ export function parseContractVerifyRecord(value: string | null | undefined): Con
     if (!parsed || typeof parsed !== 'object') return null;
     const rec = parsed as Partial<ContractVerifyRecord>;
     if (typeof rec.status !== 'string' || !rec.status || typeof rec.round !== 'number') return null;
-    return rec as ContractVerifyRecord;
+    return {
+      ...rec,
+      performanceNodes: Array.isArray(rec.performanceNodes) ? rec.performanceNodes : [],
+      performanceSplit: PERFORMANCE_SPLIT_VALUES.includes(rec.performanceSplit as ContractPerformanceSplit)
+        ? (rec.performanceSplit as ContractPerformanceSplit)
+        : 'none',
+    } as ContractVerifyRecord;
   } catch {
     return null;
   }

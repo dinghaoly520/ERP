@@ -58,10 +58,12 @@ import {
   allChecksPassed,
   buildContractVerifyChecks,
   coerceContractVerifyLlmResult,
+  coercePerformanceNodes,
   confirmFieldsToPmiData,
   contractVerifyKey,
   normalizeConfirmFields,
   parseContractVerifyRecord,
+  type ContractPerformanceSplitResult,
   type ContractVerifyLlmResult,
   type ContractVerifyRecord,
 } from './contract-verify.util';
@@ -73,6 +75,7 @@ import { writeAttachmentCopy, readAttachmentBuffer, removeAttachmentCopy, remove
 import { isInvalidAttachmentKeyError, isPathInside, resolveLocalAttachmentPath } from '../common/attachment-key.util';
 import { archiveDirCandidates, archiveFileCandidates, safeDirSegment, safeFileName } from './archive-name.util';
 import { detectMimeByMagic } from '../upload/file-content-policy';
+import { assertInputWithinBudget, estimateInputTokens } from '../ai-bid-analysis/utils/token-budget';
 
 type ProjectManagementStatusValue = 'ACTIVE' | 'ARCHIVED' | 'RECYCLED' | 'TERMINATED';
 type ProjectStageStatusValue = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
@@ -271,6 +274,9 @@ async function upsertContractVerifyRecord(
   const value = JSON.stringify(record);
   await db.systemConfig.upsert({ where: { key }, create: { key, value }, update: { value } });
 }
+
+/** 合同校验的两次模型调用（三项判定 / 履约拆分）共用的系统提示：只依据原文、不编造、只出 json */
+const CONTRACT_LLM_SYSTEM = '你是采购合同核验助手。只依据给出的合同文本作判断，不编造文本里没有的内容，只输出 json，不添加任何解释。';
 
 @Injectable()
 export class ProjectManagementService {
@@ -4692,7 +4698,10 @@ ${JSON.stringify(algorithmResult, null, 2)}
    * 支付及履约/签订时间）→ 与项目归属公司（甲方）、中标人（乙方）核对 → 结论落 SystemConfig（按轮键隔离）
    * → 经办人确认后才写基本信息四字段。结论四种状态：verified-pass / verified-fail（校验产出）、
    * confirmed（确认写入）、manual-passed（人工确认通过，理由留痕）；完成闸只认后两种。
-   * 重新校验整体覆盖结论（confirmed 回 verified-*，须重新确认）。 */
+   * 重新校验整体覆盖结论（confirmed 回 verified-*，须重新确认）。
+   * 合同履约（2026-12-25 spec docs/superpowers/specs/2026-12-25-contract-performance-design.md）：校验顺带
+   * 再调一次模型拆履约义务节点提案（splitPerformanceWithLlm），随结论落 `performanceNodes/performanceSplit`；
+   * 拆分失败只降级（'failed'、不出「合同履约」按钮、无闸），三项判定照常。 */
 
   /** 读当前轮结论（弹窗回显/闸态显示）：没有、载荷损坏一律回 null */
   async getContractVerify(projectId: string): Promise<ContractVerifyRecord | null> {
@@ -4768,6 +4777,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
     } else {
       checks.sealEvidence = '未做红戳检测（正本非 PDF）';
     }
+    // 履约节点提案（2026-12-25）：以判定出的签订时间为相对期限的锚；内部兜底不抛，失败只是 'failed'
+    const perf = await this.splitPerformanceWithLlm(text, result.contractSignDate ?? null, attachment.fileName);
     const record: ContractVerifyRecord = {
       status: allChecksPassed(checks) ? 'verified-pass' : 'verified-fail',
       round,
@@ -4779,11 +4790,14 @@ ${JSON.stringify(algorithmResult, null, 2)}
       verifiedAt: new Date().toISOString(),
       verifiedBy: user?.sub ?? null,
       verifiedByName: await this.operatorLabel(user?.sub),
+      performanceNodes: perf.nodes,
+      performanceSplit: perf.split,
     };
     await upsertContractVerifyRecord(this.prisma, contractVerifyKey(projectId, round), record);
     this.logger.log(
       `[contract-verify] 项目 ${projectId} 第 ${round} 轮 校验=${record.status} ` +
-        `（签字盖章=${checks.signedSealedOk} 甲方=${checks.partyAOk} 乙方=${checks.partyBOk} 正本=${attachment.fileName}）`,
+        `（签字盖章=${checks.signedSealedOk} 甲方=${checks.partyAOk} 乙方=${checks.partyBOk} 正本=${attachment.fileName}）` +
+        ` 履约拆分=${record.performanceSplit}（${record.performanceNodes.length} 条）`,
     );
     return record;
   }
@@ -4876,6 +4890,9 @@ ${JSON.stringify(algorithmResult, null, 2)}
         verifiedAt: null,
         verifiedBy: null,
         verifiedByName: null,
+        // 从未经模型校验：没有提案（不出「合同履约」按钮、无闸）；已有结论的沿用其拆分结果
+        performanceNodes: [],
+        performanceSplit: 'none',
       }),
       status: 'manual-passed',
       round,
@@ -4974,7 +4991,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
     let raw: unknown;
     try {
       raw = await this.llm.chatJson<unknown>(
-        '你是采购合同核验助手。只依据给出的合同文本作判断，不编造文本里没有的内容，只输出 json，不添加任何解释。',
+        CONTRACT_LLM_SYSTEM,
         userPrompt,
         0.1,
         undefined,
@@ -4997,6 +5014,59 @@ ${JSON.stringify(algorithmResult, null, 2)}
       });
     }
     return result;
+  }
+
+  /**
+   * 履约节点拆分提案（2026-12-25 spec docs/superpowers/specs/2026-12-25-contract-performance-design.md）：
+   * 校验判定的顺带产物——独立一次调用、送正文前 30000 字（判定只送首尾 7k+5k，履约条款在正文中部会漏），
+   * 以判定出的签订时间为相对期限的锚。**失败降级不拖垮校验**：模型不可用/超时/输出不是对象/没按格式回
+   * 一律回 `{nodes:[], split:'failed'}` 并告警，绝不抛——三项判定照常落结论，只是不出「合同履约」按钮、无完成闸。
+   */
+  private async splitPerformanceWithLlm(
+    text: string,
+    signDate: string | null,
+    fileName: string,
+  ): Promise<ContractPerformanceSplitResult> {
+    const body = text.slice(0, 30_000);
+    const userPrompt = [
+      '下面是一份采购合同文件的文本（扫描件经文字识别，可能有错字）。请从合同文本中逐条拆分履约义务节点：交付（时间/地点/数量）、付款节点（预付款、到货款、验收款、质保金及其比例与期限）、验收、培训、质保（保修）期、保险，以及其它需要一方在合同履行期内完成的义务，每条一个节点。',
+      '每条给：',
+      '- type：delivery（交付）/ payment（付款）/ acceptance（验收）/ milestone（其它履约节点，如培训、质保、保险）；',
+      '- title：节点内容，以合同原文为基底，只许断句与精简，禁止概括改写、禁止补造，不超过 120 字；',
+      '- dueInDays：以合同签订时间为锚的相对期限，换算为「合同签订后 N 天」（如「合同签订后30日内交付」→ 30）；不是以签订时间为锚（如「验收合格后12个月」「到货后」）或没有期限的填 null；',
+      '- dueDate：合同写明的绝对日期，归一为 YYYY-MM-DD；没有填 null；',
+      '- anchorKnown：相对期限以合同签订时间为锚、可以换算的填 true；锚不明的填 false；没有期限的节点填 true；',
+      '- evidence：所依据的原文片段（不超过 80 字）。',
+      '只依据原文，文本中没有依据的不要编造；合同没有履约内容时 nodes 回空数组。',
+      '',
+      '输出 json：',
+      '{"nodes": [{"type": "delivery", "title": "……", "dueInDays": 30, "dueDate": null, "anchorKnown": true, "evidence": "……"}]}',
+      '',
+      '=== 文件内容 ===',
+      body,
+    ].join('\n');
+    try {
+      // 整份文档送模型的统一预算闸（30k 字 ≈ 2 万 token，离上限很远；越界也只按拆分失败降级）
+      assertInputWithinBudget(estimateInputTokens(userPrompt));
+      const raw = await this.llm.chatJson<unknown>(
+        CONTRACT_LLM_SYSTEM,
+        userPrompt,
+        0.1,
+        undefined,
+        undefined,
+        { timeoutMs: 60_000, retries: 1 },
+      );
+      // 按提示词回 {"nodes":[…]}；裸数组也认。没按格式回（不是对象、没有 nodes 数组）= 拆分失败，不是「无履约内容」
+      const list = Array.isArray(raw) ? raw : (raw as { nodes?: unknown } | null)?.nodes;
+      if (!Array.isArray(list)) {
+        this.logger.warn(`[contract-verify] 履约拆分输出未按格式返回 ${fileName}: ${JSON.stringify(raw)?.slice(0, 200)}`);
+        return { nodes: [], split: 'failed' };
+      }
+      return coercePerformanceNodes(list, signDate);
+    } catch (e) {
+      this.logger.warn(`[contract-verify] 履约拆分失败（不影响校验结论）${fileName}: ${(e as Error).message}`);
+      return { nodes: [], split: 'failed' };
+    }
   }
 
   /** 操作人显示名（留痕口径：显示名优先，回退账号名）；没有登录人或查不到回 null */
