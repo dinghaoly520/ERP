@@ -279,6 +279,9 @@ async function upsertContractVerifyRecord(
 /** 合同校验的两次模型调用（三项判定 / 履约拆分）共用的系统提示：只依据原文、不编造、只出 json */
 const CONTRACT_LLM_SYSTEM = '你是采购合同核验助手。只依据给出的合同文本作判断，不编造文本里没有的内容，只输出 json，不添加任何解释。';
 
+/** 归档材料闸与合同履约闸共用的提示（两闸同一把尺）：勾了豁免就必须写理由，理由经阶段备注留痕 */
+const WAIVE_NOTE_REQUIRED_MESSAGE = '已选择豁免，请填写豁免理由（将记入操作日志）';
+
 @Injectable()
 export class ProjectManagementService {
   private readonly logger = new Logger(ProjectManagementService.name);
@@ -4255,7 +4258,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       if (gateMissing.length > 0) {
         if (dto.waiveArchiveGate === true) {
           if (!dto.note?.trim()) {
-            throw new BadRequestException({ error: '已选择豁免，请填写豁免理由（将记入操作日志）', code: 'WAIVE_NOTE_REQUIRED' });
+            throw new BadRequestException({ error: WAIVE_NOTE_REQUIRED_MESSAGE, code: 'WAIVE_NOTE_REQUIRED' });
           }
           this.logger.warn(
             `[归档闸门豁免] 项目 ${projectId} 阶段 ${stageKey} 缺件放行：${gateMissing.join('、')}；理由：${dto.note.trim()}`,
@@ -4275,10 +4278,10 @@ ${JSON.stringify(algorithmResult, null, 2)}
       // 合同履约完成闸（2026-12-25 spec docs/superpowers/specs/2026-12-25-contract-performance-design.md
       // §完成闸）：已生成的履约节点（核对表「确认生成」落的台账节点）还有待办 → 不可完成合同步骤；
       // 没有节点不卡（合同无履约内容或拆分失败，校验通过即可完成），异常节点视同已处置。豁免与归档闸
-      // 同款——勾选豁免（waiveArchiveGate）＋备注理由经阶段备注留痕。排在校验闸之后：两闸并存，先报校验结论。
+      // 同款——勾选豁免（waiveArchiveGate）且理由必填（备注经阶段备注留痕）。排在校验闸之后：两闸并存，先报校验结论。
       if (stageKey === 'CONTRACT') {
         await this.assertContractVerified(projectId, targetRound);
-        await this.assertContractPerformanceDone(projectId, dto.waiveArchiveGate === true);
+        await this.assertContractPerformanceDone(projectId, dto.waiveArchiveGate === true, dto.note);
       }
       if (stageKey === 'SUPPLIER_INVITATION') {
         // 完成门槛：确认参加回执数达用户设定满足数量（默认 3）即完成；以 InvitationRsvp 实数核验
@@ -4944,10 +4947,11 @@ ${JSON.stringify(algorithmResult, null, 2)}
   /**
    * 履约完成闸（2026-12-25 spec §完成闸）：项目关联合同（未终止）已生成的履约节点里还有待办 → 409。
    * 有节点才卡——没有关联合同、或合同没生成过节点，一律放行；已完成 / 异常节点不计（异常视同已处置），
-   * 查询只认 pending。豁免（waiveArchiveGate 同款）：放行并打一行告警，理由经阶段备注留痕。
+   * 查询只认 pending。豁免（waiveArchiveGate 同款）：放行并打一行带理由的告警，理由经阶段备注留痕；
+   * 与归档闸同一把尺——豁免的是「还有节点没确认」，所以理由只在真有待办节点时才要求，不填 400。
    * 数据库出错原样上抛：读不到节点不能当「没有」放行。
    */
-  private async assertContractPerformanceDone(projectId: string, waived: boolean): Promise<void> {
+  private async assertContractPerformanceDone(projectId: string, waived: boolean, waiveNote?: string): Promise<void> {
     const contracts = await this.prisma.contract.findMany({
       where: { projectManagementItemId: projectId, status: { not: 'terminated' } },
       select: { id: true },
@@ -4958,8 +4962,14 @@ ${JSON.stringify(algorithmResult, null, 2)}
       select: { dueDate: true },
     });
     if (rows.length === 0) return;
+    const note = waiveNote?.trim();
     if (waived) {
-      this.logger.warn(`[contract-performance] 项目 ${projectId} 履约豁免：合同步骤完成闸放行，剩余 ${rows.length} 条未确认`);
+      if (!note) {
+        throw new BadRequestException({ error: WAIVE_NOTE_REQUIRED_MESSAGE, code: 'WAIVE_NOTE_REQUIRED' });
+      }
+      this.logger.warn(
+        `[contract-performance] 项目 ${projectId} 履约豁免：合同步骤完成闸放行，剩余 ${rows.length} 条未确认；理由：${note}`,
+      );
       return;
     }
     // 最近到期：待办节点里非空到期日的最小值，按本地时区出年月日；都没有到期日就不出括号段
