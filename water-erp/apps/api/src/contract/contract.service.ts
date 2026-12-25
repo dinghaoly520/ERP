@@ -28,6 +28,15 @@ const CLOSED_CONTRACT_STATUSES = ['accepted', 'terminated'] as const;
 type CompanyFilter = CompanyWhere;
 type ContractActor = { userId: string; username?: string } & CompanyFilter;
 
+/** 履约节点初查时顺带取的合同列：履约闸门（状态/签署版）＋到期提醒消解（项目管理项）＋重开前置（合同步骤） */
+const FULFILLMENT_CONTRACT_SELECT = {
+  id: true, status: true, supplierId: true, signedAssetId: true, projectManagementItemId: true,
+};
+/** 已完成节点的锁定文案：完成即履行事实，凭证与内容都不可覆盖、不可删除（重开另走 status:'pending'） */
+const FULFILLMENT_LOCKED_MESSAGE = '履约节点已完成，凭证和节点内容均不可覆盖';
+/** 可删的节点状态：待履约、异常（异常视同已处置，拆分有误的节点从这里删掉） */
+const DELETABLE_FULFILLMENT_STATUSES = ['pending', 'exception'] as const;
+
 /** 合同履约「确认生成」请求体（核对表核对后的节点；source 为 AI 提案来源留痕：提示词版本、正本附件） */
 export interface BatchFulfillmentDto {
   items: Array<{ type: string; title: string; dueDate?: string | null; note?: string }>;
@@ -839,29 +848,56 @@ export class ContractService {
     return { created };
   }
 
+  /**
+   * 更新履约节点（合同履约 2026-12-25 扩）：确认完成／标记异常／恢复待履约／重开／编辑内容／凭证与备注。
+   *  - 已完成节点锁定（凭证与内容都不可覆盖）；唯一例外是重开（status:'pending'）：回到待履约、清完成时间
+   *    （已挂的履约证明不摘——重新完成时可沿用或换新），前提是项目管理项「合同」步骤尚未完成（assertContractStepOpen）；
+   *  - 待履约／异常节点可编辑名称、到期日（null=清除）、类型，字段校验与新增同一把尺；
+   *  - 完成须有履约证明——例外是按合同正本拆分生成过节点的合同（来源留痕 contract_perf_source:<合同> 存在），
+   *    这类节点本就来自合同条款，完成只登记事实、凭证可后补；既有台账合同维持 FULFILLMENT_PROOF_REQUIRED 硬要求。
+   */
   async updateFulfillment(contractId: string, fulfillmentId: string, dto: {
     status?: string; doneDate?: string; amount?: number; proofAssetId?: string; note?: string;
+    /** 节点内容编辑（待履约/异常态可改；已完成态随重开一并生效） */
+    title?: string; dueDate?: string | null; type?: string;
   }, actor: ContractActor) {
     const scopedWhere = this.companyWhere(actor);
     const fulfillment = await this.prisma.contractFulfillment.findFirst({
       where: { id: fulfillmentId, contractId, contract: scopedWhere },
-      include: {
-        contract: { select: { id: true, status: true, supplierId: true, signedAssetId: true, projectManagementItemId: true } },
-      },
+      include: { contract: { select: FULFILLMENT_CONTRACT_SELECT } },
     });
     if (!fulfillment) throw new NotFoundException({ error: '履行节点不存在', code: 'NOT_FOUND' });
     this.assertContractCanPerform(fulfillment.contract.status, fulfillment.contract.signedAssetId);
-    if (fulfillment.status === 'done') {
-      throw new ConflictException({
-        error: '履约节点已完成，凭证和节点内容均不可覆盖',
-        code: 'FULFILLMENT_LOCKED',
-      });
+    const reopening = fulfillment.status === 'done' && dto.status === 'pending';
+    if (fulfillment.status === 'done' && !reopening) {
+      throw new ConflictException({ error: FULFILLMENT_LOCKED_MESSAGE, code: 'FULFILLMENT_LOCKED' });
     }
+    if (reopening) {
+      await this.assertContractStepOpen(fulfillment.contract.projectManagementItemId);
+    }
+    if (dto.type !== undefined && !FULFILLMENT_TYPES.includes(dto.type as any)) {
+      throw new BadRequestException({ error: `节点类型不合法（${FULFILLMENT_TYPE_LABEL}）`, code: 'BAD_TYPE' });
+    }
+    if (dto.title !== undefined && !dto.title?.trim()) {
+      throw new BadRequestException({ error: '请填写节点名称', code: 'BAD_PARAMS' });
+    }
+    let dueDate: Date | null | undefined;
+    if (dto.dueDate !== undefined) {
+      dueDate = dto.dueDate ? new Date(dto.dueDate) : null;
+      if (dueDate && Number.isNaN(dueDate.getTime())) {
+        throw new BadRequestException({ error: '到期日无法识别', code: 'BAD_PARAMS' });
+      }
+    }
+    let proofExempt = false;
     if (dto.status === 'done' && !dto.proofAssetId?.trim() && !fulfillment.proofAssetId) {
-      throw new BadRequestException({
-        error: '完成履约节点前必须上传履约证明',
-        code: 'FULFILLMENT_PROOF_REQUIRED',
-      });
+      if (await this.hasPerformanceSource(contractId)) {
+        proofExempt = true;
+      } else {
+        throw new BadRequestException({
+          error: '完成履约节点前必须上传履约证明',
+          code: 'FULFILLMENT_PROOF_REQUIRED',
+        });
+      }
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -877,15 +913,20 @@ export class ContractService {
       const data = {
         ...(dto.status && ['pending', 'done', 'exception'].includes(dto.status) && { status: dto.status }),
         ...(dto.status === 'done' && { doneDate: dto.doneDate ? new Date(dto.doneDate) : new Date() }),
+        ...(reopening && { doneDate: null }),
         ...(dto.amount !== undefined && { amount: dto.amount }),
         ...(proofAssetId && { proofAssetId }),
         ...(dto.note !== undefined && { note: dto.note }),
+        ...(dto.title !== undefined && { title: dto.title.trim() }),
+        ...(dueDate !== undefined && { dueDate }),
+        ...(dto.type !== undefined && { type: dto.type }),
       };
       const claimed = await tx.contractFulfillment.updateMany({
         where: {
           id: fulfillmentId,
           contractId,
-          status: { not: 'done' },
+          // 重开恰恰要改已完成行；其余写操作照旧不许碰已完成行
+          status: reopening ? 'done' : { not: 'done' },
           updatedAt: fulfillment.updatedAt,
           contract: { ...scopedWhere, status: { in: ['signed', 'performing'] } },
         },
@@ -894,17 +935,12 @@ export class ContractService {
       if (claimed.count !== 1) {
         const current = await tx.contractFulfillment.findFirst({
           where: { id: fulfillmentId, contractId, contract: scopedWhere },
-          include: {
-            contract: { select: { id: true, status: true, supplierId: true, signedAssetId: true, projectManagementItemId: true } },
-          },
+          include: { contract: { select: FULFILLMENT_CONTRACT_SELECT } },
         });
         if (!current) throw new NotFoundException({ error: '履行节点不存在', code: 'NOT_FOUND' });
         this.assertContractCanPerform(current.contract.status, current.contract.signedAssetId);
-        if (current.status === 'done') {
-          throw new ConflictException({
-            error: '履约节点已完成，凭证和节点内容均不可覆盖',
-            code: 'FULFILLMENT_LOCKED',
-          });
+        if (current.status === 'done' && !reopening) {
+          throw new ConflictException({ error: FULFILLMENT_LOCKED_MESSAGE, code: 'FULFILLMENT_LOCKED' });
         }
         throw new ConflictException({
           error: '履约节点版本已变更，请刷新后重试',
@@ -924,6 +960,8 @@ export class ContractService {
             fromStatus: fulfillment.status,
             toStatus: dto.status ?? fulfillment.status,
             proofAssetId: proofAssetId ?? fulfillment.proofAssetId ?? null,
+            // 免凭证完成留痕：读审计的人看得出这条「已完成」为什么没有凭证
+            ...(proofExempt && { proofExempt: true }),
           },
         },
       });
@@ -932,14 +970,123 @@ export class ContractService {
       return updated;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
-    // 节点确认完成 → 消解该合同的到期提醒待办（合同履约 2026-12-25；通知类型 CONTRACT_PERFORMANCE_DUE 由提醒调度产生，
-    // 深链 /projects?projectId=<PMI>）。没挂项目管理项的合同无从定位项目，不消解。best-effort：消解失败不影响已完成动作。
-    if (dto.status === 'done' && fulfillment.contract.projectManagementItemId) {
-      void this.notifications
-        ?.resolveActionable('CONTRACT_PERFORMANCE_DUE', '/projects?projectId=' + fulfillment.contract.projectManagementItemId)
-        .catch(() => {});
+    // 节点确认完成 → 消解该合同的到期提醒待办；重开不重发提醒（调度下一档自会再催）
+    if (dto.status === 'done') {
+      this.resolvePerformanceDue(fulfillment.contract.projectManagementItemId);
     }
     return updated;
+  }
+
+  /**
+   * 删除履约节点（合同履约 2026-12-25）：节点拆分有误、合同里并没有这一条义务时的处置口径——只有待履约／异常
+   * 节点可删；已完成节点是履行事实，锁定（同 updateFulfillment 的 FULFILLMENT_LOCKED）。删后按合同维度消解到期
+   * 提醒待办（与确认完成同路径）。节点上已挂的履约证明文件不删：文件记录仍归上传人，可被别的节点复用。
+   */
+  async deleteFulfillment(contractId: string, fulfillmentId: string, actor: ContractActor) {
+    const scopedWhere = this.companyWhere(actor);
+    const fulfillment = await this.prisma.contractFulfillment.findFirst({
+      where: { id: fulfillmentId, contractId, contract: scopedWhere },
+      include: { contract: { select: FULFILLMENT_CONTRACT_SELECT } },
+    });
+    if (!fulfillment) throw new NotFoundException({ error: '履行节点不存在', code: 'NOT_FOUND' });
+    this.assertContractCanPerform(fulfillment.contract.status, fulfillment.contract.signedAssetId);
+    if (fulfillment.status === 'done') {
+      throw new ConflictException({ error: FULFILLMENT_LOCKED_MESSAGE, code: 'FULFILLMENT_LOCKED' });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      // 状态条件写进 where：读后被人确认完成的节点删不掉（count=0 → 下方按现状报锁定／版本变更）
+      const claimed = await tx.contractFulfillment.deleteMany({
+        where: {
+          id: fulfillmentId,
+          contractId,
+          status: { in: [...DELETABLE_FULFILLMENT_STATUSES] },
+          updatedAt: fulfillment.updatedAt,
+          contract: { ...scopedWhere, status: { in: ['signed', 'performing'] } },
+        },
+      });
+      if (claimed.count !== 1) {
+        const current = await tx.contractFulfillment.findFirst({
+          where: { id: fulfillmentId, contractId, contract: scopedWhere },
+          include: { contract: { select: FULFILLMENT_CONTRACT_SELECT } },
+        });
+        if (!current) throw new NotFoundException({ error: '履行节点不存在', code: 'NOT_FOUND' });
+        this.assertContractCanPerform(current.contract.status, current.contract.signedAssetId);
+        if (current.status === 'done') {
+          throw new ConflictException({ error: FULFILLMENT_LOCKED_MESSAGE, code: 'FULFILLMENT_LOCKED' });
+        }
+        throw new ConflictException({
+          error: '履约节点版本已变更，请刷新后重试',
+          code: 'FULFILLMENT_VERSION_CHANGED',
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          userId: actor.userId,
+          action: 'CONTRACT_FULFILLMENT_DELETED',
+          resourceType: 'ContractFulfillment',
+          resourceId: fulfillmentId,
+          details: {
+            username: actor.username ?? null,
+            contractId,
+            type: fulfillment.type,
+            title: fulfillment.title,
+            fromStatus: fulfillment.status,
+            dueDate: fulfillment.dueDate ?? null,
+            proofAssetId: fulfillment.proofAssetId ?? null,
+          },
+        },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+    this.resolvePerformanceDue(fulfillment.contract.projectManagementItemId);
+    return { id: fulfillmentId, deleted: true };
+  }
+
+  /**
+   * 重开前置：已完成节点的重开只能在项目管理项「合同」步骤尚未完成时做——步骤一旦标记完成（经履约完成闸放行），
+   * 节点结果就是完成依据，不能回头改。指针在合同步骤上即进行中；指针在别处时看该步骤行的状态（重开更早步骤会把
+   * 合同步骤重置为待解锁，那时也应当能改）。没挂项目管理项的合同没有步骤可守，放行。
+   */
+  private async assertContractStepOpen(projectManagementItemId: string | null | undefined): Promise<void> {
+    if (!projectManagementItemId) return;
+    const item = await this.prisma.projectManagementItem.findUnique({
+      where: { id: projectManagementItemId },
+      select: { currentStage: true, currentRound: true },
+    });
+    if (!item || item.currentStage === 'CONTRACT') return;
+    const step = await this.prisma.projectManagementStage.findFirst({
+      where: { projectManagementItemId, stageKey: 'CONTRACT', round: item.currentRound ?? 1 },
+      select: { status: true },
+    });
+    if (step?.status === 'COMPLETED') {
+      throw new ConflictException({
+        error: '合同步骤已完成，履约节点不可重新打开；如需调整请先将合同步骤重新设置为进行中',
+        code: 'FULFILLMENT_REOPEN_LOCKED',
+      });
+    }
+  }
+
+  /** 合同是否经「合同履约」按合同正本拆分生成过节点：看来源留痕键（与 batchFulfillments 写的是同一个键）是否存在 */
+  private async hasPerformanceSource(contractId: string): Promise<boolean> {
+    const row = await this.prisma.systemConfig.findUnique({
+      where: { key: `contract_perf_source:${contractId}` },
+      select: { key: true },
+    });
+    return row != null;
+  }
+
+  /**
+   * 按合同维度消解到期提醒待办（通知类型 CONTRACT_PERFORMANCE_DUE 由提醒调度产生，深链 /projects?projectId=<PMI>；
+   * 任一节点确认完成／删除即清该合同全部提醒——spec「按该合同维度消解」）。没挂项目管理项的合同无从定位项目，不消解。
+   * best-effort：消解失败不影响已完成动作。
+   */
+  private resolvePerformanceDue(projectManagementItemId: string | null | undefined): void {
+    if (!projectManagementItemId) return;
+    void this.notifications
+      ?.resolveActionable('CONTRACT_PERFORMANCE_DUE', '/projects?projectId=' + projectManagementItemId)
+      .catch(() => {});
   }
 
   /** 签署合同转履行中（首次登记履行节点时自动） */

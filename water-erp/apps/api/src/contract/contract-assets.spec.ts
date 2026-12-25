@@ -65,6 +65,8 @@ describe('ContractService — 合同履约资产与状态安全', () => {
         create: jest.fn(),
       },
       auditLog: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
+      // 完成节点不带凭证时会查「合同履约」来源留痕键（contract_perf_source:<合同>）；默认没有＝既有台账合同要凭证
+      systemConfig: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     prisma.$transaction = jest.fn(async (callback: (tx: any) => unknown) => callback(prisma));
 

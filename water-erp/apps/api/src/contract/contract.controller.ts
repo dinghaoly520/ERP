@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Query, Request } from '@nestjs/common';
+import { Controller, Get, Post, Delete, Body, Param, Query, Request } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ContractService, type BatchFulfillmentDto } from './contract.service';
@@ -124,7 +124,7 @@ export class ContractController {
   }
 
   @Post(':id/fulfillments/:fid')
-  @ApiOperation({ summary: '更新履行节点（完成/异常/凭证）' })
+  @ApiOperation({ summary: '更新履行节点（完成/重开/编辑/异常/凭证）' })
   async updateFulfillment(
     @Param('id') id: string,
     @Param('fid') fid: string,
@@ -137,6 +137,16 @@ export class ContractController {
       dto,
       await this.resolveActor(req),
     );
+  }
+
+  @Delete(':id/fulfillments/:fid')
+  @ApiOperation({ summary: '删除履约节点（仅待履约或异常的节点可删，已完成不可删）' })
+  async deleteFulfillment(
+    @Param('id') id: string,
+    @Param('fid') fid: string,
+    @Request() req: any,
+  ) {
+    return this.contractService.deleteFulfillment(id, fid, await this.resolveActor(req));
   }
 
   @Post(':id/accept')

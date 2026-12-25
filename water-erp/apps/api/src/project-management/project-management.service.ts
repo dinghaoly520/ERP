@@ -61,9 +61,11 @@ import {
   coerceContractVerifyLlmResult,
   coercePerformanceNodes,
   confirmFieldsToPmiData,
+  contractSignDateToDate,
   contractVerifyKey,
   normalizeConfirmFields,
   parseContractVerifyRecord,
+  type ConfirmFields,
   type ContractPerformanceSplitResult,
   type ContractVerifyLlmResult,
   type ContractVerifyRecord,
@@ -93,6 +95,15 @@ type StoredAttachment = {
 
 /** 解析入口登记后交给页面的暂存附件：只有记录 id 与展示字段，不带存储键（2026-12 审计第 2 处） */
 export type StagedAttachment = { id: string; fileName: string; mimeType: string; fileSize: number };
+
+/** 合同校验确认写入时备好的签署版合同文件（合同履约 2026-12-25）：对象已上传，文件记录留到事务里建 */
+type SignedContractAsset = {
+  key: string;
+  buffer: Buffer;
+  mimeType: string;
+  originalName: string;
+  uploaderId: string | null;
+};
 
 const PROJECT_MANAGEMENT_STATUS: Record<
   ProjectManagementStatusValue,
@@ -4812,7 +4823,10 @@ ${JSON.stringify(algorithmResult, null, 2)}
   }
 
   /** 确认写入：前置本轮结论为 verified-pass；只写传了且非空的四字段（签订时间按北京零点落 DateTime 列）；
-   *  结论置 confirmed＋审计，与字段写入同事务。审计 details.fields 与 confirmedFields 用可序列化形态（签订时间是 YYYY-MM-DD） */
+   *  结论置 confirmed＋审计，与字段写入同事务。审计 details.fields 与 confirmedFields 用可序列化形态（签订时间是 YYYY-MM-DD）。
+   *  合同履约（2026-12-25 Task 5b）：同一事务顺带建／补合同台账（upsertContractFromVerify）——履约节点挂在 Contract 下，
+   *  此前没有任何路径为项目管理项建合同（合同接口全套无前端消费方），「合同履约」走不到「确认生成」。
+   *  人工确认通过（manualPass）不建：没有模型判定、没有正本，签的是哪份都说不清。 */
   async confirmContractVerify(
     projectId: string,
     dto: ContractVerifyConfirmDto,
@@ -4821,7 +4835,13 @@ ${JSON.stringify(algorithmResult, null, 2)}
     await this.assertPmiMutable(projectId);
     const project = await this.prisma.projectManagementItem.findUnique({
       where: { id: projectId },
-      select: { currentRound: true },
+      select: {
+        currentRound: true,
+        projectCode: true,
+        companyId: true,
+        companyName: true,
+        awardedSupplier: true,
+      },
     });
     if (!project) throw new NotFoundException('未找到对应项目。');
     const round = project.currentRound ?? 1;
@@ -4842,28 +4862,236 @@ ${JSON.stringify(algorithmResult, null, 2)}
       confirmedByName: operator,
       confirmedFields: Object.keys(fields),
     };
-    await this.prisma.$transaction(async (tx) => {
-      if (Object.keys(fields).length > 0) {
-        await tx.projectManagementItem.update({ where: { id: projectId }, data: confirmFieldsToPmiData(fields) });
-      }
-      await upsertContractVerifyRecord(tx, contractVerifyKey(projectId, round), next);
-      await tx.auditLog.create({
-        data: {
-          userId: user?.sub ?? null,
-          action: 'CONTRACT_VERIFY_CONFIRM',
-          resourceType: 'ProjectManagementItem',
-          resourceId: projectId,
-          details: {
-            round,
-            fields,
-            masterAttachmentId: current.masterAttachmentId,
-            verifiedBy: current.verifiedBy ?? null,
-            operatorName: operator,
-          },
-        },
-      });
+    // 合同台账的输入都在事务外备齐（慢 I/O 不占事务）：中标人（基本信息优先，兜底判定原文里的乙方——没有乙方
+    // 无从建合同，签署版也不登记）、当前轮投标项目（可空）、已有合同（决定要不要登记签署版——已有登记不覆盖，
+    // prepareSignedContractAsset 直接跳过）、新建时的合同编号查重
+    const roundBidProject = await this.resolveRoundBidProject(projectId, round, { id: true });
+    const supplierName = project.awardedSupplier?.trim() || current.result?.partyB?.trim() || null;
+    const existingContract = await this.prisma.contract.findFirst({
+      where: { projectManagementItemId: projectId, status: { not: 'terminated' } },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, signedAssetId: true },
     });
+    const signedAsset = !supplierName || existingContract?.signedAssetId
+      ? null
+      : await this.prepareSignedContractAsset(projectId, current.masterAttachmentId, user?.sub);
+    const plannedContractCode = existingContract || !supplierName
+      ? null
+      : await this.planContractCode(projectId, project.projectCode, round, fields.contractNumber);
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        if (Object.keys(fields).length > 0) {
+          await tx.projectManagementItem.update({ where: { id: projectId }, data: confirmFieldsToPmiData(fields) });
+        }
+        const contract = await this.upsertContractFromVerify(
+          tx, project, projectId, roundBidProject, fields, signedAsset, plannedContractCode, supplierName,
+        );
+        await upsertContractVerifyRecord(tx, contractVerifyKey(projectId, round), next);
+        await tx.auditLog.create({
+          data: {
+            userId: user?.sub ?? null,
+            action: 'CONTRACT_VERIFY_CONFIRM',
+            resourceType: 'ProjectManagementItem',
+            resourceId: projectId,
+            details: {
+              round,
+              fields,
+              masterAttachmentId: current.masterAttachmentId,
+              verifiedBy: current.verifiedBy ?? null,
+              operatorName: operator,
+              contractId: contract?.id ?? null,
+              contractCreated: contract?.created ?? null,
+            },
+          },
+        });
+      });
+    } catch (e) {
+      // 事务没成：刚上传的签署版对象没人引用了，顺手清掉（best-effort）
+      if (signedAsset) void this.storage.delete(signedAsset.key).catch(() => undefined);
+      throw e;
+    }
+    const contractNote = existingContract
+      ? `补合同 ${existingContract.id}`
+      : supplierName ? `建合同（编号 ${plannedContractCode}）` : '未建合同（未登记中标人）';
+    this.logger.log(
+      `[contract-verify] 项目 ${projectId} 第 ${round} 轮 确认写入：字段 ${Object.keys(fields).join('、') || '无'}；`
+        + `${contractNote}；签署版${signedAsset ? '已登记' : '未登记'}`,
+    );
     return next;
+  }
+
+  /**
+   * 签署版合同文件登记（合同履约 2026-12-25）：正本是项目管理双轨存储的 Attachment，合同台账的 signedAssetId 要的是
+   * FileAsset——双轨读出字节（readAttachmentBuffer：本地→对象存储副本）、上传到对象存储新键
+   * `contract-signed/<uuid>.<ext>`，文件记录留到事务里建（与确认写入同成同败）。正本记录不存在／不属本项目、
+   * 文件缺失、上传失败一律只告警、回 null：签署版登记是顺带动作，不能让「确认写入」因文件服务抖动做不了
+   * （没有签署版的合同在「合同履约」里有「尚未登记签署」提示态）。
+   */
+  private async prepareSignedContractAsset(
+    projectId: string,
+    masterAttachmentId: string | null,
+    uploaderId: string | null | undefined,
+  ): Promise<SignedContractAsset | null> {
+    if (!masterAttachmentId) return null;
+    try {
+      const attachment = await this.prisma.attachment.findUnique({
+        where: { id: masterAttachmentId },
+        select: { fileName: true, objectKey: true, mimeType: true, projectManagementItemId: true },
+      });
+      // 校验时已核过正本属本项目本轮合同步骤；这里只防记录被删／被改挂到别的项目后还拿来登记
+      if (!attachment || attachment.projectManagementItemId !== projectId) {
+        this.logger.warn(`[contract-verify] 项目 ${projectId} 的合同正本 ${masterAttachmentId} 不存在或不属本项目，签署版文件未登记`);
+        return null;
+      }
+      const buffer = await readAttachmentBuffer(attachment.objectKey);
+      if (!buffer || buffer.length === 0) {
+        this.logger.warn(`[contract-verify] 项目 ${projectId} 的合同正本 ${masterAttachmentId} 文件缺失（本地与对象存储均未找到），签署版文件未登记`);
+        return null;
+      }
+      const mimeType = attachment.mimeType?.trim() || 'application/octet-stream';
+      const key = `contract-signed/${randomUUID()}${this.signedAssetExtension(attachment.fileName, mimeType)}`;
+      await this.storage.upload(key, buffer, mimeType);
+      return { key, buffer, mimeType, originalName: attachment.fileName, uploaderId: uploaderId ?? null };
+    } catch (e) {
+      this.logger.warn(
+        `[contract-verify] 项目 ${projectId} 签署版合同文件登记失败（不阻塞确认写入）：${e instanceof Error ? e.message : String(e)}`,
+      );
+      return null;
+    }
+  }
+
+  /** 签署版对象键的扩展名：取正本文件名的扩展名（小写字母数字、至多 8 位），没有就按类型给常见四类，再没有给 bin */
+  private signedAssetExtension(fileName: string, mimeType: string): string {
+    const fromName = extname(fileName ?? '').slice(1).toLowerCase();
+    if (/^[a-z0-9]{1,8}$/.test(fromName)) return `.${fromName}`;
+    const byMime: Record<string, string> = {
+      'application/pdf': '.pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+      'application/msword': '.doc',
+      'image/jpeg': '.jpg',
+      'image/png': '.png',
+    };
+    return byMime[mimeType] ?? '.bin';
+  }
+
+  /**
+   * 新建合同的编号（合同履约 2026-12-25）：确认写入的合同编号优先；没填按项目编号生成 `HT-<项目编号>`
+   * （再次采购轮加 -R<轮次>）。编号是全表唯一的，已被别的合同占用（框架协议二阶段多个项目共用一个合同编号、
+   * 或本项目旧轮已终止的合同）就退到生成号、再占用退到带随机后缀的生成号，并告警——真实编号仍在项目管理基本信息上。
+   */
+  private async planContractCode(
+    projectId: string,
+    projectCode: string | null,
+    round: number,
+    contractNumber: string | undefined,
+  ): Promise<string> {
+    const generated = `HT-${projectCode || `PM-${projectId}`}${round > 1 ? `-R${round}` : ''}`;
+    const candidates = contractNumber && contractNumber !== generated ? [contractNumber, generated] : [generated];
+    for (const code of candidates) {
+      const taken = await this.prisma.contract.findUnique({ where: { contractCode: code }, select: { id: true } });
+      if (!taken) return code;
+      this.logger.warn(`[contract-verify] 项目 ${projectId} 合同编号 ${code} 已被合同 ${taken.id} 占用，改用其他编号`);
+    }
+    return `${generated}-${randomUUID().slice(0, 8)}`;
+  }
+
+  /**
+   * 建／补合同台账（合同履约 2026-12-25）：按项目管理项找未终止的合同——没有就建一份，有就只补缺：空值才填，
+   * 已有值不覆盖（编号、供应商名、金额、签订时间、公司快照、投标项目关联都是写时事实，人工维护过的不能被一次
+   * 校验冲掉；签署版文件同理）。状态只往前推：草拟／内审／待签署 → 已签署（正本已判定签字盖章终版），
+   * 已签署及之后的不动。供应商关联按当前轮投标项目里中标人名称精确匹配供应商库，匹配不到用 `unlinked-<项目>` 占位
+   * （与 contract.service.create 的 offline- 占位同义：没有库内供应商主体）。没有中标人（supplierName 空）就不建——
+   * verified-pass 的乙方核对要求基本登记了中标人，这里只是兜底；已有合同照常补缺。
+   */
+  private async upsertContractFromVerify(
+    tx: Prisma.TransactionClient,
+    project: { projectCode: string | null; companyId: string | null; companyName: string | null },
+    projectId: string,
+    roundBidProject: { id: string } | null,
+    fields: ConfirmFields,
+    signedAsset: SignedContractAsset | null,
+    plannedContractCode: string | null,
+    supplierName: string | null,
+  ): Promise<{ id: string; created: boolean } | null> {
+    const existing = await tx.contract.findFirst({
+      where: { projectManagementItemId: projectId, status: { not: 'terminated' } },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true, status: true, supplierName: true, amount: true, signedAt: true,
+        signedAssetId: true, companyId: true, companyName: true, projectId: true,
+      },
+    });
+    const awardedSupplier = supplierName?.trim() || null;
+    const signedAt = fields.contractSignDate ? contractSignDateToDate(fields.contractSignDate) : null;
+
+    if (existing) {
+      // 已有签署版登记不覆盖（幂等）；没有才登记这次备好的
+      const signedAssetId = signedAsset && !existing.signedAssetId
+        ? (await tx.fileAsset.create({ data: this.signedAssetFileData(signedAsset) })).id
+        : null;
+      const data = {
+        ...(['drafting', 'internal_review', 'approved_for_signing'].includes(existing.status) && { status: 'signed' }),
+        ...(existing.signedAt == null && signedAt && { signedAt }),
+        ...(existing.amount == null && fields.contractAmount != null && { amount: fields.contractAmount }),
+        ...(!existing.supplierName?.trim() && awardedSupplier && { supplierName: awardedSupplier }),
+        ...(existing.projectId == null && roundBidProject && { projectId: roundBidProject.id }),
+        ...(existing.companyId == null && project.companyId && { companyId: project.companyId }),
+        ...(existing.companyName == null && project.companyName && { companyName: project.companyName }),
+        ...(signedAssetId && { signedAssetId }),
+      };
+      if (Object.keys(data).length > 0) {
+        await tx.contract.update({ where: { id: existing.id }, data });
+      }
+      return { id: existing.id, created: false };
+    }
+
+    if (!awardedSupplier) {
+      this.logger.warn(`[contract-verify] 项目 ${projectId} 未登记中标人，未建合同台账`);
+      return null;
+    }
+    let supplierId: string | null = null;
+    if (roundBidProject) {
+      const linked = await tx.bidSupplier.findFirst({
+        where: { projectId: roundBidProject.id, supplier: { name: awardedSupplier } },
+        select: { supplierId: true },
+      });
+      supplierId = linked?.supplierId ?? null;
+    }
+    const signedAssetId = signedAsset
+      ? (await tx.fileAsset.create({ data: this.signedAssetFileData(signedAsset) })).id
+      : null;
+    const created = await tx.contract.create({
+      data: {
+        contractCode: plannedContractCode ?? `HT-${project.projectCode || `PM-${projectId}`}`,
+        projectId: roundBidProject?.id ?? null,
+        projectCode: project.projectCode || `PM-${projectId}`,
+        projectManagementItemId: projectId,
+        supplierId: supplierId ?? `unlinked-${projectId}`,
+        supplierName: awardedSupplier,
+        contractType: 'standard',
+        status: 'signed',
+        signedAt,
+        amount: fields.contractAmount ?? null,
+        companyId: project.companyId ?? null,
+        companyName: project.companyName ?? null,
+        signedAssetId,
+      },
+      select: { id: true },
+    });
+    return { id: created.id, created: true };
+  }
+
+  /** 签署版合同的文件记录（类目 contract_document，与合同接口的草稿／签署件同一类目；上传者＝确认写入的操作人） */
+  private signedAssetFileData(asset: SignedContractAsset) {
+    return {
+      key: asset.key,
+      originalName: asset.originalName,
+      mimeType: asset.mimeType,
+      size: asset.buffer.length,
+      sha256: createHash('sha256').update(asset.buffer).digest('hex'),
+      category: 'contract_document',
+      uploaderId: asset.uploaderId,
+    };
   }
 
   /** 人工确认通过：模型误判的兜底——理由必填（trim 后非空、≤200 字），结论置 manual-passed＋审计 */
