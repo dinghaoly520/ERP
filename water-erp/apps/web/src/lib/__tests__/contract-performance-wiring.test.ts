@@ -284,7 +284,10 @@ function statusBlock(status: 'pending' | 'exception' | 'done'): string {
   return between(modal, start, next);
 }
 
-test('行操作按状态分流：待履约 = 已完成 / 标记异常 / 编辑 / 删除；异常 = 恢复待履约 / 删除；已完成锁定只读，只留重新打开（无编辑 / 删除）', () => {
+/** 删除按钮的开标签（破坏性操作按 cgzxui 配色须 is-danger；进行中转圈态另断言） */
+const DELETE_BTN = /<button type="button" onClick=\{\(\) => void runDelete\(node\)\} disabled=\{busy != null\} className="neu-btn-xs is-danger">/;
+
+test('行操作按状态分流：待履约 = 已完成 / 标记异常 / 编辑 / 删除；异常 = 恢复待履约 / 删除（无编辑 / 重新打开）；已完成锁定只读，只留重新打开（无编辑 / 删除）', () => {
   const pending = statusBlock('pending');
   const exception = statusBlock('exception');
   const done = statusBlock('done');
@@ -292,14 +295,18 @@ test('行操作按状态分流：待履约 = 已完成 / 标记异常 / 编辑 /
   assert.match(pending, /className="neu-btn-xs is-success">\s*<Check size=\{12\} \/>已完成/);
   assert.match(pending, /className="neu-btn-xs is-warning">\s*<AlertTriangle size=\{12\} \/>标记异常/);
   assert.match(pending, /<Pencil size=\{12\} \/>编辑/);
+  assert.match(pending, DELETE_BTN, '待履约行删除按钮须 is-danger');
   assert.match(pending, /: <Trash2 size=\{12\} \/>\}删除/, '删除按钮带进行中转圈态');
-  // 异常：恢复 + 删除，没有编辑（要改先恢复为待履约）
+  // 异常：恢复 + 删除，没有编辑（要改先恢复为待履约）、没有重新打开（那是已完成节点回待履约的入口，异常行走「恢复待履约」）
   assert.match(exception, /: <RotateCcw size=\{12\} \/>\}恢复待履约/);
+  assert.match(exception, DELETE_BTN, '异常行删除按钮须 is-danger');
   assert.match(exception, /: <Trash2 size=\{12\} \/>\}删除/);
-  assert.doesNotMatch(exception, /编辑|已完成/);
-  // 已完成：只有重新打开
+  assert.doesNotMatch(exception, /编辑|已完成|重新打开/);
+  assert.doesNotMatch(exception, /runReopen/, '异常行不得接重新打开');
+  // 已完成：只有重新打开（非 danger——回待履约不是破坏性删除），没有编辑 / 删除 / 标记异常 / 恢复待履约
   assert.match(done, /: <Undo2 size=\{12\} \/>\}重新打开/);
   assert.doesNotMatch(done, /编辑|删除|标记异常|恢复待履约/);
+  assert.doesNotMatch(done, /runDelete/, '已完成节点锁定，不得接删除');
   // 三段都受 writable 约束（只读 / 合同不可登记时整段不出）
   for (const block of [pending, exception, done]) assert.match(block, /^\{writable && node\.status === '[a-z]+' && \(/);
 });
