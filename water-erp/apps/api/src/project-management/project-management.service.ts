@@ -103,7 +103,9 @@ export type StagedAttachment = { id: string; fileName: string; mimeType: string;
  */
 type SignedContractAsset =
   | { kind: 'reuse'; key: string; assetId: string }
-  | { kind: 'upload'; key: string; buffer: Buffer; mimeType: string; originalName: string; uploaderId: string | null };
+  | {
+      kind: 'upload'; key: string; buffer: Buffer; sha256: string; mimeType: string; originalName: string; uploaderId: string | null;
+    };
 
 const PROJECT_MANAGEMENT_STATUS: Record<
   ProjectManagementStatusValue,
@@ -4906,8 +4908,9 @@ ${JSON.stringify(algorithmResult, null, 2)}
         });
       });
     } catch (e) {
-      // 事务没成：刚上传的签署版对象没人引用了，顺手清掉（best-effort）；复用既有登记的那种没有新对象可清
-      if (signedAsset?.kind === 'upload') void this.storage.delete(signedAsset.key).catch(() => undefined);
+      // 事务没成：本次上传的签署版对象可能没人引用了，顺手清掉——但对象键是确定的，并发确认（双击）时后到的那次
+      // 事务失败，同键对象可能已被先到的那次提交认领（FileAsset 行正引用着），不能盲删（修复轮 2）
+      if (signedAsset?.kind === 'upload') await this.discardUnclaimedSignedAsset(signedAsset.key);
       throw e;
     }
     const contractNote = existingContract
@@ -4956,12 +4959,33 @@ ${JSON.stringify(algorithmResult, null, 2)}
         return null;
       }
       await this.storage.upload(key, buffer, mimeType);
-      return { kind: 'upload', key, buffer, mimeType, originalName: attachment.fileName, uploaderId: uploaderId ?? null };
+      // 指纹在事务外算好（大文件哈希不占着数据库连接）
+      const sha256 = createHash('sha256').update(buffer).digest('hex');
+      return { kind: 'upload', key, buffer, sha256, mimeType, originalName: attachment.fileName, uploaderId: uploaderId ?? null };
     } catch (e) {
       this.logger.warn(
         `[contract-verify] 项目 ${projectId} 签署版合同文件登记失败（不阻塞确认写入）：${e instanceof Error ? e.message : String(e)}`,
       );
       return null;
+    }
+  }
+
+  /**
+   * 确认写入事务失败后清掉本次上传的签署版对象（修复轮 2）：对象键按「项目＋正本」确定，并发确认时后到的事务
+   * 失败，同键对象可能已被先到的那次提交认领——所以删前先按键查文件记录：有记录（被某次提交认领）就不删；
+   * 没有记录才是「本次上传、本次失败」，删掉安全。查不出错时同样不删（宁留一个孤儿对象，不冒删在用件的风险）。
+   * 任何一步出错只告警，不盖掉事务原来的错误。
+   */
+  private async discardUnclaimedSignedAsset(key: string): Promise<void> {
+    try {
+      const claimed = await this.prisma.fileAsset.findUnique({ where: { key }, select: { id: true } });
+      if (claimed) {
+        this.logger.warn(`[contract-verify] 事务失败但签署版对象 ${key} 已有文件记录（并发确认由先到的一次认领），保留不删`);
+        return;
+      }
+      await this.storage.delete(key);
+    } catch (e) {
+      this.logger.warn(`[contract-verify] 签署版对象 ${key} 清理未执行（对象保留）：${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -5087,14 +5111,14 @@ ${JSON.stringify(algorithmResult, null, 2)}
     return { id: created.id, created: true };
   }
 
-  /** 新登记的签署版合同的文件记录（类目 contract_document，与合同接口的草稿／签署件同一类目；上传者＝确认写入的操作人） */
+  /** 新登记的签署版合同的文件记录（类目 contract_document，与合同接口的草稿／签署件同一类目；上传者＝确认写入的操作人；指纹已在事务外算好） */
   private signedAssetFileData(asset: Extract<SignedContractAsset, { kind: 'upload' }>) {
     return {
       key: asset.key,
       originalName: asset.originalName,
       mimeType: asset.mimeType,
       size: asset.buffer.length,
-      sha256: createHash('sha256').update(asset.buffer).digest('hex'),
+      sha256: asset.sha256,
       category: 'contract_document',
       uploaderId: asset.uploaderId,
     };

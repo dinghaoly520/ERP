@@ -963,14 +963,43 @@ describe('confirmContractVerify 确认写入', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('未登记中标人'));
   });
 
-  it('事务失败 → 已上传的签署版对象顺手清掉（best-effort），确认写入整体回滚、合同不留在库里', async () => {
+  it('事务失败且该键没有文件记录 → 本次上传的签署版对象顺手清掉（best-effort），确认写入整体回滚、合同不留在库里', async () => {
     const svc = makeService();
     armConfirmWithContract(svc);
     svc.prisma.auditLog.create.mockRejectedValue(new Error('audit down'));
     await expect(svc.service.confirmContractVerify(PM, { contractNumber: 'E1' }, USER)).rejects.toThrow('audit down');
+    // 删前按键查过文件记录：登记前查一次（无 → 上传）、清理前再查一次（无 → 删）
+    expect(svc.prisma.fileAsset.findUnique).toHaveBeenCalledTimes(2);
+    expect(svc.prisma.fileAsset.findUnique).toHaveBeenLastCalledWith({
+      where: { key: 'contract-signed/pm-01-att-1.pdf' }, select: { id: true },
+    });
     expect(svc.storage.delete).toHaveBeenCalledWith('contract-signed/pm-01-att-1.pdf');
     // 内存 Map 里结论仍是 verified-pass（事务替身回滚）
     await expect(svc.service.getContractVerify(PM)).resolves.toMatchObject({ status: 'verified-pass' });
+  });
+
+  it('事务失败但该键已有文件记录（并发确认：先到的一次已提交认领）→ 不删对象，对象存活、先到者的合同仍可下载（修复轮 2）', async () => {
+    const svc = makeService();
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    armConfirmWithContract(svc);
+    // 登记前查重：还没有（先到的一次尚未提交）→ 本次上传；事务失败后清理前再查：先到的一次已提交，行在
+    svc.prisma.fileAsset.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'fa-first' });
+    svc.prisma.auditLog.create.mockRejectedValue(new Error('version changed'));
+    await expect(svc.service.confirmContractVerify(PM, { contractNumber: 'E1' }, USER)).rejects.toThrow('version changed');
+    expect(svc.storage.upload).toHaveBeenCalledTimes(1);
+    expect(svc.storage.delete).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('已有文件记录'));
+  });
+
+  it('事务失败且查文件记录也出错 → 拿不准就不删（宁留孤儿对象），只告警，事务原来的错误照常抛出', async () => {
+    const svc = makeService();
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    armConfirmWithContract(svc);
+    svc.prisma.fileAsset.findUnique.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('db down'));
+    svc.prisma.auditLog.create.mockRejectedValue(new Error('audit down'));
+    await expect(svc.service.confirmContractVerify(PM, { contractNumber: 'E1' }, USER)).rejects.toThrow('audit down');
+    expect(svc.storage.delete).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('db down'));
   });
 });
 
