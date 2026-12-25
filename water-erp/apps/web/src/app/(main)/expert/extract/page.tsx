@@ -17,7 +17,7 @@ import { RulesPopover } from '@/components/rules-popover';
 import { QuotaMultiSelect } from '@/components/expert/quota-multi-select';
 import { StepTrack } from '@/components/step-track';
 import { CopyIconButton } from '@/components/copy-icon-button';
-import { Sparkles, ShieldCheck, AlertTriangle, Check, X, RefreshCw, UsersRound, Info, MessageSquare, Bell, Plus, Clock, FileText, UserCircle, UserRoundPlus, Search, ClipboardList, Upload, Loader2, Brain, Send, MapPin, ArrowLeftRight } from 'lucide-react';
+import { Sparkles, ShieldCheck, AlertTriangle, Check, X, RefreshCw, UsersRound, Info, MessageSquare, Bell, Plus, Clock, FileText, UserCircle, UserRoundPlus, Search, ClipboardList, Upload, Loader2, Brain, Send, MapPin, ArrowLeftRight, ListChecks } from 'lucide-react';
 import { EXPERT_TITLES, EXPERT_QUALIFICATIONS } from '@/lib/expert-standard-options';
 import { STAGE_LABEL } from '@water-erp/shared';
 import { userFacingMessage } from '@water-erp/client';
@@ -1453,6 +1453,15 @@ export function ExpertExtractPage({
     setCreatingProject(false);
   };
 
+  // 抽取配置确认（2026-12-25 用户裁定）：点「开始抽取」先弹窗核对 人数/需求方代表/专业配置，
+  // 确认后才真正发起抽取——确认载荷与摘要均取点击时刻组装的 allQuotas 快照，不随表单漂移
+  const [confirmCfg, setConfirmCfg] = useState<{
+    allQuotas: { specialties: string[]; count: number; companyIds?: string[]; employer?: string; department?: string }[];
+    totalNeeded: number;
+    repLine: string;
+    quotaRows: { specs: string; count: number; companies: string }[];
+  } | null>(null);
+
   const run = async () => {
     if (!pid) { setError('请选择采购项目'); return; }
     // 专业可不选（2026-10-20 用户口径）：全行「专业不限」=不限专业桶，后端 draw 阶段从全池抽
@@ -1463,7 +1472,40 @@ export function ExpertExtractPage({
       if (needDemandRep && !demandRepCompany) { setError('请选择抽取公司（默认为当前用户所属公司）'); return; }
       if (demandRepMode === 'department' && !demandRepDept) { setError('请选择需求方代表部门'); return; }
     }
-    setError(''); setLoading(true);
+    setError('');
+    // 组装抽取配额：专业可空=不限专业桶（2026-09-24）；公司=配额所选（默认本公司，可跨公司）；部门需求方
+    // 代表走 employer+department 限定配额并带 companyIds——跨公司池按白名单并集取（与普通配额同口径；
+    // 2026-10-20 前只传 employer，非 admin 池被本公司隔离恒抽 0 人）。顶层 employer 大锤已删（会把整池
+    // 错砍到需求方公司）；区域/等级过滤已随 UI 下线不再发送。
+    const manualQuotas: { specialties: string[]; count: number; companyIds?: string[] }[] = [];
+    for (const qq of quotas) manualQuotas.push({
+      specialties: quotaSpecsOf(qq), count: qq.count, // 空=专业不限（不限专业桶）
+      companyIds: qq.companyIds ?? [], // 空=不限公司=全库所有专家（2026-10-29 用户裁定，推翻旧「按登录人公司收窄」口径）
+    });
+    const demandRepCompanyId = companyIdOfName(demandRepCompany);
+    const allQuotas = (needDemandRep && demandRepMode === 'department')
+      ? [...manualQuotas, { specialties: demandRepDeptSpecialty ? [demandRepDeptSpecialty] : [], count: demandRepCount, employer: demandRepCompany, department: demandRepDept, companyIds: demandRepCompanyId ? [demandRepCompanyId] : [] }]
+      : manualQuotas;
+    const totalNeeded = allQuotas.reduce((s, q) => s + q.count, 0);
+    const repLine = !needDemandRep
+      ? '不设（预算未超 100 万元）'
+      : demandRepMode === 'designated'
+        ? `指定 ${demandRepPersons.length} 人：${demandRepPersons.map(p => p.name).join('、')}`
+        : `部门抽取 ${demandRepCount} 人 · ${demandRepCompany}${demandRepDept ? ` · ${demandRepDept}` : ''}${demandRepDeptSpecialty ? ` · ${demandRepDeptSpecialty}` : ''}`;
+    const quotaRows = quotas.map(qq => ({
+      specs: quotaSpecsOf(qq).join('、') || '不限专业',
+      count: qq.count,
+      companies: (qq.companyIds ?? []).length > 0 ? `所选 ${(qq.companyIds ?? []).length} 家` : '不限',
+    }));
+    setConfirmCfg({ allQuotas, totalNeeded, repLine, quotaRows });
+  };
+
+  const runConfirmed = async () => {
+    const cfg = confirmCfg;
+    if (!cfg) return;
+    setConfirmCfg(null);
+    const { allQuotas, totalNeeded } = cfg;
+    setLoading(true);
     // 清空之前抽取的全部内容（含 invitationData 还原态），再开始新一轮抽取
     setPreview(null); setSelectedExperts([]); setAlternativeExperts([]);
     setDone(false); setLeadExpertId(null); setStep3Confirmed(false);
@@ -1476,22 +1518,6 @@ export function ExpertExtractPage({
     modalLocalRestoredRef.current = false;
     updateMessages(new Map());
     toast.loading('AI 正在分析项目需求并抽取专家组…', { id: 'extract-loading' });
-
-    // 组装抽取配额：专业可空=不限专业桶（2026-09-24）；公司=配额所选（默认本公司，可跨公司）；部门需求方
-    // 代表走 employer+department 限定配额并带 companyIds——跨公司池按白名单并集取（与普通配额同口径；
-    // 2026-10-20 前只传 employer，非 admin 池被本公司隔离恒抽 0 人）。顶层 employer 大锤已删（会把整池
-    // 错砍到需求方公司）；区域/等级过滤已随 UI 下线不再发送。
-    const manualQuotas: { specialties: string[]; count: number; companyIds?: string[] }[] = [];
-    for (const qq of quotas) manualQuotas.push({
-      specialties: quotaSpecsOf(qq), count: qq.count, // 空=专业不限（不限专业桶）
-      companyIds: qq.companyIds ?? [], // 空=不限公司=全库所有专家（2026-10-29 用户裁定，推翻旧「按登录人公司收窄」口径）
-    });
-    const regularQuotaCount = manualQuotas.length; // 候补 = 每个配额组 1 位
-    const demandRepCompanyId = companyIdOfName(demandRepCompany);
-    const allQuotas = (needDemandRep && demandRepMode === 'department')
-      ? [...manualQuotas, { specialties: demandRepDeptSpecialty ? [demandRepDeptSpecialty] : [], count: demandRepCount, employer: demandRepCompany, department: demandRepDept, companyIds: demandRepCompanyId ? [demandRepCompanyId] : [] }]
-      : manualQuotas;
-    const totalNeeded = allQuotas.reduce((s, q) => s + q.count, 0);
 
     try {
       const result = await previewExtraction({ projectId: pid, totalNeeded, alternatives: 0, extractMode: extractMode as ApiExtractMode, manualQuotas: allQuotas });
@@ -3847,6 +3873,44 @@ export function ExpertExtractPage({
       )}
 
       {/* 候补配额弹窗：先配额再抽取（与补选同思路，2026-10-20 用户口径）——配额在弹窗内完成，结果回页面展示 */}
+      {/* 抽取配置确认（2026-12-25 用户裁定）：人数/需求方代表/专业配置 三项核对，确认后才发起抽取 */}
+      {confirmCfg && (
+        <Modal open onClose={() => setConfirmCfg(null)} size="md"
+          icon={<ListChecks size={14} strokeWidth={1.9} className="text-[var(--accent)]" />}
+          title="确认抽取配置"
+          description="请核对以下配置，确认后开始抽取"
+          footer={
+            <>
+              <button type="button" onClick={() => setConfirmCfg(null)} className="neu-btn-soft !h-9 !text-[13px]">返回检查</button>
+              <button type="button" onClick={() => { void runConfirmed(); }} className="neu-btn-primary is-water !h-[38px] !px-5 !text-[13px]">确认抽取</button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <div className="grid grid-cols-[84px_1fr] items-start gap-x-3 gap-y-2 rounded-[12px] px-4 py-3 text-[13px]"
+              style={{ background: 'color-mix(in oklch, var(--accent-soft, var(--accent)) 10%, transparent)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
+              <span className="pt-0.5 text-[11px] font-bold tracking-wide text-[var(--muted-foreground)]">人数</span>
+              <span className="font-semibold text-[var(--foreground)]">
+                共 {confirmCfg.totalNeeded} 人（评标委员会 {expertSeats} 席）
+              </span>
+              <span className="pt-0.5 text-[11px] font-bold tracking-wide text-[var(--muted-foreground)]">需求方代表</span>
+              <span className="text-[var(--foreground)]">{confirmCfg.repLine}</span>
+              <span className="pt-0.5 text-[11px] font-bold tracking-wide text-[var(--muted-foreground)]">专业配置</span>
+              <span className="flex flex-col gap-1.5">
+                {confirmCfg.quotaRows.map((r, i) => (
+                  <span key={i} className="inline-flex items-baseline gap-2">
+                    <span className="font-semibold text-[var(--foreground)]">{r.count} 人</span>
+                    <span className="text-[var(--foreground)]">{r.specs}</span>
+                    <span className="text-[11px] text-[var(--muted-foreground)]">公司 {r.companies}</span>
+                  </span>
+                ))}
+                {confirmCfg.quotaRows.length === 0 && <span className="text-[var(--muted-foreground)]">未配置配额（智能分配）</span>}
+              </span>
+            </div>
+          </div>
+        </Modal>
+      )}
+
       {altQuotas !== null && altModalOpen && (
         <Modal open onClose={() => { if (!altExtracting) setAltModalOpen(false); }} size="lg"
           title={<span className="flex items-center gap-2"><UsersRound size={15} className="text-[var(--accent)]" />候补配额 · 共 {altQuotas.reduce((s, q) => s + q.count, 0)} 人</span>}
