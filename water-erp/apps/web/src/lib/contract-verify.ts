@@ -30,11 +30,34 @@ export interface ContractVerifyLlmResult {
   contractSignDate: string | null;
 }
 
+/** 履约节点类型（合同履约 2026-12-25，spec 2026-12-25-contract-performance-design）：milestone 是归不上前三类的通用节点 */
+export type ContractPerformanceProposalType = 'delivery' | 'payment' | 'acceptance' | 'milestone';
+
+/** 合同校验顺带拆出的履约节点提案（镜像接口 contract-verify.util.ts 的 ContractPerformanceProposal）：
+ *  经办在「合同履约」核对表核对后才生成台账节点；重新校验整体覆盖 */
+export interface ContractPerformanceProposal {
+  type: ContractPerformanceProposalType;
+  /** 以合同原文为基底，≤120 字 */
+  title: string;
+  /** 绝对到期日 YYYY-MM-DD；换算不出为 null（无期限节点只做清单勾完成、不提醒） */
+  dueDate: string | null;
+  /** false = 相对期限的锚不明（如「验收合格后12个月」），日期留空交人工补；true 且无日期 = 真无期限 */
+  anchorKnown: boolean;
+  /** 原文依据片段，≤80 字 */
+  evidence: string;
+}
+
+export type ContractPerformanceSplit = 'ok' | 'none' | 'failed';
+
 export interface ContractVerifyRecord {
   status: ContractVerifyStatus;
   round: number;
   result: ContractVerifyLlmResult | null;
   checks: ContractVerifyChecks | null;
+  /** 履约节点提案（2026-12-25）：拆分失败或无履约内容为 []——此时不出「合同履约」按钮、无完成闸。
+   *  2026-12-25 之前的结论没有这两键，读到时当 [] / 'none' */
+  performanceNodes?: ContractPerformanceProposal[];
+  performanceSplit?: ContractPerformanceSplit;
   /** 期望值：甲方=项目归属公司、乙方=项目基本信息里的中标人 */
   expected: { partyA: string | null; partyB: string | null };
   masterAttachmentId: string | null;

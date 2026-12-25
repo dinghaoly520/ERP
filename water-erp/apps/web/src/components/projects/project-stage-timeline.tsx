@@ -106,6 +106,7 @@ export function ProjectStageTimeline({
   canArchive,
   onViewScoreStandard,
   onViewBidConfirm,
+  onContractPerformance,
   roundHasBidProject,
   onOpenOpeningFields,
   isOpeningFieldsEditable,
@@ -139,6 +140,10 @@ export function ProjectStageTimeline({
    *  流标再采后历史轮次整体锁定，开标确认面板此前无任何入口可达——对齐 U1「查看评分标准」模式
    *  （面板 viewOnly 态：全区块展示、修改入口收起；不受非创建人只读限制）。仅旧轮已完成卡渲染。 */
   onViewBidConfirm?: (round: number) => void;
+  /** 合同履约（2026-12-25，spec 2026-12-25-contract-performance-design）：合同卡「合同校验」旁的「合同履约」入口。
+   *  面板只在当前轮校验结论拆出了履约节点提案时传入——传 undefined 即不渲染（无提案无按钮无闸）；
+   *  只读视野也传（弹窗内按只读收起写操作）。当前轮合同卡进行中/已完成都可达：豁免完成后仍要回来确认节点。 */
+  onContractPerformance?: () => void;
   /** U2（2026-11-23）：该轮是否已关联开评标项目（bpRefs 判定）——重开确认弹窗追加
    *  「公告↔采购文件一致性」联动警示。 */
   roundHasBidProject?: (round: number) => boolean;
@@ -480,6 +485,18 @@ export function ProjectStageTimeline({
                               className="pm-stage-action-btn shrink-0"
                             >
                               查看开标确认
+                            </span>
+                          )}
+                          {/* 合同履约（2026-12-25）：合同卡「合同校验」旁的入口，出现与否由面板按校验结论的履约节点提案决定 */}
+                          {stageKey === 'CONTRACT' && onContractPerformance && (entry.isInProgress || entry.isCompleted) && (currentRound == null || entry.round === currentRound) && (
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => { e.stopPropagation(); onContractPerformance(); }}
+                              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); onContractPerformance(); } }}
+                              className="pm-stage-action-btn shrink-0"
+                            >
+                              合同履约
                             </span>
                           )}
                         </div>

@@ -29,6 +29,7 @@ import {
   type UploadStageAttachmentResult,
 } from '@/lib/api/project-management';
 import { contractVerifyPassed, isoToYmd, type ContractVerifyRecord } from '@/lib/contract-verify';
+import { countPendingPerformance, listContractsByProject, pickPerformanceContract, type ContractPerformanceContract } from '@/lib/api/contract-performance';
 import { sha256File } from '@/lib/sha256-file';
 import { pendingStageExtractions, subscribeStageExtraction } from '@/lib/api/pmi-extraction-tracker';
 import { ensureBidProject, getBidProjectDetail, listScoreItems, getAwardLetterStatus, type BidProjectDetail, type BidProjectRef, type BidScoreItem, type AwardLetterStatus } from '@/lib/api/bid';
@@ -68,6 +69,7 @@ import { BidConfirmPanel } from './bid-confirm-panel';
 import { AbortRestartDialog } from './abort-restart-dialog';
 import { AwardFileMaker } from './award-file-maker';
 import { ContractVerifyDialog } from '../contracts/contract-verify-dialog';
+import { ContractPerformanceModal } from './contract-performance-modal';
 import { TenderFileEditorModal } from './tender-file-editor-modal';
 import { ScoreStandardCard } from './score-standard-card';
 import { OPENING_FIELD_LOCKED_STAGES } from '@/lib/opening-field-lock';
@@ -318,8 +320,10 @@ export function ProjectDetailPanel({
   autoOpenBidConfirm?: boolean;
 }) {
   const [selectedStageKey, setSelectedStageKey] = useState(item.currentStage);
-  // 归档材料缺失豁免（M5）：后端 ARCHIVE_GATE_MISSING 时弹窗，填理由后带 waiveArchiveGate 重试
-  const [waiveTarget, setWaiveTarget] = useState<{ stageKey: ProjectWorkflowStageKey; round?: number; nextStageKey?: ProjectWorkflowStageKey; message: string } | null>(null);
+  // 归档材料缺失豁免（M5）：后端 ARCHIVE_GATE_MISSING 时弹窗，填理由后带 waiveArchiveGate 重试。
+  // 合同履约完成闸（2026-12-25）复用同一对话框与同一组豁免字段：后端 CONTRACT_PERFORMANCE_PENDING（归档材料齐全、
+  // 只有履约节点未确认）同样弹它，kind 区分两道的标题与按钮文案
+  const [waiveTarget, setWaiveTarget] = useState<{ kind: 'archive' | 'performance'; stageKey: ProjectWorkflowStageKey; round?: number; nextStageKey?: ProjectWorkflowStageKey; message: string } | null>(null);
   const [waiveNote, setWaiveNote] = useState('');
   const [waiving, setWaiving] = useState(false);
   const [selectedRound, setSelectedRound] = useState(item.currentRound ?? 1);
@@ -664,9 +668,37 @@ export function ProjectDetailPanel({
     () => localItem.stages.find((s) => s.stageKey === 'CONTRACT' && (s.round ?? 1) === contractVerifyRound)?.attachments ?? [],
     [localItem.stages, contractVerifyRound],
   );
+  // 合同履约（2026-12-25，spec 2026-12-25-contract-performance-design）：
+  // ①「合同履约」入口出现条件 = 当前轮校验结论拆出了履约节点提案（无提案不渲染按钮，也没有闸）；
+  // ② 完成闸镜像读项目下的合同台账——存在待履约节点就禁用「标记本阶段完成」并指路「合同履约」（与接口闸同口径：
+  //    项目下全部未终止合同）。读失败或接口未上线时当没读到（null，不拦），由接口闸兜底——409 文案同样指路，
+  //    且经 completeStageCore 弹豁免对话框。
+  const [performanceContracts, setPerformanceContracts] = useState<ContractPerformanceContract[] | null>(null);
+  // 请求序号：面板实例会被复用到别的项目，晚到的旧项目回包按序号丢弃
+  const performanceReqSeq = useRef(0);
+  const reloadPerformance = useCallback((): Promise<void> => {
+    const seq = ++performanceReqSeq.current;
+    const projectId = item.id;
+    return listContractsByProject({ projectManagementItemId: projectId })
+      .then((contracts) => { if (performanceReqSeq.current === seq) setPerformanceContracts(contracts); })
+      .catch(() => { if (performanceReqSeq.current === seq) setPerformanceContracts(null); });
+  }, [item.id]);
+  useEffect(() => { void reloadPerformance(); }, [reloadPerformance]);
+  const performancePendingCount = countPendingPerformance(performanceContracts);
+  const performancePending = performancePendingCount > 0;
+  const contractPerformanceRequired = selectedStage.stageKey === 'CONTRACT' && performancePending;
+  const performanceProposalCount = contractVerify?.performanceNodes?.length ?? 0;
+  const performanceContract = useMemo(() => pickPerformanceContract(performanceContracts), [performanceContracts]);
+  const [contractPerformanceOpen, setContractPerformanceOpen] = useState(false);
   const canCompleteStage =
-    (isCurrentStage || isSupplementStage) && selectedStage.status !== 'COMPLETED' && !stageLocked && !stageProcessing
-    && !contractVerifyRequired;
+    (isCurrentStage || isSupplementStage) && selectedStage.status !== 'COMPLETED' && !stageLocked
+    && !contractPerformanceRequired && !stageProcessing && !contractVerifyRequired;
+  // 禁用原因挂在按钮 title 上（校验闸在前：没有校验结论时先指路「合同校验」）；履约待办的条数口径与接口 409 文案一致
+  const completeBlockTitle = contractVerifyRequired
+    ? '请先完成合同校验'
+    : contractPerformanceRequired
+      ? `还有 ${performancePendingCount} 个节点未确认，请到「合同履约」逐条确认`
+      : undefined;
   const canArchive = archiveStepState === 'READY' && canModify;
 
 	const heroVisual = STAGE_HERO_VISUAL[selectedStage.stageKey] ?? { Icon: UploadCloud, colorVar: 'var(--accent)' };
@@ -1118,9 +1150,17 @@ export function ProjectDetailPanel({
     } catch (error) {
       // 期间面板已换到别的项目：不在别人的面板上弹豁免框、报错（在豁免框里点确认会落到新项目上）
       if (itemIdRef.current !== item.id) return { ok: false };
-      // 归档必选材料缺失 → 弹豁免对话框（而非裸抛后端报错文案）
-      if ((error as Error & { code?: string }).code === 'ARCHIVE_GATE_MISSING') {
-        setWaiveTarget({ stageKey: stage.stageKey, round: stage.round ?? 1, nextStageKey, message: userFacingMessage(error, '') });
+      // 归档必选材料缺失 → 弹豁免对话框（而非裸抛后端报错文案）；
+      // 合同履约未完成（归档材料齐全、只有节点未确认）走同一个对话框——豁免字段与归档闸同一组（2026-12-25）
+      const errCode = (error as Error & { code?: string }).code;
+      if (errCode === 'ARCHIVE_GATE_MISSING' || errCode === 'CONTRACT_PERFORMANCE_PENDING') {
+        setWaiveTarget({
+          kind: errCode === 'ARCHIVE_GATE_MISSING' ? 'archive' : 'performance',
+          stageKey: stage.stageKey,
+          round: stage.round ?? 1,
+          nextStageKey,
+          message: userFacingMessage(error, ''),
+        });
         setWaiveNote('');
         return { ok: false, waived: true };
       }
@@ -1262,11 +1302,12 @@ export function ProjectDetailPanel({
     await completeStageCore(stage);
   };
 
-  // 豁免归档闸门并重试完成：waiveArchiveGate=true + note 留痕（M5）
+  // 豁免归档闸门并重试完成：waiveArchiveGate=true + note 留痕（M5）；合同履约完成闸的豁免同此（kind 区分文案）
   const confirmWaiveAndComplete = async () => {
     if (!waiveTarget) return;
     if (!waiveNote.trim()) { toast.error('请填写豁免理由'); return; }
     setWaiving(true);
+    const waiveKind = waiveTarget.kind;
     // 这次请求发出时的项目与所选步骤：豁免完成可能转后台、晚几分钟才回来。
     // 上限 120 秒：本弹窗提交期间关不掉，等待时长不能跟着任务走（与改造前代理档同量级）；
     // 到点抛「后台仍在执行」提示——完成在后台继续，稍后刷新可见
@@ -1283,7 +1324,7 @@ export function ProjectDetailPanel({
       if (waiveTarget.nextStageKey && viewerStayed(item.id, selectionAtRequest)) setSelectedStageKey(waiveTarget.nextStageKey);
       setWaiveTarget(null);
       setWaiveNote('');
-      toast.success('已豁免归档检查并完成该阶段');
+      toast.success(waiveKind === 'performance' ? '已豁免履约检查并完成该阶段' : '已豁免归档检查并完成该阶段');
     } catch (error) {
       toast.error(userFacingMessage(error, '豁免失败'));
     } finally {
@@ -1389,7 +1430,7 @@ export function ProjectDetailPanel({
     errorMessage != null || timelineOpen || terminateOpen || supplierExtractOpen || expertExtractOpen
     || changeModalOpen || announcementPublishOpen || abortRestartOpen || scorePanelRound != null || openingFieldsPanelRound != null
     || directConfirmStage != null || tenderWizardRound != null || bidConfirmOpen || awardFileMakerOpen
-    || contractVerifyOpen || filingWriteOpen || aiResult != null || waiveTarget != null
+    || contractVerifyOpen || contractPerformanceOpen || filingWriteOpen || aiResult != null || waiveTarget != null
     || editingFile != null || tenderWriteStageAction != null || attrOpen,
   );
   // 订阅回调（早于此处声明）读的实时镜像
@@ -1953,6 +1994,9 @@ export function ProjectDetailPanel({
                 setBidConfirmViewOnly(true);
                 setBidConfirmOpen(true);
               }}
+              // 合同履约（2026-12-25）：当前轮校验结论拆出了履约节点提案才传回调——流程卡才渲染「合同履约」按钮；
+              // 无提案传 undefined 即不渲染（非禁用）。只读视野也可进（弹窗内按 readOnly 收起写操作）
+              onContractPerformance={performanceProposalCount > 0 ? () => setContractPerformanceOpen(true) : undefined}
               roundHasBidProject={(round) => bpRefs.some(r => (r.round ?? 1) === round)}
               onReopenStage={actionsDisabled ? undefined : async (stageKey, round) => {
                 // 旧轮全部只读（2026-10-23 流标统一流）：历史轮次不可重开扰动（后端闸不认旧轮，前端先拦）
@@ -2718,9 +2762,13 @@ export function ProjectDetailPanel({
                     /* 取消上传（2026-11-26 随聚合条移入操作行）：中止队列，已传完成的文件保留 */
                     <button type="button" onClick={stageUploads.cancel} className="neu-btn-soft !px-3 !py-1.5 !text-[11px]"><X size={12} />取消上传</button>
                   )}
-                  <button type="button" onClick={() => void markStageCompleted(selectedStage)} disabled={!canCompleteStage || submitting} title={contractVerifyRequired ? '请先完成合同校验' : undefined} className="neu-btn-primary is-success">
+                  <button type="button" onClick={() => void markStageCompleted(selectedStage)} disabled={!canCompleteStage || submitting} title={completeBlockTitle} className="neu-btn-primary is-success">
                     {submitting ? (<><Loader2 size={15} className="animate-spin" />提交中…</>) : selectedStage.status === 'COMPLETED' ? (<><CheckCircle2 size={15} />已完成</>) : stageProcessing ? (<><Loader2 size={15} className="animate-spin opacity-50" />等待分析完成…</>) : isSupplementStage ? (<><CheckCircle2 size={15} />补录完成</>) : (<><CheckCircle2 size={15} />标记本阶段完成</>)}
                   </button>
+                  {/* 履约待办在页面上也说一声（title 触屏看不到）：与接口 409 文案同口径「还有 N 个节点未确认」 */}
+                  {contractPerformanceRequired && (
+                    <span className="text-xs font-medium text-[var(--warning)]">还有 {performancePendingCount} 个履约节点未确认</span>
+                  )}
                   {selectedFiles.length > 0 && !uploading && (
                     <button type="button" onClick={() => { setSelectedFiles([]); if (fileInputRef.current) fileInputRef.current.value = ''; }} className="neu-btn-soft !px-3 !py-1.5 !text-[11px]"><X size={12} />清空选择</button>
                   )}
@@ -3472,6 +3520,20 @@ export function ProjectDetailPanel({
         />
       )}
 
+      {/* 合同履约（2026-12-25，spec 2026-12-25-contract-performance-design）：核对表 → 确认生成 → 履约台账。
+          开即挂、关即卸；弹窗内每次操作后重读合同台账（完成闸镜像随之更新）并刷新项目 */}
+      {contractPerformanceOpen && (
+        <ContractPerformanceModal
+          open
+          onClose={() => setContractPerformanceOpen(false)}
+          project={localItem}
+          contract={performanceContract}
+          verifyRecord={contractVerify ?? null}
+          readOnly={actionsDisabled}
+          onChanged={async () => { await reloadPerformance(); await handleUpdated(); }}
+        />
+      )}
+
       {/* 09 直接采购备案表编写（附件6，2026-09-28）：生成后自动上传到本步骤附件 */}
       {filingWriteOpen && (
         <DirectFilingDialog
@@ -3507,7 +3569,8 @@ export function ProjectDetailPanel({
         </div>
       )}
 
-      {/* ★ 归档必选材料缺失 → 豁免对话框（M5）：上传优先 / 豁免须填理由留痕 */}
+      {/* ★ 归档必选材料缺失 → 豁免对话框（M5）：上传优先 / 豁免须填理由留痕。
+          合同履约未完成（2026-12-25）复用同一壳：标题与取消按钮按 kind 换词 */}
       {waiveTarget && (
         <div className="fixed inset-0 z-[520] flex items-center justify-center" onClick={() => !waiving && setWaiveTarget(null)}>
           <div className="absolute inset-0" style={{ background: 'oklch(0.975 0.012 258 / 0.6)', backdropFilter: 'blur(3px)' }} />
@@ -3521,8 +3584,8 @@ export function ProjectDetailPanel({
                   <AlertTriangle size={17} className="text-[var(--warning)]" />
                 </div>
                 <div>
-                  <div className="text-sm font-semibold tracking-[-0.02em] text-[color:var(--foreground)]">归档必选材料缺失</div>
-                  <div className="text-[11px] text-[color:var(--muted-foreground)]">DA/T 103-2024 归档范围表校验未通过</div>
+                  <div className="text-sm font-semibold tracking-[-0.02em] text-[color:var(--foreground)]">{waiveTarget.kind === 'performance' ? '合同履约尚未完成' : '归档必选材料缺失'}</div>
+                  <div className="text-[11px] text-[color:var(--muted-foreground)]">{waiveTarget.kind === 'performance' ? '合同步骤完成前须逐条确认履约节点' : 'DA/T 103-2024 归档范围表校验未通过'}</div>
                 </div>
               </div>
               <button type="button" onClick={() => !waiving && setWaiveTarget(null)} className="neu-btn-xs"><X size={16} /></button>
@@ -3538,12 +3601,12 @@ export function ProjectDetailPanel({
               onChange={(e) => setWaiveNote(e.target.value)}
               rows={3}
               autoFocus
-              placeholder="如：流标终止，无中标通知书"
+              placeholder={waiveTarget.kind === 'performance' ? '如：质保期节点需长期跟踪，先行完成合同步骤' : '如：流标终止，无中标通知书'}
               className="w-full resize-none rounded-xl px-3.5 py-2.5 text-sm outline-none"
               style={{ background: 'oklch(1 0 0 / 0.48)', boxShadow: 'inset 1px 2px 4px oklch(0.55 0.03 258 / 0.1), inset -1px -1px 2px oklch(1 0 0 / 0.4)', border: 'none' }}
             />
             <div className="mt-4 flex items-center justify-end gap-2">
-              <button type="button" onClick={() => setWaiveTarget(null)} disabled={waiving} className="neu-btn-soft">取消，先去上传</button>
+              <button type="button" onClick={() => setWaiveTarget(null)} disabled={waiving} className="neu-btn-soft">{waiveTarget.kind === 'performance' ? '取消，先去处理' : '取消，先去上传'}</button>
               <button type="button" onClick={() => void confirmWaiveAndComplete()} disabled={waiving || !waiveNote.trim()} className="neu-btn-primary">
                 {waiving ? <Loader2 size={14} className="animate-spin" /> : <Shield size={14} />}
                 {waiving ? '处理中…' : '豁免并完成'}

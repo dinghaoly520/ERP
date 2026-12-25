@@ -171,8 +171,10 @@ test('完成闸镜像：结论未过时禁用「标记本阶段完成」并指�
   // 禁用条件：合同步骤 + 读到结论 + 未过（contractVerifyPassed 与接口同口径）
   assert.match(panel, /const contractVerifyRequired =\s*selectedStage\.stageKey === 'CONTRACT' && contractVerify !== undefined && !contractVerifyPassed\(contractVerify\);/);
   assert.match(panel, /const canCompleteStage =\s*[^;]*!stageProcessing\s*&& !contractVerifyRequired;/);
-  // 指路文案挂在按钮 title 上
-  assert.match(panel, /disabled=\{!canCompleteStage \|\| submitting\} title=\{contractVerifyRequired \? '请先完成合同校验' : undefined\}/);
+  // 指路文案挂在按钮 title 上（2026-12-25 起与合同履约完成闸共用一个 title 表达式：校验闸在前，履约待办其次；
+  // 履约闸的接线由 contract-performance-wiring.test.ts 守）
+  assert.match(panel, /disabled=\{!canCompleteStage \|\| submitting\} title=\{completeBlockTitle\}/);
+  assert.match(panel, /const completeBlockTitle = contractVerifyRequired\s*\?\s*'请先完成合同校验'/);
   // 镜像来源：进入面板/换轮读一次 + 弹窗回写；快照按项目＋轮次存，对不上当没读到（不拦）
   assert.match(panel, /getContractVerify\(item\.id\)/);
   assert.match(panel, /onVerdictChange=\{\(verdict\) => setContractVerifySnapshot\(/);
