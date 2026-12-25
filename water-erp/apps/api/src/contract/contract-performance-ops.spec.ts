@@ -371,3 +371,45 @@ describe('ContractService — 免凭证完成（contract_perf_source 存在的�
     expect(b.prisma.systemConfig).toBeUndefined(); // 根本没给替身：读了就会炸
   });
 });
+
+describe('ContractService — 列表／详情透出 proofExempt（免凭证口径，修复轮 1）', () => {
+  const row = (id: string) => ({ id, status: 'performing', signedAssetId: null, fulfillments: [] });
+  /** 只给读路径用得到的替身；found＝来源留痕键清单（或一个 Error＝查询出错） */
+  const mkList = (rows: unknown[], found: string[] | Error) => {
+    const prisma: any = {
+      contract: { findMany: jest.fn().mockResolvedValue(rows), findFirst: jest.fn().mockResolvedValue(rows[0] ?? null) },
+      fileAsset: { findMany: jest.fn().mockResolvedValue([]) },
+      systemConfig: { findMany: jest.fn() },
+    };
+    if (found instanceof Error) prisma.systemConfig.findMany.mockRejectedValue(found);
+    else prisma.systemConfig.findMany.mockResolvedValue(found.map((key) => ({ key })));
+    const svc: any = Object.create(ContractService.prototype);
+    svc.prisma = prisma;
+    svc.logger = { warn: jest.fn(), log: jest.fn() };
+    return { svc, prisma };
+  };
+
+  it('来源留痕键存在 → proofExempt=true；没有 → false；list / by-project / get 同一条路径、按键一次批量查', async () => {
+    const { svc, prisma } = mkList([row('contract-1'), row('contract-2')], ['contract_perf_source:contract-1']);
+    const listed = await svc.listByProject({ projectManagementItemId: PMI_ID });
+    expect(listed.map((c: any) => [c.id, c.proofExempt])).toEqual([['contract-1', true], ['contract-2', false]]);
+    expect(prisma.systemConfig.findMany).toHaveBeenCalledWith({
+      where: { key: { in: ['contract_perf_source:contract-1', 'contract_perf_source:contract-2'] } },
+      select: { key: true },
+    });
+    await svc.list({});
+    expect(prisma.systemConfig.findMany).toHaveBeenCalledTimes(2);
+    expect(await svc.get('contract-1', {})).toMatchObject({ id: 'contract-1', proofExempt: true });
+    expect(prisma.systemConfig.findMany).toHaveBeenCalledTimes(3);
+  });
+
+  it('查询出错 → 全部按要凭证（false）且不拖垮列表，只告警；没有合同 → 不查', async () => {
+    const a = mkList([row('contract-1')], new Error('db down'));
+    await expect(a.svc.list({})).resolves.toEqual([expect.objectContaining({ id: 'contract-1', proofExempt: false })]);
+    expect(a.svc.logger.warn).toHaveBeenCalledWith(expect.stringContaining('db down'));
+
+    const b = mkList([], []);
+    await expect(b.svc.list({})).resolves.toEqual([]);
+    expect(b.prisma.systemConfig.findMany).not.toHaveBeenCalled();
+  });
+});

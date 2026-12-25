@@ -40,6 +40,8 @@ describe('FrameworkService — 二阶段订单合同签署证据', () => {
       },
       contractFulfillment: { findFirst: jest.fn().mockResolvedValue(null) },
       awardLetterDelivery: { findFirst: jest.fn().mockResolvedValue(null) },
+      // sign 经 get 透出 proofExempt 时批量查「合同履约」来源留痕键；默认没有＝要凭证
+      systemConfig: { findMany: jest.fn().mockResolvedValue([]) },
       fileAsset: {
         findFirst: jest.fn().mockResolvedValue({ id: 'signed-file' }),
         findMany: jest.fn().mockResolvedValue([]),

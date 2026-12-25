@@ -174,8 +174,13 @@ export class ContractService {
         })
       : [];
     const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+    // 免凭证口径透出（2026-12-25 修复轮 1）：节点由「合同履约」按合同正本拆分生成的合同（来源留痕键
+    // contract_perf_source:<合同> 存在）置 done 不要求履约证明——页面据此决定「已完成」要不要凭证。一次批量查；
+    // 查不到／出错按 false（页面退回要凭证，接口闸兜底，见 updateFulfillment）
+    const proofExemptIds = await this.performanceSourceContractIds(contracts.map((contract: any) => contract?.id));
     return contracts.map((contract) => ({
       ...contract,
+      proofExempt: proofExemptIds.has(contract.id),
       signedAsset: contract.signedAssetId
         ? assetById.get(contract.signedAssetId) ?? null
         : null,
@@ -186,6 +191,33 @@ export class ContractService {
           : null,
       })),
     }));
+  }
+
+  /** 来源留痕键前缀：batchFulfillments 写、hasPerformanceSource 判免凭证、performanceSourceContractIds 批量透出，三处同一个键 */
+  private performanceSourceKey(contractId: string): string {
+    return `contract_perf_source:${contractId}`;
+  }
+
+  /**
+   * 有「合同履约」来源留痕的合同 id（列表／详情透出 proofExempt 用）：按键一次批量查 SystemConfig。
+   * best-effort——查不到／出错按一个都没有（页面退回要凭证；真去置 done 时 updateFulfillment 的闸兜底），不拖垮列表。
+   */
+  private async performanceSourceContractIds(contractIds: unknown[]): Promise<Set<string>> {
+    const ids = contractIds.filter((id): id is string => typeof id === 'string' && id.length > 0);
+    if (ids.length === 0) return new Set();
+    try {
+      const rows = await this.prisma.systemConfig.findMany({
+        where: { key: { in: ids.map((id) => this.performanceSourceKey(id)) } },
+        select: { key: true },
+      });
+      const found = new Set((rows ?? []).map((row) => row.key));
+      return new Set(ids.filter((id) => found.has(this.performanceSourceKey(id))));
+    } catch (e) {
+      this.logger.warn(
+        `[contract-performance] 读取履约来源留痕失败（合同都要按凭证处理）：${e instanceof Error ? e.message : String(e)}`,
+      );
+      return new Set();
+    }
   }
 
   // ─────────────────────────── 查询 ───────────────────────────
@@ -836,7 +868,7 @@ export class ContractService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     // 来源留痕在事务外：写不进只是少了溯源信息，不能让已建好的节点跟着报错（重试会撞「已生成」）
-    const sourceKey = `contract_perf_source:${id}`;
+    const sourceKey = this.performanceSourceKey(id);
     const sourceValue = JSON.stringify({ at: new Date().toISOString(), ...dto.source });
     await this.prisma.systemConfig.upsert({
       where: { key: sourceKey },
@@ -1068,10 +1100,10 @@ export class ContractService {
     }
   }
 
-  /** 合同是否经「合同履约」按合同正本拆分生成过节点：看来源留痕键（与 batchFulfillments 写的是同一个键）是否存在 */
+  /** 合同是否经「合同履约」按合同正本拆分生成过节点：看来源留痕键是否存在（硬闸——数据库出错原样上抛，不当「没有」放行） */
   private async hasPerformanceSource(contractId: string): Promise<boolean> {
     const row = await this.prisma.systemConfig.findUnique({
-      where: { key: `contract_perf_source:${contractId}` },
+      where: { key: this.performanceSourceKey(contractId) },
       select: { key: true },
     });
     return row != null;

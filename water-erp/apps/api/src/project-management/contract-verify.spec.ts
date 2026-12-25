@@ -115,6 +115,9 @@ function makeService(opts: { llm?: unknown; storage?: Record<string, jest.Mock> 
     },
     fileAsset: {
       create: jest.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => Promise.resolve({ id: 'fa-signed', ...data })),
+      // 签署版登记前按对象键查重（键按「项目＋正本」确定）：默认没登记过
+      findUnique: jest.fn().mockResolvedValue(null),
+      delete: jest.fn(),
     },
     bidSupplier: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
     department: {
@@ -700,7 +703,7 @@ describe('confirmContractVerify 确认写入', () => {
   };
   const createdContractData = (prisma: Record<string, any>) => prisma.contract.create.mock.calls[0][0].data;
 
-  it('没有合同 → 同一事务建一份：已签署、签订时间/金额取确认字段、供应商=中标人、编号=确认的合同编号、公司快照、挂项目管理项与当前轮投标项目；正本登记成签署版文件（新键 contract-signed/<uuid>.pdf，类目 contract_document，与合同同事务）', async () => {
+  it('没有合同 → 同一事务建一份：已签署、签订时间/金额取确认字段、供应商=中标人、编号=确认的合同编号、公司快照、挂项目管理项与当前轮投标项目；正本登记成签署版文件（键 contract-signed/<项目>-<正本>.pdf，类目 contract_document，与合同同事务）', async () => {
     const svc = makeService();
     armConfirmWithContract(svc);
     svc.prisma.bidProject.findFirst.mockResolvedValue({ id: 'bp-r1' });
@@ -712,10 +715,13 @@ describe('confirmContractVerify 确认写入', () => {
       USER,
     );
     expect(r.status).toBe('confirmed');
-    // 读正本字节：双轨读原语按正本的存储键取；上传键 contract-signed/<uuid>.pdf
+    // 对象键按「项目＋正本附件」确定；登记前先按键查重（没有才读正本字节、上传）
+    expect(svc.prisma.fileAsset.findUnique).toHaveBeenCalledWith({
+      where: { key: 'contract-signed/pm-01-att-1.pdf' }, select: { id: true },
+    });
     expect(readAttachmentBuffer).toHaveBeenCalledWith('project-management/x.pdf');
     const [uploadKey, uploadedBuffer, mime] = svc.storage.upload.mock.calls[0];
-    expect(uploadKey).toMatch(/^contract-signed\/[0-9a-f-]{36}\.pdf$/);
+    expect(uploadKey).toBe('contract-signed/pm-01-att-1.pdf');
     expect(uploadedBuffer).toEqual(MASTER_PDF);
     expect(mime).toBe('application/pdf');
     // 文件记录与合同、字段、结论、审计同一事务
@@ -784,13 +790,17 @@ describe('confirmContractVerify 确认写入', () => {
     });
   });
 
-  it('幂等：已有签署版登记不覆盖、也不再读上传正本；合同已签署且字段齐全 → 合同行不动，确认写入照常', async () => {
+  /** 一份字段齐全的既有合同（签署版已指向 fa-old） */
+  const existingSignedContract = (signedAssetId: string | null = 'fa-old') => ({
+    id: 'ct-1', status: 'signed', contractCode: 'HT-OLD', supplierName: '四川水发建设有限公司', amount: 1,
+    signedAt: new Date('2026-04-01T16:00:00.000Z'), signedAssetId, companyId: 'co-1', companyName: '四川省水利发展集团有限公司', projectId: 'bp-r1',
+  });
+
+  it('幂等：同一份正本登记过（该键已有文件记录、合同已指着它）→ 复用、不读不上传不新建、合同行不动；确认写入照常', async () => {
     const svc = makeService();
     armConfirmWithContract(svc);
-    svc.prisma.contract.findFirst.mockResolvedValue({
-      id: 'ct-1', status: 'signed', contractCode: 'HT-OLD', supplierName: '四川水发建设有限公司', amount: 1,
-      signedAt: new Date('2026-04-01T16:00:00.000Z'), signedAssetId: 'fa-old', companyId: 'co-1', companyName: '四川省水利发展集团有限公司', projectId: 'bp-r1',
-    });
+    svc.prisma.contract.findFirst.mockResolvedValue(existingSignedContract());
+    svc.prisma.fileAsset.findUnique.mockResolvedValue({ id: 'fa-old' });
     const callsBefore = (readAttachmentBuffer as jest.Mock).mock.calls.length;
     await expect(svc.service.confirmContractVerify(PM, { contractNumber: 'E1' }, USER)).resolves.toMatchObject({ status: 'confirmed' });
     expect((readAttachmentBuffer as jest.Mock).mock.calls.length).toBe(callsBefore);
@@ -801,6 +811,48 @@ describe('confirmContractVerify 确认写入', () => {
     expect(svc.prisma.auditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ details: expect.objectContaining({ contractId: 'ct-1', contractCreated: false }) }),
     });
+  });
+
+  it('换了正本重新校验再确认（修复轮 1）：登记新件（键带新正本 id）、合同改指新件；旧件的文件记录与对象都不删（留档）', async () => {
+    const svc = makeService();
+    armConfirmWithContract(svc);
+    // 既有合同已指向旧正本 att-1 的登记 fa-old；这次结论的正本是修正后的 att-2
+    svc.prisma.contract.findFirst.mockResolvedValue(existingSignedContract());
+    svc.setVerdict(1, { status: 'verified-pass', masterAttachmentId: 'att-2', masterAttachmentName: '购销合同（修正）.pdf' });
+    svc.prisma.attachment.findUnique.mockResolvedValue({
+      fileName: '购销合同（修正）.pdf', objectKey: 'project-management/y.pdf', mimeType: 'application/pdf', projectManagementItemId: PM,
+    });
+    await expect(svc.service.confirmContractVerify(PM, { contractNumber: 'E1' }, USER)).resolves.toMatchObject({ status: 'confirmed' });
+    // 查重：新正本的键没登记过 → 读新正本、上传到带 att-2 的键
+    expect(svc.prisma.fileAsset.findUnique).toHaveBeenCalledWith({
+      where: { key: 'contract-signed/pm-01-att-2.pdf' }, select: { id: true },
+    });
+    expect(readAttachmentBuffer).toHaveBeenCalledWith('project-management/y.pdf');
+    expect(svc.storage.upload).toHaveBeenCalledWith('contract-signed/pm-01-att-2.pdf', MASTER_PDF, 'application/pdf');
+    expect(svc.prisma.fileAsset.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ key: 'contract-signed/pm-01-att-2.pdf', originalName: '购销合同（修正）.pdf' }),
+    });
+    // 合同只改指向；其余字段齐全不碰
+    expect(svc.prisma.contract.update).toHaveBeenCalledWith({ where: { id: 'ct-1' }, data: { signedAssetId: 'fa-signed' } });
+    expect(svc.prisma.contract.create).not.toHaveBeenCalled();
+    // 旧件留档：不删对象、不删文件记录
+    expect(svc.storage.delete).not.toHaveBeenCalled();
+    expect(svc.prisma.fileAsset.delete).not.toHaveBeenCalled();
+
+    // 换回旧正本 att-1 再确认：旧登记还在 → 复用（不再上传），合同改指回去
+    const back = makeService();
+    armConfirmWithContract(back);
+    back.prisma.contract.findFirst.mockResolvedValue(existingSignedContract('fa-signed'));
+    back.prisma.fileAsset.findUnique.mockResolvedValue({ id: 'fa-old' });
+    const before = (readAttachmentBuffer as jest.Mock).mock.calls.length;
+    await back.service.confirmContractVerify(PM, { contractNumber: 'E1' }, USER);
+    expect(back.prisma.fileAsset.findUnique).toHaveBeenCalledWith({
+      where: { key: 'contract-signed/pm-01-att-1.pdf' }, select: { id: true },
+    });
+    expect((readAttachmentBuffer as jest.Mock).mock.calls.length).toBe(before);
+    expect(back.storage.upload).not.toHaveBeenCalled();
+    expect(back.prisma.fileAsset.create).not.toHaveBeenCalled();
+    expect(back.prisma.contract.update).toHaveBeenCalledWith({ where: { id: 'ct-1' }, data: { signedAssetId: 'fa-old' } });
   });
 
   it('签署版登记失败不阻塞确认：上传抛错／正本文件缺失／正本记录不属本项目 → 合同照建、signedAssetId 留空、不建文件记录，只告警', async () => {
@@ -916,7 +968,7 @@ describe('confirmContractVerify 确认写入', () => {
     armConfirmWithContract(svc);
     svc.prisma.auditLog.create.mockRejectedValue(new Error('audit down'));
     await expect(svc.service.confirmContractVerify(PM, { contractNumber: 'E1' }, USER)).rejects.toThrow('audit down');
-    expect(svc.storage.delete).toHaveBeenCalledWith(expect.stringMatching(/^contract-signed\/[0-9a-f-]{36}\.pdf$/));
+    expect(svc.storage.delete).toHaveBeenCalledWith('contract-signed/pm-01-att-1.pdf');
     // 内存 Map 里结论仍是 verified-pass（事务替身回滚）
     await expect(svc.service.getContractVerify(PM)).resolves.toMatchObject({ status: 'verified-pass' });
   });

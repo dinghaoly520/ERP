@@ -96,14 +96,14 @@ type StoredAttachment = {
 /** 解析入口登记后交给页面的暂存附件：只有记录 id 与展示字段，不带存储键（2026-12 审计第 2 处） */
 export type StagedAttachment = { id: string; fileName: string; mimeType: string; fileSize: number };
 
-/** 合同校验确认写入时备好的签署版合同文件（合同履约 2026-12-25）：对象已上传，文件记录留到事务里建 */
-type SignedContractAsset = {
-  key: string;
-  buffer: Buffer;
-  mimeType: string;
-  originalName: string;
-  uploaderId: string | null;
-};
+/**
+ * 合同校验确认写入时备好的签署版合同文件（合同履约 2026-12-25）。对象键按「项目＋正本附件」确定：
+ *  - reuse：同一份正本之前登记过（该键已有文件记录）——直接复用其 id，不上传不新建；
+ *  - upload：换了正本——对象已上传，文件记录留到事务里建；合同改指新件，旧件文件记录与对象都留着（留档）。
+ */
+type SignedContractAsset =
+  | { kind: 'reuse'; key: string; assetId: string }
+  | { kind: 'upload'; key: string; buffer: Buffer; mimeType: string; originalName: string; uploaderId: string | null };
 
 const PROJECT_MANAGEMENT_STATUS: Record<
   ProjectManagementStatusValue,
@@ -4863,18 +4863,18 @@ ${JSON.stringify(algorithmResult, null, 2)}
       confirmedFields: Object.keys(fields),
     };
     // 合同台账的输入都在事务外备齐（慢 I/O 不占事务）：中标人（基本信息优先，兜底判定原文里的乙方——没有乙方
-    // 无从建合同，签署版也不登记）、当前轮投标项目（可空）、已有合同（决定要不要登记签署版——已有登记不覆盖，
-    // prepareSignedContractAsset 直接跳过）、新建时的合同编号查重
+    // 无从建合同，签署版也不登记）、当前轮投标项目（可空）、已有合同（决定要不要查重编号）、签署版（按键查重：
+    // 同一份正本登记过就复用，换了正本才上传新件——prepareSignedContractAsset）
     const roundBidProject = await this.resolveRoundBidProject(projectId, round, { id: true });
     const supplierName = project.awardedSupplier?.trim() || current.result?.partyB?.trim() || null;
     const existingContract = await this.prisma.contract.findFirst({
       where: { projectManagementItemId: projectId, status: { not: 'terminated' } },
       orderBy: { createdAt: 'asc' },
-      select: { id: true, signedAssetId: true },
+      select: { id: true },
     });
-    const signedAsset = !supplierName || existingContract?.signedAssetId
-      ? null
-      : await this.prepareSignedContractAsset(projectId, current.masterAttachmentId, user?.sub);
+    const signedAsset = supplierName
+      ? await this.prepareSignedContractAsset(projectId, current.masterAttachmentId, user?.sub)
+      : null;
     const plannedContractCode = existingContract || !supplierName
       ? null
       : await this.planContractCode(projectId, project.projectCode, round, fields.contractNumber);
@@ -4906,26 +4906,29 @@ ${JSON.stringify(algorithmResult, null, 2)}
         });
       });
     } catch (e) {
-      // 事务没成：刚上传的签署版对象没人引用了，顺手清掉（best-effort）
-      if (signedAsset) void this.storage.delete(signedAsset.key).catch(() => undefined);
+      // 事务没成：刚上传的签署版对象没人引用了，顺手清掉（best-effort）；复用既有登记的那种没有新对象可清
+      if (signedAsset?.kind === 'upload') void this.storage.delete(signedAsset.key).catch(() => undefined);
       throw e;
     }
     const contractNote = existingContract
       ? `补合同 ${existingContract.id}`
       : supplierName ? `建合同（编号 ${plannedContractCode}）` : '未建合同（未登记中标人）';
+    const signedNote = signedAsset?.kind === 'reuse' ? '复用既有登记' : signedAsset ? '已登记' : '未登记';
     this.logger.log(
       `[contract-verify] 项目 ${projectId} 第 ${round} 轮 确认写入：字段 ${Object.keys(fields).join('、') || '无'}；`
-        + `${contractNote}；签署版${signedAsset ? '已登记' : '未登记'}`,
+        + `${contractNote}；签署版${signedNote}`,
     );
     return next;
   }
 
   /**
-   * 签署版合同文件登记（合同履约 2026-12-25）：正本是项目管理双轨存储的 Attachment，合同台账的 signedAssetId 要的是
-   * FileAsset——双轨读出字节（readAttachmentBuffer：本地→对象存储副本）、上传到对象存储新键
-   * `contract-signed/<uuid>.<ext>`，文件记录留到事务里建（与确认写入同成同败）。正本记录不存在／不属本项目、
-   * 文件缺失、上传失败一律只告警、回 null：签署版登记是顺带动作，不能让「确认写入」因文件服务抖动做不了
-   * （没有签署版的合同在「合同履约」里有「尚未登记签署」提示态）。
+   * 签署版合同文件登记（合同履约 2026-12-25；修复轮 1 改为按键幂等）：正本是项目管理双轨存储的 Attachment，合同台账的
+   * signedAssetId 要的是 FileAsset。对象键按「项目＋正本附件」确定 `contract-signed/<项目>-<正本>.<ext>`——同一份正本
+   * 重新校验再确认，该键已有文件记录，直接复用（不上传不新建，签署版不会被反复登记）；换了正本（修正后的扫描件）
+   * 重新校验确认，登记新件、合同改指新件，旧件的文件记录与对象都留着（留档）。字节经 readAttachmentBuffer 双轨读出
+   * （本地→对象存储副本），文件记录留到事务里建（与确认写入同成同败）。正本记录不存在／不属本项目、文件缺失、上传失败
+   * 一律只告警、回 null：签署版登记是顺带动作，不能让「确认写入」因文件服务抖动做不了（没有签署版的合同在
+   * 「合同履约」里有「尚未登记签署」提示态）。
    */
   private async prepareSignedContractAsset(
     projectId: string,
@@ -4943,15 +4946,17 @@ ${JSON.stringify(algorithmResult, null, 2)}
         this.logger.warn(`[contract-verify] 项目 ${projectId} 的合同正本 ${masterAttachmentId} 不存在或不属本项目，签署版文件未登记`);
         return null;
       }
+      const mimeType = attachment.mimeType?.trim() || 'application/octet-stream';
+      const key = `contract-signed/${projectId}-${masterAttachmentId}${this.signedAssetExtension(attachment.fileName, mimeType)}`;
+      const registered = await this.prisma.fileAsset.findUnique({ where: { key }, select: { id: true } });
+      if (registered) return { kind: 'reuse', key, assetId: registered.id };
       const buffer = await readAttachmentBuffer(attachment.objectKey);
       if (!buffer || buffer.length === 0) {
         this.logger.warn(`[contract-verify] 项目 ${projectId} 的合同正本 ${masterAttachmentId} 文件缺失（本地与对象存储均未找到），签署版文件未登记`);
         return null;
       }
-      const mimeType = attachment.mimeType?.trim() || 'application/octet-stream';
-      const key = `contract-signed/${randomUUID()}${this.signedAssetExtension(attachment.fileName, mimeType)}`;
       await this.storage.upload(key, buffer, mimeType);
-      return { key, buffer, mimeType, originalName: attachment.fileName, uploaderId: uploaderId ?? null };
+      return { kind: 'upload', key, buffer, mimeType, originalName: attachment.fileName, uploaderId: uploaderId ?? null };
     } catch (e) {
       this.logger.warn(
         `[contract-verify] 项目 ${projectId} 签署版合同文件登记失败（不阻塞确认写入）：${e instanceof Error ? e.message : String(e)}`,
@@ -4998,10 +5003,11 @@ ${JSON.stringify(algorithmResult, null, 2)}
   /**
    * 建／补合同台账（合同履约 2026-12-25）：按项目管理项找未终止的合同——没有就建一份，有就只补缺：空值才填，
    * 已有值不覆盖（编号、供应商名、金额、签订时间、公司快照、投标项目关联都是写时事实，人工维护过的不能被一次
-   * 校验冲掉；签署版文件同理）。状态只往前推：草拟／内审／待签署 → 已签署（正本已判定签字盖章终版），
-   * 已签署及之后的不动。供应商关联按当前轮投标项目里中标人名称精确匹配供应商库，匹配不到用 `unlinked-<项目>` 占位
-   * （与 contract.service.create 的 offline- 占位同义：没有库内供应商主体）。没有中标人（supplierName 空）就不建——
-   * verified-pass 的乙方核对要求基本登记了中标人，这里只是兜底；已有合同照常补缺。
+   * 校验冲掉）。状态只往前推：草拟／内审／待签署 → 已签署（正本已判定签字盖章终版），已签署及之后的不动。
+   * 签署版按正本走（修复轮 1）：同一份正本登记过就复用其记录（合同已指着它 → 不动），换了正本就登记新件、
+   * 合同改指新件，旧件文件记录与对象都留着（留档）。供应商关联按当前轮投标项目里中标人名称精确匹配供应商库，
+   * 匹配不到用 `unlinked-<项目>` 占位（与 contract.service.create 的 offline- 占位同义：没有库内供应商主体）。
+   * 没有中标人（supplierName 空）就不建——verified-pass 的乙方核对要求基本登记了中标人，这里只是兜底；已有合同照常补缺。
    */
   private async upsertContractFromVerify(
     tx: Prisma.TransactionClient,
@@ -5023,12 +5029,14 @@ ${JSON.stringify(algorithmResult, null, 2)}
     });
     const awardedSupplier = supplierName?.trim() || null;
     const signedAt = fields.contractSignDate ? contractSignDateToDate(fields.contractSignDate) : null;
-
-    if (existing) {
-      // 已有签署版登记不覆盖（幂等）；没有才登记这次备好的
-      const signedAssetId = signedAsset && !existing.signedAssetId
+    // 同一份正本登记过 → 复用其记录 id；换了正本 → 新件记录与合同同一事务建
+    const signedAssetId = signedAsset?.kind === 'reuse'
+      ? signedAsset.assetId
+      : signedAsset?.kind === 'upload'
         ? (await tx.fileAsset.create({ data: this.signedAssetFileData(signedAsset) })).id
         : null;
+
+    if (existing) {
       const data = {
         ...(['drafting', 'internal_review', 'approved_for_signing'].includes(existing.status) && { status: 'signed' }),
         ...(existing.signedAt == null && signedAt && { signedAt }),
@@ -5037,7 +5045,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
         ...(existing.projectId == null && roundBidProject && { projectId: roundBidProject.id }),
         ...(existing.companyId == null && project.companyId && { companyId: project.companyId }),
         ...(existing.companyName == null && project.companyName && { companyName: project.companyName }),
-        ...(signedAssetId && { signedAssetId }),
+        // 已指着这份正本的登记 → 不动；指向别的（旧正本）→ 改指这次的
+        ...(signedAssetId && existing.signedAssetId !== signedAssetId && { signedAssetId }),
       };
       if (Object.keys(data).length > 0) {
         await tx.contract.update({ where: { id: existing.id }, data });
@@ -5057,9 +5066,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
       });
       supplierId = linked?.supplierId ?? null;
     }
-    const signedAssetId = signedAsset
-      ? (await tx.fileAsset.create({ data: this.signedAssetFileData(signedAsset) })).id
-      : null;
     const created = await tx.contract.create({
       data: {
         contractCode: plannedContractCode ?? `HT-${project.projectCode || `PM-${projectId}`}`,
@@ -5081,8 +5087,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
     return { id: created.id, created: true };
   }
 
-  /** 签署版合同的文件记录（类目 contract_document，与合同接口的草稿／签署件同一类目；上传者＝确认写入的操作人） */
-  private signedAssetFileData(asset: SignedContractAsset) {
+  /** 新登记的签署版合同的文件记录（类目 contract_document，与合同接口的草稿／签署件同一类目；上传者＝确认写入的操作人） */
+  private signedAssetFileData(asset: Extract<SignedContractAsset, { kind: 'upload' }>) {
     return {
       key: asset.key,
       originalName: asset.originalName,

@@ -65,8 +65,9 @@ describe('ContractService — 合同履约资产与状态安全', () => {
         create: jest.fn(),
       },
       auditLog: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
-      // 完成节点不带凭证时会查「合同履约」来源留痕键（contract_perf_source:<合同>）；默认没有＝既有台账合同要凭证
-      systemConfig: { findUnique: jest.fn().mockResolvedValue(null) },
+      // 「合同履约」来源留痕键（contract_perf_source:<合同>）：findUnique 供完成节点的免凭证硬闸、findMany 供 get/列表
+      // 透出 proofExempt（sign 经 get）；默认都没有＝既有台账合同要凭证
+      systemConfig: { findUnique: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
     };
     prisma.$transaction = jest.fn(async (callback: (tx: any) => unknown) => callback(prisma));
 
@@ -857,6 +858,8 @@ describe('ContractService — 查询富化履约证明元数据', () => {
         findUnique: jest.fn().mockResolvedValue(row),
       },
       fileAsset: { findMany: jest.fn().mockResolvedValue([asset, signedAsset]) },
+      // 列表／详情透出 proofExempt 时批量查「合同履约」来源留痕键；默认没有＝都要凭证
+      systemConfig: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const subject = Object.create(ContractService.prototype) as ContractService;
     (subject as any).prisma = prisma;
