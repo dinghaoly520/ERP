@@ -74,7 +74,7 @@ export class AnnouncementService {
   /** 公示期起止必填的公告类型（2026-11-13 用户裁定）：中标/流标/变更——发布时须带
    *  publicityEnd（止）+ metadata.announcementStart（起），缺失 400 PUBLICITY_PERIOD_REQUIRED；
    *  同时这三类不再走「+3 日」兜底（编写侧以「发布时」按钮/天数下拉快捷赋具体时间点）。 */
-  private static readonly PUBLICITY_REQUIRED_TYPES = new Set(['WIN_BID_NOTICE', 'FAILED_BID_NOTICE', 'CHANGE_NOTICE']);
+  private static readonly PUBLICITY_REQUIRED_TYPES = new Set(['WIN_BID_NOTICE', 'FAILED_BID_NOTICE', 'CHANGE_NOTICE', 'ADDENDUM']);
 
   /** 对接专项 Phase 1（T4）：发布赋码闸（自愈版，2026-10-20 缺码事故）——发布关联 BidProject
    *  的公告时，项目须已有 21 位国标采购编码（省平台统一交易识别码前置）。无关联项目（POLICY/
@@ -597,7 +597,7 @@ export class AnnouncementService {
   private resolveChosenPublicityEnd(type: string | undefined, publicityEnd: string | undefined, publishDate?: string): Date | null {
     if (!publicityEnd) return null;
     // 2026-11-13 扩变更公告（CHANGE_NOTICE）——三类公示止点同款直供公开端显示窗口
-    if (type !== 'FAILED_BID_NOTICE' && type !== 'WIN_BID_NOTICE' && type !== 'CHANGE_NOTICE') return null;
+    if (type !== 'FAILED_BID_NOTICE' && type !== 'WIN_BID_NOTICE' && type !== 'CHANGE_NOTICE' && type !== 'ADDENDUM') return null;
     const end = new Date(publicityEnd);
     if (Number.isNaN(end.getTime())) {
       throw new BadRequestException({ error: '公示期结束时间格式无效', code: 'PUBLICITY_END_INVALID' });

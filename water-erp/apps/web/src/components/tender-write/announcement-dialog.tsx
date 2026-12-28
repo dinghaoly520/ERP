@@ -373,7 +373,7 @@ function displayValueForField(field: AnnouncementFieldConfig, value: string): st
  *  具体时间点（datetime 落库与展示，不存「N 天」文字）。2026-11-20 用户裁定：采购文件公告
  *  （procurement_document）引入同款设计（「采购文件获取时间」概念退役，公示期限=发布起+N 天，
  *  供应商在公示期间下载采购文件）。 */
-const PUBLICITY_QUICK_CATEGORIES = new Set<string>(["winning_bid", "failed_bid", "change_notice", "procurement_document"]);
+const PUBLICITY_QUICK_CATEGORIES = new Set<string>(["winning_bid", "failed_bid", "change_notice", "procurement_document", "addendum"]);
 /** 止点快捷天数选项（用户钦定清单） */
 const PUBLICITY_QUICK_DAYS = [1, 2, 3, 4, 5, 10, 20];
 /** 「发布时」模式标记键（2026-11-13 用户二轮裁定）：值为 '1' 表示起点以**实际发布时刻**
