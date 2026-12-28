@@ -19,7 +19,7 @@
  * 按项目管理项读好传入，弹窗内每次操作后经 onChanged 让面板重读（单一数据源，弹窗不自取）；失败说明一律经
  * userFacingMessage 取中文。
  */
-import { AlertTriangle, CalendarClock, Check, CheckCircle2, CircleDashed, Clock3, Loader2, Pencil, Plus, RotateCcw, Trash2, Undo2, Upload, X } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Check, CheckCircle2, CircleDashed, Clock3, Loader2, Paperclip, Pencil, Plus, RotateCcw, Trash2, Undo2, Upload, X } from 'lucide-react';
 import { Fragment, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Modal, NeuSelect } from '@/components/workbench';
@@ -576,6 +576,18 @@ export function ContractPerformanceModal({
                           {node.note ? <span> · {node.note}</span> : null}
                           {node.status === 'done' && node.doneDate ? <span> · {isoToYmd(node.doneDate)} 确认完成</span> : null}
                         </div>
+                        {node.proofAsset && (
+                          <a
+                            href={`/api/upload/files/${encodeURIComponent(node.proofAsset.id)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 inline-flex max-w-full items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
+                            title="查看已上传的履约证明"
+                          >
+                            <Paperclip size={11} />
+                            <span className="truncate">证明：{node.proofAsset.originalName || '已上传材料'}</span>
+                          </a>
+                        )}
                       </td>
                       <td className="text-left align-top tabular-nums">{isoToYmd(node.dueDate) || <span className="text-[var(--muted-foreground)]">无期限</span>}</td>
                       <td className="text-right align-top">
@@ -627,10 +639,10 @@ export function ContractPerformanceModal({
                               maxLength={200}
                               aria-label="完成备注"
                             />
-                            {!proofExempt && !node.proofAssetId && (
+                            {!node.proofAssetId && (
                               <label className={`neu-btn-xs cursor-pointer gap-1 ${doneForm.file ? 'is-success' : ''}`}>
                                 <Upload size={12} />
-                                <span className="max-w-[180px] truncate">{doneForm.file ? doneForm.file.name : '选择履约证明'}</span>
+                                <span className="max-w-[180px] truncate">{doneForm.file ? doneForm.file.name : proofExempt ? '履约证明（选填）' : '选择履约证明'}</span>
                                 <input
                                   type="file"
                                   accept={PROOF_ACCEPT}
@@ -652,7 +664,7 @@ export function ContractPerformanceModal({
                           </div>
                           <p className="mt-1.5 text-[11px] text-[var(--muted-foreground)]">
                             {proofExempt
-                              ? '本合同的履约节点由合同条款拆分而来，确认完成不要求履约证明；确认后如需调整可重新打开。'
+                              ? '本合同的履约节点由合同条款拆分而来，确认完成不要求履约证明（可在完成时选传证明材料留档）；确认后如需调整可重新打开。'
                               : node.proofAssetId
                                 ? '已关联履约证明，确认后节点锁定；如需调整可重新打开。'
                                 : '须附履约证明（PDF / Word / 图片，可不填备注）；确认后节点锁定，如需调整可重新打开。'}

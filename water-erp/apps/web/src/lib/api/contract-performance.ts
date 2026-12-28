@@ -44,6 +44,8 @@ export interface ContractPerformanceNode {
   doneDate?: string | null;
   status: ContractPerformanceStatus;
   proofAssetId?: string | null;
+  /** 证明材料（by-project 富化带出：id/原名/大小）——展示与下载用 */
+  proofAsset?: { id: string; originalName?: string | null; size?: number | null } | null;
   note?: string | null;
   createdAt: string;
 }

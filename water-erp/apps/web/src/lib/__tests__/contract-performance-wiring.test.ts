@@ -373,13 +373,14 @@ test('编辑接线：仅待履约行有「编辑」，行内小表单（类型 /
   assert.match(update, /`\/contracts\/\$\{encodeURIComponent\(contractId\)\}\/fulfillments\/\$\{encodeURIComponent\(fulfillmentId\)\}`,\s*data,/);
 });
 
-test('proofExempt 分流：true → 「已完成」不出文件选择、填可选备注即可确认（请求不带 proofAssetId）；false → 维持证明上传硬要求', () => {
+test('proofExempt 分流：true → 「已完成」出「履约证明（选填）」、留空仅备注即可确认（选了就随请求附上）；false → 维持证明上传硬要求（2026-12-28 用户裁定「应支持上传证明材料」——免凭证放开为选传）', () => {
   // 口径从合同对象读（by-project 已带），只认严格的 true
   assert.match(api, /proofExempt\?: boolean;/);
   assert.match(modal, /const proofExempt = contract\?\.proofExempt === true;/);
   const doneRow = between(modal, '{doneForm?.id === node.id && (', '{exceptionForm?.id === node.id && (');
-  // 文件选择只在「要凭证且节点还没有凭证」时出现
-  assert.match(doneRow, /\{!proofExempt && !node\.proofAssetId && \(\s*<label className=\{`neu-btn-xs cursor-pointer gap-1 \$\{doneForm\.file \? 'is-success' : ''\}`\}>/);
+  // 文件选择在「节点还没有凭证」时一律出现；免凭证合同文案为「（选填）」
+  assert.match(doneRow, /\{!node\.proofAssetId && \(\s*<label className=\{`neu-btn-xs cursor-pointer gap-1 \$\{doneForm\.file \? 'is-success' : ''\}`\}/);
+  assert.match(doneRow, /proofExempt \? '履约证明（选填）' : '选择履约证明'/);
   // 确认按钮：免凭证时不再要求文件
   assert.match(doneRow, /onClick=\{\(\) => void runDone\(\)\} disabled=\{busy != null \|\| \(!proofExempt && !doneForm\.file && !node\.proofAssetId\)\}/);
   assert.match(doneRow, /placeholder="备注（可不填）"\s+value=\{doneForm\.note\}/);
@@ -389,8 +390,12 @@ test('proofExempt 分流：true → 「已完成」不出文件选择、填可�
   assert.match(runDone, /if \(needProof && !doneForm\.file && !doneForm\.uploadedAssetId\) \{ setActionError\('请选择履约证明文件'\); return; \}/);
   assert.match(runDone, /await updateFulfillment\(contract\.id, node\.id, \{\s*status: 'done',\s*\.\.\.\(note \? \{ note \} : \{\}\),\s*\.\.\.\(proofAssetId \? \{ proofAssetId \} : \{\}\),\s*\}\);/);
   assert.match(runDone, /uploadContractPerformanceProof\(file, \{/);
+  // 台账行证明展示（2026-12-28）：有 proofAsset 时出「证明：<原名>」链接到 /api/upload/files/<id>
+  assert.match(modal, /node\.proofAsset && \(/);
+  assert.match(modal, /href=\{`\/api\/upload\/files\/\$\{encodeURIComponent\(node\.proofAsset\.id\)\}`\}/);
+  assert.match(modal, /证明：\{node\.proofAsset\.originalName \|\| '已上传材料'\}/);
   // 提示文案按口径分流
-  assert.match(doneRow, /\{proofExempt\s*\? '本合同的履约节点由合同条款拆分而来，确认完成不要求履约证明；确认后如需调整可重新打开。'/);
+  assert.match(doneRow, /\{proofExempt\s*\? '本合同的履约节点由合同条款拆分而来，确认完成不要求履约证明（可在完成时选传证明材料留档）；确认后如需调整可重新打开。'/);
   assert.match(doneRow, /: node\.proofAssetId\s*\? '已关联履约证明，确认后节点锁定；如需调整可重新打开。'/);
   assert.match(doneRow, /: '须附履约证明（PDF \/ Word \/ 图片，可不填备注）；确认后节点锁定，如需调整可重新打开。'\}/);
 });
