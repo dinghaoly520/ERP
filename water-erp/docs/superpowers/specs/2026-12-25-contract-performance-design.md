@@ -64,7 +64,7 @@
 
 - 范围：fulfillments `pending` + `dueDate` 非空 + 合同 status ∈ {signed, performing, accepted} + 所属 PMI `ACTIVE`。
 - 分档：`pre`（到期前 1 天）、`due`（当日）、`overdue:<weekN>`（逾期第 N 个 7 天）。marker 键 `contract_perf_remind:<fid>:<档>` 一档一条；`pre` 错过不补（当日才扫到只发 due）。
-- 通知类型 `CONTRACT_PERFORMANCE_DUE`（registry：actionable、受众 PROJECT_CREATOR、in_app）；深链 `/projects?projectId=<PMI>`（**不带** `&tab=contract`——resolveActionable 为 link 精确匹配，发送与消解两侧必须逐字一致；2026-12-25 Task 2 评审前裁定，对齐开标移交/保证金提醒先例）；确认/重开节点时按该合同维度消解。
+- 通知类型 `CONTRACT_PERFORMANCE_DUE`（registry：actionable、受众 PROJECT_CREATOR、in_app）；深链 `/projects?projectId=<PMI>`（**不带** `&tab=contract`——resolveActionable 为 link 精确匹配，发送与消解两侧必须逐字一致；2026-12-25 Task 2 评审前裁定，对齐开标移交/保证金提醒先例）；确认/删除节点时按该合同维度消解；重开不消解（会清掉其他节点的在途提醒）。
 
 ## 前端（:3005 合同步骤面板）
 
