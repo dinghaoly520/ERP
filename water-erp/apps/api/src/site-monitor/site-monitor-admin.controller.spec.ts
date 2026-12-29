@@ -13,6 +13,8 @@ describe('SiteMonitorAdminController', () => {
     monitorAccessToken: { findMany: jest.fn() },
     monitorAccessLog: { findMany: jest.fn() },
     bidProject: { findMany: jest.fn() },
+    // 经办人显示名按 sub 查库解析（JWT 载荷无 displayName）——默认命中张经办
+    user: { findUnique: jest.fn().mockResolvedValue({ displayName: '张经办', username: 'Swhi-CGZX-05' }) },
   };
   let ctrl: SiteMonitorAdminController;
 
@@ -58,5 +60,31 @@ describe('SiteMonitorAdminController', () => {
     const r = await ctrl.issueToken({ projectId: 'p1', note: '督导', ttlHours: 4 } as any, { user: { sub: 'u1', displayName: '张经办' }, headers: {}, ip: '1.1.1.1' } as any);
     expect(tok.issue).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'p1', actorId: 'u1', actorName: '张经办' }));
     expect(r.path).toContain('/bid/supervision?t=');
+  });
+
+  it('签发令牌：经办人显示名按 sub 查库解析（JWT 载荷无 displayName，不读载荷里的姓名）', async () => {
+    tok.issue.mockResolvedValueOnce({ id: 't2', token: 'abc', path: '/bid/supervision?t=abc', expiresAt: '2030-01-01T00:00:00.000Z' });
+    // 生产形态：auth.guard 把 JWT 载荷原样放到 req.user，只有 sub/username/role
+    await ctrl.issueToken({ projectId: 'p1', note: '督导' } as any, { user: { sub: 'u1', username: 'Swhi-CGZX-05' }, headers: {}, ip: '1.1.1.1' } as any);
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'u1' }, select: { displayName: true, username: true } });
+    expect(tok.issue).toHaveBeenCalledWith(expect.objectContaining({ actorId: 'u1', actorName: '张经办' }));
+  });
+
+  it('签发令牌：查不到账号时经办人显示名为空；显示名为空回落账号；无 sub 不查库', async () => {
+    const issued = { id: 't3', token: 'abc', path: '/bid/supervision?t=abc', expiresAt: '2030-01-01T00:00:00.000Z' };
+    tok.issue.mockResolvedValueOnce(issued).mockResolvedValueOnce(issued).mockResolvedValueOnce(issued);
+    const req = { user: { sub: 'u1', username: 'Swhi-CGZX-05' }, headers: {}, ip: '1.1.1.1' } as any;
+    prisma.user.findUnique.mockResolvedValueOnce(null);
+    await ctrl.issueToken({ projectId: 'p1', note: '督导' } as any, req);
+    expect(tok.issue).toHaveBeenLastCalledWith(expect.objectContaining({ actorId: 'u1', actorName: '' }));
+
+    prisma.user.findUnique.mockResolvedValueOnce({ displayName: '', username: 'Swhi-CGZX-05' });
+    await ctrl.issueToken({ projectId: 'p1', note: '督导' } as any, req);
+    expect(tok.issue).toHaveBeenLastCalledWith(expect.objectContaining({ actorName: 'Swhi-CGZX-05' }));
+
+    const lookups = prisma.user.findUnique.mock.calls.length;
+    await ctrl.issueToken({ projectId: 'p1', note: '督导' } as any, { user: {}, headers: {}, ip: '1.1.1.1' } as any);
+    expect(prisma.user.findUnique.mock.calls.length).toBe(lookups);
+    expect(tok.issue).toHaveBeenLastCalledWith(expect.objectContaining({ actorId: '', actorName: '' }));
   });
 });

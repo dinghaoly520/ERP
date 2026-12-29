@@ -56,7 +56,6 @@ const reqMeta = (req: Request) => ({
   ip: getClientIp(req) ?? null,
   ua: (req.headers['user-agent'] as string) ?? null,
   actorId: (req as any).user?.sub ?? '',
-  actorName: (req as any).user?.displayName ?? (req as any).user?.username ?? '',
 });
 
 @ApiTags('现场监控')
@@ -122,7 +121,13 @@ export class SiteMonitorAdminController {
   @ApiOperation({ summary: '签发监督观看链接（令牌只返回一次）' })
   async issueToken(@Body() dto: IssueTokenDto, @Req() req: Request) {
     const meta = reqMeta(req);
-    const r = await this.tokens.issue({ ...dto, ...meta });
+    // 经办人显示名按 sub 查库解析：req.user 是 JWT 载荷（只有 sub/username/role，没有 displayName），
+    // 而留痕操作人一律显示名（2026-11-09 裁定；与国资监管发布人同款做法）。只取姓名与账号两列。
+    const user = meta.actorId
+      ? await this.prisma.user.findUnique({ where: { id: meta.actorId }, select: { displayName: true, username: true } })
+      : null;
+    const actorName = user?.displayName || user?.username || '';
+    const r = await this.tokens.issue({ ...dto, ...meta, actorName });
     return { id: r.id, path: r.path, expiresAt: r.expiresAt };
   }
 
