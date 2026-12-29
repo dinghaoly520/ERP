@@ -6,6 +6,40 @@ import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { SiteMonitorService } from '../src/site-monitor/site-monitor.service';
 import { hashToken } from '../src/site-monitor/monitor-token.service';
+import { MONITORED_OPENING_ADDRESSES } from '@water-erp/shared';
+
+/** 规范监控地址（§11.1 内置字面量，shared 单源）：夹具默认条目与「公告改回监控地址」都用它 */
+const MONITORED_ADDRESS = MONITORED_OPENING_ADDRESSES[0].address;
+/** 别处的开标地点：与规范地址无包含/相似关系——闸判 LOCATION，提示侧也不会建议采用 */
+const ELSEWHERE_ADDRESS = '成都市高新区天府大道北段1号';
+
+/**
+ * 给公司补一条「默认地点条目 = 规范监控地址」（§11.3 判定链的回退腿），返回清理所需的信息。
+ * CompanyPlace 没有 (companyId, isDefault) 唯一键、不能 upsert；也不另建第二条默认行——
+ * 服务端 findFirst 在多条默认条目间任取一条会让闸判定随机。已有默认条目就临时改地址（afterAll 还原），没有就新建（afterAll 删除）。
+ */
+async function ensureDefaultMonitoredPlace(
+  prisma: PrismaService,
+  companyId: string,
+): Promise<{ id: string; previousAddress: string | null }> {
+  const existing = await prisma.companyPlace.findFirst({ where: { companyId, isDefault: true }, select: { id: true, address: true } });
+  if (existing) {
+    await prisma.companyPlace.update({ where: { id: existing.id }, data: { address: MONITORED_ADDRESS } });
+    return { id: existing.id, previousAddress: existing.address };
+  }
+  const row = await prisma.companyPlace.create({ data: { companyId, address: MONITORED_ADDRESS, isDefault: true }, select: { id: true } });
+  return { id: row.id, previousAddress: null };
+}
+
+/** ensureDefaultMonitoredPlace 的逆操作：改过地址的还原、新建的删除。空 id 一律跳过（同 afterAll 其它清理） */
+async function restoreDefaultPlace(prisma: PrismaService, place: { id: string; previousAddress: string | null } | null): Promise<void> {
+  if (!place?.id) return;
+  if (place.previousAddress === null) {
+    await prisma.companyPlace.deleteMany({ where: { id: place.id } }).catch(() => {});
+  } else {
+    await prisma.companyPlace.updateMany({ where: { id: place.id }, data: { address: place.previousAddress } }).catch(() => {});
+  }
+}
 
 /** 登录并返回 cookie；带 X-Portal 以匹配按门户命名的 cookie（web → token_web） */
 async function loginAs(
@@ -28,13 +62,17 @@ async function loginAs(
  *  1. 管理面摄像机 CRUD，凭据密文不出服务端（全 * 掩码回声=不改密码）；
  *  2. 监督令牌全链路：签发 → 令牌页取会话与快照（OPENING 放行）→ 观看留痕；
  *  3. 阶段流转断流：未开标 NOT_STARTED / 已归档 ENDED、快照 409；回 OPENING 恢复；吊销后 INVALID / 401；
- *  4. 内部通道：登录 + projectId 可看；匿名不带令牌 INVALID / 401。
+ *  4. 内部通道：登录 + projectId 可看；匿名不带令牌 INVALID / 401；
+ *  5. 地点闸（§11，嵌套 describe）：公告值优先 / 公司默认条目回退 / 实时切换 / 签发 403 / 选择器 monitorable 标记。
  *
  * 摄像机外呼（digestHttpGet → 摄像机 ISAPI）在进程内 stub 掉——CI / 开发机的 e2e 进程不依赖摄像机可达；
  * 夹具主机名用文档保留网段（RFC 5737 TEST-NET-1），即便 stub 失效也只会超时、不会打到真实摄像机。
  *
  * 夹具 BidProject 必须带 companyId = 登录 staff 的公司：签发面按登录人公司隔离（非 admin 只限本公司，
  * 见 SiteMonitorAdminController），不带则链接列表为空、吊销用例失败。
+ *
+ * 地点闸（§11.3）前提：阶段可看之后还要开标地点在监控场所——种子公司没有默认地点条目（CompanyPlace 空表），
+ * 开标中项目会被判 LOCATION。beforeAll 给登录人公司补一条「默认条目 = 规范监控地址」恢复「在监控场所开标」的语义，afterAll 还原/删除。
  */
 describe('SiteMonitor (e2e)', () => {
   /** 文档保留网段：永不路由到真实摄像机 */
@@ -46,6 +84,9 @@ describe('SiteMonitor (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let staffCookie: string[];
+  let staffCompanyId: string;
+  /** 给登录人公司补的默认监控地点条目（地点闸前提），afterAll 还原/删除 */
+  let defaultPlace: { id: string; previousAddress: string | null } | null = null;
   let projectId: string;
   let projectCode: string;
   /** 本套件建过的摄像机（主用一台 + 删除用例的临时一台），afterAll 逐个清理 */
@@ -85,6 +126,10 @@ describe('SiteMonitor (e2e)', () => {
       select: { companyId: true },
     });
     expect(staffUser?.companyId).toBeTruthy();
+    staffCompanyId = staffUser!.companyId!;
+    // 地点闸前提（§11.3）：补默认监控地点条目；种子库本无条目（2026-12-29 核过 CompanyPlace 为空）→ 新建、afterAll 删除；
+    // 若日后种子带了默认条目则临时改地址、afterAll 还原（不另建第二条默认行，见 ensureDefaultMonitoredPlace）
+    defaultPlace = await ensureDefaultMonitoredPlace(prisma, staffCompanyId);
     projectCode = `E2E-SM-${Date.now()}`;
     const now = Date.now();
     const project = await prisma.bidProject.create({
@@ -121,6 +166,8 @@ describe('SiteMonitor (e2e)', () => {
         await prisma.monitorAccessLog.deleteMany({ where: { cameraId: id } }).catch(() => {});
         await prisma.monitorCamera.deleteMany({ where: { id } }).catch(() => {});
       }
+      // 默认监控地点条目：新建的删除、改过地址的还原（嵌套 describe 的用例中途失败也不留痕）
+      await restoreDefaultPlace(prisma, defaultPlace);
     }
     if (app) await app.close().catch(() => undefined);
   });
@@ -270,5 +317,109 @@ describe('SiteMonitor (e2e)', () => {
     const admin = await asStaff('get', '/api/site-monitor/cameras').expect(200);
     expect(admin.headers['x-ratelimit-limit-ip']).toBeUndefined(); // 别的控制器不落 ip 桶
     expect(admin.headers['x-ratelimit-limit']).toBeDefined(); // 全局 default 照旧
+  });
+
+  /**
+   * 地点闸（§11，spec 2026-12-29-site-monitor-design）：阶段可看之后接地点闸——判定链「当前轮采购公告 metadata.openingLocation →
+   * （无公告/空）公司默认地点条目」，每次请求实时判、不缓存；观看回 LOCATION / 快照 409、签发 403、项目选择器 monitorable 标记同一条链。
+   * 夹具项目挂登录人公司（不另建公司）：签发面先过公司隔离（非 admin 只限本公司），挂别的公司会在地点闸之前就 403 COMPANY_SCOPE_FORBIDDEN，
+   * 项目也进不了选择器列表；地点闸排在其后。默认条目沿用主 describe 补的那条（规范监控地址），摄像机沿用主 describe 那台。
+   * 公告夹具直接走 Prisma、不经发布服务——发布链会回写投标项目的阶段与时间（syncBidProject），且会入队招标要点提取任务。
+   */
+  describe('地点闸（§11）', () => {
+    let locProjectId: string;
+    let locProjectCode: string;
+    let announcementId = '';
+    const issueForLocProject = () => asStaff('post', '/api/site-monitor/tokens').send({ projectId: locProjectId, note: '地点闸', ttlHours: 1 });
+    const viewStatus = async (t: string): Promise<string> =>
+      (await http().get(`/api/site-monitor/view?t=${t}`).expect(200)).body.status as string;
+    /** 项目选择器里本项目的 monitorable 标记（keyword 收窄到本项目，不依赖列表排序与 take 50） */
+    const monitorableOf = async (): Promise<boolean> => {
+      const res = await asStaff('get', '/api/site-monitor/projects').query({ keyword: locProjectCode }).expect(200);
+      const row = (res.body as Array<{ id: string; monitorable: boolean }>).find((p) => p.id === locProjectId);
+      expect(row).toBeDefined();
+      return row!.monitorable;
+    };
+
+    beforeAll(async () => {
+      const now = Date.now();
+      locProjectCode = `E2E-LOC-${now}`;
+      const project = await prisma.bidProject.create({
+        data: {
+          projectCode: locProjectCode,
+          name: '地点闸e2e临时项目',
+          procurementMethod: '公开招标',
+          stage: 'OPENING',
+          companyId: staffCompanyId,
+          openTime: new Date(now + 3600_000),
+          deadline: new Date(now + 3600_000 - 600_000),
+        },
+      });
+      locProjectId = project.id;
+    });
+
+    afterAll(async () => {
+      if (!prisma || !locProjectId) return;
+      const tokens = await prisma.monitorAccessToken.findMany({ where: { projectId: locProjectId }, select: { id: true } });
+      const tokenIds = tokens.map((t) => t.id);
+      if (tokenIds.length > 0) {
+        await prisma.monitorAccessLog.deleteMany({ where: { tokenId: { in: tokenIds } } }).catch(() => {});
+        await prisma.auditLog
+          .deleteMany({ where: { resourceType: 'monitor_access_token', resourceId: { in: tokenIds } } })
+          .catch(() => {});
+      }
+      await prisma.monitorAccessToken.deleteMany({ where: { projectId: locProjectId } }).catch(() => {});
+      if (announcementId) await prisma.announcement.deleteMany({ where: { id: announcementId } }).catch(() => {});
+      await prisma.bidProject.deleteMany({ where: { id: locProjectId } }).catch(() => {});
+    });
+
+    it('默认条目=监控地址放行；公告值优先（改别处→LOCATION/快照409/monitorable=false，改回→恢复）；条目与公告皆非监控地址→签发 403；每次实时生效', async () => {
+      // ① 无公告 → 回退公司默认条目（规范监控地址）：签发放行、观看 OK、选择器可签
+      const issued = await issueForLocProject().expect(201);
+      const t = new URLSearchParams(issued.body.path.split('?')[1]).get('t')!;
+      expect(await viewStatus(t)).toBe('OK');
+      expect(await monitorableOf()).toBe(true);
+
+      // ② 公告值优先：发布一条开标地点在别处的采购公告 → 观看实时转 LOCATION、快照 409（地点文案，不是阶段文案）、选择器不可签
+      announcementId = (
+        await prisma.announcement.create({
+          data: {
+            title: '地点闸e2e公告',
+            type: 'BID_NOTICE',
+            status: 'PUBLISHED',
+            relatedProjectCode: locProjectCode,
+            content: '地点闸 e2e 夹具公告',
+            metadata: { projectCode: locProjectCode, openingLocation: ELSEWHERE_ADDRESS },
+          },
+        })
+      ).id;
+      expect(await viewStatus(t)).toBe('LOCATION');
+      const snap = await http().get(`/api/site-monitor/view/cameras/${cameraId}/snapshot?t=${t}`).expect(409);
+      expect(snap.body.error).toBe('该项目开标地点不在视频监控场所');
+      expect(await monitorableOf()).toBe(false);
+
+      // ③ 公告改回监控地址 → 立即恢复（同一令牌、无缓存）
+      await prisma.announcement.update({
+        where: { id: announcementId },
+        data: { metadata: { projectCode: locProjectCode, openingLocation: MONITORED_ADDRESS } },
+      });
+      expect(await viewStatus(t)).toBe('OK');
+      expect(await monitorableOf()).toBe(true);
+
+      // ④ 公告删掉、条目改到别处 → 条目与公告皆非监控地址：签发 403（地点闸文案——公司隔离已过、不是 COMPANY_SCOPE_FORBIDDEN）、观看 LOCATION
+      await prisma.announcement.delete({ where: { id: announcementId } });
+      announcementId = '';
+      await prisma.companyPlace.update({ where: { id: defaultPlace!.id }, data: { address: ELSEWHERE_ADDRESS } });
+      const denied = await issueForLocProject().expect(403);
+      expect(denied.body.error).toBe('该项目开标地点不在视频监控场所，不能签发监督链接');
+      expect(denied.body.code).not.toBe('COMPANY_SCOPE_FORBIDDEN');
+      expect(await viewStatus(t)).toBe('LOCATION');
+      expect(await monitorableOf()).toBe(false);
+
+      // ⑤ 条目改回监控地址 → 实时恢复，签发再次放行（这条条目的最终还原/删除归主 describe 的 afterAll）
+      await prisma.companyPlace.update({ where: { id: defaultPlace!.id }, data: { address: MONITORED_ADDRESS } });
+      expect(await viewStatus(t)).toBe('OK');
+      await issueForLocProject().expect(201);
+    });
   });
 });
