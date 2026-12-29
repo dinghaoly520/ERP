@@ -27,7 +27,8 @@ describe('事实 token 与漂移（2026-12-29 spec §3.3）', () => {
 
 /** 上面五条是 brief 原样用例（只断言「含有」）。这一组是实施时补的边界：时刻整段成 token
  *  （brief 用例期望 14:00，brief 的实现却拆成 14 与 00——以用例为准）、全半角同 token（spec §5 点名）、
- *  以及按「恰是这些 token」的精确断言——多拆出年月日、多夹带共有 token、丢了补零，这里都会红。 */
+ *  数字归一（千分位与前导零，裁定补改——换写法不算漂移），以及按「恰是这些 token」的精确断言——
+ *  多拆出年月日、多夹带共有 token、丢了补零，这里都会红。 */
 describe('事实 token 与漂移：时刻、全半角与精确断言', () => {
   /** token 集合（不计先后）：断言恰是这些 token */
   const tokens = (text: string) => new Set(factTokens(text));
@@ -69,6 +70,31 @@ describe('事实 token 与漂移：时刻、全半角与精确断言', () => {
     expect(tokens('合同编号 Ｅ２０２６０４０６２，金额３０．５万元')).toEqual(new Set(['202604062', '30.5', 'e202604062']));
     expect(tokens('金额 ３0.５ 万元')).toEqual(new Set(['30.5']));
     expect(factDrift('工期３０天，２０２６－０７－２５开标', '工期30天，2026-07-25开标')).toEqual({ lost: [], added: [] });
+  });
+
+  it('千分位归一：组间的逗号（含全角）剥掉后再取数字；不是千分位的逗号不剥', () => {
+    expect(tokens('预算金额：1,250,000 元')).toEqual(new Set(['1250000']));
+    expect(tokens('预算金额：1，250，000 元')).toEqual(new Set(['1250000']));
+    expect(tokens('预算 125 万元，其中 12，500.50 元为设备费')).toEqual(new Set(['125', '12500.50']));
+    expect(factDrift('预算金额：1,250,000 元', '预算金额：1250000 元')).toEqual({ lost: [], added: [] });
+    expect(factDrift('预算金额：1,250,000 元', '预算金额：12,500,000 元')).toEqual({ lost: ['1250000'], added: ['12500000'] });
+    // 首组超过三位、末组后面还跟数字、组间不足三位：都不是千分位，照常分开取
+    expect(tokens('2026,100')).toEqual(new Set(['2026', '100']));
+    expect(tokens('1,2500')).toEqual(new Set(['1', '2500']));
+    expect(tokens('12,34')).toEqual(new Set(['12', '34']));
+    expect(tokens('1,2,3')).toEqual(new Set(['1', '2', '3']));
+  });
+
+  it('前导零归一：整数部分的前导零剥掉（05 → 5、007 → 7），小数部分一个字符都不动', () => {
+    // 不带年份的月日补零：与不补零的写法同 token，不再误报
+    expect(tokens('2026年8月1日至 08月05日')).toEqual(new Set(['20260801', '8', '5']));
+    expect(factDrift('2026年8月1日至8月5日', '2026年8月1日至 08月05日')).toEqual({ lost: [], added: [] });
+    expect(tokens('05 007 000 0 100')).toEqual(new Set(['5', '7', '0', '100']));
+    // 小数部分原样：0.05 不是 0.5，0.50 也不折成 0.5；整数部分的前导零照剥（00.5 → 0.5、07.25 → 7.25）
+    expect(tokens('费率 0.05、0.5、0.50、00.5、07.25')).toEqual(new Set(['0.05', '0.5', '0.50', '7.25']));
+    expect(factDrift('费率 0.05', '费率 0.5')).toEqual({ lost: ['0.05'], added: ['0.5'] });
+    // 编号里的前导零不剥：SC-2026-001 与 SC-2026-01 是两个编号
+    expect(factDrift('合同编号 SC-2026-001', '合同编号 SC-2026-01')).toEqual({ lost: ['sc-2026-001'], added: ['sc-2026-01'] });
   });
 
   it('字母开头的编号整段成 token（连字符相连、小写归一），不足 4 位的不算', () => {
