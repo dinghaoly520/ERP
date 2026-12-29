@@ -13,10 +13,10 @@ import { MiniSprite } from "./mini-sprite";
 
 // ---- 规则兜底追问 ----
 
-function getFallbackFollowUps(content: string): string[] {
-  const hasNumbers = /\d+[\d,.]*\s*(万|亿|元|个|项|%|人)/.test(content);
-  if (hasNumbers) return ["帮我生成图表", "这些数据有变化趋势吗？"];
-  return content.length > 200
+function getFallbackFollowUps(msg: Message): string[] {
+  const hasChart = (msg.cards ?? []).some((c) => c.type === 'chart');
+  if (hasChart) return ["帮我生成图表", "这些数据有变化趋势吗？"];
+  return msg.content.length > 200
     ? ["能再详细一点吗？", "还有哪些相关的信息？"]
     : ["能展开说说吗？"];
 }
@@ -67,7 +67,7 @@ function MessageList({
       {displayMessages.map((msg, idx) => {
         const isLastBot = msg === lastBotMsg && msg.role === "assistant";
         const fallbacks = isLastBot && msg.content
-          ? getFallbackFollowUps(msg.content)
+          ? getFallbackFollowUps(msg)
           : undefined;
         return (
           <ChatMessage
