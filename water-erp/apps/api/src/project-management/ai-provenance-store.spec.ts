@@ -1,7 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { EXTRACTION_PROMPT_VERSION } from './prompts/extraction.prompt';
 import {
-  DEFAULT_PROVENANCE_MODEL,
   extractedProvenanceKey,
   fieldProvenanceOf,
   PROVENANCE_NOTE_MAX_CHARS,
@@ -10,7 +9,13 @@ import {
   recordExtractedProvenance,
 } from './ai-provenance-store';
 
-/** 内存里的键值表：findUnique 回行，upsert 没有就建、有就改 */
+/** Prisma 的唯一键冲突：真库抛的是带 code 的已知错误，这里照形状造 */
+function uniqueViolation(): Error & { code: string } {
+  return Object.assign(new Error('Unique constraint failed on the fields: (`key`)'), { code: 'P2002' });
+}
+
+/** 内存里的键值表，与真实库同语义（本机库上核过 Prisma 生成的 SQL）：
+ *  findUnique 回行；create 撞键拒（P2002）；updateMany 只改「值仍等于 where 里那个」的行，改不到回 count 0 */
 function makeDb(initial: Record<string, string> = {}) {
   const rows = new Map(Object.entries(initial));
   const db = {
@@ -19,13 +24,20 @@ function makeDb(initial: Record<string, string> = {}) {
         const value = rows.get(where.key);
         return value === undefined ? null : { key: where.key, value };
       }),
-      upsert: jest.fn(async (args: { where: { key: string }; create: { value: string }; update: { value: string } }) => {
-        rows.set(args.where.key, rows.has(args.where.key) ? args.update.value : args.create.value);
-        return {};
+      create: jest.fn(async ({ data }: { data: { key: string; value: string } }) => {
+        if (rows.has(data.key)) throw uniqueViolation();
+        rows.set(data.key, data.value);
+        return { key: data.key, value: data.value };
+      }),
+      updateMany: jest.fn(async ({ where, data }: { where: { key: string; value: string }; data: { value: string } }) => {
+        if (rows.get(where.key) !== where.value) return { count: 0 };
+        rows.set(where.key, data.value);
+        return { count: 1 };
       }),
     },
   };
-  return { db: db as never, rows, upsert: db.systemConfig.upsert as jest.Mock, findUnique: db.systemConfig.findUnique as jest.Mock };
+  const { findUnique, create, updateMany } = db.systemConfig;
+  return { db: db as never, rows, findUnique: findUnique as jest.Mock, create: create as jest.Mock, updateMany: updateMany as jest.Mock };
 }
 
 const NOW = new Date('2026-12-29T08:00:00.000Z');
@@ -81,15 +93,13 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
   const read = (rows: Map<string, string>, projectId = 'pm-01') => JSON.parse(rows.get(extractedProvenanceKey(projectId)) ?? 'null');
 
   it('项目还没有留痕：新建一行，形状为 extractedFields.<场景键>.<字段名>，条目带 provenance、quote、提示词版本、模型名与留痕时刻', async () => {
-    const { db, rows, upsert } = makeDb();
+    const { db, rows, create, updateMany } = makeDb();
 
     await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META);
 
-    expect(upsert).toHaveBeenCalledWith({
-      where: { key: 'pmi:ai-provenance:pm-01' },
-      create: { key: 'pmi:ai-provenance:pm-01', value: expect.any(String) },
-      update: { value: expect.any(String) },
-    });
+    // 行还不存在：建行，不走更新
+    expect(create).toHaveBeenCalledWith({ data: { key: 'pmi:ai-provenance:pm-01', value: expect.any(String) } });
+    expect(updateMany).not.toHaveBeenCalled();
     expect(read(rows)).toEqual({
       extractedFields: {
         INITIATION: {
@@ -157,6 +167,16 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
     await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, { model: '另一个模型', now: NOW });
 
     expect(read(rows).extractedFields.INITIATION.initiationDate).toMatchObject({ model: '另一个模型' });
+  });
+
+  it('取不到模型名：条目不带 model 键（不写死一个模型名——模型名是事实，猜不出来就留空）', async () => {
+    const { db, rows } = makeDb();
+
+    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, { model: null, now: NOW });
+
+    expect(read(rows).extractedFields.INITIATION.initiationDate).toStrictEqual({
+      provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, at: '2026-12-29T08:00:00.000Z',
+    });
   });
 
   it('没带模型名的旧条目原样留着，不回填；同一字段再次留痕时新条目才带上', async () => {
@@ -244,42 +264,86 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
     expect(findUnique).toHaveBeenCalledWith({ where: { key: 'pmi:ai-provenance:pm-02' } });
   });
 
-  it('首写失败（并发撞唯一键）重试一次，第二次成功', async () => {
-    const { db, rows, upsert } = makeDb();
-    upsert.mockRejectedValueOnce(new Error('P2002'));
+  it('已有行：走条件更新——值仍是读到的那个才写（where 里带着读到的值）', async () => {
+    const before = JSON.stringify({ extractedFields: { AWARD_DECISION: { biddingUnits: { provenance: 'verbatim' } } } });
+    const { db, rows, create, updateMany } = makeDb({ [extractedProvenanceKey('pm-01')]: before });
 
-    await expect(recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META)).resolves.toBeUndefined();
+    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META);
 
-    expect(upsert).toHaveBeenCalledTimes(2);
-    expect(read(rows).extractedFields.INITIATION.initiationDate.provenance).toBe('verbatim');
+    expect(create).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith({ where: { key: 'pmi:ai-provenance:pm-01', value: before }, data: { value: expect.any(String) } });
+    expect(Object.keys(read(rows).extractedFields).sort()).toEqual(['AWARD_DECISION', 'INITIATION']);
   });
 
-  it('两次都失败：把错误抛给调用方', async () => {
-    const { db, upsert } = makeDb();
-    upsert.mockRejectedValue(new Error('db down'));
+  // —— 并发：本机库上核过，Prisma 的 upsert 生成的是 INSERT … ON CONFLICT DO UPDATE——后到者把先到者整行覆盖、不报错。
+  //    所以这里不用 upsert，改成「读—合并—条件更新」；下面三条守住三种交错 ——
+
+  it('并发首写：建行撞唯一键 → 重读先到者写的那一行、合并后条件更新，对方的条目不丢', async () => {
+    const other = JSON.stringify({ extractedFields: { AWARD_DECISION: { biddingUnits: { provenance: 'verbatim', promptVersion: '对方那版', at: '2026-12-01T00:00:00.000Z' } } } });
+    const { db, rows, create, updateMany } = makeDb();
+    // 读的时候行还不存在；轮到建行时对方已经写进去了
+    create.mockImplementationOnce(async () => { rows.set(extractedProvenanceKey('pm-01'), other); throw uniqueViolation(); });
+
+    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META);
+
+    expect(Object.keys(read(rows).extractedFields).sort()).toEqual(['AWARD_DECISION', 'INITIATION']);
+    expect(read(rows).extractedFields.AWARD_DECISION).toEqual({ biddingUnits: { provenance: 'verbatim', promptVersion: '对方那版', at: '2026-12-01T00:00:00.000Z' } });
+    expect(updateMany).toHaveBeenCalledWith({ where: { key: 'pmi:ai-provenance:pm-01', value: other }, data: { value: expect.any(String) } });
+  });
+
+  it('读与写之间有人改过那一行：条件更新落空 → 重读、重新合并再写，对方的条目不丢', async () => {
+    const before = JSON.stringify({ extractedFields: { INITIATION: { requesterName: { provenance: 'verbatim' } } } });
+    const theirs = JSON.stringify({ extractedFields: { INITIATION: { requesterName: { provenance: 'verbatim' } }, AWARD_DECISION: { awardedSupplier: { provenance: 'verbatim' } } } });
+    const { db, rows, updateMany } = makeDb({ [extractedProvenanceKey('pm-01')]: before });
+    // 第一次条件更新落空：那一刻对方已经把别的内容写进去了
+    updateMany.mockImplementationOnce(async () => { rows.set(extractedProvenanceKey('pm-01'), theirs); return { count: 0 }; });
+
+    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META);
+
+    expect(updateMany).toHaveBeenCalledTimes(2);
+    expect(updateMany.mock.calls[0][0]).toMatchObject({ where: { value: before } });
+    expect(updateMany.mock.calls[1][0]).toMatchObject({ where: { value: theirs } });
+    expect(read(rows).extractedFields).toEqual({
+      INITIATION: { requesterName: { provenance: 'verbatim' }, initiationDate: expect.objectContaining({ provenance: 'verbatim', model: MODEL }) },
+      AWARD_DECISION: { awardedSupplier: { provenance: 'verbatim' } },
+    });
+  });
+
+  it('重试几轮仍落空：把错误抛给调用方（调用方只告警，不阻断上传）', async () => {
+    const before = JSON.stringify({ extractedFields: {} });
+    const { db, rows, updateMany } = makeDb({ [extractedProvenanceKey('pm-01')]: before });
+    updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META)).rejects.toThrow(/出处留痕/);
+
+    expect(updateMany.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(updateMany.mock.calls.length).toBeLessThanOrEqual(10);
+    expect(rows.get(extractedProvenanceKey('pm-01'))).toBe(before);
+  });
+
+  it('建行时撞的不是唯一键（库真的坏了）：原样抛出，不重试', async () => {
+    const { db, create } = makeDb();
+    create.mockRejectedValue(new Error('db down'));
 
     await expect(recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META)).rejects.toThrow('db down');
 
-    expect(upsert).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('provenanceModelName：条目里记哪个模型', () => {
-  it('缺省模型名是 deepseek-v4-flash', () => {
-    expect(DEFAULT_PROVENANCE_MODEL).toBe('deepseek-v4-flash');
-  });
-
   // 环境变量经入参给，用例不读进程环境（本机与 CI 的 .env 不同）
   // 每行：模型名 ／ 环境变量里的值 → 条目里记的（说明见各行右侧注释）
-  it.each<[string | null | undefined, string | undefined, string]>([
+  it.each<[string | null | undefined, string | undefined, string | null]>([
     ['deepseek-v4-pro', undefined, 'deepseek-v4-pro'],       // 实际用的模型名优先
     ['', '环境里的模型', '环境里的模型'],                     // 空串算没有
     ['   ', '环境里的模型', '环境里的模型'],                  // 纯空白算没有
     [null, '环境里的模型', '环境里的模型'],                   // null 退到环境变量
     [undefined, '环境里的模型', '环境里的模型'],              // undefined 退到环境变量
     [' 模型名 ', '环境里的模型', '模型名'],                   // 模型名去首尾空白
-    [null, '', 'deepseek-v4-flash'],                         // 环境变量是空串退到缺省值
-    [null, undefined, 'deepseek-v4-flash'],                  // 环境变量没有退到缺省值
+    [null, '', null],                                        // 环境变量是空串：取不到就是取不到
+    [null, undefined, null],                                  // 环境变量没有：取不到就是取不到
+    ['', undefined, null],                                    // 两边都空：不写死一个模型名
   ])('模型 %s ／ 环境变量 %s → %s', (model, envValue, expected) => {
     expect(provenanceModelName(model, { DEEPSEEK_MODEL: envValue })).toBe(expected);
   });

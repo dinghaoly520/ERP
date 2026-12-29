@@ -238,8 +238,8 @@ export const DEMAND_FIELD_SPECS: FieldSpec[] = [
   SHARED_FORM_FIELD_SPECS.budgetAmount,
   SHARED_FORM_FIELD_SPECS.procurementCategory,
   { name: 'procurementMethod', type: 'string', label: '采购方式', hint: '需求表通常没有这一栏：原文确实写了才输出，看不出时填 null' },
-  { name: '所属项目', type: 'string', label: '所属项目', hint: '「所属项目/合同及编号」一栏里斜杠前的项目名；没有这一栏或没填时填 null' },
-  { name: '合同及编号', type: 'string', label: '合同及编号', hint: '「所属项目/合同及编号」一栏里斜杠后的合同及编号，照原文输出；没有填 null' },
+  { name: '所属项目', type: 'string', label: '所属项目', hint: '「所属项目/合同及编号」一栏里斜杠前的项目名（没有斜杠时是括号外的部分）；没有这一栏或没填时填 null' },
+  { name: '合同及编号', type: 'string', label: '合同及编号', hint: '「所属项目/合同及编号」一栏里斜杠后（或括号里）的合同及编号，照原文输出；没有填 null' },
 ];
 
 /** extract-initiation 响应的 fields：值按原契约的类型落回去（预算数字、年度预算布尔、日期 YYYY-MM-DD）；
@@ -2681,7 +2681,8 @@ paymentPerformance 要求：提炼 3-6 条要点，涵盖支付方式与比例�
     return {
       extractedInfo: updatedItem
         ? {
-            initiationDate: updatedItem.initiationDate?.toISOString().split('T')[0] ?? null,
+            // 按本地日期出（2026-12-29 审查修复轮）：库里存的是本地零点，按 UTC 截在 +08:00 的宿主上会回显成前一天
+            initiationDate: updatedItem.initiationDate ? formatLocalDate(updatedItem.initiationDate) : null,
             evaluationMethod: updatedItem.evaluationMethod,
             expertInfo: updatedItem.expertInfo,
             biddingUnits: updatedItem.biddingUnits,
@@ -6013,7 +6014,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
         '部门编号': pmItem.departmentNumber ?? '',
       },
       extractedInfo: {
-        '立项时间': pmItem.initiationDate ? pmItem.initiationDate.toISOString().split('T')[0] : '',
+        // 同上（2026-12-29 审查修复轮）：按本地日期出，不按 UTC 截
+        '立项时间': pmItem.initiationDate ? formatLocalDate(pmItem.initiationDate) : '',
         '投标单位': pmItem.biddingUnits ?? '',
         '专家信息': pmItem.expertInfo ?? '',
         '中标单位': pmItem.awardedSupplier ?? '',

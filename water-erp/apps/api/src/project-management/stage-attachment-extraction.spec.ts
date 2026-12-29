@@ -60,12 +60,15 @@ function makeService(overrides: { llm?: unknown } = {}) {
       create: jest.fn().mockResolvedValue({ id: 'att-1' }),
       findUnique: jest.fn().mockResolvedValue({ id: 'att-1' }),
     },
-    // 提取出处留痕落这里（ai-provenance-store）：默认库里没有这个项目的留痕
+    // 提取出处留痕落这里（ai-provenance-store：读—合并—条件更新）：默认库里没有这个项目的留痕，写一律成功
     systemConfig: {
       findUnique: jest.fn().mockResolvedValue(null),
-      upsert: jest.fn().mockResolvedValue({}),
+      create: jest.fn(async ({ data }: { data: { value: string } }) => { provenanceWrites.push(data.value); return {}; }),
+      updateMany: jest.fn(async ({ data }: { data: { value: string } }) => { provenanceWrites.push(data.value); return { count: 1 }; }),
     },
   };
+  /** 出处留痕按调用顺序写进去的值（建行与条件更新都算） */
+  const provenanceWrites: string[] = [];
   const archiveFlow = { onTerminalAttachmentUploaded: jest.fn().mockResolvedValue(undefined) };
   // 统一字段提取（2026-12-29）：真实服务套一个桩 LlmService；要指定提取结果的用例 spy aiFieldExtract.extractFieldsWithAi
   const extractLlm = { chatJson: jest.fn(), getModel: jest.fn().mockReturnValue(null) };
@@ -87,7 +90,7 @@ function makeService(overrides: { llm?: unknown } = {}) {
     {} as never, // companyScope
     aiFieldExtract, // aiFieldExtract（2026-12-29 统一字段提取：立项时间的回填走它）
   );
-  return { service, prisma, documentParser, archiveFlow, aiFieldExtract, extractLlm, readFileMock, writeFileMock, mkdirMock, unlinkMock };
+  return { service, prisma, documentParser, archiveFlow, aiFieldExtract, extractLlm, provenanceWrites, readFileMock, writeFileMock, mkdirMock, unlinkMock };
 }
 
 /** 只静音 Logger.log：提取段沿途的正常日志（提取结果、字符数）不刷进测试输出。
@@ -384,13 +387,31 @@ describe('extractStageAttachmentFields', () => {
       expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
     });
 
+    it('回传的立项时间是库里那一天：按本地日期出，不按 UTC 截（+08:00 宿主上本地零点存值曾回显成前一天）', async () => {
+      // 改进程时区再还原：与公告 sunshine-change-push 等用例同一个做法
+      const setTz = require('node:vm').runInThisContext as (code: string) => unknown;
+      const origTz = setTz('process.env.TZ') as string | undefined;
+      try {
+        for (const tz of ['Asia/Shanghai', 'UTC']) {
+          setTz(`process.env.TZ = ${JSON.stringify(tz)}`);
+          const made = makeService();
+          run(made, { value: '2026-03-18', provenance: 'verbatim', quote: '日期 2026-03-18' });
+
+          const r = await upload(made);
+
+          // 存进去的是本地零点 2026-03-18T00:00:00，回传给页面的也得是 3 月 18 日
+          expect(r.extractedInfo?.initiationDate).toBe('2026-03-18');
+        }
+      } finally {
+        setTz(origTz === undefined ? 'delete process.env.TZ' : `process.env.TZ = ${JSON.stringify(origTz)}`);
+      }
+    });
+
     describe('出处留痕（provenance）', () => {
       const ENTRY = { value: '2026-03-18', provenance: 'verbatim', quote: '日期 2026-03-18' } as const;
       type Made = ReturnType<typeof makeService>;
-      const lastStored = (made: Made) => {
-        const calls = made.prisma.systemConfig.upsert.mock.calls as Array<[{ where: { key: string }; create: { value: string }; update: { value: string } }]>;
-        return { args: calls[calls.length - 1][0], payload: JSON.parse(calls[calls.length - 1][0].create.value) as { extractedFields: Record<string, Record<string, unknown>> } };
-      };
+      const lastStored = (made: Made) =>
+        JSON.parse(made.provenanceWrites[made.provenanceWrites.length - 1] ?? 'null') as { extractedFields: Record<string, Record<string, unknown>> };
 
       it('回填成功后落一条：写进项目那一行，条目带 provenance、quote、提示词版本、实际模型名与留痕时刻', async () => {
         const made = makeService();
@@ -402,9 +423,10 @@ describe('extractStageAttachmentFields', () => {
 
         expect(logs).toContain('[INITIATION] 从 立项申请表.pdf 提取立项时间 2026-03-18 已回填项目基本信息');
         expect(made.prisma.systemConfig.findUnique).toHaveBeenCalledWith({ where: { key: 'pmi:ai-provenance:pm-01' } });
-        expect(made.prisma.systemConfig.upsert).toHaveBeenCalledTimes(1);
-        const { args, payload } = lastStored(made);
-        expect(args.where).toEqual({ key: 'pmi:ai-provenance:pm-01' });
+        // 库里还没有这个项目的留痕：建一行（不走更新），值就是这一条
+        expect(made.prisma.systemConfig.create).toHaveBeenCalledWith({ data: { key: 'pmi:ai-provenance:pm-01', value: expect.any(String) } });
+        expect(made.prisma.systemConfig.updateMany).not.toHaveBeenCalled();
+        const payload = lastStored(made);
         expect(payload.extractedFields).toEqual({
           INITIATION: {
             initiationDate: {
@@ -416,11 +438,10 @@ describe('extractStageAttachmentFields', () => {
             },
           },
         });
-        expect(args.update).toEqual({ value: args.create.value });
       });
 
-      const storedEntry = (made: Made) => lastStored(made).payload.extractedFields.INITIATION.initiationDate as Record<string, unknown>;
-      it('取不到实际用的模型名：退到环境变量里的模型名，再退到缺省值 deepseek-v4-flash', async () => {
+      const storedEntry = (made: Made) => lastStored(made).extractedFields.INITIATION.initiationDate as Record<string, unknown>;
+      it('取不到实际用的模型名：退到环境变量里的模型名；都没有时条目不带 model 键（不写死一个模型名）', async () => {
         // 这一分支读进程环境：先把变量拿掉、出去时还原（本机与 CI 的 .env 不同）
         const prev = process.env.DEEPSEEK_MODEL;
         delete process.env.DEEPSEEK_MODEL;
@@ -428,7 +449,7 @@ describe('extractStageAttachmentFields', () => {
           const bare = makeService({ llm: { getModel: () => null } });
           run(bare, ENTRY);
           await upload(bare);
-          expect(storedEntry(bare).model).toBe('deepseek-v4-flash');
+          expect(storedEntry(bare)).not.toHaveProperty('model');
 
           process.env.DEEPSEEK_MODEL = '环境里的模型';
           const fromEnv = makeService({ llm: { getModel: () => null } });
@@ -447,7 +468,7 @@ describe('extractStageAttachmentFields', () => {
 
         await upload(made);
 
-        expect(lastStored(made).payload.extractedFields.INITIATION.initiationDate).toMatchObject({
+        expect(lastStored(made).extractedFields.INITIATION.initiationDate).toMatchObject({
           provenance: 'normalized',
           note: '「2026.3.18」补全成规范日期',
           promptVersion: EXTRACTION_PROMPT_VERSION,
@@ -465,7 +486,11 @@ describe('extractStageAttachmentFields', () => {
 
         await upload(made);
 
-        const { extractedFields } = lastStored(made).payload;
+        // 已有那一行：带着读到的旧值做条件更新
+        const rowValue = JSON.stringify({ extractedFields: { AWARD_DECISION: { biddingUnits: other }, INITIATION: { requesterName: other } } });
+        expect(made.prisma.systemConfig.updateMany).toHaveBeenCalledWith({ where: { key: 'pmi:ai-provenance:pm-01', value: rowValue }, data: { value: expect.any(String) } });
+        expect(made.prisma.systemConfig.create).not.toHaveBeenCalled();
+        const { extractedFields } = lastStored(made);
         expect(extractedFields.AWARD_DECISION).toEqual({ biddingUnits: other });
         expect(extractedFields.INITIATION).toEqual({
           requesterName: other,
@@ -490,7 +515,7 @@ describe('extractStageAttachmentFields', () => {
         await upload(made);
 
         expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
-        expect(made.prisma.systemConfig.upsert).not.toHaveBeenCalled();
+        expect(made.provenanceWrites).toEqual([]);
         expect(logs.some((l) => l.includes('已回填项目基本信息'))).toBe(false);
       });
 
@@ -504,12 +529,12 @@ describe('extractStageAttachmentFields', () => {
         await upload(made);
 
         expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
-        expect(made.prisma.systemConfig.upsert).not.toHaveBeenCalled();
+        expect(made.provenanceWrites).toEqual([]);
       });
 
       it('留痕写失败只告警：立项时间照常回填，上传不报错，也不被记成「没回填」', async () => {
         const made = makeService();
-        made.prisma.systemConfig.upsert.mockRejectedValue(new Error('db down'));
+        made.prisma.systemConfig.create.mockRejectedValue(new Error('db down'));
         run(made, ENTRY);
         const warnings: string[] = [];
         jest.spyOn(Logger.prototype, 'warn').mockImplementation((...args: unknown[]) => { warnings.push(args.map(String).join(' ')); });

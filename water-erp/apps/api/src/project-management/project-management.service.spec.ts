@@ -3888,6 +3888,13 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
       expect(DEMAND_FIELD_SPECS.find((s) => s.name === name)?.hint ?? '').toMatch(/填 null/);
     });
 
+    it('「所属项目」「合同及编号」的要点写明没有斜杠时按括号分（真实版式：项目名（合同编号））', () => {
+      // 真实版式冒烟实录（2026-12-29）：值写成「××工程勘察设计（××市场〔2025〕103号）」、没有斜杠——
+      // 原正则整串当项目名、合同编号留空；模型自己按括号拆对了，写进要点稳住
+      expect(DEMAND_FIELD_SPECS.find((s) => s.name === '所属项目')?.hint).toMatch(/没有斜杠时[^；]*括号/);
+      expect(DEMAND_FIELD_SPECS.find((s) => s.name === '合同及编号')?.hint).toMatch(/括号/);
+    });
+
     it('提取走统一提取服务：正文取自附件，带需求字段集、上下文「采购需求申请表」与 120 秒超时', async () => {
       const { service, documentParser, aiFieldExtract } = makeService();
       documentParser.parse.mockResolvedValue(TEXT);
@@ -4030,6 +4037,28 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
         '[DEMAND][AI] 10 字段：verbatim x 6, normalized x 1, inferred x 1, none x 2',
       ]);
       expect(warnings.filter((w) => w.includes('按未取到'))).toEqual(['[DEMAND][AI] 模型取到了值但换算不成立，按未取到：budgetAmount']);
+    });
+  });
+
+  describe('立项时间回显按本地日期（2026-12-29 审查修复轮）', () => {
+    it('归档详情降级组装：「立项时间」是库里那一天，不按 UTC 截（+08:00 宿主上本地零点存值曾显示成前一天）', () => {
+      // 改进程时区再还原：与公告 sunshine-change-push 等用例同一个做法
+      const setTz = require('node:vm').runInThisContext as (code: string) => unknown;
+      const origTz = setTz('process.env.TZ') as string | undefined;
+      try {
+        for (const tz of ['Asia/Shanghai', 'UTC']) {
+          setTz(`process.env.TZ = ${JSON.stringify(tz)}`);
+          const { service } = makeService();
+          const build = (service as unknown as { buildFallbackArchiveDetail: (pmItem: unknown) => { extractedInfo: Record<string, string> } }).buildFallbackArchiveDetail;
+
+          const detail = build({ id: 'pm-1', title: '测试项目', initiationDate: new Date('2026-03-18T00:00:00'), stages: [] });
+
+          // 库里存的是本地零点 2026-03-18T00:00:00，详情里也得是 3 月 18 日
+          expect(detail.extractedInfo['立项时间']).toBe('2026-03-18');
+        }
+      } finally {
+        setTz(origTz === undefined ? 'delete process.env.TZ' : `process.env.TZ = ${JSON.stringify(origTz)}`);
+      }
     });
   });
 
