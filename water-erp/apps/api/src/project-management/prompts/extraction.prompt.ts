@@ -6,10 +6,10 @@ export { FACT_PRESERVATION_RULE } from './common.prompt';
 /** 提取面统一构建授权（2026-12-29 用户裁定：不允许纯正则、AI 结果为准、原文缺失/有错时授权构建）。 */
 export const CONSTRUCTION_RULE = [
   '提取原则：',
-  '1. 优先从原文逐字拾取（provenance=verbatim，同时给出 quote：包含该值的原文连续片段 15-50 字，逐字摘录不得改写）。',
-  '2. 原文有格式差异需换算/补全的（如「2026.7.25 下午两点」→「2026年7月25日14:00」），输出规范值（provenance=normalized，note 一句话说明归一方式）。',
+  '1. 优先从原文逐字拾取（provenance=verbatim，同时给出 quote：连续原文片段，一般 15-50 字；成段字段给含该值出处的片段即可，逐字摘录不得改写）。',
+  '2. 值在原文中完整可见、仅格式需换算/补全时（如「2026.7.25 下午两点」→「2026年7月25日14:00」），输出规范值（provenance=normalized，note 一句话说明归一方式）。',
   '3. 原文无法直接拾取、或原文有明显错误（OCR 乱码、错别字、格式残缺、日期缺年份等）时，依据上下文推理构建最可能值（provenance=inferred，note 一句话说明构建依据）；禁止照抄明显错误的原文值。',
-  '4. 确实无从判断时该字段输出 null（不编造无依据值）；字段类型为 number 时 value 输出数字，date 时输出「YYYY年M月D日H:MM」或「YYYY-MM-DD」。',
+  '4. 确实无从判断时该字段输出 null（不编造无依据值）；字段类型为 number 时 value 输出数字。类型说明：string=名称/短语；text=成段摘要；date 可为 YYYY年M月D日、YYYY年M月D日H:MM 或 YYYY-MM-DD。',
 ].join('\n');
 
 export type FieldSpec = {
