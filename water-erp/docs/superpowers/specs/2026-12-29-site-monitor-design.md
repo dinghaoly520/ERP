@@ -1,0 +1,187 @@
+# 开评标现场监控（快照轮询 + 令牌监督入口）设计
+
+- 日期：2026-12-29
+- 状态：设计已获用户批准，待实施
+- 关联材料：海康威视资料包（微信接收，解压于 /tmp/hikvision-pack；含 H5player 2.5.1 SDK、开发指南、摄像机手册、摄像头 IP 表、观澜编码配置视频）
+
+## 1. 背景与选型结论
+
+3F 开评标室装有海康摄像机 3 台（IP 表：10.20.194.43/44/45，账号 admin）。需求：在 ERP 内做页面展示监控画面，**开评标现场监督用**——必须支持**无 ERP 账号的外部监督人员**查看。
+
+### 1.1 现场实测（2026-12-28，开发机经 VPN ~77ms 可达摄像机网段）
+
+| 验证项 | 结果 |
+|---|---|
+| 摄像机 | ✅ 3 台在线，型号 DS-2CD7D45DWDV3-IS，固件 V5.11.1（build 261016），HTTP 80 |
+| ISAPI（digest 认证） | ✅ `/ISAPI/System/deviceInfo` 可读 |
+| 抓图 | ✅ `/ISAPI/Streaming/channels/101/picture` 主码流 2560×1440 ≈300KB JPEG；`/102/picture` 子码流 704×576 ≈38KB |
+| RTSP | 手册载明 `rtsp://用户:密码@IP:554/Streaming/Channels/{101\|102}`（v1 不用，留作真视频升级路径） |
+| WebSocket 7681 | 端口开放、握手成功，但 h5player 直连实测收不到画面——资料包 h5player 面向「媒体网关 EUrl」协议，裸摄像机握手规则资料包未给 |
+
+### 1.2 为什么不用资料包的 H5player 路线（裁定：快照轮询）
+
+1. 资料包 h5player 的取流 URL 由海康平台（媒体网关 mgc / HikCentral）发放，现场只有裸摄像机、无平台软件；
+2. 生产门户是 https，浏览器直连摄像机 `ws://`/`http://` 会被混合内容策略拦截——**摄像机必须服务端代理**，两条路线都绕不开；
+3. h5player 直连 7681 实测挂起（协议不明），逆向摄像机自有网页（Web3.0 SPA、chunk 会话门槛）收益递减放弃。
+
+选定 **A：NestJS 代理 ISAPI 抓图 + 前端轮询**（约 2 秒/帧）——零新增基础设施、凭据不出服务端、监督场景「看现场情况」够用。真视频（go2rtc 流媒体桥拉 RTSP→MSE/WebRTC）为将来升级路径，届时令牌与管理面全复用（§9）。
+
+## 2. 用户裁定记录
+
+| # | 裁定 |
+|---|---|
+| 1 | 集成进 ERP 门户，与开评标业务关联——**不放公开门户 :3002**（「不是谁都可以看的，入口不能随意放置」） |
+| 2 | 落位 **方案 A：:3007 为主**——开标大厅「监督视图」加「现场画面」区块；外部监督令牌页也宿主 :3007；管理面在 :3005 |
+| 3 | 监督人员为**外部人员（无 ERP 账号）**，走专门令牌入口 |
+| 4 | 技术路线 **A：快照轮询** |
+| 5 | 摄像机拍的是**开评标室——严格闸**（令牌限时、可吊销、访问留痕） |
+| 6 | **只有开标后才能看**：画面开放窗口与项目阶段联动，非随时可看 |
+
+## 3. 总体架构
+
+```
+监督人员(无账号)──令牌链接──▶ :3007 /bid/supervision?t=… （公开令牌页，仅令牌可开）
+主持人/现场人员──登录──────▶ :3007 开标大厅「监督视图」→「现场画面」区块
+经办(办公室)───────────────▶ :3005 /site-monitor 管理页（摄像机·链接·访问记录）
+                                        │
+三者共用：apps/api 新增 site-monitor 模块 ──(digest 认证·1秒共享缓存)──▶ 摄像机 ISAPI 抓图
+```
+
+- 快照端点鉴权**双通道**：有效登录会话（内部角色）**或** 有效令牌，二选一——内部看画面不签发令牌。
+- :3007 令牌页是登录门户内的公开路由，先例：专家门户平板配对页 `/tablet/pair`；bid-portal proxy 对该路由豁免登录改跳。
+- 摄像机为平台级资源，**不参与公司隔离**。
+
+## 4. 数据模型（Prisma，一条迁移；种子不灌——2026-11-16 快照瘦身裁定，3 台由管理页录入）
+
+```prisma
+model MonitorCamera {
+  id           String   @id @default(cuid())
+  name         String            // 展示名，如「开标室」
+  host         String            // IP 或主机名
+  username     String
+  passwordEnc  String            // FIELD_ENC_SECRET 国密工具加密，明文绝不出服务端
+  channelMain  Int      @default(101)
+  channelSub   Int      @default(102)
+  enabled      Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model MonitorAccessToken {
+  id             String    @id @default(cuid())
+  tokenHash      String    @unique          // sha256(令牌)；令牌本身不落库
+  projectId      String                     // 关联投标项目 id（快照字符串，不建外键）
+  note           String                     // 发放对象说明，如「集团督导·张三」
+  createdById    String                     // 账号 id 快照，不建外键（避开删账号三张登记表）
+  createdByName  String                     // 显示名快照（操作人显示姓名裁定）
+  expiresAt      DateTime                   // 默认 +4h，上限 +72h
+  revokedAt      DateTime?
+  lastViewAt     DateTime?
+  viewCount      Int       @default(0)
+  createdAt      DateTime  @default(now())
+}
+
+model MonitorAccessLog {
+  id        String   @id @default(cuid())
+  tokenId   String
+  cameraId  String?
+  action    String   // view | issue | revoke
+  ip        String
+  ua        String?  // 截断摘要
+  createdAt DateTime @default(now())
+  @@index([tokenId, createdAt])
+}
+```
+
+## 5. 开放窗口与令牌严格闸
+
+### 5.1 阶段闸（服务端单源，内部/外部同一把尺）
+
+- **可见条件 = 关联 BidProject.stage ∈ { OPENING, EVALUATING }**：:3005「按时开标」之后 → 完整归档（ARCHIVED）/流标（ABORTED）之前。
+- **每次快照请求实时核验**（主键查询，开销可忽略）——不是签发时定死；中途流标立即断流。
+- :3007 监督视图「现场画面」区块同一把闸：项目进入 OPENING 才出现；旧轮回看（viewOnly）不显示。
+- 页面状态文案：未到 OPENING「尚未开标，画面未开放」；已 ARCHIVED/ABORTED「开评标已结束，画面已关闭」；令牌问题「链接已失效，请联系经办人」。
+
+### 5.2 令牌
+
+- 签发（仅 :3005 管理页）：必填关联投标项目 + 发放对象说明 + 有效期（默认 4 小时、上限 72 小时）；令牌 = 随机 24 字节 base64url，库只存 sha256 哈希，**完整链接只显示一次**。
+- 校验：哈希命中 + 未过期 + 未吊销；任一不满足一律「链接已失效」**不区分原因**（防探测枚举）。
+- 应急总闸：SystemConfig `site-monitor:enabled`，置关后所有令牌端点立即失效（应对链接外泄）。
+- 审计：签发/吊销写 `AuditLog`；观看写 `MonitorAccessLog`（同一令牌同一摄像机每分钟至多 1 条，防轮询刷表）；管理页按令牌查访问记录。
+
+### 5.3 例外（不走阶段闸）
+
+:3005 管理页「连通性测试」按钮——经办配置设备的诊断动作，走内部角色权限直接拉一帧，写操作日志，不算观看。
+
+## 6. 接口（apps/api/src/site-monitor/）
+
+### 6.1 管理端（登录 + @Roles('staff','leader','admin')）
+
+| 端点 | 说明 |
+|---|---|
+| `GET /api/site-monitor/cameras` | 列表（管理面含 host；观看面绝不回） |
+| `POST /api/site-monitor/cameras` | 新增 |
+| `PATCH /api/site-monitor/cameras/:id` | 修改（密码字段带 `*` 掩码回声视为未修改） |
+| `DELETE /api/site-monitor/cameras/:id` | 删除 |
+| `POST /api/site-monitor/cameras/:id/test` | 连通性测试（诊断，不走阶段闸，走操作日志） |
+| `POST /api/site-monitor/tokens` | 签发 `{projectId, note, expiresAt}` → 完整 URL 只回一次 |
+| `GET /api/site-monitor/tokens` | 列表（状态/查看数/最近访问，令牌本体不可见） |
+| `POST /api/site-monitor/tokens/:id/revoke` | 吊销 |
+| `GET /api/site-monitor/tokens/:id/access-log` | 访问记录 |
+
+### 6.2 观看端（@Public + 双通道守卫：令牌 ∨ 内部登录）
+
+| 端点 | 说明 |
+|---|---|
+| `GET /api/site-monitor/view?t=…` | 观看会话信息（令牌通道）：项目编号/名称、状态（阶段闸三态+令牌态）、失效时刻、摄像机列表（仅 id/name/sortOrder） |
+| `GET /api/site-monitor/view?projectId=…` | 同上（内部通道：登录+内部角色；:3007 大厅区块用，阶段闸项目取自此参数） |
+| `GET /api/site-monitor/view/cameras/:id/snapshot?t=…&q=sub\|main` | 快照（默认子码流；令牌通道，阶段闸项目取自令牌） |
+| `GET /api/site-monitor/view/cameras/:id/snapshot?projectId=…&q=sub\|main` | 快照（内部通道，阶段闸项目取自此参数） |
+
+> 双通道的鉴权与阶段闸在同一个守卫/服务里收口：`t` 与 `projectId` 二选一——`t` 有效走令牌路（免登录），否则要求登录内部角色且 `projectId` 必填；两者同权同尺（§5.1），互不放宽。
+
+快照实现：服务端 digest 认证拉 `http://host/ISAPI/Streaming/channels/{102|101}/picture`；**进程内 1 秒共享缓存**（观看人数再多、每台摄像机负载恒定 1 次/秒）；超时 5 秒，失败 502 JSON；响应 `Cache-Control: no-store`。IP 与凭据绝不出服务端。
+
+## 7. 前端
+
+### 7.1 :3007 令牌页 `/bid/supervision?t=…`
+
+- 公开路由（proxy 豁免），无导航、无任何登录入口；简洁画面页（cgzxui 体系，画面本身即内容）。
+- 标题「开评标现场监控」+ 项目编号/名称 + 发放对象 + 失效时刻。
+- 摄像机网格（3 台自适应，手机可看）；子码流轮询每台 2 秒错峰；页签不可见暂停；点画面放大切主码流。
+- 状态态：等待开标 / 已结束 / 链接失效（§5.1 文案）。
+
+### 7.2 :3007 开标大厅监督视图「现场画面」区块
+
+- 组件级挂入现有监督视图；阶段闸控制出现（< OPENING 或旧轮 viewOnly 不渲染）。
+- 同一摄像机网格组件，走内部登录通道。
+
+### 7.3 :3005 管理页 `/site-monitor`
+
+- 侧栏菜单「现场监控」，staff/leader/admin。
+- 三段：摄像机（增删改/启停/连通性测试）｜监督链接（签发/复制/吊销/状态，签发时选关联项目+对象说明+有效期）｜访问记录（按令牌）。
+
+### 7.4 文案口径
+
+- 全中文；@ApiOperation 中文摘要（守卫 `api-operation-summary.spec` 钉住）。
+- 不写「每2秒自动刷新」类机制表述（2026-11-23 禁机制泄露裁定）；错误提示走 `userFacingMessage` 口径；画面不可用「画面暂不可用」。
+
+## 8. 部署前提与日志
+
+- **生产 API 机须能通 10.20.194.x:80**——开发机实测可达（~77ms），生产机上线前验证；不通找网络侧开通路由。
+- 监督链接形如 `https://bid-ssyc.scsfjt.com/bid/supervision?t=…`。
+- 快照轮询端点（`GET /api/site-monitor/view*`）登记 OPERATION_LOG 默认排除表（CLAUDE.md：新增定时轮询接口须同步登记）；观看审计由 MonitorAccessLog 承担。
+- `t` 令牌查询参数进 `operation-log/sensitive-routes.ts` 敏感键登记（与回执令牌同名键 `t`——实施时核实：已登记则复用，未登记则加行）。
+
+## 9. v1 边界（不做）与升级路径
+
+不做：真视频/回放/录像/对讲/云台控制；与开标会话时间自动联动（v1 签发时手设有效期，阶段闸已兜底）；摄像机-项目房间映射（3 台全量展示，靠命名区分）。
+
+升级路径（真视频）：部署 go2rtc（开源单文件）拉 RTSP 出 MSE/WebRTC，观看端换流地址即可，令牌/阶段闸/管理面/审计全复用。
+
+## 10. 测试
+
+- **单测**：令牌服务（签发/过期/吊销/哈希/防探测统一文案）；阶段闸（OPENING 前拒、OPENING/EVALUATING 放行、ARCHIVED/ABORTED 拒、流标即断）；快照服务（stub ISAPI fetch：digest、1 秒缓存命中、超时 502、no-store）；双通道守卫（令牌∨内部登录）；加密落库（passwordEnc 不可逆读取、掩码回声）。
+- **e2e**：管理 CRUD + 令牌全链路（签发→带令牌取 view/快照→阶段流转断流→吊销后失效）；摄像机响应 stub。
+- **仓库惯例守卫**：新端点 @ApiOperation 中文；轮询端点排除表登记；敏感键登记。
