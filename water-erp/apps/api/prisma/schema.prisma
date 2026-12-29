@@ -4026,3 +4026,47 @@ model Outbox {
 
   @@index([status, topic])
 }
+
+// ── 现场监控（2026-12-29 spec：docs/superpowers/specs/2026-12-29-site-monitor-design.md）──
+// 开评标室摄像机快照轮询：凭据国密落库（passwordEnc=sealPii），种子不灌、管理页录入。
+model MonitorCamera {
+  id          String   @id @default(cuid())
+  name        String
+  host        String
+  username    String
+  passwordEnc String
+  channelMain Int      @default(101)
+  channelSub  Int      @default(102)
+  enabled     Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// 监督观看令牌：只存 sha256 哈希；projectId/createdById 为快照字符串（不建外键）
+model MonitorAccessToken {
+  id             String    @id @default(cuid())
+  tokenHash      String    @unique
+  projectId      String
+  note           String
+  createdById    String
+  createdByName  String
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  lastViewAt     DateTime?
+  viewCount      Int       @default(0)
+  createdAt      DateTime  @default(now())
+}
+
+// 观看/签发/吊销留痕：同一令牌同一摄像机 view 每分钟至多 1 条（服务层去重）
+model MonitorAccessLog {
+  id        String   @id @default(cuid())
+  tokenId   String
+  cameraId  String?
+  action    String
+  ip        String
+  ua        String?
+  createdAt DateTime @default(now())
+
+  @@index([tokenId, createdAt])
+}

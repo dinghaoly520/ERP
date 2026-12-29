@@ -56,6 +56,7 @@ const ALL_TABLES = [
   'ExpertEvaluation', 'ExpertProfile', 'ExtractionTask',
   'FileAsset', 'ImportBatch',
   'KnowledgeBase', 'KnowledgeFile',
+  'MonitorCamera', 'MonitorAccessToken', 'MonitorAccessLog', // 现场监控（种子不灌数据，登记只为重灌清库一致）
   'Notification', 'NotificationDeliveryLog',
   'PasswordChangeRequest', 'PasswordResetRequest',
 
