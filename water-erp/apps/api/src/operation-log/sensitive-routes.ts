@@ -24,6 +24,9 @@ export const SENSITIVE_ROUTE_RULES: SensitiveRouteRule[] = [
   { method: 'GET', path: '/api/supplier/invitations/verify', queryKeys: ['code'] },
   // 取消 CA 证书绑定（2026-12-16）：请求体里是一次性凭据证明——被在途业务拦下时它不作废，5 分钟内仍有效
   { method: 'POST', path: '/api/supplier-portal/profile/cert/:id/revoke', bodyKeys: ['credentialProofId'] },
+  // 现场监控监督令牌（2026-12-29）：观看会话与快照的 ?t= 是访问凭据，落库恒 ***
+  { method: 'GET', path: '/api/site-monitor/view', queryKeys: ['t'] },
+  { method: 'GET', path: '/api/site-monitor/view/cameras/:id/snapshot', queryKeys: ['t'] },
 ];
 
 /** 归一：补前导斜杠、去结尾斜杠、缺 /api 前缀则补上（规则表与入参同口径） */

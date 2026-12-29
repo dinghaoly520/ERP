@@ -176,6 +176,22 @@ describe('shouldExclude', () => {
     expect(shouldExclude('POST', '/api/knowledge', DEFAULT_EXCLUDE_PATHS)).toBe(false);
   });
 
+  it('现场监控快照 2s 轮询（2026-12-29）：令牌页/监督视图区块的 GET 排除，观看审计由 MonitorAccessLog 承担；管理面摄像机/令牌接口照常记录', () => {
+    expect(shouldExclude('GET', '/api/site-monitor/view', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('GET', '/api/site-monitor/view/cameras/c1/snapshot', DEFAULT_EXCLUDE_PATHS)).toBe(true); // 前缀连带快照子路径
+    // 方法限定：非 GET 不排除
+    expect(shouldExclude('POST', '/api/site-monitor/view', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    // 不牵连：管理面（摄像机增删改查、项目选择器、令牌签发/吊销/访问记录）都是真实操作
+    expect(shouldExclude('GET', '/api/site-monitor/cameras', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('POST', '/api/site-monitor/cameras', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('GET', '/api/site-monitor/projects', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('POST', '/api/site-monitor/tokens', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('POST', '/api/site-monitor/tokens/t1/revoke', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('GET', '/api/site-monitor/tokens/t1/access-log', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    // 与 ③ 同口径：排除但不 storeOnly（成功静默、不落库；观看留痕在 MonitorAccessLog）
+    expect(shouldStoreOnly('GET', '/api/site-monitor/view', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+  });
+
   it('storeOnly（2026-12-11 Q1/P7-3）：①匿名公开读四条只拦控制台、后端照记；②③维持全排除；同路径写操作不受影响', () => {
     // ① 匿名公开读：排除（控制台拦截）且 storeOnly（OperationLog 照落）
     for (const p of [

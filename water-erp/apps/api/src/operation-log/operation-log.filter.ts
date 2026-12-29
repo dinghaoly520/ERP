@@ -78,6 +78,7 @@ export const DEFAULT_EXCLUDE_PATHS: ExcludePattern[] = [
   { method: 'GET', path: '/api/supplier/rsvp/list' }, // 回执清单（供应商选取页 30s）；rsvp/verify 是打开回执链接的真实事件，不牵连
   { method: 'GET', path: /^\/api\/knowledge\/?$/ }, // 知识库列表（审查文件面板开着时 5s）
   { method: 'GET', path: '/api/knowledge/assistant-overview' }, // 评审助手面板开着时 5s
+  { method: 'GET', path: '/api/site-monitor/view' }, // 现场监控快照 2s 轮询（令牌页/监督视图区块，前缀含 /view 与 /view/cameras/:id/snapshot）；观看审计由 MonitorAccessLog 承担
 ];
 
 /**

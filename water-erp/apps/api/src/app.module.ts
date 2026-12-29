@@ -6,6 +6,7 @@ import { WorkflowModule } from './workflow/workflow.module';
 import { TenderClarificationModule } from './tender-clarification/tender-clarification.module';
 import { RedisModule } from './redis/redis.module';
 import { CaModule } from './ca/ca.module';
+import { SiteMonitorModule } from './site-monitor/site-monitor.module';
 import { VerificationModule } from './verification/verification.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
@@ -80,6 +81,7 @@ import { RequestMetaGuard } from './logging/request-meta.guard';
     CompanyScopeModule,
     RedisModule,
     CaModule,
+    SiteMonitorModule,
     VerificationModule,
     AuthModule,
     BidModule,
