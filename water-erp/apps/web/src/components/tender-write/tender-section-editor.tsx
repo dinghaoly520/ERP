@@ -13,6 +13,7 @@ import { TenderFieldActions } from './tender-field-actions';
 import { TenderFieldSampleDialog } from './tender-field-sample-drawer';
 import { PurchaserPickerDialog } from './purchaser-picker-dialog';
 import { CompanyEntryPickerDialog } from './company-entry-picker-dialog';
+import { OpeningLocationInput } from '@/components/opening-location-input';
 import {
   QuotationTableEditor,
   createDefaultQuotationTable,
@@ -1426,6 +1427,29 @@ export function TenderSectionEditor({
                   <DatetimeInput
                     value={chineseDatetimeToISO(value)}
                     onChange={(v) => handleDateChange(field.key, isoDatetimeToChinese(v))}
+                    className={commonClassName}
+                  />
+                ) : field.key === 'bidOpeningPlace' ? (
+                  /* 开标地点（2026-12-29 监控地点联动）：换成识别输入——精确命中内置监控地点出「视频监控」红标、
+                     相似出「采用」、空值出候选；「选择地点」按钮与草稿 onChange/markFieldEdited、失焦存样本、
+                     焦点跟踪（onFieldFocus/setActiveFieldKey）四项宿主行为原样保留 */
+                  <OpeningLocationInput
+                    value={value}
+                    onChange={(v) => {
+                      onChange(field.key, v);
+                      markFieldEdited(field.key);
+                    }}
+                    onFocus={() => {
+                      onFieldFocus?.(field.key);
+                      setActiveFieldKey(field.key);
+                    }}
+                    onBlur={(event) => {
+                      if (event.target.value.trim()) {
+                        saveManualSample(field.key, event.target.value);
+                      }
+                      setActiveFieldKey((current) => (current === field.key ? null : current));
+                    }}
+                    placeholder={field.placeholder}
                     className={commonClassName}
                   />
                 ) : (

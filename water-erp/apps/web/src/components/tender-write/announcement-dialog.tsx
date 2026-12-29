@@ -43,6 +43,7 @@ import { TenderFieldActions } from "./tender-field-actions";
 import { TenderFieldSampleDialog } from "./tender-field-sample-drawer";
 import { PurchaserPickerDialog } from "./purchaser-picker-dialog";
 import { CompanyEntryPickerDialog } from "./company-entry-picker-dialog";
+import { OpeningLocationInput } from "@/components/opening-location-input";
 import { createFieldSample, generateFieldContent } from "@/lib/api/tender-sample";
 import { fetchCurrentUser } from "@/lib/api/auth";
 import { getCompanyInfoOnce, type CompanyInfo } from "@/lib/api/company-info";
@@ -715,6 +716,19 @@ function AnnouncementFieldEditor({
           onFocus={() => onFieldFocus?.(field.key)}
           className={`${commonInputClass} mt-2`}
         />
+      ) : isPlaceField ? (
+        /* 开标地点（2026-12-29 监控地点联动）：换成识别输入——精确命中内置监控地点出「视频监控」红标、
+           相似出「采用」、空值出候选；「选择地点」按钮（上方 TenderFieldActions）与受控 value/onChange 不变。
+           纵向间距放在外层（原输入框的 mt-2），徽标才能与输入框垂直居中 */
+        <div className="mt-2">
+          <OpeningLocationInput
+            value={shownValue}
+            onChange={(v) => onChange(field.key, v)}
+            onFocus={() => onFieldFocus?.(field.key)}
+            placeholder={field.placeholder}
+            className={commonInputClass}
+          />
+        </div>
       ) : (
         <input
           type={field.type ?? "text"}

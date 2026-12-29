@@ -12,6 +12,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { EntryListCard } from '@/components/company/company-entry-list-card';
+import { MonitoredAddressBadge, OpeningLocationInput } from '@/components/opening-location-input';
 import {
   createPlace,
   createPurchaser,
@@ -286,14 +287,23 @@ export default function CompanyInfoPage() {
         </div>
       )}
 
-      {/* ══════ 开标地点条目 ══════ */}
+      {/* ══════ 开标地点条目（2026-12-29 监控地点联动：地址输入识别内置监控地点——空值出候选、相似出「采用」、
+             精确命中行内出「视频监控」红标；徽标与监控闸同尺，只认精确匹配） ══════ */}
       {section === 'places' && (
         <EntryListCard
           icon={MapPin}
           title="开标地点"
           hint="默认地点在采购文件编写时预填「开标地点」字段，编写中可改选其他地点；不设默认则不预填。"
           fields={[
-            { key: 'address', label: '地址', placeholder: '完整地址（写入采购文件）' },
+            {
+              key: 'address',
+              label: '地址',
+              placeholder: '完整地址（写入采购文件）',
+              renderInput: ({ value, onChange, disabled, placeholder }) => (
+                <OpeningLocationInput value={value} onChange={onChange} disabled={disabled} placeholder={placeholder} />
+              ),
+              renderBadge: (address) => <MonitoredAddressBadge address={address} />,
+            },
           ]}
           entries={places}
           onReload={reloadEntries}

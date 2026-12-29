@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { userFacingMessage } from '@water-erp/client';
@@ -11,11 +11,23 @@ import { userFacingMessage } from '@water-erp/client';
  * 2026-11-06 重设计：展示态凸起瓷片行（.ce-row）+ 编辑/新增内凹输入井（.ce-well）——
  * 凸起读、凹陷写；「编辑」进入改写、「添加」按需展开新增表单，替代旧常驻输入行。
  * 共享消费方：leader「公司信息管理」页 + admin 账号管理弹窗内公司编辑窗口。
+ *
+ * 字段可按需挂 renderInput（自定义输入，如开标地点识别输入）与 renderBadge（展示态主值旁徽标，
+ * 如「视频监控」红标）；两者缺省即原生 <input> / 无徽标，其余消费方零改动（2026-12-29）。
  */
 
 export type EntryLike = { id: string; isDefault: boolean } & Record<string, string | boolean | null>;
 
-export type EntryCardField = { key: string; label: string; placeholder: string; type?: string };
+export type EntryCardField = {
+  key: string;
+  label: string;
+  placeholder: string;
+  type?: string;
+  /** 自定义输入渲染（新增井与编辑井同用）：受控 value/onChange，disabled 随忙碌锁；缺省原生 <input> */
+  renderInput?: (opts: { value: string; onChange: (value: string) => void; disabled: boolean; placeholder: string }) => ReactNode;
+  /** 展示态主值（首字段）旁的徽标；按值判定，返回 null 即不渲染 */
+  renderBadge?: (value: string) => ReactNode;
+};
 
 export function EntryListCard({
   icon: Icon,
@@ -118,6 +130,22 @@ export function EntryListCard({
     setEditingId(null);
   };
 
+  /** 单字段输入：字段挂了 renderInput 走自定义（开标地点识别输入等），否则原生 <input>；
+      两口井（新增/编辑）同一出口，忙碌锁经 disabled 透传 */
+  const renderFieldInput = (f: EntryCardField, value: string, setValue: (v: string) => void, disabled: boolean) =>
+    f.renderInput ? (
+      f.renderInput({ value, onChange: setValue, disabled, placeholder: f.placeholder })
+    ) : (
+      <input
+        type={f.type ?? 'text'}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder={f.placeholder}
+        className="workbench-input w-full"
+      />
+    );
+
   return (
     <div className="neu-card p-5">
       {/* 卡头：图标井 + 标题 + 条数 | 添加入口（按需展开，不再常驻虚线行） */}
@@ -149,15 +177,14 @@ export function EntryListCard({
           <div className="ce-well">
             <div className={`grid grid-cols-1 gap-2 ${evenGridClass}`}>
               {fields.map((f) => (
-                <input
-                  key={f.key}
-                  type={f.type ?? 'text'}
-                  value={newRow[f.key] ?? ''}
-                  disabled={busy === '__new__'}
-                  onChange={(e) => setNewRow((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                  placeholder={f.placeholder}
-                  className="workbench-input w-full"
-                />
+                <Fragment key={f.key}>
+                  {renderFieldInput(
+                    f,
+                    newRow[f.key] ?? '',
+                    (v) => setNewRow((prev) => ({ ...prev, [f.key]: v })),
+                    busy === '__new__',
+                  )}
+                </Fragment>
               ))}
             </div>
             <div className="mt-2.5 flex items-center justify-between">
@@ -201,15 +228,14 @@ export function EntryListCard({
               <div key={entry.id} className="ce-well">
                 <div className={`grid grid-cols-1 gap-2 ${evenGridClass}`}>
                   {fields.map((f) => (
-                    <input
-                      key={f.key}
-                      type={f.type ?? 'text'}
-                      value={draft[f.key] ?? ''}
-                      disabled={rowDisabled}
-                      onChange={(e) => setDrafts((prev) => ({ ...prev, [entry.id]: { ...draft, [f.key]: e.target.value } }))}
-                      placeholder={f.placeholder}
-                      className="workbench-input w-full"
-                    />
+                    <Fragment key={f.key}>
+                      {renderFieldInput(
+                        f,
+                        draft[f.key] ?? '',
+                        (v) => setDrafts((prev) => ({ ...prev, [entry.id]: { ...draft, [f.key]: v } })),
+                        rowDisabled,
+                      )}
+                    </Fragment>
                   ))}
                 </div>
                 <div className="mt-2.5 flex items-center justify-between">
@@ -243,6 +269,7 @@ export function EntryListCard({
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <p className="truncate text-sm font-semibold text-[var(--foreground)]">{primaryValue || '（未命名）'}</p>
+                  {fields[0].renderBadge?.(primaryValue)}
                   {entry.isDefault && (
                     <button
                       type="button"

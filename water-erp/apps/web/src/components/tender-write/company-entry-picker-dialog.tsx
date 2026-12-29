@@ -13,6 +13,7 @@ import {
   updateSupervision,
 } from "@/lib/api/company-info";
 import { fetchCurrentUser } from "@/lib/api/auth";
+import { MonitoredAddressBadge } from "@/components/opening-location-input";
 import { userFacingMessage } from "@water-erp/client";
 
 /**
@@ -258,9 +259,14 @@ export function CompanyEntryPickerDialog({
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold text-[color:var(--foreground)]">
-                      {item.label}
-                      {item.isDefault && <span className="ml-2 text-[10px] font-medium text-[color:var(--accent)]">默认</span>}
+                    {/* 地点行：命中内置监控地点在地址旁出「视频监控」红标（2026-12-29）——
+                        红标不参与截断（shrink-0），长地址只截文字 */}
+                    <div className="flex min-w-0 items-center gap-2">
+                      <div className="min-w-0 truncate text-sm font-semibold text-[color:var(--foreground)]">
+                        {item.label}
+                        {item.isDefault && <span className="ml-2 text-[10px] font-medium text-[color:var(--accent)]">默认</span>}
+                      </div>
+                      {kind === "place" && <MonitoredAddressBadge address={item.label} />}
                     </div>
                     <div className="mt-0.5 whitespace-nowrap text-[11px] text-[color:var(--muted-foreground)]">{item.line}</div>
                   </div>
