@@ -18,7 +18,9 @@ const COOKIE = `token_${PORTAL}`;
 // bug#163（2026-11-17）：/socket.io 加入放行——轮询转发走 next.config rewrites（/api/* 则走
 // src/app/api/[...path]/route.ts，同样要放行，否则每次接口调用都触发一次 /api/auth/me 鉴权回源），
 // 鉴权由 API 网关在握手/连接层做（cookie 原样透传）；匿名握手若被 302 拦死就连不上。
-const publicPaths = ['/api', '/assets', '/socket.io'];
+// '/bid/supervision'：监督观看令牌页（2026-12-29）——公开路由仅凭限时令牌可开，
+// 鉴权在 API 侧（/api/site-monitor/view 的 t 校验），门户只放行页面本身；先例：专家门户 /tablet/pair。
+const publicPaths = ['/api', '/assets', '/socket.io', '/bid/supervision'];
 const requestHost = (request: NextRequest) =>
   (request.headers.get('x-forwarded-host') || request.headers.get('host') || '')
     .split(',')[0]
