@@ -191,7 +191,10 @@ describe('AssistantService', () => {
         messages: [],
       });
       prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
-      model.chat.mockRejectedValueOnce(new Error('网络错误'));
+      /* 「测试」词典无法定型 → 首次 model.chat 是 L0 分型调用（2026-12-29 五层约束），
+       * 分型失败按设计落 general、对话照常；故模型故障须持续到主对话那一轮才验到本用例
+       * 的主流程 catch（原先的 mockRejectedValueOnce 只失败在分型上） */
+      model.chat.mockRejectedValue(new Error('网络错误'));
 
       const result = await service.chat({ message: '测试' }, { guestKey: 'guest-aaaaaaaa' });
 
@@ -561,6 +564,121 @@ describe('AssistantService', () => {
       const res = await service.getQuickStats('u-1');
       expect(res.expert.total).toBe(6);
       expect(res.expert.available).toBe(4); // 分母5−在途1；镜像口径会答 5——「两个可用数」病根
+    });
+  });
+
+  describe('L0/L2 分型与兜底收口（2026-12-29 五层约束）', () => {
+    it('操作问直答含「系统…数字」措辞 → 严判式放行，不再触发概览兜底（12-29 误杀回归）', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      model.chat.mockResolvedValueOnce({ text: '系统里谈判采购评标为商务30分技术70分。先到项目管理里操作。' });
+
+      const result = await service.chat({ message: '采购经办人怎么发布公告' }, { guestKey: 'guest-aaaaaaaa' });
+
+      // 数字 30/70 出自骨架（SYSTEM_KNOWLEDGE 商务30+技术70）→ 溯源通过、直答原样放行
+      expect(result.answer).toContain('商务30');
+      expect(result.answer).not.toContain('需要登录'); // 未走匿名兜底分支=未误杀
+      expect(model.chat).toHaveBeenCalledTimes(1);
+    });
+
+    it('严判式命中（在库N类断言）且为定型非 data 问 → 清洗重写去断言，不灌概览', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      model.chat
+        .mockResolvedValueOnce({ text: '到项目管理操作。目前在库供应商510个。' })
+        .mockResolvedValueOnce({ text: '到项目管理操作即可。' });
+
+      const result = await service.chat({ message: '采购经办人怎么发布公告' }, { guestKey: 'guest-aaaaaaaa' });
+
+      expect(result.answer).not.toContain('510');
+      expect(result.answer).toContain('项目管理');
+      expect(model.chat).toHaveBeenCalledTimes(2); // 直答 + 清洗重写各一轮
+    });
+
+    it('data 型维持宽判兜底（既有行为不回归）', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      model.chat.mockResolvedValueOnce({ text: '根据当前数据，系统共有 5 个采购项目。' });
+
+      const result = await service.chat({ message: '系统有多少个采购项目' }, { guestKey: 'guest-aaaaaaaa' });
+
+      expect(result.answer).toContain('需要登录'); // 匿名+data → 概览兜底被公开域拦（既有语义）
+    });
+
+    it('词典无法定型 → LLM 慢路径分类（单轮、输出枚举）', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      model.chat
+        .mockResolvedValueOnce({ text: 'OPERATION' })
+        .mockResolvedValueOnce({ text: '到项目管理里操作即可。' });
+
+      const result = await service.chat({ message: '介绍一下这个平台的用法' }, { guestKey: 'guest-aaaaaaaa' });
+
+      expect(result.answer).toContain('项目管理');
+      // 第一轮 model.chat 是分类调用：消息里带着原问题与枚举指令
+      const firstCallMsgs = model.chat.mock.calls[0][0];
+      expect(JSON.stringify(firstCallMsgs)).toContain('介绍一下这个平台的用法');
+      expect(JSON.stringify(firstCallMsgs)).toContain('OPERATION');
+      expect(model.chat).toHaveBeenCalledTimes(2);
+    });
+
+    it('LLM 分类解析失败 → 落 general 照常作答', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      model.chat
+        .mockResolvedValueOnce({ text: '这个我不太确定' })
+        .mockResolvedValueOnce({ text: '这个平台是采购与招投标管理系统。' });
+
+      const result = await service.chat({ message: '介绍一下这个平台的用法' }, { guestKey: 'guest-aaaaaaaa' });
+      expect(result.answer).toContain('采购与招投标');
+    });
+  });
+
+  describe('L3 出口硬闸（2026-12-29 五层约束）', () => {
+    it('操作问答文含无源数字 → 清洗重写一轮后干净', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      model.chat
+        .mockResolvedValueOnce({ text: '第一步进入采购管理工作台。全系统已办结87个归档项目。' })
+        .mockResolvedValueOnce({ text: '第一步进入采购管理工作台办理论证。' });
+
+      const result = await service.chat({ message: '采购经办人怎么发布公告' }, { guestKey: 'guest-aaaaaaaa' });
+
+      expect(result.answer).not.toContain('87');
+      expect(result.answer).toContain('工作台');
+    });
+
+    it('清洗重写后仍违例 → 确定性剔句输出，绝不带无源数字流出', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      model.chat.mockResolvedValue({ text: '第一步进入工作台。全系统已办结87个归档项目。' }); // 两轮都带 87
+
+      const result = await service.chat({ message: '采购经办人怎么发布公告' }, { guestKey: 'guest-aaaaaaaa' });
+
+      expect(result.answer).toContain('第一步');
+      expect(result.answer).not.toContain('87');
+    });
+
+    it('无源「」菜单词 → 重写失败时去引号+「以系统页面为准」提示', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      model.chat.mockResolvedValue({ text: '先点「一键智能归档中心」完成归档。' }); // 菜单词无源且重写不变
+
+      const result = await service.chat({ message: '采购经办人怎么归档项目' }, { guestKey: 'guest-aaaaaaaa' });
+
+      expect(result.answer).not.toContain('「一键智能归档中心」');
+      expect(result.answer).toContain('一键智能归档中心'); // 去引号保留文字
+      expect(result.answer).toContain('以系统页面为准');
+    });
+
+    it('非 data 型 → 卡片闸清空（含直连工具路径已挂的卡）', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      // 直连工具快速卡路径：请调用 global_overview——匿名访客被拒不走卡，改用登录态验证
+      // 这里用操作问+模拟 handleNormalChat 挂不了卡，改为直接断言返回结构恒空卡
+      model.chat.mockResolvedValue({ text: '到项目管理里操作即可。' });
+      const result = await service.chat({ message: '怎么发布公告' }, { guestKey: 'guest-aaaaaaaa' });
+      expect(result.cards).toEqual([]);
     });
   });
 

@@ -18,6 +18,9 @@ import { CockpitTool } from './tools/cockpit.tool';
 import { deriveBusyCounts } from '../expert/expert-busy-state.util';
 import { SYSTEM_KNOWLEDGE } from './knowledge/system-knowledge';
 import { AssistantRagService } from './knowledge/rag-retrieval.service';
+import { classifyByDict } from './question-router';
+import type { QuestionType } from './question-router';
+import { stripSentences } from './answer-verifier';
 import { ChatMessage } from './model/assistant-model-provider';
 import { ChatDto } from './dto/chat.dto';
 import { mapToChart } from './chart.mapper';
@@ -73,6 +76,28 @@ const SECOND_ROUND_WRITING_RULES = [
   '5. 不写数据外的归因与小样本推广；用户未被询问建议时不输出建议段。',
   '6. 英文状态码（OPENING、PENDING等）在回答中必须译为中文。',
 ].join('\n');
+
+/**
+ * L1 按型生成策略（2026-12-29 五层约束）：按 L0 分型结果追加到系统提示词末尾。
+ * data/general 不加段——data 维持现行直答式规范+数字纪律（规范本体在 SYSTEM_KNOWLEDGE，
+ * 单一来源）；general 是分型失败的兜底，维持现行行为（模型自判 + L2 严判兜底）。
+ * 各段自带前导换行，空串拼接零影响。
+ */
+const TYPE_POLICY: Record<QuestionType, string> = {
+  operation:
+    '\n\n【本轮问题类型：系统操作】只回答所问的操作路径与步骤，不主动补充未问的延伸内容（「另外」「注意事项」类段落一律不写）。步骤、页面、菜单、按钮名只能来自知识库资料或系统骨架；没有覆盖的细节明说「这一步请以系统页面为准」。',
+  data: '',
+  concept: '\n\n【本轮问题类型：概念/法规】直接简洁作答，禁止调用工具，禁止引用系统数据。',
+  writing: '\n\n【本轮问题类型：写作起草】按用户要求起草，禁止调用工具，禁止引用系统数据。',
+  chat: '\n\n【本轮问题类型：日常问候】简短自然回应。',
+  general: '',
+};
+
+/** L0 分型 LLM 慢路径的等待上限：边缘问题不该让用户多等，超时按 general 走现行流程 */
+const CLASSIFY_TIMEOUT_MS = 3000;
+
+/** L0 慢路径可识别的枚举（模型回文里包含其一即采信，大小写不敏感） */
+const QUESTION_TYPE_ENUM = ['DATA', 'OPERATION', 'CONCEPT', 'WRITING', 'CHAT', 'GENERAL'] as const;
 
 export async function resolveToolCtx(
   prisma: { user: { findUnique(args: { where: { id: string }; select: { companyId: boolean } }): Promise<{ companyId: string | null } | null> } },
@@ -199,6 +224,16 @@ export class AssistantService {
       data: { conversationId: conversation.id, role: 'user', content: dto.message },
     });
 
+    /* L0 问题分型（2026-12-29 五层约束）：词典快路径零成本；词典无法定型的边缘问走
+     * LLM 慢路径（3 秒超时、失败落 general）。直连工具快速卡（前端「请调用 X 工具」协议
+     * 消息）按构造就是取数——不作自然语言分类、不多付一次模型调用，也不让按型策略段与
+     * 直连路径第二轮的「基于数据分析」要求打架，直接按 data 处理 */
+    const directToolMatch = dto.message.match(
+      /请调用\s+(\w+)\s+工具[，,]\s*参数\s+(\{[\s\S]*?\})/,
+    );
+    const qType: QuestionType = directToolMatch ? 'data' : await this.classifyQuestion(dto.message);
+    this.logger.log(`问题分型: ${qType}（${dto.message.slice(0, 20)}…）`);
+
     const history: ChatMessage[] = conversation.messages?.map((m) => ({
       role: m.role as 'user' | 'assistant',
       content: m.content,
@@ -273,7 +308,7 @@ export class AssistantService {
         }\n`
       : '';
 
-    const fullSystemPrompt = `${SYSTEM_KNOWLEDGE}${roleContext}
+    const fullSystemPrompt = `${SYSTEM_KNOWLEDGE}${roleContext}${TYPE_POLICY[qType]}
 
 【你可以使用的数据工具】
 ${toolList}
@@ -307,18 +342,14 @@ ${toolList}
     let answer: string;
     const cards: unknown[] = [];
 
-    // Quick path: direct tool dispatch from frontend quick cards
-    const directToolMatch = dto.message.match(
-      /请调用\s+(\w+)\s+工具[，,]\s*参数\s+(\{[\s\S]*?\})/,
-    );
-
     try {
+      // Quick path: direct tool dispatch from frontend quick cards（匹配已在分型前算好）
       if (directToolMatch) {
         answer = await this.handleDirectToolCall(
           directToolMatch, messages, cards, allowedTools, toolCtx,
         );
       } else {
-        answer = await this.handleNormalChat(messages, cards, allowedTools, toolCtx);
+        answer = await this.handleNormalChat(messages, cards, allowedTools, toolCtx, qType);
       }
     } catch (e) {
       answer = '抱歉，AI 服务暂时不可用，请稍后重试。';
@@ -446,13 +477,16 @@ ${toolList}
   /**
    * 安全兜底：模型没有调用任何工具就直接输出回复（大概率编造数据），
    * 强制调用 global_overview 获取真实数据，再以此为基础生成第二轮回復。
+   * qType（2026-12-29 五层约束）：L2 收口后只有 data/general 型会走到这里，留痕用。
    */
   private async handleFallbackWithGlobalOverview(
     messages: ChatMessage[],
     cards: unknown[],
     allowedTools: Set<string> | null = null,
     ctx: AssistantToolCtx = {},
+    qType: QuestionType = 'data',
   ): Promise<string> {
+    this.logger.debug(`handleFallbackWithGlobalOverview: ${qType} 型直答含数据断言，走概览兜底`);
     // 匿名访客不允许注入内部全局概览（采购/投标/供应商/专家分布属内部运营数据）
     if (allowedTools && !allowedTools.has('global_overview')) {
       return '抱歉，该问题涉及系统内部数据，需要登录采购管理系统后才能查询。您可以询问公开的采购公告信息。';
@@ -502,6 +536,7 @@ ${toolList}
     cards: unknown[],
     allowedTools: Set<string> | null = null,
     ctx: AssistantToolCtx = {},
+    qType: QuestionType = 'general',
   ): Promise<string> {
     const res = await this.model.chat(messages);
     let answer = res.text;
@@ -510,16 +545,27 @@ ${toolList}
     // Parse ALL TOOL_CALL directives (model may emit several for comprehensive questions)
     const toolCalls = this.parseAllToolCalls(answer);
     if (toolCalls.length === 0) {
-      /* 「回答跟随提问」（2026-11-04）：非数据类问题（问候/概念/法规/写作）按提示词
-       * 直答、无工具调用是正常形态——直答不含系统数据断言时原样放行；只有直答里
-       * 出现「数字+计量单位 / 系统口径措辞+数字」这类未查先答的数据断言，才视为
-       * 编造风险走 global_overview 数据兜底 */
-      if (this.looksLikeDataClaim(answer)) {
-        this.logger.warn('handleNormalChat: 模型未调用工具但直答含数据断言，走数据兜底核查');
-        return this.handleFallbackWithGlobalOverview(messages, cards, allowedTools, ctx);
+      /* L2 兜底收口（2026-12-29 五层约束，取代 2026-11-04「回答跟随提问」的一刀切宽判）：
+       * - data 型：维持宽判 looksLikeDataClaim（「系统…数字」即拦）+ global_overview 兜底——
+       *   数据问没调工具就是编造，既有行为不回归；
+       * - 定型非 data 问（operation/concept/writing/chat）：只认严判式 strictDataClaim——
+       *   「系统按开标时间前10分钟计算」这类产品行为描述不再被误杀成数据断言（12-29 根因）；
+       *   严判命中也不灌概览（operation 问被灌真数据＝今日病根只是换了真数字复活），
+       *   改走单轮清洗重写去除无源断言；
+       * - general 型：分型失败无型可依，严判命中按数据问对待、仍走概览兜底。 */
+      const claimHit = qType === 'data'
+        ? this.looksLikeDataClaim(answer)
+        : AssistantService.strictDataClaim(answer);
+      if (!claimHit) {
+        this.logger.log('handleNormalChat: 非数据直答（无工具调用、无数据断言），原样放行');
+        return answer;
       }
-      this.logger.log('handleNormalChat: 非数据直答（无工具调用、无数据断言），原样放行');
-      return answer;
+      if (qType === 'data' || qType === 'general') {
+        this.logger.warn(`handleNormalChat: ${qType} 型直答含数据断言，走数据兜底核查`);
+        return this.handleFallbackWithGlobalOverview(messages, cards, allowedTools, ctx, qType);
+      }
+      this.logger.warn(`handleNormalChat: ${qType} 型直答命中严判式（在库N类断言），清洗重写、不灌概览`);
+      return this.cleanUnsourcedClaims(messages, answer);
     }
 
     this.logger.log(
@@ -661,6 +707,103 @@ ${toolList}
   private looksLikeDataClaim(text: string): boolean {
     return /(系统|平台|库内|在库|现有|目前|当前|我们)[^。！？]{0,20}?\d/.test(text)
       || /(共有|总计|合计|已有|多达|仅剩|剩下)\s*\d/.test(text);
+  }
+
+  /**
+   * L0 问题分型（2026-12-29 五层约束）：词典快路径（question-router，零 LLM、确定）→
+   * 词典无法定型才走 LLM 慢路径：单轮小调用只回枚举，解析失败/超时/异常一律落 general
+   * （分型失败不该让对话失败——general 维持现行行为）。
+   * 超时同时取消底层请求：推理模型的思维链与正文共享预算，截断升级重试会把一次分类
+   * 拖成多轮往返，不取消会在后台占住 LLM 并发信号量、白烧 token。
+   */
+  private async classifyQuestion(q: string): Promise<QuestionType> {
+    const dict = classifyByDict(q);
+    if (dict) return dict;
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const res = await Promise.race([
+        this.model.chat(
+          [{ role: 'user', content: `把下面的问题分类，只回以下六个词之一，不要任何其他内容：DATA、OPERATION、CONCEPT、WRITING、CHAT、GENERAL。\n问题：${q}` }],
+          { maxTokens: 16, temperature: 0, signal: controller.signal },
+        ),
+        new Promise<never>((_, rej) => {
+          timer = setTimeout(() => {
+            controller.abort();
+            rej(new Error('classify-timeout'));
+          }, CLASSIFY_TIMEOUT_MS);
+        }),
+      ]);
+      const t = (res.text ?? '').trim().toUpperCase();
+      const ok = QUESTION_TYPE_ENUM.find((x) => t.includes(x));
+      return (ok?.toLowerCase() ?? 'general') as QuestionType;
+    } catch {
+      return 'general';
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /**
+   * 严判式（2026-12-29 五层约束）：定型非 data 问的直答只用它判「未查先答的数据断言」——
+   * 只认系统盘点口径的措辞（在库/库内 N 个、共有/总计 N），「系统/平台/目前」不再单独
+   * 作锚。法定门槛（不足3家）、时长（延期30天）、产品行为描述（开标前10分钟）都不命中。
+   */
+  private static strictDataClaim(text: string): boolean {
+    return /(共有|总计|合计|已有|多达|仅剩|剩下)\s*\d/.test(text) || /(在库|库内)[^。！？]{0,10}?\d/.test(text);
+  }
+
+  /** 按句切分答文（与 answer-verifier 同一切法），过滤空句 */
+  private static splitSentences(text: string): string[] {
+    return text
+      .split(/(?<=[。！？\n])/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+  }
+
+  /**
+   * 清洗重写提示词（2026-12-29 五层约束）：L2 严判命中（本方法）与 L3 出口校验违例
+   * （Task 4）共用同一份文案——待改写的答文作为 assistant 消息附在原上下文之后，
+   * 「你的上一条回答」才有所指（无状态接口没有记忆，不附原文模型无从重写）。
+   */
+  private static buildCleanRewriteMessages(
+    messages: ChatMessage[],
+    answer: string,
+    unsourcedSentences: string[],
+    ungroundedTerms: string[],
+  ): ChatMessage[] {
+    return [
+      ...messages,
+      { role: 'assistant', content: answer },
+      {
+        role: 'user',
+        content: `重写你的上一条回答：删除或改写以下无依据内容（数字必须来自真实资料，删掉整句也行；「」内菜单名无依据就去掉引号改为普通表述）。无依据数字句：${unsourcedSentences.join('／')}；无依据引号词：${ungroundedTerms.join('／')}。其余内容保持不变。`,
+      },
+    ];
+  }
+
+  /**
+   * L2 严判命中的清洗重写（2026-12-29 五层约束）：定型非 data 问的直答里出现
+   * 「在库供应商510个」这类系统盘点断言——不灌概览（会把真数据灌进操作问、今日病根
+   * 换真数字复活），改为单轮清洗重写去除无源断言。
+   * 至多一轮、不循环：重写回文再过一遍严判式，残留句确定性剔除；重写失败/回空则
+   * 对原文直接剔句；剔完为空说明整答都是无源断言，回通用兜底句。
+   */
+  private async cleanUnsourcedClaims(messages: ChatMessage[], answer: string): Promise<string> {
+    const hits = AssistantService.splitSentences(answer).filter((s) => AssistantService.strictDataClaim(s));
+    let cleaned: string | null = null;
+    try {
+      const res = await this.model.chat(AssistantService.buildCleanRewriteMessages(messages, answer, hits, []));
+      cleaned = this.stripAllToolCalls(res.text ?? '').trim();
+    } catch (e) {
+      this.logger.error(`cleanUnsourcedClaims: 清洗重写模型调用失败: ${(e as Error).message}`);
+    }
+    const base = cleaned || answer;
+    const remainder = AssistantService.splitSentences(base).filter((s) => AssistantService.strictDataClaim(s));
+    const out = remainder.length ? stripSentences(base, remainder).trim() : base;
+    if (out) return out;
+    this.logger.warn('cleanUnsourcedClaims: 清洗后正文为空（整答均为无源断言），回通用兜底句');
+    return '抱歉，AI 未能生成有效回复，请重新提问。';
   }
 
   /**

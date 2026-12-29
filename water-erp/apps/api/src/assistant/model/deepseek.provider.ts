@@ -24,6 +24,8 @@ export class DeepSeekProvider extends AssistantModelProvider {
     options?: {
       temperature?: number;
       maxTokens?: number;
+      /** 调用方取消：透传 LlmService（信号量排队/在飞请求/重试三处都认），缺省不取消 */
+      signal?: AbortSignal;
     },
   ): Promise<ModelResponse> {
     if (!this.llm.getModel()) {
@@ -37,6 +39,7 @@ export class DeepSeekProvider extends AssistantModelProvider {
         // assistant 历史默认 deepseek-chat（与其他调用点的 flash/pro 档不同）
         model: process.env.DEEPSEEK_MODEL || 'deepseek-chat',
         timeoutMs: 60_000,
+        signal: options?.signal,
       });
 
       if (!text || !text.trim()) {

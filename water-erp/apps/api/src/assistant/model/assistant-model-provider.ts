@@ -14,6 +14,8 @@ export abstract class AssistantModelProvider {
     options?: {
       temperature?: number;
       maxTokens?: number;
+      /** 调用方取消（2026-12-29 五层约束：L0 分型 3 秒超时后取消底层请求） */
+      signal?: AbortSignal;
       tools?: Array<{
         name: string;
         description: string;
