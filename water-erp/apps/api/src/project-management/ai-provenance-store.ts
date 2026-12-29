@@ -1,8 +1,8 @@
 /** 提取出处留痕（2026-12-29 spec §3.1）：统一提取服务给每个字段标的来路（逐字摘录/归一/构建）与依据
- *  （quote、note）随提取值落库，事后可追查「这个值是哪一版提示词、照哪段原文、怎么来的」。
+ *  （quote、note）随提取值落库，事后可追查「这个值是哪一版提示词、哪个模型、照哪段原文、怎么来的」。
  *
  *  落 SystemConfig 键值表、一个项目一行（键 `pmi:ai-provenance:<项目 id>`），载荷：
- *    { extractedFields: { [场景键]: { [字段名]: { provenance, quote?, note?, promptVersion, at } } } }
+ *    { extractedFields: { [场景键]: { [字段名]: { provenance, quote?, note?, promptVersion, model, at } } } }
  *  场景键是阶段键（INITIATION、AWARD_DECISION…）或别的场景（各提取入口自定），彼此互不干扰。
  *  项目管理项没有可挂的 Json 列（只有终止留痕的 terminationSnapshot），本批不加迁移（spec §7；2026-12-29 裁定）；
  *  同模块的合同校验结论（`pmi:contract-verify:<项目>:r<轮次>`）是同款落法——行不随项目级联，与它一致。
@@ -17,12 +17,16 @@ const logger = new Logger('ExtractedProvenance');
 /** 出处条目（响应体 fieldProvenance 的每一项）：provenance 必带，quote、note 留空的不带键 */
 export type FieldProvenance = Pick<ExtractedFieldValue, 'provenance' | 'quote' | 'note'>;
 
-/** 落库的条目：比响应体那三项多带提示词版本与留痕时刻 */
-export type ExtractedProvenanceRecord = FieldProvenance & { promptVersion: string; at: string };
+/** 落库的条目：比响应体那三项多带提示词版本、模型名与留痕时刻。
+ *  加 `model` 之前落库的旧条目没有这一个键，不回填——读的一侧要按可选对待。 */
+export type ExtractedProvenanceRecord = FieldProvenance & { promptVersion: string; model: string; at: string };
 
 /** quote、note 的上限。统一提取服务不设长度上限，落库与响应体之前只截不判（先例：资格条款的 sourceExcerpt 截 500） */
 export const PROVENANCE_QUOTE_MAX_CHARS = 500;
 export const PROVENANCE_NOTE_MAX_CHARS = 300;
+
+/** 取不到模型名时条目里记的缺省值 */
+export const DEFAULT_PROVENANCE_MODEL = 'deepseek-v4-flash';
 
 export function fieldProvenanceOf(entry: ExtractedFieldValue): FieldProvenance {
   const out: FieldProvenance = { provenance: entry.provenance };
@@ -31,8 +35,23 @@ export function fieldProvenanceOf(entry: ExtractedFieldValue): FieldProvenance {
   return out;
 }
 
+/** 条目里记哪个模型：统一提取服务实际用的那个（`LlmService.getModel()`）优先；取不到退到环境变量里的模型名，
+ *  再退到缺省值。空串与纯空白都算没有。 */
+export function provenanceModelName(
+  model: string | null | undefined,
+  env: { DEEPSEEK_MODEL?: string | null | undefined } = process.env,
+): string {
+  const name = (value: string | null | undefined) => (value ?? '').trim();
+  return name(model) || name(env.DEEPSEEK_MODEL) || DEFAULT_PROVENANCE_MODEL;
+}
+
 export function extractedProvenanceKey(projectId: string): string {
   return `pmi:ai-provenance:${projectId}`;
+}
+
+/** 落库条目：出处三项（截断）加提示词版本、模型名与留痕时刻 */
+export function provenanceRecordOf(entry: ExtractedFieldValue, meta: { model: string; now: Date }): ExtractedProvenanceRecord {
+  return { ...fieldProvenanceOf(entry), promptVersion: EXTRACTION_PROMPT_VERSION, model: meta.model, at: meta.now.toISOString() };
 }
 
 type StoredFields = Record<string, Record<string, ExtractedProvenanceRecord>>;
@@ -45,13 +64,14 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 /** 把一批条目并进项目的出处留痕。深合并、保已有键：载荷里别的键、别的场景、本场景别的字段原样保留；
  *  同一场景同一字段以新条目为准（条目是整体，不逐键合并——新旧两次提取的 quote、note 不该拼在一起）。
  *  读-改-写，不用 Json 路径函数（金仓的 jsonb_set 缺中间键时静默无操作）。一批条目共用一个留痕时刻。
- *  db 传 PrismaService 或事务客户端都行；条目传统一提取服务的原始结果，截断、提示词版本与时刻在这里加。 */
+ *  db 传 PrismaService 或事务客户端都行；条目传统一提取服务的原始结果，截断、提示词版本、模型名与时刻在这里加。
+ *  模型名必给且应当已经兜过底（`provenanceModelName`）；时刻不给取当前。 */
 export async function recordExtractedProvenance(
   db: Pick<PrismaService, 'systemConfig'>,
   projectId: string,
   sceneKey: string,
   entries: Record<string, ExtractedFieldValue>,
-  now: Date = new Date(),
+  meta: { model: string; now?: Date },
 ): Promise<void> {
   const key = extractedProvenanceKey(projectId);
   let stored: StoredPayload = {};
@@ -65,10 +85,10 @@ export async function recordExtractedProvenance(
       logger.warn(`出处留痕载荷损坏，按空载荷重写：${key}`);
     }
   }
-  const at = now.toISOString();
+  const now = meta.now ?? new Date();
   const records: Record<string, ExtractedProvenanceRecord> = {};
   for (const [name, entry] of Object.entries(entries)) {
-    records[name] = { ...fieldProvenanceOf(entry), promptVersion: EXTRACTION_PROMPT_VERSION, at };
+    records[name] = provenanceRecordOf(entry, { model: meta.model, now });
   }
   const next: StoredPayload = {
     ...stored,

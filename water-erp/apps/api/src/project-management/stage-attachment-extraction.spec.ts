@@ -74,7 +74,8 @@ function makeService(overrides: { llm?: unknown } = {}) {
     prisma as never,
     {} as never, // gbCode
     {} as never, // aiService
-    (overrides.llm ?? {}) as never, // llm（合同的 AI 提取）
+    // llm：出处留痕要记实际用的模型名，默认给个替身名；合同的 AI 提取用例自己传 chatJson
+    (overrides.llm ?? { getModel: jest.fn().mockReturnValue('stub-model') }) as never,
     {} as never, // ocr（第 5 位必选，df6127cfa 挪入必选区；本文件不走红戳检测）
     documentParser as never,
     {} as never, // storage
@@ -391,7 +392,7 @@ describe('extractStageAttachmentFields', () => {
         return { args: calls[calls.length - 1][0], payload: JSON.parse(calls[calls.length - 1][0].create.value) as { extractedFields: Record<string, Record<string, unknown>> } };
       };
 
-      it('回填成功后落一条：写进项目那一行，条目带 provenance、quote、提示词版本与留痕时刻', async () => {
+      it('回填成功后落一条：写进项目那一行，条目带 provenance、quote、提示词版本、实际模型名与留痕时刻', async () => {
         const made = makeService();
         run(made, ENTRY);
         const logs: string[] = [];
@@ -410,11 +411,34 @@ describe('extractStageAttachmentFields', () => {
               provenance: 'verbatim',
               quote: '日期 2026-03-18',
               promptVersion: EXTRACTION_PROMPT_VERSION,
+              model: 'stub-model',
               at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
             },
           },
         });
         expect(args.update).toEqual({ value: args.create.value });
+      });
+
+      const storedEntry = (made: Made) => lastStored(made).payload.extractedFields.INITIATION.initiationDate as Record<string, unknown>;
+      it('取不到实际用的模型名：退到环境变量里的模型名，再退到缺省值 deepseek-v4-flash', async () => {
+        // 这一分支读进程环境：先把变量拿掉、出去时还原（本机与 CI 的 .env 不同）
+        const prev = process.env.DEEPSEEK_MODEL;
+        delete process.env.DEEPSEEK_MODEL;
+        try {
+          const bare = makeService({ llm: { getModel: () => null } });
+          run(bare, ENTRY);
+          await upload(bare);
+          expect(storedEntry(bare).model).toBe('deepseek-v4-flash');
+
+          process.env.DEEPSEEK_MODEL = '环境里的模型';
+          const fromEnv = makeService({ llm: { getModel: () => null } });
+          run(fromEnv, ENTRY);
+          await upload(fromEnv);
+          expect(storedEntry(fromEnv).model).toBe('环境里的模型');
+        } finally {
+          if (prev === undefined) delete process.env.DEEPSEEK_MODEL;
+          else process.env.DEEPSEEK_MODEL = prev;
+        }
       });
 
       it('归一、构建的值带的是 note，照样留痕', async () => {
@@ -445,7 +469,7 @@ describe('extractStageAttachmentFields', () => {
         expect(extractedFields.AWARD_DECISION).toEqual({ biddingUnits: other });
         expect(extractedFields.INITIATION).toEqual({
           requesterName: other,
-          initiationDate: { provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, at: expect.any(String) },
+          initiationDate: { provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, model: 'stub-model', at: expect.any(String) },
         });
       });
 

@@ -1,10 +1,12 @@
 import { Logger } from '@nestjs/common';
 import { EXTRACTION_PROMPT_VERSION } from './prompts/extraction.prompt';
 import {
+  DEFAULT_PROVENANCE_MODEL,
   extractedProvenanceKey,
   fieldProvenanceOf,
   PROVENANCE_NOTE_MAX_CHARS,
   PROVENANCE_QUOTE_MAX_CHARS,
+  provenanceModelName,
   recordExtractedProvenance,
 } from './ai-provenance-store';
 
@@ -27,6 +29,9 @@ function makeDb(initial: Record<string, string> = {}) {
 }
 
 const NOW = new Date('2026-12-29T08:00:00.000Z');
+const MODEL = 'deepseek-v4-flash';
+/** 落库时要调用方给的模型名与时刻 */
+const META = { model: MODEL, now: NOW };
 const VERBATIM = { value: '2026-03-18', provenance: 'verbatim', quote: '日期 2026-03-18' } as const;
 
 afterEach(() => {
@@ -75,10 +80,10 @@ describe('出处条目与落库键', () => {
 describe('recordExtractedProvenance：并进项目的出处留痕', () => {
   const read = (rows: Map<string, string>, projectId = 'pm-01') => JSON.parse(rows.get(extractedProvenanceKey(projectId)) ?? 'null');
 
-  it('项目还没有留痕：新建一行，形状为 extractedFields.<场景键>.<字段名>，条目带 provenance、quote、提示词版本与留痕时刻', async () => {
+  it('项目还没有留痕：新建一行，形状为 extractedFields.<场景键>.<字段名>，条目带 provenance、quote、提示词版本、模型名与留痕时刻', async () => {
     const { db, rows, upsert } = makeDb();
 
-    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, NOW);
+    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META);
 
     expect(upsert).toHaveBeenCalledWith({
       where: { key: 'pmi:ai-provenance:pm-01' },
@@ -88,7 +93,7 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
     expect(read(rows)).toEqual({
       extractedFields: {
         INITIATION: {
-          initiationDate: { provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, at: '2026-12-29T08:00:00.000Z' },
+          initiationDate: { provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, model: MODEL, at: '2026-12-29T08:00:00.000Z' },
         },
       },
     });
@@ -101,14 +106,14 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
       [extractedProvenanceKey('pm-01')]: JSON.stringify({ extractedFields: { AWARD_DECISION: otherStage, INITIATION: { requesterName: sibling } }, 别的键: 1 }),
     });
 
-    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, NOW);
+    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META);
 
     expect(read(rows)).toEqual({
       extractedFields: {
         AWARD_DECISION: otherStage,
         INITIATION: {
           requesterName: sibling,
-          initiationDate: { provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, at: '2026-12-29T08:00:00.000Z' },
+          initiationDate: { provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, model: MODEL, at: '2026-12-29T08:00:00.000Z' },
         },
       },
       别的键: 1,
@@ -121,11 +126,11 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
       [extractedProvenanceKey('pm-01')]: JSON.stringify({ extractedFields: { INITIATION: { initiationDate: old } } }),
     });
 
-    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, NOW);
+    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META);
 
     expect(read(rows).extractedFields).toEqual({
       INITIATION: {
-        initiationDate: { provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, at: '2026-12-29T08:00:00.000Z' },
+        initiationDate: { provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, model: MODEL, at: '2026-12-29T08:00:00.000Z' },
       },
     });
   });
@@ -136,20 +141,55 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
       [extractedProvenanceKey('pm-01')]: JSON.stringify({ extractedFields: { INITIATION: stage } }),
     });
 
-    await recordExtractedProvenance(db, 'pm-01', 'SUPPLIER_CHECK', { awardedSupplier: VERBATIM }, NOW);
+    await recordExtractedProvenance(db, 'pm-01', 'SUPPLIER_CHECK', { awardedSupplier: VERBATIM }, META);
 
     expect(read(rows).extractedFields).toEqual({
       INITIATION: stage,
       SUPPLIER_CHECK: {
-        awardedSupplier: { provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, at: '2026-12-29T08:00:00.000Z' },
+        awardedSupplier: { provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, model: MODEL, at: '2026-12-29T08:00:00.000Z' },
       },
     });
+  });
+
+  it('条目带模型名：用的是调用方传进来的那一个，不从环境变量另取', async () => {
+    const { db, rows } = makeDb();
+
+    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, { model: '另一个模型', now: NOW });
+
+    expect(read(rows).extractedFields.INITIATION.initiationDate).toMatchObject({ model: '另一个模型' });
+  });
+
+  it('没带模型名的旧条目原样留着，不回填；同一字段再次留痕时新条目才带上', async () => {
+    const legacy = { provenance: 'verbatim', promptVersion: '旧版本', at: '2026-12-01T00:00:00.000Z' };
+    const { db, rows } = makeDb({
+      [extractedProvenanceKey('pm-01')]: JSON.stringify({ extractedFields: { AWARD_DECISION: { biddingUnits: legacy }, INITIATION: { initiationDate: legacy } } }),
+    });
+
+    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META);
+
+    const { extractedFields } = read(rows);
+    expect(extractedFields.AWARD_DECISION.biddingUnits).toStrictEqual(legacy);
+    expect(extractedFields.INITIATION.initiationDate).toStrictEqual({
+      provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, model: MODEL, at: '2026-12-29T08:00:00.000Z',
+    });
+  });
+
+  it('时刻不给：取当前时刻', async () => {
+    const { db, rows } = makeDb();
+    const before = Date.now();
+
+    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, { model: MODEL });
+
+    const { at } = read(rows).extractedFields.INITIATION.initiationDate;
+    expect(at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    expect(Date.parse(at)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(at)).toBeLessThanOrEqual(Date.now());
   });
 
   it('一批条目共用同一个留痕时刻', async () => {
     const { db, rows } = makeDb();
 
-    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { requesterName: VERBATIM, initiationDate: VERBATIM }, NOW);
+    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { requesterName: VERBATIM, initiationDate: VERBATIM }, META);
 
     const stage = read(rows).extractedFields.INITIATION;
     expect(Object.keys(stage).sort()).toEqual(['initiationDate', 'requesterName']);
@@ -164,7 +204,7 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
       'pm-01',
       'INITIATION',
       { projectReason: { value: '甲', provenance: 'verbatim', quote: '引'.repeat(600), note: '注'.repeat(400) } },
-      NOW,
+      META,
     );
 
     expect(read(rows).extractedFields.INITIATION.projectReason).toEqual({
@@ -172,6 +212,7 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
       quote: '引'.repeat(500),
       note: '注'.repeat(300),
       promptVersion: EXTRACTION_PROMPT_VERSION,
+      model: MODEL,
       at: '2026-12-29T08:00:00.000Z',
     });
   });
@@ -181,7 +222,7 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation((...args: unknown[]) => { warnings.push(args.map(String).join(' ')); });
     const { db, rows } = makeDb({ [extractedProvenanceKey('pm-01')]: '{不是 json' });
 
-    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, NOW);
+    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META);
 
     expect(read(rows).extractedFields).toEqual({ INITIATION: { initiationDate: expect.objectContaining({ provenance: 'verbatim' }) } });
     expect(warnings.some((w) => w.includes('出处留痕载荷损坏') && w.includes('pmi:ai-provenance:pm-01'))).toBe(true);
@@ -190,7 +231,7 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
   it.each(['[1,2]', '"文本"', '42', 'null'])('载荷不是对象（%s）：同样按空载荷重写', async (value) => {
     const { db, rows } = makeDb({ [extractedProvenanceKey('pm-01')]: value });
 
-    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, NOW);
+    await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META);
 
     expect(Object.keys(read(rows))).toEqual(['extractedFields']);
   });
@@ -198,7 +239,7 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
   it('读的是这个项目自己的那一行', async () => {
     const { db, findUnique } = makeDb();
 
-    await recordExtractedProvenance(db, 'pm-02', 'INITIATION', { initiationDate: VERBATIM }, NOW);
+    await recordExtractedProvenance(db, 'pm-02', 'INITIATION', { initiationDate: VERBATIM }, META);
 
     expect(findUnique).toHaveBeenCalledWith({ where: { key: 'pmi:ai-provenance:pm-02' } });
   });
@@ -207,7 +248,7 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
     const { db, rows, upsert } = makeDb();
     upsert.mockRejectedValueOnce(new Error('P2002'));
 
-    await expect(recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, NOW)).resolves.toBeUndefined();
+    await expect(recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META)).resolves.toBeUndefined();
 
     expect(upsert).toHaveBeenCalledTimes(2);
     expect(read(rows).extractedFields.INITIATION.initiationDate.provenance).toBe('verbatim');
@@ -217,8 +258,29 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
     const { db, upsert } = makeDb();
     upsert.mockRejectedValue(new Error('db down'));
 
-    await expect(recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, NOW)).rejects.toThrow('db down');
+    await expect(recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META)).rejects.toThrow('db down');
 
     expect(upsert).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('provenanceModelName：条目里记哪个模型', () => {
+  it('缺省模型名是 deepseek-v4-flash', () => {
+    expect(DEFAULT_PROVENANCE_MODEL).toBe('deepseek-v4-flash');
+  });
+
+  // 环境变量经入参给，用例不读进程环境（本机与 CI 的 .env 不同）
+  // 每行：模型名 ／ 环境变量里的值 → 条目里记的（说明见各行右侧注释）
+  it.each<[string | null | undefined, string | undefined, string]>([
+    ['deepseek-v4-pro', undefined, 'deepseek-v4-pro'],       // 实际用的模型名优先
+    ['', '环境里的模型', '环境里的模型'],                     // 空串算没有
+    ['   ', '环境里的模型', '环境里的模型'],                  // 纯空白算没有
+    [null, '环境里的模型', '环境里的模型'],                   // null 退到环境变量
+    [undefined, '环境里的模型', '环境里的模型'],              // undefined 退到环境变量
+    [' 模型名 ', '环境里的模型', '模型名'],                   // 模型名去首尾空白
+    [null, '', 'deepseek-v4-flash'],                         // 环境变量是空串退到缺省值
+    [null, undefined, 'deepseek-v4-flash'],                  // 环境变量没有退到缺省值
+  ])('模型 %s ／ 环境变量 %s → %s', (model, envValue, expected) => {
+    expect(provenanceModelName(model, { DEEPSEEK_MODEL: envValue })).toBe(expected);
   });
 });

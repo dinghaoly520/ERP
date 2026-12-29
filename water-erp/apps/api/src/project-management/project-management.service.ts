@@ -81,7 +81,7 @@ import { detectMimeByMagic } from '../upload/file-content-policy';
 import { assertInputWithinBudget, estimateInputTokens } from '../ai-bid-analysis/utils/token-budget';
 import { AiFieldExtractService, type ExtractedFieldValue } from './ai-field-extract.service';
 import { type FieldSpec } from './prompts/extraction.prompt';
-import { fieldProvenanceOf, recordExtractedProvenance } from './ai-provenance-store';
+import { fieldProvenanceOf, provenanceModelName, recordExtractedProvenance, type FieldProvenance } from './ai-provenance-store';
 
 type ProjectManagementStatusValue = 'ACTIVE' | 'ARCHIVED' | 'RECYCLED' | 'TERMINATED';
 type ProjectStageStatusValue = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
@@ -163,21 +163,9 @@ const KNOWN_CATEGORIES = [
   '其他',
 ];
 
-const KNOWN_METHODS = [
-  '公开招标',
-  '邀请招标',
-  '竞价采购',
-  '谈判采购',
-  '询比采购',
-  '单一来源采购',
-  '直接委托续约采购',
-  '框架协议采购',
-  '直接签订合同',
-];
-
 const KNOWN_ORGANIZATION_FORMS = ['自行招标', '委托招标'];
 
-// ── 立项申请表字段集与折平（2026-12-29 AI 权威化 #1/#2：立项提取从纯正则改为统一提取服务）────────────
+// ── 申请表字段集与折平（2026-12-29 AI 权威化 #1/#2 与第 14 处：立项、采购需求的提取从纯正则改为统一提取服务）──
 // 用户裁定：PMI 提取链路不允许纯正则、以模型结果为准、原文拾取不到或有错时授权模型依上下文构建。
 // 来路（逐字摘录/归一/构建/未取到）由统一提取服务逐字段标注；这里把它的结果折平成接口原有的键，并留痕。
 
@@ -189,32 +177,69 @@ const INITIATION_DATE_SPEC: FieldSpec = {
   hint: '表单基本信息里「日期」一栏的填表日期；审批流转区各环节的时间不算',
 };
 
+/** 两张申请表（立项、采购需求）共有的栏目：同一份规格两边都用，要点也相同。
+ *  要点按表单取文后的版式写：栏目名先出一列，各栏的值在后面依次出现，表头带一整段分类解释，末尾是审批流转区。 */
+const SHARED_FORM_FIELD_SPECS = {
+  requesterName: {
+    name: 'requesterName', type: 'string', label: '需求申请人',
+    hint: '「需求申请人」一栏的填写人；审批流转区签字的审批人、接收人不算',
+  } satisfies FieldSpec,
+  requesterDepartment: {
+    name: 'requesterDepartment', type: 'string', label: '需求部门',
+    hint: '「需求部门」一栏，可能带上级部门（如「工程勘察院/钻探室」）',
+  } satisfies FieldSpec,
+  procurementTitle: { name: 'procurementTitle', type: 'string', label: '申请采购事项名称' } satisfies FieldSpec,
+  procurementCategory: {
+    name: 'procurementCategory', type: 'string', label: '采购类别',
+    hint: `「采购类别」一栏实际勾选或填写的哪一项（选项：${KNOWN_CATEGORIES.join('、')}）；表头「采购分类解释」是对各类别的说明，不是填写；看不出选了哪项时填 null`,
+  } satisfies FieldSpec,
+  budgetAmount: {
+    name: 'budgetAmount', type: 'number', label: '采购预算价格',
+    hint: '「采购预算价格(元)」一栏的金额，单位元、输出纯数字；大写金额换算成阿拉伯数字',
+  } satisfies FieldSpec,
+  projectReason: { name: 'projectReason', type: 'text', label: '申请立项事由', hint: '「申请立项事由/情况说明」一栏的正文' } satisfies FieldSpec,
+  supplierRequirements: {
+    name: 'supplierRequirements', type: 'text', label: '对供方的主要要求',
+    hint: '「对供方的主要要求」一栏的正文，分条列写的照原样',
+  } satisfies FieldSpec,
+};
+
 /** 立项申请表的字段集（#1：创建向导的 extract-initiation 一次提齐）。字段名就是响应里 fields 的键，
  *  与原正则提取的返回键一一对应——不改名、不增减（创建向导与「重开已完成步骤」弹窗按键取值）。
- *  要点按表单取文后的版式写：栏目名先出一列，各栏的值在后面依次出现，末尾是审批流转区。
  *  年度预算没有布尔类型，声明成字符串取「是/否」，折平时再转。 */
 export const INITIATION_FIELD_SPECS: FieldSpec[] = [
-  { name: 'requesterName', type: 'string', label: '需求申请人', hint: '「需求申请人」一栏的填写人；审批流转区签字的审批人、接收人不算' },
-  { name: 'requesterDepartment', type: 'string', label: '需求部门', hint: '「需求部门」一栏，可能带上级部门（如「工程勘察院/钻探室」）' },
-  { name: 'procurementTitle', type: 'string', label: '申请采购事项名称' },
+  SHARED_FORM_FIELD_SPECS.requesterName,
+  SHARED_FORM_FIELD_SPECS.requesterDepartment,
+  SHARED_FORM_FIELD_SPECS.procurementTitle,
   { name: 'procurementMethod', type: 'string', label: '拟采购方式', hint: '「拟采购方式」一栏勾选或填写的哪一项；几个选项并列、看不出选了哪项时填 null' },
-  {
-    name: 'procurementCategory',
-    type: 'string',
-    label: '采购类别',
-    hint: `「采购类别」一栏实际勾选或填写的哪一项（选项：${KNOWN_CATEGORIES.join('、')}）；表头「采购分类解释」是对各类别的说明，不是填写；看不出选了哪项时填 null`,
-  },
+  SHARED_FORM_FIELD_SPECS.procurementCategory,
   {
     name: 'procurementOrganizationForm',
     type: 'string',
     label: '采购组织形式',
     hint: `「采购组织形式」一栏勾选或填写的哪一项（${KNOWN_ORGANIZATION_FORMS.join('、')}）；看不出选了哪项时填 null`,
   },
-  { name: 'budgetAmount', type: 'number', label: '采购预算价格', hint: '「采购预算价格(元)」一栏的金额，单位元、输出纯数字；大写金额换算成阿拉伯数字' },
+  SHARED_FORM_FIELD_SPECS.budgetAmount,
   { name: 'isAnnualBudget', type: 'string', label: '是否属于年度预算', hint: '「是否属于年度预算」一栏勾选或填写的结果，输出「是」或「否」；看不出时填 null' },
-  { name: 'projectReason', type: 'text', label: '申请立项事由', hint: '「申请立项事由/情况说明」一栏的正文' },
-  { name: 'supplierRequirements', type: 'text', label: '对供方的主要要求', hint: '「对供方的主要要求」一栏的正文，分条列写的照原样' },
+  SHARED_FORM_FIELD_SPECS.projectReason,
+  SHARED_FORM_FIELD_SPECS.supplierRequirements,
   INITIATION_DATE_SPEC,
+];
+
+/** 采购需求申请表的字段集（第 14 处：创建向导的 extract-demand 一次提齐，「重开已完成步骤」弹窗的采购需求步骤读的也是它）。
+ *  字段名就是响应里 fields 的键，与原正则提取的返回键一一对应——不改名、不增减，两个中文键照旧
+ *  （消费面按英文名读其中八个；两个中文键目前没有消费方）。 */
+export const DEMAND_FIELD_SPECS: FieldSpec[] = [
+  SHARED_FORM_FIELD_SPECS.requesterName,
+  SHARED_FORM_FIELD_SPECS.requesterDepartment,
+  SHARED_FORM_FIELD_SPECS.procurementTitle,
+  SHARED_FORM_FIELD_SPECS.projectReason,
+  SHARED_FORM_FIELD_SPECS.supplierRequirements,
+  SHARED_FORM_FIELD_SPECS.budgetAmount,
+  SHARED_FORM_FIELD_SPECS.procurementCategory,
+  { name: 'procurementMethod', type: 'string', label: '采购方式', hint: '需求表通常没有这一栏：原文确实写了才输出，看不出时填 null' },
+  { name: '所属项目', type: 'string', label: '所属项目', hint: '「所属项目/合同及编号」一栏里斜杠前的项目名；没有这一栏或没填时填 null' },
+  { name: '合同及编号', type: 'string', label: '合同及编号', hint: '「所属项目/合同及编号」一栏里斜杠后的合同及编号，照原文输出；没有填 null' },
 ];
 
 /** extract-initiation 响应的 fields：值按原契约的类型落回去（预算数字、年度预算布尔、日期 YYYY-MM-DD）；
@@ -233,10 +258,24 @@ type InitiationExtractFields = {
   initiationDate: string | null;
 };
 
-/** 两个入口共用的调用参数。单次模型调用的超时：带重试与自修复最坏约 4 倍（约 480 秒），
- *  两个入口都在转后台的契约里（@PmiPending 限时等待后转后台），界面不阻塞 */
-const INITIATION_EXTRACT_CONTEXT = '立项申请表';
-const INITIATION_EXTRACT_TIMEOUT_MS = 120_000;
+/** extract-demand 响应的 fields：文本照原值、预算是数字；未取到与换算不成立的一律 null（消费面同上）。
+ *  两个键是中文名——原正则的返回键就是这样，不改名 */
+type DemandExtractFields = {
+  requesterName: string | null;
+  requesterDepartment: string | null;
+  procurementTitle: string | null;
+  projectReason: string | null;
+  supplierRequirements: string | null;
+  budgetAmount: number | null;
+  procurementCategory: string | null;
+  procurementMethod: string | null;
+  所属项目: string | null;
+  合同及编号: string | null;
+};
+
+/** 单次模型调用的超时。带重试与自修复最坏约 4 倍（约 480 秒）；三个入口（两个解析端点、立项步骤补传）
+ *  都在转后台的契约里（@PmiPending 限时等待后转后台），界面不阻塞 */
+const FORM_EXTRACT_TIMEOUT_MS = 120_000;
 
 /** 与统一提取服务的形状校验同一条：值里含一个可解析的年月日即可 */
 const DATE_IN_VALUE = /(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/;
@@ -261,34 +300,61 @@ function annualBudgetOf(value: string | null): boolean | null {
   return text === '是' ? true : text === '否' ? false : null;
 }
 
-/** 模型结果折平成 fields；另回「模型取到了值、折平却没落成值」的字段名（预算不是有限数、年度预算不是「是/否」、
- *  日期不是日历上的一天），调用方记告警——静默丢掉会看不出模型到底给没给 */
-function flattenInitiationFields(extracted: Record<string, ExtractedFieldValue>): {
-  fields: InitiationExtractFields;
-  dropped: string[];
-} {
+/** number 字段的模型值 → 数字；不是有限数回 null */
+function numberOf(value: string | null): number | null {
+  if (value === null) return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function flattenInitiationFields(extracted: Record<string, ExtractedFieldValue>): InitiationExtractFields {
   const text = (name: keyof InitiationExtractFields): string | null => extracted[name].value;
-  const budgetRaw = text('budgetAmount');
-  const budget = budgetRaw === null ? Number.NaN : Number(budgetRaw);
   const date = initiationDateOf(text('initiationDate'));
-  const fields: InitiationExtractFields = {
+  return {
     requesterName: text('requesterName'),
     requesterDepartment: text('requesterDepartment'),
     procurementTitle: text('procurementTitle'),
     procurementMethod: text('procurementMethod'),
     procurementCategory: text('procurementCategory'),
     procurementOrganizationForm: text('procurementOrganizationForm'),
-    budgetAmount: Number.isFinite(budget) ? budget : null,
+    budgetAmount: numberOf(text('budgetAmount')),
     isAnnualBudget: annualBudgetOf(text('isAnnualBudget')),
     projectReason: text('projectReason'),
     supplierRequirements: text('supplierRequirements'),
     initiationDate: date ? formatLocalDate(date) : null,
   };
-  const dropped = (Object.keys(fields) as Array<keyof InitiationExtractFields>).filter(
-    (name) => extracted[name].value !== null && fields[name] === null,
-  );
-  return { fields, dropped };
 }
+
+function flattenDemandFields(extracted: Record<string, ExtractedFieldValue>): DemandExtractFields {
+  const text = (name: keyof DemandExtractFields): string | null => extracted[name].value;
+  return {
+    requesterName: text('requesterName'),
+    requesterDepartment: text('requesterDepartment'),
+    procurementTitle: text('procurementTitle'),
+    projectReason: text('projectReason'),
+    supplierRequirements: text('supplierRequirements'),
+    budgetAmount: numberOf(text('budgetAmount')),
+    procurementCategory: text('procurementCategory'),
+    procurementMethod: text('procurementMethod'),
+    所属项目: text('所属项目'),
+    合同及编号: text('合同及编号'),
+  };
+}
+
+/** 「模型取到了值、折平却没落成值」的字段（预算不是有限数、年度预算不是「是/否」、日期不是日历上的一天）——
+ *  调用方记告警，静默丢掉会看不出模型到底给没给 */
+function droppedFields(
+  extracted: Record<string, ExtractedFieldValue>,
+  fields: Record<string, string | number | boolean | null>,
+): string[] {
+  return Object.keys(fields).filter((name) => extracted[name].value !== null && fields[name] === null);
+}
+
+/** 创建向导两个解析入口各自的字段集与折平（立项 #1、采购需求第 14 处） */
+const FORM_SCENES = {
+  INITIATION: { sceneKey: 'INITIATION', name: '立项', context: '立项申请表', specs: INITIATION_FIELD_SPECS, flatten: flattenInitiationFields },
+  DEMAND: { sceneKey: 'DEMAND', name: '采购需求', context: '采购需求申请表', specs: DEMAND_FIELD_SPECS, flatten: flattenDemandFields },
+};
 
 /** 按出处计数的一行汇总 */
 function provenanceCountsOf(extracted: Record<string, ExtractedFieldValue>, specs: readonly FieldSpec[]): string {
@@ -2006,7 +2072,7 @@ ${shortlist}
       file.originalname,
     );
 
-    const { fields, fieldProvenance } = await this.extractInitiationFieldsWithAi(extractedText);
+    const { fields, fieldProvenance } = await this.extractFormFieldsWithAi(extractedText, FORM_SCENES.INITIATION);
 
     return {
       fields,
@@ -2017,27 +2083,31 @@ ${shortlist}
     };
   }
 
-  /** 立项申请表正文 → 表单字段与出处（2026-12-29 AI 权威化 #1）。
+  /** 申请表正文 → 表单字段与出处（创建向导的两个解析入口共用：#1 立项、第 14 处采购需求）。
    *  提取失败不算上传失败：统一提取服务自己承诺不抛（取不到的字段回未取到）；它抛错是契约之外的情形，
    *  这里同样按全部未取到处理、留给人工填写——文件与暂存行都已落库，不该因为提取这一步让上传报错。 */
-  private async extractInitiationFieldsWithAi(text: string) {
+  private async extractFormFieldsWithAi<F extends Record<string, string | number | boolean | null>>(
+    text: string,
+    scene: { sceneKey: string; name: string; context: string; specs: FieldSpec[]; flatten: (extracted: Record<string, ExtractedFieldValue>) => F },
+  ): Promise<{ fields: F; fieldProvenance: Record<string, FieldProvenance> }> {
     let extracted: Record<string, ExtractedFieldValue>;
     try {
-      extracted = await this.aiFieldExtract.extractFieldsWithAi(text, INITIATION_FIELD_SPECS, {
-        context: INITIATION_EXTRACT_CONTEXT,
-        timeoutMs: INITIATION_EXTRACT_TIMEOUT_MS,
+      extracted = await this.aiFieldExtract.extractFieldsWithAi(text, scene.specs, {
+        context: scene.context,
+        timeoutMs: FORM_EXTRACT_TIMEOUT_MS,
       });
     } catch (e) {
-      this.logger.warn(`[INITIATION][AI] 立项字段提取出错，各字段按未取到：${(e as Error).message}`);
-      extracted = noneExtracted(INITIATION_FIELD_SPECS);
+      this.logger.warn(`[${scene.sceneKey}][AI] ${scene.name}字段提取出错，各字段按未取到：${(e as Error).message}`);
+      extracted = noneExtracted(scene.specs);
     }
 
-    const { fields, dropped } = flattenInitiationFields(extracted);
+    const fields = scene.flatten(extracted);
+    const dropped = droppedFields(extracted, fields);
     if (dropped.length > 0) {
-      this.logger.warn(`[INITIATION][AI] 模型取到了值但换算不成立，按未取到：${dropped.join('、')}`);
+      this.logger.warn(`[${scene.sceneKey}][AI] 模型取到了值但换算不成立，按未取到：${dropped.join('、')}`);
     }
-    this.logger.log(`[INITIATION][AI] ${INITIATION_FIELD_SPECS.length} 字段：${provenanceCountsOf(extracted, INITIATION_FIELD_SPECS)}`);
-    const fieldProvenance = Object.fromEntries(INITIATION_FIELD_SPECS.map((s) => [s.name, fieldProvenanceOf(extracted[s.name])]));
+    this.logger.log(`[${scene.sceneKey}][AI] ${scene.specs.length} 字段：${provenanceCountsOf(extracted, scene.specs)}`);
+    const fieldProvenance = Object.fromEntries(scene.specs.map((s) => [s.name, fieldProvenanceOf(extracted[s.name])]));
     return { fields, fieldProvenance };
   }
 
@@ -2045,7 +2115,7 @@ ${shortlist}
    *  不该反过来让上传报错、或被外层记成「没回填」。调用方只传真正写进去了的字段。 */
   private async recordExtractionProvenance(projectId: string, stageKey: string, entries: Record<string, ExtractedFieldValue>) {
     try {
-      await recordExtractedProvenance(this.prisma, projectId, stageKey, entries);
+      await recordExtractedProvenance(this.prisma, projectId, stageKey, entries, { model: provenanceModelName(this.llm.getModel()) });
     } catch (e) {
       this.logger.warn(`出处留痕写入失败（${stageKey}，项目 ${projectId}）：${(e as Error).message}`);
     }
@@ -2408,8 +2478,8 @@ ${shortlist}
           const text = await this.extractFileText(absolutePath, file.mimetype, file.originalname);
           const entry = (
             await this.aiFieldExtract.extractFieldsWithAi(text, [INITIATION_DATE_SPEC], {
-              context: INITIATION_EXTRACT_CONTEXT,
-              timeoutMs: INITIATION_EXTRACT_TIMEOUT_MS,
+              context: FORM_SCENES.INITIATION.context,
+              timeoutMs: FORM_EXTRACT_TIMEOUT_MS,
             })
           ).initiationDate;
           const initiationDate = initiationDateOf(entry.value);
@@ -2695,666 +2765,6 @@ paymentPerformance 要求：提炼 3-6 条要点，涵盖支付方式与比例�
     }
   }
 
-  async extractDemandFieldsFromText(text: string) {
-    const normalizedText = this.normalizeInitiationText(text);
-    const lines = normalizedText
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
-
-    // 采购需求表PDF解析策略：标签和值通常在同一行或相邻行——事项名称/采购预算价格(元)/
-    // 需求申请人/需求部门/采购类别 后紧跟单值；申请立项事由(情况说明)/对供方的主要要求 可跨多行。
-
-    // 辅助函数：查找标签后的值
-    const findValueAfterLabel = (label: string, maxLines: number = 5): string => {
-      const labelIdx = lines.findIndex((line) => line.includes(label));
-      if (labelIdx < 0) return '';
-
-      // 情况1：标签和值在同一行（如 "需求申请人 张三"）
-      const sameLineMatch = lines[labelIdx].match(new RegExp(`${label}\\s*(.+)`));
-      if (sameLineMatch && sameLineMatch[1].trim().length > 0) {
-        return sameLineMatch[1].trim();
-      }
-
-      // 情况2：值在标签下一行
-      for (let i = labelIdx + 1; i < Math.min(lines.length, labelIdx + maxLines + 1); i++) {
-        const line = lines[i];
-        // 跳过空行和其他标签
-        if (line.length === 0 || line.includes('所属项目') || line.includes('合同及编号')) continue;
-        // 如果遇到另一个标签，停止
-        if (line.includes('采购预算') || line.includes('采购类别') || line.includes('附件') ||
-            line.includes('备注') || line.includes('序号')) break;
-        return line;
-      }
-      return '';
-    };
-
-    // 辅助函数：查找多行内容（用于事由和要求）
-    const findMultiLineContent = (label: string, endLabels: string[]): string => {
-      const labelIdx = lines.findIndex((line) => line.includes(label));
-      if (labelIdx < 0) return '';
-
-      const contentLines: string[] = [];
-
-      // 检查标签同行是否有内容
-      const sameLineMatch = lines[labelIdx].match(new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*(.+)'));
-      if (sameLineMatch && sameLineMatch[1].trim().length > 0) {
-        let inlineContent = sameLineMatch[1].trim();
-        // Strip residual label fragments like "/情况说明" after the main label
-        inlineContent = inlineContent.replace(/^[/／]\S+\s*/, '').trim();
-        // Known label remnants that should not be treated as real content
-        const labelRemnants = ['事由', '情况说明', '说明', '事由/情况说明', '主要要求', '/情况说明'];
-        if (!labelRemnants.includes(inlineContent) && inlineContent.length > 3) {
-          contentLines.push(inlineContent);
-        }
-      }
-
-      // 继续读取后续行直到遇到结束标签
-      for (let i = labelIdx + 1; i < lines.length; i++) {
-        const line = lines[i];
-        // 检查是否遇到结束标签
-        if (endLabels.some((end) => line.includes(end))) break;
-        // 跳过审批流程相关内容
-        if (line.includes('接收人') || line.includes('流转意见') ||
-            line.includes('[') || line.match(/^\d{4}-\d{2}-\d{2}/)) break;
-        // 跳过表格相关
-        if (line.match(/^序号$/) || line.includes('采购物品规格') ||
-            line.includes('预估单价') || line.includes('小计')) break;
-        // 跳过"是"和人员名字、部门等
-        if (line === '是' || (line.length >= 2 && line.length <= 4 && /^[一-龥]+$/.test(line))) break;
-        if (line.includes('/') && line.length < 20) break; // 跳过部门格式
-        if (line.length > 0) {
-          contentLines.push(line);
-        }
-      }
-
-      return contentLines.join(' ').trim();
-    };
-
-    // 辅助函数：从"合计"行后提取内容（需求表特有格式）
-    // 格式：合计金额后依次是：申请人、部门、事项名称、立项事由、对供方要求
-    // 当事项名称=立项事由时，会出现两段相同的文本，跳过第二段
-    const findContentAfterTotal = (): { requesterName: string; requesterDept: string; projectReason: string; supplierRequirements: string; firstSegment: string; contentStartIndex: number } => {
-      const totalIdx = lines.findIndex((line) => line.startsWith('合计') || (line.includes('合计') && /\d/.test(line)));
-      if (totalIdx < 0) return { requesterName: '', requesterDept: '', projectReason: '', supplierRequirements: '', firstSegment: '', contentStartIndex: -1 };
-
-      // 跳过金额行，找到申请人（2-4个汉字）
-      let nameIdx = -1;
-      for (let i = totalIdx + 1; i < Math.min(lines.length, totalIdx + 5); i++) {
-        const line = lines[i].trim();
-        if (line.length >= 2 && line.length <= 4 && /^[一-龥]+$/.test(line)) {
-          nameIdx = i;
-          break;
-        }
-      }
-      if (nameIdx < 0) return { requesterName: '', requesterDept: '', projectReason: '', supplierRequirements: '', firstSegment: '', contentStartIndex: -1 };
-
-      const requesterName = lines[nameIdx];
-      const requesterDept = lines[nameIdx + 1] || '';
-
-      // 从部门后收集文本段落
-      const segments: string[] = [];
-      let currentSegment = '';
-
-      let contentStartIndex = -1;
-      for (let i = nameIdx + 2; i < Math.min(lines.length, nameIdx + 20); i++) {
-        const line = lines[i].trim();
-
-        // 停止条件
-        if (KNOWN_CATEGORIES.includes(line)) break;
-        if (line.includes('.pdf') || line.includes('.docx') || line.match(/^\d+[\.\d]*[KM]$/)) break;
-        if (line.includes('接收人') || line.includes('来自') || line.match(/^\d{4}-\d{2}-\d{2}/)) break;
-        if (line.includes('|') || line.length < 2) continue;
-
-        if (contentStartIndex < 0) {
-          contentStartIndex = i;
-        }
-
-        // 合并被分割的行：如果当前段落未以句号结束，继续追加
-        const endsWithEndMark = /[。；！？]$/.test(line);
-
-        if (currentSegment.length > 0 && !endsWithEndMark) {
-          // 当前段落未结束，继续追加
-          currentSegment += line;
-        } else if (line.length > 3) {
-          // 新段落开始
-          if (currentSegment.length > 0) {
-            segments.push(currentSegment.trim());
-          }
-          currentSegment = line;
-        }
-      }
-      if (currentSegment.length > 0) {
-        segments.push(currentSegment.trim());
-      }
-
-      // 分析段落：
-      // 格式：事项名称、立项事由、对供方要求
-      // 当事项名称=立项事由时，前两段相同，跳过第二段
-      let projectReason = '';
-      let supplierRequirements = '';
-      let firstSegment = '';
-
-      if (segments.length >= 1) {
-        const first = segments[0]; // 事项名称
-        firstSegment = first;
-
-        if (segments.length >= 2) {
-          const second = segments[1];
-
-          if (first === second || second.includes(first) || first.includes(second)) {
-            // 事项名称 = 立项事由，跳过第二段
-            projectReason = first;
-            // 第三段是对供方要求
-            if (segments.length >= 3) {
-              supplierRequirements = segments[2];
-            }
-          } else {
-            // 事项名称 != 立项事由
-            projectReason = second;
-            if (segments.length >= 3) {
-              supplierRequirements = segments[2];
-            }
-          }
-        } else {
-          // 只有一段，就是事项名称=立项事由，没有对供方要求
-          projectReason = first;
-        }
-      }
-
-      return { requesterName, requesterDept, projectReason, supplierRequirements, firstSegment, contentStartIndex };
-    };
-
-    // 辅助函数：查找"是"行后的名字+部门对
-    const demandLabelPatterns = ['需求申请人', '需求部门', '申请采购事项名称', '所属项目', '合同及编号', '申请立项事由', '情况说明', '对供方的主要要求', '采购预算价格', '采购类别', '附件', '备注', '序号'];
-    const isDemandLabel = (line: string) => demandLabelPatterns.some((l) => line === l || line.startsWith(l));
-    const findNameDeptAfterYes = (): { name: string; dept: string } => {
-      const yesIdx = lines.findIndex((line) => line === '是');
-      if (yesIdx >= 0) {
-        for (let i = yesIdx + 1; i < Math.min(lines.length, yesIdx + 15); i++) {
-          const line = lines[i];
-          if (isDemandLabel(line)) continue;
-          // 名字特征：2-4个纯汉字
-          if (line.length >= 2 && line.length <= 4 && /^[一-龥]+$/.test(line)) {
-            // 检查后续行是否是部门格式（跳过标签行）
-            for (let j = i + 1; j < Math.min(lines.length, i + 3); j++) {
-              const candidate = lines[j];
-              if (isDemandLabel(candidate)) continue;
-              if (candidate.includes('/') || candidate.includes('院') || candidate.includes('室') ||
-                  candidate.includes('部') || candidate.includes('中心')) {
-                return { name: line, dept: candidate };
-              }
-              break;
-            }
-          }
-        }
-      }
-      return { name: '', dept: '' };
-    };
-
-    // 1. 申请采购事项名称
-    let procurementTitle = findValueAfterLabel('申请采购事项名称', 3);
-    // 清理：移除可能的"所属项目/合同及编号"部分
-    if (procurementTitle.includes('所属项目')) {
-      procurementTitle = procurementTitle.split('所属项目')[0].trim();
-    }
-
-    // 2. 采购预算价格
-    let budgetAmount = 0;
-    const budgetLabelIdx = lines.findIndex((line) => line.includes('采购预算价格'));
-    if (budgetLabelIdx >= 0) {
-      // 检查同行
-      const sameLineMatch = lines[budgetLabelIdx].match(/采购预算价格[^0-9]*([0-9]+(?:\.[0-9]+)?)/);
-      if (sameLineMatch) {
-        budgetAmount = Number.parseFloat(sameLineMatch[1]);
-      } else {
-        // 检查下一行
-        for (let i = budgetLabelIdx + 1; i < Math.min(lines.length, budgetLabelIdx + 3); i++) {
-          const match = lines[i].match(/([0-9]+(?:\.[0-9]+)?)/);
-          if (match) {
-            budgetAmount = Number.parseFloat(match[1]);
-            break;
-          }
-        }
-      }
-    }
-
-    // 3. 需求申请人 - 使用多种策略
-    let requesterName = '';
-    let requesterDepartment = '';
-
-    // 策略1：查找"是"行后的名字+部门对（年度预算为"是"的情况，这是最常见的格式）
-    const nameDeptPair = findNameDeptAfterYes();
-    if (nameDeptPair.name) {
-      requesterName = nameDeptPair.name;
-      requesterDepartment = nameDeptPair.dept;
-    }
-
-    // 策略2：查找"合计"行后的名字+部门对（无年度预算的情况）
-    if (!requesterName) {
-      const totalIdx = lines.findIndex((line) => line.startsWith('合计') || (line.includes('合计') && /\d/.test(line)));
-      if (totalIdx >= 0) {
-        for (let i = totalIdx + 1; i < Math.min(lines.length, totalIdx + 15); i++) {
-          const line = lines[i];
-          // 名字特征：2-4个纯汉字，或者"人力资源部"这种部门名后面跟着名字
-          if (line.length >= 2 && line.length <= 10 && /^[一-龥]+$/.test(line)) {
-            // 检查是否是部门名（包含"部"、"室"、"中心"等）
-            if (line.includes('部') || line.includes('室') || line.includes('中心')) {
-              // 这可能是部门名，检查下一行是否是更具体的部门或事项
-              continue;
-            }
-            const nextLine = lines[i + 1] || '';
-            // 部门特征：包含"/"、"院"、"室"、"部"、"中心"，或者是"人力资源部"这种
-            if (nextLine.includes('/') || nextLine.includes('院') || nextLine.includes('室') ||
-                nextLine.includes('部') || nextLine.includes('中心') || nextLine.includes('人力资源')) {
-              requesterName = line;
-              requesterDepartment = nextLine;
-              break;
-            }
-          }
-        }
-      }
-    }
-
-    // 策略3：直接查找标签后的值（标签和值在同一行的情况）
-    if (!requesterName) {
-      requesterName = findValueAfterLabel('需求申请人', 3);
-    }
-    if (!requesterDepartment) {
-      requesterDepartment = findValueAfterLabel('需求部门', 3);
-    }
-
-    // 策略4：如果只找到名字，在名字后找部门
-    if (requesterName && !requesterDepartment) {
-      const nameIdx = lines.lastIndexOf(requesterName);
-      if (nameIdx >= 0 && nameIdx + 1 < lines.length) {
-        const nextLine = lines[nameIdx + 1];
-        if (nextLine.includes('/') || nextLine.includes('院') || nextLine.includes('室') ||
-            nextLine.includes('部') || nextLine.includes('中心')) {
-          requesterDepartment = nextLine;
-        }
-      }
-    }
-    // 备用：直接查找标签
-    if (!requesterDepartment) {
-      requesterDepartment = findValueAfterLabel('需求部门', 3);
-    }
-
-    const findDemandNarrativeAfterRequester = (): { projectReason: string; supplierRequirements: string } => {
-      if (!requesterDepartment) {
-        return { projectReason: '', supplierRequirements: '' };
-      }
-
-      // Prefer the department occurrence after "合计" (the table data area),
-      // not the one in the approval flow at the bottom of the document.
-      let deptIdx = -1;
-      const totalIdx = lines.findIndex((line) => line.startsWith('合计') || (line.includes('合计') && /\d/.test(line)));
-      if (totalIdx >= 0) {
-        for (let i = totalIdx + 1; i < Math.min(lines.length, totalIdx + 10); i++) {
-          if (lines[i] === requesterDepartment) {
-            deptIdx = i;
-            break;
-          }
-        }
-      }
-      if (deptIdx < 0) {
-        deptIdx = lines.indexOf(requesterDepartment);
-      }
-      if (deptIdx < 0) {
-        return { projectReason: '', supplierRequirements: '' };
-      }
-
-      const stopPatterns = [
-        '接收人',
-        '来自',
-        '流转意见',
-        '采购需求申请表-',
-        '10.20.',
-      ];
-      const contentLines: string[] = [];
-      const normalizedTitle = procurementTitle.replace(/\s+/g, '');
-      const normalizedProjectLine = lines.find((line) => line.includes('所属项目/合同及编号')) ? lines[lines.findIndex((line) => line.includes('所属项目/合同及编号')) + 1]?.replace(/\s+/g, '') ?? '' : '';
-      let titleBuffer = '';
-      let skippingRepeatedTitle = normalizedTitle.length > 0;
-      let skippedRepeatedTitle = false;
-
-      for (let i = deptIdx + 1; i < Math.min(lines.length, deptIdx + 40); i++) {
-        const line = lines[i].trim();
-        if (!line) continue;
-        if (KNOWN_CATEGORIES.includes(line)) break;
-        if (stopPatterns.some((pattern) => line.includes(pattern))) break;
-        if (line.includes('[') || line.match(/^\d{4}-\d{2}-\d{2}/) || line.match(/^\d{4}\/\d{1,2}\/\d{1,2}/)) break;
-        if (line.includes('.pdf') || line.includes('.docx') || line.match(/^\d+[\.\d]*[KM]$/)) continue;
-        if (line.includes('|') || line === requesterName || line === requesterDepartment) continue;
-
-        const normalizedLine = line.replace(/\s+/g, '');
-        if (normalizedProjectLine && normalizedLine === normalizedProjectLine) {
-          continue;
-        }
-        if (skippingRepeatedTitle) {
-          const candidate = titleBuffer + normalizedLine;
-          if (candidate.length > 0 && (normalizedTitle.includes(candidate) || candidate.includes(normalizedTitle))) {
-            titleBuffer = candidate;
-            skippedRepeatedTitle = true;
-            continue;
-          }
-          skippingRepeatedTitle = false;
-        }
-
-        contentLines.push(line);
-      }
-
-      if (contentLines.length === 0) {
-        return {
-          projectReason: skippedRepeatedTitle ? procurementTitle : '',
-          supplierRequirements: '',
-        };
-      }
-
-      const isStructuredRequirementLine = (line: string) =>
-        /^[（(]?\d+[）)]/.test(line) || /^\d+[、]/.test(line);
-
-      let splitByRequirementMarker = false;
-      const requirementStartIndex = contentLines.findIndex((line) => {
-        if (isStructuredRequirementLine(line)) {
-          splitByRequirementMarker = true;
-          return true;
-        }
-        if (/(资质要求|业绩要求|提交不少于|提交能够满足|具备.*资质|具备.*能力)/.test(line)) {
-          splitByRequirementMarker = true;
-          return true;
-        }
-        return false;
-      });
-
-      const joinWrappedLines = (segments: string[], preserveHardBreaks = false) => {
-        const paragraphs: string[] = [];
-        let current = '';
-
-        for (const segment of segments) {
-          const trimmed = segment.trim();
-          if (!trimmed) continue;
-
-          if (!current) {
-            current = trimmed;
-            continue;
-          }
-
-          const continuesSentence =
-            !preserveHardBreaks &&
-            !/[。；！？：:]$/.test(current) &&
-            !isStructuredRequirementLine(trimmed);
-
-          if (continuesSentence) {
-            current += trimmed;
-          } else {
-            paragraphs.push(current);
-            current = trimmed;
-          }
-        }
-
-        if (current) {
-          paragraphs.push(current);
-        }
-
-        return paragraphs.join(' ');
-      };
-
-      if (requirementStartIndex > 0) {
-        return {
-          projectReason: joinWrappedLines(contentLines.slice(0, requirementStartIndex)),
-          supplierRequirements: joinWrappedLines(
-            contentLines.slice(requirementStartIndex),
-            !splitByRequirementMarker,
-          ),
-        };
-      }
-
-      if (contentLines.length >= 2 && /(附件|要求)/.test(contentLines[1])) {
-        return {
-          projectReason: joinWrappedLines([contentLines[0]]),
-          supplierRequirements: joinWrappedLines(contentLines.slice(1)),
-        };
-      }
-
-      if (skippedRepeatedTitle) {
-        return {
-          projectReason: procurementTitle,
-          supplierRequirements: joinWrappedLines(contentLines),
-        };
-      }
-
-      if (contentLines.length >= 2) {
-        const requirementMarkerIndex = contentLines.findIndex((line, index) =>
-          index > 0 && (isStructuredRequirementLine(line) || /(资质要求|业绩要求|提交不少于|提交能够满足|提交能够|提交不少于1篇)/.test(line)),
-        );
-        if (requirementMarkerIndex > 0) {
-          return {
-            projectReason: joinWrappedLines(contentLines.slice(0, requirementMarkerIndex)),
-            supplierRequirements: joinWrappedLines(contentLines.slice(requirementMarkerIndex), true),
-          };
-        }
-      }
-
-      return {
-        projectReason: joinWrappedLines(contentLines),
-        supplierRequirements: '',
-      };
-    };
-
-    let projectReason = '';
-    let supplierRequirements = '';
-
-    // 策略1：优先使用标签精确提取，避免误吃审批流文本
-    // Use the full label "申请立项事由/情况说明" first (most specific), then shorter variants
-    projectReason = findMultiLineContent('申请立项事由/情况说明', ['对供方的主要要求', '采购预算价格', '采购类别', '附件', '备注', '序号']);
-    if (!projectReason) {
-      projectReason = findMultiLineContent('申请立项事由', ['对供方的主要要求', '采购预算价格', '采购类别', '附件', '备注', '序号']);
-    }
-    if (!projectReason) {
-      projectReason = findMultiLineContent('情况说明', ['对供方的主要要求', '采购预算价格', '采购类别', '附件']);
-    }
-    if (!projectReason) {
-      projectReason = findMultiLineContent('申请立项', ['对供方的主要要求', '采购预算价格', '采购类别']);
-    }
-
-    if (!supplierRequirements) {
-      supplierRequirements = findMultiLineContent('对供方的主要要求', ['采购预算价格', '采购类别', '附件', '备注', '序号']);
-    }
-
-    // 策略2：从申请人/部门后的正文区提取，适配多种版式
-    const demandNarrative = findDemandNarrativeAfterRequester();
-    if (!projectReason && demandNarrative.projectReason) {
-      projectReason = demandNarrative.projectReason;
-    }
-    if (!supplierRequirements && demandNarrative.supplierRequirements) {
-      supplierRequirements = demandNarrative.supplierRequirements;
-    }
-
-    // "资质"/"业绩"关键词 fallback（放在策略2之后，避免截断覆盖策略2的完整结果）
-    if (!supplierRequirements) {
-      for (const line of lines) {
-        if (line.includes('资质要求') || line.includes('业绩要求') ||
-            (line.includes('资质') && line.length > 10) ||
-            (line.includes('业绩') && line.length > 10)) {
-          supplierRequirements = line;
-          break;
-        }
-      }
-    }
-
-    // 策略3：从"合计"行后提取（历史版式兼容）
-    const contentAfterTotal = findContentAfterTotal();
-    if (!projectReason && contentAfterTotal.projectReason) {
-      projectReason = contentAfterTotal.projectReason;
-    }
-    if (!supplierRequirements && contentAfterTotal.supplierRequirements) {
-      supplierRequirements = contentAfterTotal.supplierRequirements;
-    }
-
-    const normalizedTitle = procurementTitle.replace(/\s+/g, '');
-    const findSupplierRequirementsAfterRepeatedTitle = (): string => {
-      if (contentAfterTotal.contentStartIndex < 0) {
-        return '';
-      }
-
-      const requirementLines: string[] = [];
-      let titleConsumed = false;
-
-      for (let i = contentAfterTotal.contentStartIndex; i < Math.min(lines.length, contentAfterTotal.contentStartIndex + 20); i++) {
-        const line = lines[i];
-
-        if (KNOWN_CATEGORIES.includes(line)) break;
-        if (line.includes('.pdf') || line.includes('.docx') || line.match(/^\d+[\.\d]*[KM]$/)) break;
-        if (line.includes('接收人') || line.includes('来自') || line.match(/^\d{4}-\d{2}-\d{2}/)) break;
-        if (line.includes('|') || line.length < 2) continue;
-
-        const normalizedLine = line.replace(/\s+/g, '');
-        if (!titleConsumed) {
-          if (normalizedTitle.includes(normalizedLine) || normalizedLine.includes(normalizedTitle)) {
-            titleConsumed = true;
-          }
-          continue;
-        }
-
-        requirementLines.push(line);
-      }
-
-      return requirementLines.join('');
-    };
-
-    const normalizedFirstSegment = contentAfterTotal.firstSegment.replace(/\s+/g, '');
-    const totalContentLooksLikeRepeatedTitle =
-      normalizedTitle.length > 0 &&
-      normalizedFirstSegment.length > 0 &&
-      (normalizedTitle === normalizedFirstSegment ||
-        normalizedTitle.includes(normalizedFirstSegment) ||
-        normalizedFirstSegment.includes(normalizedTitle));
-
-    if (totalContentLooksLikeRepeatedTitle) {
-      projectReason = procurementTitle;
-      if (!supplierRequirements && contentAfterTotal.projectReason) {
-        supplierRequirements = contentAfterTotal.projectReason;
-      }
-      const recoveredSupplierRequirements = findSupplierRequirementsAfterRepeatedTitle();
-      if (recoveredSupplierRequirements) {
-        supplierRequirements = recoveredSupplierRequirements;
-      }
-    }
-
-    // 策略4（最后备用）：从部门后查找，但需要区分事由和要求
-    // 只有当以上策略都失败时才使用此策略
-    if (!projectReason && !supplierRequirements && requesterDepartment) {
-      const deptIdx = lines.lastIndexOf(requesterDepartment);
-      if (deptIdx >= 0) {
-        // 收集部门后的所有长文本
-        const textSegments: string[] = [];
-        for (let i = deptIdx + 1; i < Math.min(lines.length, deptIdx + 20); i++) {
-          const line = lines[i];
-          // 跳过各种无关内容
-          if (line === procurementTitle || KNOWN_CATEGORIES.includes(line)) continue;
-          if (line.includes('.pdf') || line.includes('.docx') || line.match(/^\d+[\.\d]*[KM]$/)) continue;
-          if (line.includes('/') && !line.includes('院') && !line.includes('部') && !line.includes('室')) continue;
-          if (line === requesterName || line === requesterDepartment) continue;
-          if (line.includes('接收人') || line.includes('来自') || line.match(/^\d{4}-\d{2}-\d{2}/) ||
-              line.includes('[') || line.includes('|') || line.length < 5) continue;
-          if (/^[\d\s|]+$/.test(line)) continue;
-          if (line.length > 10) {
-            textSegments.push(line);
-          }
-        }
-        // 第一个长文本作为事由，第二个作为要求
-        if (textSegments.length >= 1) {
-          projectReason = textSegments[0];
-        }
-        if (textSegments.length >= 2) {
-          supplierRequirements = textSegments[1];
-        }
-      }
-    }
-
-
-    let procurementCategory = '';
-    // 策略1：查找标签后的值
-    const categoryLabelIdx = lines.findIndex((line) => line.includes('采购类别'));
-    if (categoryLabelIdx >= 0) {
-      // 检查同行
-      for (const cat of KNOWN_CATEGORIES) {
-        if (lines[categoryLabelIdx].includes(cat)) {
-          procurementCategory = cat;
-          break;
-        }
-      }
-      // 检查后续几行
-      if (!procurementCategory) {
-        for (let i = categoryLabelIdx + 1; i < Math.min(lines.length, categoryLabelIdx + 5); i++) {
-          if (KNOWN_CATEGORIES.includes(lines[i])) {
-            procurementCategory = lines[i];
-            break;
-          }
-        }
-      }
-    }
-    // 策略2：在整个文本中查找已知类别
-    if (!procurementCategory) {
-      for (const line of lines) {
-        if (KNOWN_CATEGORIES.includes(line)) {
-          procurementCategory = line;
-          break;
-        }
-      }
-    }
-
-    // 8. 采购方式（采购需求表通常没有此字段，但保留逻辑）
-    let procurementMethod = '';
-    for (const line of lines) {
-      for (const method of KNOWN_METHODS) {
-        if (line.includes(method)) {
-          procurementMethod = method;
-          break;
-        }
-      }
-      if (procurementMethod) break;
-    }
-
-    // 9. 所属项目/合同及编号
-    let 所属项目 = '';
-    let 合同及编号 = '';
-    const projectContractIdx = lines.findIndex((line) => line.includes('所属项目') && !line.includes('申请'));
-    if (projectContractIdx >= 0 && projectContractIdx + 1 < lines.length) {
-      const valueLine = lines[projectContractIdx + 1];
-      // 检查是否是下一个标签（申请立项事由等）
-      if (!valueLine.includes('申请') && !valueLine.includes('情况说明')) {
-        // 格式通常是 "项目名/合同编号"，如 "引大济岷/川水市场（2025）103号"
-        const parts = valueLine.split('/');
-        if (parts.length >= 2) {
-          所属项目 = parts[0].trim();
-          合同及编号 = parts.slice(1).join('/').trim();
-        } else {
-          // 如果没有"/"，整个作为项目名
-          所属项目 = valueLine.trim();
-        }
-      }
-    }
-
-    const cleanText = (t: string) => t.replace(/\s+/g, ' ').trim();
-
-    // 返回算法提取结果（暂时禁用AI复核）
-    return {
-      requesterName: cleanText(requesterName),
-      requesterDepartment: cleanText(requesterDepartment),
-      procurementTitle: cleanText(procurementTitle),
-      projectReason: cleanText(projectReason),
-      supplierRequirements: cleanText(supplierRequirements),
-      budgetAmount,
-      procurementCategory: cleanText(procurementCategory),
-      procurementMethod: cleanText(procurementMethod),
- 所属项目: cleanText(所属项目),
-      合同及编号: cleanText(合同及编号),
-    };
-
-  }
-
   private async verifyDemandFieldsWithAI(
     originalText: string,
     algorithmResult: {
@@ -3452,8 +2862,12 @@ ${JSON.stringify(algorithmResult, null, 2)}
       file.originalname,
     );
 
+    const { fields, fieldProvenance } = await this.extractFormFieldsWithAi(extractedText, FORM_SCENES.DEMAND);
+
     return {
-      fields: await this.extractDemandFieldsFromText(extractedText),
+      fields,
+      // 同立项：逐字段的来路与依据，创建向导暂不消费，先随响应透出
+      fieldProvenance,
       attachment: registered,
       extractedText,
     };
@@ -7462,19 +6876,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
       return '';
     }
     return this.extractFileTextWithOcr(buffer, attachment.mimeType ?? '', attachment.fileName);
-  }
-
-  private normalizeInitiationText(text: string) {
-    return text
-      .replace(/\r/g, '\n')
-      .replace(/需求申请\s*人/g, '需求申请人')
-      .replace(/申请采购\s*事项名称/g, '申请采购事项名称')
-      .replace(/申请立项\s*事由/g, '申请立项事由')
-      .replace(/对供方的\s*主要要求/g, '对供方的主要要求')
-      .replace(/采购预算\s*价格\(元\)/g, '采购预算价格(元)')
-      .replace(/拟采购方\s*式/g, '拟采购方式')
-      .replace(/采购组织\s*形式/g, '采购组织形式')
-      .replace(/是否属于\s*年度预算/g, '是否属于年度预算');
   }
 
   private collectSection(lines: string[], label: string, stopLabels: string[]) {
