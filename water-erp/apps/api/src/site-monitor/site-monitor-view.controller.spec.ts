@@ -8,7 +8,7 @@ import { MonitorTokenService } from './monitor-token.service';
 const OPENING = { id: 'p1', projectCode: 'SWHI-TP-1', name: '谈判采购001', stage: 'OPENING' };
 
 describe('SiteMonitorViewController', () => {
-  const svc = { getViewState: jest.fn(), listCamerasForView: jest.fn(), getSnapshot: jest.fn() };
+  const svc = { getViewState: jest.fn(), listCamerasForView: jest.fn(), getSnapshot: jest.fn(), isEnabled: jest.fn() };
   const tok = { validate: jest.fn(), logView: jest.fn() };
   let ctrl: SiteMonitorViewController;
   const res = { setHeader: jest.fn() } as any;
@@ -20,7 +20,11 @@ describe('SiteMonitorViewController', () => {
     ctrl = ref.get(SiteMonitorViewController);
   });
 
-  beforeEach(() => { jest.resetAllMocks(); });
+  beforeEach(() => {
+    jest.resetAllMocks();
+    // 应急总闸缺省开着：resetAllMocks 会把实现清掉（返回 undefined=假值=关闸），这里钉回「开」
+    svc.isEnabled.mockResolvedValue(true);
+  });
 
   it('令牌通道：有效令牌 → OK + 摄像机 + 失效时刻；无效令牌 → INVALID 且不吐摄像机（防探测）', async () => {
     tok.validate.mockResolvedValueOnce({ id: 't1', projectId: 'p1', note: '督导', expiresAt: new Date('2030-01-01T00:00:00Z') });
@@ -65,5 +69,30 @@ describe('SiteMonitorViewController', () => {
 
     tok.validate.mockResolvedValueOnce(null);
     await expect(ctrl.getSnapshot('c1', 'bad', undefined, undefined, {} as any, res)).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('应急总闸（spec §5.2）：关闸后两通道一律无效——view 回 INVALID 且不带摄像机、快照 401；不查令牌、不查阶段、不出图', async () => {
+    svc.isEnabled.mockResolvedValue(false);
+    tok.validate.mockResolvedValue({ id: 't1', projectId: 'p1', note: '督导', expiresAt: new Date(Date.now() + 3600_000) });
+
+    // 令牌通道：令牌本身有效也被总闸拦下
+    expect(await ctrl.getView('TOKEN', undefined, {} as any)).toEqual({ status: 'INVALID', cameras: [] });
+    // 内部通道：登录内部角色 + projectId 同样被拦
+    expect(await ctrl.getView(undefined, 'p1', { user: { sub: 'u1', role: 'staff' } } as any)).toEqual({ status: 'INVALID', cameras: [] });
+    await expect(ctrl.getSnapshot('c1', 'TOKEN', undefined, undefined, {} as any, res)).rejects.toThrow(UnauthorizedException);
+    await expect(ctrl.getSnapshot('c1', undefined, 'p1', undefined, { user: { sub: 'u1', role: 'staff' } } as any, res)).rejects.toThrow(UnauthorizedException);
+
+    expect(tok.validate).not.toHaveBeenCalled();
+    expect(svc.getViewState).not.toHaveBeenCalled();
+    expect(svc.listCamerasForView).not.toHaveBeenCalled();
+    expect(svc.getSnapshot).not.toHaveBeenCalled();
+    expect(tok.logView).not.toHaveBeenCalled();
+    // 总闸在 resolveChannel 最先判：四个请求各判一次
+    expect(svc.isEnabled).toHaveBeenCalledTimes(4);
+  });
+
+  it('?t=a&t=b 是数组：按没带令牌处理（不抛 500），无登录态 → INVALID', async () => {
+    expect(await ctrl.getView(['a', 'b'] as any, undefined, {} as any)).toEqual({ status: 'INVALID', cameras: [] });
+    expect(tok.validate).not.toHaveBeenCalled();
   });
 });

@@ -29,6 +29,7 @@ export const siteMonitorApi = {
   updateCamera: (id: string, data: Partial<CameraFormValues> & { enabled?: boolean }) => api.patch<MonitorCameraRow>(`/site-monitor/cameras/${id}`, data),
   deleteCamera: (id: string) => api.delete<{ ok: boolean }>(`/site-monitor/cameras/${id}`),
   testCamera: (id: string) => api.post<{ ok: boolean; contentType: string; sizeBytes: number }>(`/site-monitor/cameras/${id}/test`, {}),
+  /** 关键词按编号/名称包含匹配（服务端搜索，最近 50 条）；不传 = 最近更新的 50 条 */
   listProjects: (keyword?: string) => api.get<MonitorProjectOption[]>(`/site-monitor/projects${keyword ? `?keyword=${encodeURIComponent(keyword)}` : ''}`),
   issueToken: (data: { projectId: string; note: string; ttlHours: number }) => api.post<IssueResult>('/site-monitor/tokens', data),
   listTokens: () => api.get<MonitorTokenRow[]>('/site-monitor/tokens'),

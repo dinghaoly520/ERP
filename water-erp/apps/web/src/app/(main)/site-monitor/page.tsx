@@ -8,7 +8,7 @@
  * 弹窗共用一个受控状态（摄像机表单 / 删除确认 / 吊销确认 / 签发结果互斥）——守「同一时刻至多一个 Modal」。
  * 链接失效由页面按数据判定（已吊销 ∨ 失效时刻已过），不写机制表述；失败提示一律 userFacingMessage。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   AlertCircle,
@@ -29,7 +29,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { Modal } from '@/components/workbench/modal';
-import { SearchSelect } from '@/components/workbench/search-select';
+import { SearchSelect, type SearchSelectOption } from '@/components/workbench/search-select';
 import { StatusBadge } from '@/components/workbench';
 import { copyToClipboard } from '@/lib/copy-to-clipboard';
 import { userFacingMessage } from '@water-erp/client';
@@ -132,6 +132,14 @@ export default function SiteMonitorPage() {
 
   // ── 签发表单 ──
   const [projects, setProjects] = useState<MonitorProjectOption[]>([]);
+  /** 无关键词时的全量名单（最近 50 条）：搜索词清空后回到它，不重新请求 */
+  const baseProjectsRef = useRef<MonitorProjectOption[]>([]);
+  const [projectsSearching, setProjectsSearching] = useState(false);
+  const projectSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 当前生效的搜索词（去首尾空白）：在途请求按它判「回来的是不是最新一拍」 */
+  const lastProjectKeywordRef = useRef('');
+  /** 已选中的项目行：名单被搜索结果换掉后仍并进选项，触发框不退化成显示主键 */
+  const [pickedProject, setPickedProject] = useState<MonitorProjectOption | null>(null);
   const [projectsError, setProjectsError] = useState<string | null>(null);
   const [projectId, setProjectId] = useState('');
   const [note, setNote] = useState('');
@@ -162,10 +170,49 @@ export default function SiteMonitorPage() {
     try {
       const rows = await siteMonitorApi.listProjects();
       setProjects(rows);
+      baseProjectsRef.current = rows;
+      // 重读全量后把搜索词归零：在途的搜索结果不再覆盖这份名单
+      lastProjectKeywordRef.current = '';
       setProjectsError(null);
     } catch (e) {
       setProjectsError(userFacingMessage(e, '加载失败'));
     }
+  }, []);
+
+  /**
+   * 项目选择器的服务端搜索（2026-12-29 终审修复：选择器只拿得到最近 50 条，更早的项目在客户端过滤里永远搜不到）。
+   * 300ms 防抖后按关键词请求（后端 ?keyword= 按编号/名称包含匹配，仍取 50 条）；空词回到无关键词的全量名单、不发请求。
+   * 结果只认「回来时搜索词仍是这一拍」的：慢回来的旧结果不覆盖新词的名单。
+   */
+  const searchProjects = useCallback((raw: string) => {
+    const keyword = raw.trim();
+    if (keyword === lastProjectKeywordRef.current) return;
+    lastProjectKeywordRef.current = keyword;
+    if (projectSearchTimerRef.current) clearTimeout(projectSearchTimerRef.current);
+    if (!keyword) {
+      setProjectsSearching(false);
+      setProjects(baseProjectsRef.current);
+      return;
+    }
+    projectSearchTimerRef.current = setTimeout(async () => {
+      if (keyword !== lastProjectKeywordRef.current) return;
+      setProjectsSearching(true);
+      try {
+        const rows = await siteMonitorApi.listProjects(keyword);
+        if (keyword !== lastProjectKeywordRef.current) return;
+        setProjects(rows);
+        setProjectsError(null);
+      } catch (e) {
+        if (keyword !== lastProjectKeywordRef.current) return;
+        toast.error(userFacingMessage(e, '项目搜索失败'));
+      } finally {
+        if (keyword === lastProjectKeywordRef.current) setProjectsSearching(false);
+      }
+    }, 300);
+  }, []);
+
+  useEffect(() => () => {
+    if (projectSearchTimerRef.current) clearTimeout(projectSearchTimerRef.current);
   }, []);
 
   const loadTokens = useCallback(async () => {
@@ -202,10 +249,15 @@ export default function SiteMonitorPage() {
   const cameraNameById = useMemo(() => new Map((cameras ?? []).map((c) => [c.id, c.name])), [cameras]);
   const cameraLabel = (id: string | null) => (id == null ? '—' : cameraNameById.get(id) ?? '已删除的摄像机');
 
-  const projectOptions = useMemo(
-    () => projects.map((p) => ({ value: p.id, label: `${p.projectCode} · ${p.name}`, sub: STAGE_LABEL[p.stage] ?? '' })),
-    [projects],
-  );
+  // 已选中的项目不在当前名单里（名单被搜索结果换掉）时并进选项：触发框仍显示它的编号与名称
+  const projectOptions = useMemo(() => {
+    const list = pickedProject && !projects.some((p) => p.id === pickedProject.id) ? [pickedProject, ...projects] : projects;
+    return list.map((p) => ({ value: p.id, label: `${p.projectCode} · ${p.name}`, sub: STAGE_LABEL[p.stage] ?? '' }));
+  }, [projects, pickedProject]);
+  const pickProject = (o: SearchSelectOption) => {
+    setProjectId(o.value);
+    setPickedProject((prev) => projects.find((p) => p.id === o.value) ?? (prev?.id === o.value ? prev : null));
+  };
   const activeTokenCount = (tokens ?? []).filter((t) => tokenState(t, now) === 'active').length;
 
   // ── 摄像机操作 ──
@@ -316,6 +368,7 @@ export default function SiteMonitorPage() {
       const r = await siteMonitorApi.issueToken({ projectId, note: trimmedNote, ttlHours });
       setModal({ kind: 'issued', url: portalURL('bid', r.path), expiresAt: r.expiresAt });
       setProjectId('');
+      setPickedProject(null);
       setNote('');
       await loadTokens();
     } catch (e) {
@@ -485,10 +538,11 @@ export default function SiteMonitorPage() {
               <SearchSelect
                 options={projectOptions}
                 value={projectId}
-                onPick={(o) => setProjectId(o.value)}
+                onPick={pickProject}
+                onSearch={searchProjects}
                 placeholder="选择项目"
                 searchPlaceholder="搜索编号或名称"
-                emptyText={projectsError ? '项目加载失败' : '没有匹配的项目'}
+                emptyText={projectsSearching ? '正在搜索…' : projectsError ? '项目加载失败' : '没有匹配的项目'}
                 ariaLabel="关联项目"
               />
             </label>

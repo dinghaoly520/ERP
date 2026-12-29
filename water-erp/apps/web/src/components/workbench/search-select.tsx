@@ -41,11 +41,12 @@ export function SearchSelect({
   options,
   value,
   onPick,
+  onSearch,
   placeholder = "选择或搜索…",
   searchPlaceholder = "搜索…",
   emptyText = "无匹配项",
   allowCustom = false,
-  /** 搜索行显式开关；缺省自动——选项 >8 或 allowCustom 时显示 */
+  /** 搜索行显式开关；缺省自动——选项 >8 / allowCustom / 带 onSearch 时显示 */
   searchable,
   /** 紧凑档：触发器 28px（表单行内联，与 workbench-input !h-[28px] 等高）；缺省 38px */
   compact = false,
@@ -60,6 +61,13 @@ export function SearchSelect({
   value: string;
   /** 选中回调：回传完整选项（含 meta/sub，供联动填写）与值 */
   onPick: (option: SearchSelectOption) => void;
+  /**
+   * 查询词变更回调（2026-12-29，服务端搜索用）：每次搜索框里的词变化都回调一次，面板关闭清空查询词时回 ""。
+   * 调用方据此另取名单传回 options（防抖 / 空词回全量由调用方定）；本组件对传回的 options 仍做一次客户端过滤
+   * （服务端按词命中的项必然也能被客户端过滤命中，不会反向藏起结果）。不传 = 纯客户端过滤，行为不变。
+   * 挂载时也会回一次 ""；回调引用变化时同词可能再回一次——调用方用 useCallback 稳定引用或按词去重。
+   */
+  onSearch?: (query: string) => void;
   placeholder?: string;
   searchPlaceholder?: string;
   emptyText?: string;
@@ -82,13 +90,17 @@ export function SearchSelect({
   const searchRef = useRef<HTMLInputElement>(null);
   const [rect, setRect] = useState<{ top: number; left: number; width: number } | null>(null);
 
-  const showSearch = searchable ?? (options.length > 8 || allowCustom);
+  const showSearch = searchable ?? (!!onSearch || options.length > 8 || allowCustom);
   const text = (q || "").trim().toLowerCase();
   const filtered = options.filter((o) => !text || o.label.toLowerCase().includes(text) || o.value.toLowerCase().includes(text));
   const currentOption = options.find((o) => o.value === value) ?? (value ? { value, label: value } : undefined);
   const currentLabel = currentOption?.label ?? "";
   // 没有当前项，或当前这一项是禁用的（占位项被选中）——触发框上的字按占位显示、置灰
   const isPlaceholder = !currentLabel || !!currentOption?.disabled;
+
+  // 查询词变更通知（带 onSearch 的调用方据此另取名单）：从状态派生、不塞进下面各事件处理器里——
+  // 关闭面板的各条路径都会 setQ("")，由此统一回一次 ""（调用方回全量名单），处理器与 effect 依赖都不必带回调
+  useEffect(() => { onSearch?.(q); }, [q, onSearch]);
 
   useEffect(() => {
     if (!open) return;
