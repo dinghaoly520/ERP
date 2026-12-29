@@ -595,6 +595,18 @@ describe('AssistantService', () => {
       expect(model.chat).toHaveBeenCalledTimes(2); // 直答 + 清洗重写各一轮
     });
 
+    it('终闸（Task 3 审查 M1）：跨换行的严判断言逐句不命中、整段命中 → 按大句剔除，不流出', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      // 「目前在库」与「供应商510个」被换行切成两个小句：逐句都不过严判式，整段却命中
+      model.chat.mockResolvedValue({ text: '到项目管理操作。\n目前在库\n供应商510个。' }); // 重写不变
+
+      const result = await service.chat({ message: '采购经办人怎么发布公告' }, { guestKey: 'guest-aaaaaaaa' });
+
+      expect(result.answer).not.toContain('510');
+      expect(result.answer).toContain('项目管理');
+    });
+
     it('data 型维持宽判兜底（既有行为不回归）', async () => {
       prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
       prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
@@ -671,14 +683,130 @@ describe('AssistantService', () => {
       expect(result.answer).toContain('以系统页面为准');
     });
 
-    it('非 data 型 → 卡片闸清空（含直连工具路径已挂的卡）', async () => {
+    it('清洗重写回文再过安全网：Markdown/英文剥净、不留格式残留', async () => {
       prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
       prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
-      // 直连工具快速卡路径：请调用 global_overview——匿名访客被拒不走卡，改用登录态验证
-      // 这里用操作问+模拟 handleNormalChat 挂不了卡，改为直接断言返回结构恒空卡
-      model.chat.mockResolvedValue({ text: '到项目管理里操作即可。' });
-      const result = await service.chat({ message: '怎么发布公告' }, { guestKey: 'guest-aaaaaaaa' });
+      model.chat
+        .mockResolvedValueOnce({ text: '第一步进入工作台。全系统已办结87个归档项目。' })
+        .mockResolvedValueOnce({ text: '**第一步**进入采购管理工作台的 Project 模块办理论证。' });
+
+      const result = await service.chat({ message: '采购经办人怎么发布公告' }, { guestKey: 'guest-aaaaaaaa' });
+
+      expect(result.answer).not.toContain('87');
+      expect(result.answer).not.toContain('*');
+      expect(result.answer).not.toContain('Project');
+      expect(result.answer).toContain('工作台');
+    });
+
+    /* ── 溯源语料（grounding）累积：模型本轮看到的真实资料都要进语料，否则合法数字被误剔 ── */
+    const staff = { userId: 'u-1', role: 'staff' };
+    /** 4 行 2 键的概览表卡——过规则闸（>3 行保留）、标题不命中提问维度词组（相关性闸不剪） */
+    const overviewCards = () => [{
+      type: 'table', title: '全局概览',
+      columns: [{ key: 'item', label: '指标' }, { key: 'value', label: '数量' }],
+      rows: [
+        { item: '采购项目', value: 1234 }, { item: '投标项目', value: 567 },
+        { item: '供应商', value: 89 }, { item: '专家', value: 12 },
+      ],
+    }];
+    const mockOverview = () => {
+      (moduleRef.get(GlobalOverviewTool) as any).execute.mockResolvedValue({ success: true, cards: overviewCards() });
+    };
+
+    it('工具结果进溯源语料：data 问第二轮引用卡内数字不被误剔', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      mockOverview();
+      model.chat
+        .mockResolvedValueOnce({ text: 'TOOL_CALL: {"tool": "global_overview", "args": {}}' })
+        .mockResolvedValueOnce({ text: '目前采购项目1234个、投标项目567个。' }); // 数字只在工具结果里
+
+      const result = await service.chat({ message: '系统有多少个采购项目' }, staff);
+
+      expect(result.answer).toContain('1234');
+      expect(result.answer).toContain('567');
+      expect(model.chat).toHaveBeenCalledTimes(2); // 溯源通过，未触发清洗重写
+    });
+
+    it('历史消息进溯源语料：追问引用上轮卡内数字不被误剔（多轮卡片记忆不回归）', async () => {
+      prisma.assistantConversation.findUnique.mockResolvedValue({
+        ...mockConversation, userId: 'u-1',
+        /* findUnique 按 createdAt desc 取再反转回时序——mock 照库的返回顺序给（最新在前） */
+        messages: [
+          { id: 'm2', role: 'assistant', content: '前三名如下。', cardsJson: [{ type: 'table', title: '供应商排行', rows: [{ 名称: '甲', 成交额: 9876 }] }] },
+          { id: 'm1', role: 'user', content: '供应商排行', cardsJson: null },
+        ],
+      });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-3' });
+      model.chat.mockResolvedValue({ text: '第三名成交额9876万元。' }); // 直答无 TOOL_CALL；9876 只出现在上轮卡摘要里
+
+      const result = await service.chat({ conversationId: 'conv-1', message: '第三名成交额是多少' }, staff);
+
+      expect(result.answer).toContain('9876');
+      expect(model.chat).toHaveBeenCalledTimes(1); // 溯源通过，未触发清洗重写
+    });
+
+    /* ── 卡片闸 ── */
+    it('非 data 型 → 卡片闸清空：工具路径已挂的卡也不留，日志留痕，答文不受影响', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      mockOverview();
+      model.chat
+        .mockResolvedValueOnce({ text: 'TOOL_CALL: {"tool": "global_overview", "args": {}}' }) // 模型对操作问误取数
+        .mockResolvedValueOnce({ text: '先进入信息发布中心发布采购公告，再推进到开标确认。' });
+      const logSpy = jest.spyOn((service as any).logger, 'log');
+
+      const result = await service.chat({ message: '怎么发布公告' }, staff); // 「怎么」→ operation
+
+      expect((moduleRef.get(GlobalOverviewTool) as any).execute).toHaveBeenCalledTimes(1); // 工具确实执行了
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('卡片闸'));
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('operation 型问题丢弃'));
       expect(result.cards).toEqual([]);
+      expect(result.answer).toContain('信息发布中心');
+    });
+
+    it('data 型 → 卡片闸不作用，工具卡照挂', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      mockOverview();
+      model.chat
+        .mockResolvedValueOnce({ text: 'TOOL_CALL: {"tool": "global_overview", "args": {}}' })
+        .mockResolvedValueOnce({ text: '目前采购项目1234个。' });
+      const logSpy = jest.spyOn((service as any).logger, 'log');
+
+      const result = await service.chat({ message: '系统有多少个采购项目' }, staff); // 「多少」→ data
+
+      expect(result.cards.length).toBeGreaterThan(0);
+      expect(logSpy).not.toHaveBeenCalledWith(expect.stringContaining('卡片闸'));
+    });
+
+    it('非 data 型但用户显式要图表 → 卡片保留', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      mockOverview();
+      model.chat
+        .mockResolvedValueOnce({ text: 'TOOL_CALL: {"tool": "global_overview", "args": {}}' })
+        .mockResolvedValueOnce({ text: '已按图表口径整理。' });
+
+      // 「怎么」→ operation（冲突规则压过「分布」的 data 命中）；「图表」命中显式要图豁免
+      const result = await service.chat({ message: '怎么用图表看公告分布' }, staff);
+
+      expect(result.cards.length).toBeGreaterThan(0);
+    });
+
+    it('直连快速卡路径按 data 对待：卡片闸不作用（显式数据请求）', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      mockOverview();
+      model.chat.mockResolvedValue({ text: '目前采购项目1234个。' });
+
+      const result = await service.chat(
+        { message: '请调用 global_overview 工具，参数 {}' },
+        staff,
+      );
+
+      expect(result.cards.length).toBeGreaterThan(0);
+      expect(result.answer).toContain('1234'); // 直连路径的答文同样过出口咽喉、数字有据
     });
   });
 

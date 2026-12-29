@@ -20,7 +20,7 @@ import { SYSTEM_KNOWLEDGE } from './knowledge/system-knowledge';
 import { AssistantRagService } from './knowledge/rag-retrieval.service';
 import { classifyByDict } from './question-router';
 import type { QuestionType } from './question-router';
-import { stripSentences } from './answer-verifier';
+import { verifyAnswer, stripSentences, dequoteTerms, splitSentences } from './answer-verifier';
 import { ChatMessage } from './model/assistant-model-provider';
 import { ChatDto } from './dto/chat.dto';
 import { mapToChart } from './chart.mapper';
@@ -339,6 +339,12 @@ ${toolList}
       { role: 'user' as const, content: dto.message },
     ];
 
+    /* L3 溯源语料（2026-12-29 五层约束）：出口校验据此判答文数字/「」词元有无依据——
+     * 模型本轮看到的全部真实资料：骨架 ∪ RAG 检索块 ∪ 历史消息（含多轮卡片摘要——追问
+     * 「刚才第三名是谁」引用上轮卡内数字必须有据，否则 L3 会把合法追问答文当无源剔掉）
+     * ∪ 用户问题；工具结果由三个 handler 在执行处 push。只累积、不裁决。 */
+    const grounding: string[] = [SYSTEM_KNOWLEDGE, ragContext?.block ?? '', ...history.map((m) => m.content), dto.message];
+
     let answer: string;
     const cards: unknown[] = [];
 
@@ -346,10 +352,10 @@ ${toolList}
       // Quick path: direct tool dispatch from frontend quick cards（匹配已在分型前算好）
       if (directToolMatch) {
         answer = await this.handleDirectToolCall(
-          directToolMatch, messages, cards, allowedTools, toolCtx,
+          directToolMatch, messages, cards, allowedTools, toolCtx, grounding,
         );
       } else {
-        answer = await this.handleNormalChat(messages, cards, allowedTools, toolCtx, qType);
+        answer = await this.handleNormalChat(messages, cards, allowedTools, toolCtx, qType, grounding);
       }
     } catch (e) {
       answer = '抱歉，AI 服务暂时不可用，请稍后重试。';
@@ -364,6 +370,9 @@ ${toolList}
     answer = this.stripEnglish(answer);
     this.logger.log(`stripEnglish 完成, 长度=${answer.length}`);
 
+    // L3 出口咽喉（2026-12-29 五层约束）：数字/「」词元溯源，违例清洗重写→确定性处置
+    answer = await this.verifyAndCleanOutput(messages, answer, grounding);
+
     // Guard against empty answers — if all paths produced nothing, give a fallback
     if (!answer || !answer.trim()) {
       answer = '抱歉，AI 未能生成有效回复。请重新提问或换一种方式描述您的问题。';
@@ -373,6 +382,15 @@ ${toolList}
     // （2026-11-04 审查 P1：此前落库后才追加，实时回答带尾注而历史回放没有，两副面孔）
     if (ragContext && ragContext.fileNames.length && answer) {
       answer += `\n\n（参考知识库：${ragContext.fileNames.join('、')}）`;
+    }
+
+    /* 卡片闸（2026-12-29 五层约束 L3）：非 data 型且用户未显式要图表 → 本轮卡片全部丢弃
+     * （含概览兜底/工具路径已挂的）——操作/概念/写作问不该带数据卡。直连快速卡路径按构造
+     * qType='data'（显式数据请求），天然不受影响。 */
+    const askedChart = /图表|图示|画图|趋势图|分布图/.test(dto.message);
+    if (qType !== 'data' && !askedChart && cards.length > 0) {
+      this.logger.log(`卡片闸：${qType} 型问题丢弃 ${cards.length} 张卡`);
+      cards.length = 0;
     }
 
     /* 消息 id 随响应下发（2026-11-19 反馈落库）：前端点赞/点踩按 messageId 定位；
@@ -414,6 +432,7 @@ ${toolList}
     cards: unknown[],
     allowedTools: Set<string> | null = null,
     ctx: AssistantToolCtx = {},
+    grounding?: string[],
   ): Promise<string> {
     const toolName = match[1];
     let toolArgs: Record<string, unknown> = {};
@@ -433,6 +452,7 @@ ${toolList}
     }
 
     const result = await tool.execute(toolArgs, ctx);
+    AssistantService.addGrounding(grounding, result);
     const { attachedCount, droppedData } = this.pushCardsWithCharts(result, cards, this.lastUserQuestion(messages));
 
     /* 提示词随挂载结果自适应（2026-11-03 回答跟随提问）：挂了卡→现文案；
@@ -485,6 +505,7 @@ ${toolList}
     allowedTools: Set<string> | null = null,
     ctx: AssistantToolCtx = {},
     qType: QuestionType = 'data',
+    grounding?: string[],
   ): Promise<string> {
     this.logger.debug(`handleFallbackWithGlobalOverview: ${qType} 型直答含数据断言，走概览兜底`);
     // 匿名访客不允许注入内部全局概览（采购/投标/供应商/专家分布属内部运营数据）
@@ -496,6 +517,7 @@ ${toolList}
     const tool = this.toolRegistry.get('global_overview');
     if (tool) {
       const result = await tool.execute({}, ctx);
+      AssistantService.addGrounding(grounding, result);
       this.pushCardsWithCharts(result, cards, this.lastUserQuestion(messages));
     }
 
@@ -537,6 +559,7 @@ ${toolList}
     allowedTools: Set<string> | null = null,
     ctx: AssistantToolCtx = {},
     qType: QuestionType = 'general',
+    grounding?: string[],
   ): Promise<string> {
     const res = await this.model.chat(messages);
     let answer = res.text;
@@ -562,7 +585,7 @@ ${toolList}
       }
       if (qType === 'data' || qType === 'general') {
         this.logger.warn(`handleNormalChat: ${qType} 型直答含数据断言，走数据兜底核查`);
-        return this.handleFallbackWithGlobalOverview(messages, cards, allowedTools, ctx, qType);
+        return this.handleFallbackWithGlobalOverview(messages, cards, allowedTools, ctx, qType, grounding);
       }
       this.logger.warn(`handleNormalChat: ${qType} 型直答命中严判式（在库N类断言），清洗重写、不灌概览`);
       return this.cleanUnsourcedClaims(messages, answer);
@@ -598,7 +621,9 @@ ${toolList}
           return { tc, result: null };
         }
         try {
-          return { tc, result: await tool.execute(tc.args || {}, ctx) };
+          const result = await tool.execute(tc.args || {}, ctx);
+          AssistantService.addGrounding(grounding, result);
+          return { tc, result };
         } catch (e) {
           this.logger.error(`handleNormalChat: 工具 ${tc.tool} 执行异常: ${(e as Error).message}`, (e as Error).stack);
           return { tc, result: { success: false, error: `工具 ${tc.tool} 查询失败，请稍后重试` } as ToolResult };
@@ -609,13 +634,18 @@ ${toolList}
       if (!result) continue;
       const gate = this.pushCardsWithCharts(result, cards, this.lastUserQuestion(messages));
       droppedAll.push(...gate.droppedData);
+      // 进第二轮提示词的派生文本同样入语料——整份结果截 8000 字后尾部数字可能在窗口外
+      for (const d of gate.droppedData) grounding?.push(d);
       if (result.success) successCount++;
       // 安全网：部分工具的 list/detail 动作只返回 data、不产出 cards，
       // 而 service 只消费 cards → 真实实体名（供应商/专家/公告/项目详情）会被丢弃，
       // 模型只能凭汇总数字写宏观散文。这里把 data 序列化进上下文兜底。
       if (result.success && result.data != null && !result.cards?.length) {
         const snippet = this.serializeDataForLlm(tc.tool, result.data);
-        if (snippet) dataSnippets.push(snippet);
+        if (snippet) {
+          dataSnippets.push(snippet);
+          grounding?.push(snippet);
+        }
       }
     }
 
@@ -753,12 +783,16 @@ ${toolList}
     return /(共有|总计|合计|已有|多达|仅剩|剩下)\s*\d/.test(text) || /(在库|库内)[^。！？]{0,10}?\d/.test(text);
   }
 
-  /** 按句切分答文（与 answer-verifier 同一切法），过滤空句 */
-  private static splitSentences(text: string): string[] {
-    return text
-      .split(/(?<=[。！？\n])/)
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0);
+  /**
+   * 严判式的作用单元：只按句末标点切、不按换行切的大句（去首尾空白、滤空）。
+   * 严判窗口 `[^。！？]{0,10}` 不跨句末标点但可跨换行——逐句（splitSentences 连换行也切）
+   * 不命中而整段命中的跨行断言（「目前在库\n供应商510个」）只有在这个粒度上才剔得掉。
+   */
+  private static clauseUnits(text: string): string[] {
+    return (text ?? '')
+      .split(/(?<=[。！？])/)
+      .map((u) => u.trim())
+      .filter((u) => u.length > 0);
   }
 
   /**
@@ -788,22 +822,74 @@ ${toolList}
    * 换真数字复活），改为单轮清洗重写去除无源断言。
    * 至多一轮、不循环：重写回文再过一遍严判式，残留句确定性剔除；重写失败/回空则
    * 对原文直接剔句；剔完为空说明整答都是无源断言，回通用兜底句。
+   * 重写回文同样过安全网（剔 TOOL_CALL/Markdown/英文）——与出口咽喉同一口径。
    */
   private async cleanUnsourcedClaims(messages: ChatMessage[], answer: string): Promise<string> {
-    const hits = AssistantService.splitSentences(answer).filter((s) => AssistantService.strictDataClaim(s));
+    const hits = splitSentences(answer).filter((s) => AssistantService.strictDataClaim(s));
     let cleaned: string | null = null;
     try {
       const res = await this.model.chat(AssistantService.buildCleanRewriteMessages(messages, answer, hits, []));
-      cleaned = this.stripAllToolCalls(res.text ?? '').trim();
+      cleaned = this.sanitizeRewrite(res.text);
     } catch (e) {
       this.logger.error(`cleanUnsourcedClaims: 清洗重写模型调用失败: ${(e as Error).message}`);
     }
     const base = cleaned || answer;
-    const remainder = AssistantService.splitSentences(base).filter((s) => AssistantService.strictDataClaim(s));
-    const out = remainder.length ? stripSentences(base, remainder).trim() : base;
-    if (out) return out;
-    this.logger.warn('cleanUnsourcedClaims: 清洗后正文为空（整答均为无源断言），回通用兜底句');
+    let out = stripSentences(base, splitSentences(base).filter((s) => AssistantService.strictDataClaim(s)));
+    /* 终闸（Task 3 审查 M1）：逐句不命中、整段却命中的跨行断言（「目前在库\n供应商510个」）——
+     * 改按句末标点切的大句再剔一轮；仍命中（剔除后邻句拼接出新断言）即整答都是无源断言 */
+    if (AssistantService.strictDataClaim(out)) {
+      out = stripSentences(out, AssistantService.clauseUnits(out).filter((u) => AssistantService.strictDataClaim(u)));
+    }
+    out = out.trim();
+    if (out && !AssistantService.strictDataClaim(out)) return out;
+    this.logger.warn('cleanUnsourcedClaims: 清洗后正文为空或终闸仍命中（整答均为无源断言），回通用兜底句');
     return '抱歉，AI 未能生成有效回复，请重新提问。';
+  }
+
+  /** 清洗重写回文的安全网：剔 TOOL_CALL → Markdown → 英文，空文视同重写失败 */
+  private sanitizeRewrite(text: string | undefined): string {
+    return this.stripMarkdown(this.stripEnglish(this.stripAllToolCalls(text ?? ''))).trim();
+  }
+
+  /**
+   * L3 出口咽喉（2026-12-29 五层约束）：落库前的最后一道硬闸，对三条路径（直连/普通/兜底）
+   * 的答文一视同仁。答文数字须 ∈ 本轮语料、「」词元须在语料文本出现——违例先清洗重写一轮
+   * （与 L2 同一份提示词单源），复验仍违例则确定性处置：数字句剔除、「」去引号并补
+   * 「以系统页面为准」；复验只做一次、不循环。重写回文再过一遍安全网。
+   */
+  private async verifyAndCleanOutput(messages: ChatMessage[], answer: string, grounding: string[]): Promise<string> {
+    const corpus = grounding.join('\n');
+    let v = verifyAnswer(answer, corpus);
+    if (!v.unsourcedNumberSentences.length && !v.ungroundedQuoteTerms.length) return answer;
+    this.logger.warn(
+      `出口校验违例：数字句 ${v.unsourcedNumberSentences.length}、无源引号 ${v.ungroundedQuoteTerms.length}——清洗重写`,
+    );
+    try {
+      const res = await this.model.chat(
+        AssistantService.buildCleanRewriteMessages(messages, answer, v.unsourcedNumberSentences, v.ungroundedQuoteTerms),
+      );
+      const rewritten = this.sanitizeRewrite(res.text);
+      if (rewritten) answer = rewritten;
+    } catch (e) {
+      this.logger.error(`出口校验清洗重写模型调用失败，走确定性处置: ${(e as Error).message}`);
+    }
+    v = verifyAnswer(answer, corpus);
+    if (v.unsourcedNumberSentences.length) answer = stripSentences(answer, v.unsourcedNumberSentences);
+    if (v.ungroundedQuoteTerms.length) {
+      answer = dequoteTerms(answer, v.ungroundedQuoteTerms);
+      if (answer.trim() && !answer.includes('以系统页面为准')) answer += '\n\n（具体界面以系统页面为准）';
+    }
+    return answer;
+  }
+
+  /** 工具结果进 L3 溯源语料（三处工具执行点共用）：整份序列化截 8000 字，卡与 data 都在内 */
+  private static addGrounding(grounding: string[] | undefined, result: unknown): void {
+    if (!grounding || result == null) return;
+    try {
+      grounding.push(JSON.stringify(result).slice(0, 8000));
+    } catch {
+      // 序列化失败（循环引用等）：不加，出口校验按无源处理
+    }
   }
 
   /**

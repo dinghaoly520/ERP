@@ -1,4 +1,7 @@
-import { verifyAnswer, stripSentences, dequoteTerms } from './answer-verifier';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { verifyAnswer, stripSentences, dequoteTerms, splitSentences } from './answer-verifier';
+import { stripComments } from '../../test/helpers/strip-comments';
 
 const CORPUS =
   '系统按开标时间前 10 分钟计算投递截止。在库供应商 510.0 个。节资率 18.1%。' +
@@ -61,7 +64,35 @@ describe('确定性处置', () => {
     expect(out).toBe('乙。');
   });
 
+  it('stripSentences 同句重复出现 → 全删（Task 3 审查 M2：只删首现会留一份）', () => {
+    expect(stripSentences('甲。共87个。乙。共87个。', ['共87个。'])).toBe('甲。乙。');
+  });
+
+  it('stripSentences 对空串条目不炸、不改文', () => {
+    expect(stripSentences('甲。乙。', ['', '   '])).toBe('甲。乙。');
+  });
+
   it('dequoteTerms 去引号', () => {
     expect(dequoteTerms('点「神秘菜单」操作', ['神秘菜单'])).toBe('点神秘菜单操作');
+  });
+});
+
+describe('splitSentences 单源（Task 3 审查 M3）', () => {
+  it('句末标点或换行之后切，去首尾空白、滤空句', () => {
+    expect(splitSentences('甲。乙！\n\n  丙？\n丁')).toEqual(['甲。', '乙！', '丙？', '丁']);
+    expect(splitSentences('')).toEqual([]);
+    expect(splitSentences(undefined as unknown as string)).toEqual([]);
+  });
+
+  it('verifyAnswer 的违例句就是 splitSentences 的切片（切法只有一个）', () => {
+    const r = verifyAnswer('甲。\n共999个。\n乙。', '');
+    expect(r.unsourcedNumberSentences).toEqual(['共999个。']);
+  });
+
+  it('服务层不再内联同一正则——逐句判定都从 answer-verifier 引入', () => {
+    const src = stripComments(readFileSync(join(__dirname, 'assistant.service.ts'), 'utf8'));
+    expect(src).not.toMatch(/\(\?<=\[。！？\\n\]\)/); // 不再各写一份「句末标点或换行之后切」
+    expect(src).toMatch(/import \{[^}]*\bsplitSentences\b[^}]*\} from '\.\/answer-verifier'/);
+    expect(src).toMatch(/splitSentences\(/); // 真的在用（L2 严判逐句）
   });
 });
