@@ -4,7 +4,8 @@
  * spec：docs/superpowers/specs/2026-12-29-site-monitor-design.md §7.3
  *
  * 三段：摄像机（新增/编辑/删除/启停/连通性测试）｜签发监督链接（关联项目 + 发放对象说明 + 有效期，
- * 完整链接只在签发成功时显示一次）｜已签发链接列表（状态/查看次数/最近访问，行内展开访问记录，吊销）。
+ * 完整链接只在签发成功时显示一次；开标地点在监控场所的项目行带红色「视频监控」小标〔§11〕）｜
+ * 已签发链接列表（状态/查看次数/最近访问，行内展开访问记录，吊销）。
  * 弹窗共用一个受控状态（摄像机表单 / 删除确认 / 吊销确认 / 签发结果互斥）——守「同一时刻至多一个 Modal」。
  * 链接失效由页面按数据判定（已吊销 ∨ 失效时刻已过），不写机制表述；失败提示一律 userFacingMessage。
  */
@@ -47,6 +48,9 @@ import {
 /** 有效期档位（小时）：默认 4、上限 72（spec §5.2） */
 const TTL_OPTIONS = [1, 2, 4, 8, 24, 48, 72];
 const DEFAULT_TTL_HOURS = 4;
+
+/** 可监控项目的红标文案（spec §11.3；与开标地点输入框旁的「视频监控」徽标同一句、同一视觉） */
+const MONITORED_BADGE_TEXT = '视频监控';
 
 /** 访问记录动作 → 中文（后端 action：issue / revoke / view；未知名统一按「访问」） */
 const ACCESS_ACTION_LABEL: Record<string, string> = { issue: '签发', revoke: '吊销', view: '观看' };
@@ -257,9 +261,15 @@ export default function SiteMonitorPage() {
   const cameraLabel = (id: string | null) => (id == null ? '—' : cameraNameById.get(id) ?? '已删除的摄像机');
 
   // 已选中的项目不在当前名单里（名单被搜索结果换掉）时并进选项：触发框仍显示它的编号与名称
+  // 可监控（服务端按开标地点判定）的项目行带红色「视频监控」小标——只标注，不拦选择（签发闸在服务端）
   const projectOptions = useMemo(() => {
     const list = pickedProject && !projects.some((p) => p.id === pickedProject.id) ? [pickedProject, ...projects] : projects;
-    return list.map((p) => ({ value: p.id, label: `${p.projectCode} · ${p.name}`, sub: STAGE_LABEL[p.stage] ?? '' }));
+    return list.map((p) => ({
+      value: p.id,
+      label: `${p.projectCode} · ${p.name}`,
+      sub: STAGE_LABEL[p.stage] ?? '',
+      badge: p.monitorable ? MONITORED_BADGE_TEXT : undefined,
+    }));
   }, [projects, pickedProject]);
   const pickProject = (o: SearchSelectOption) => {
     setProjectId(o.value);

@@ -10,7 +10,8 @@ export interface MonitorCameraRow {
   id: string; name: string; host: string; username: string;
   channelMain: number; channelSub: number; enabled: boolean; sortOrder: number; createdAt: string;
 }
-export interface MonitorProjectOption { id: string; projectCode: string; name: string; stage: string }
+/** 项目行：monitorable=开标地点在内置监控场所（服务端按公告值/公司默认条目判定，spec §11.3）——可签发、观看端有画面 */
+export interface MonitorProjectOption { id: string; projectCode: string; name: string; stage: string; monitorable: boolean }
 export interface MonitorTokenRow {
   id: string; projectId: string; projectCode: string | null; projectName: string | null; note: string;
   createdByName: string; expiresAt: string; revokedAt: string | null; lastViewAt: string | null; viewCount: number;

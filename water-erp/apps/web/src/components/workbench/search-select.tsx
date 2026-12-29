@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { optionClick } from "@/lib/neu-select-options";
@@ -22,6 +22,8 @@ import { panelRectFor } from "@/lib/search-select-rect";
  * 交互语义：外点/Esc/滚动离开/resize 关闭；打开即聚焦搜索框。
  * 禁用项（2026-12-15）：选项带 disabled 时置灰、不可选——点了面板不收起、不回调；
  *  正是当前这一项时只收起面板（点击响应是 lib/neu-select-options.ts 的纯函数）。
+ * 红色小标（2026-12-29）：选项带 badge 时，触发框（当前项）与面板里两种选项行都在主标后出一枚
+ *  wb-status-pill（danger 色，与开标地点输入框旁的「视频监控」徽标同一视觉）；只是标注，不参与过滤。
  */
 
 export interface SearchSelectOption {
@@ -35,6 +37,18 @@ export interface SearchSelectOption {
   sub?: string;
   /** 这一项不可选：面板里置灰、点了不回调（NeuSelect 从 <option disabled> 收集而来） */
   disabled?: boolean;
+  /** 主标后的红色小标（如「视频监控」）：触发框与面板行同显；不参与过滤 */
+  badge?: string;
+}
+
+/** 选项行 / 触发框上的红色小标——文字级小元素，无凸起阴影（cgzxui skill 条款） */
+function OptionBadge({ text }: { text: string }) {
+  return (
+    <span className="wb-status-pill shrink-0" style={{ "--tone": "var(--danger)" } as CSSProperties}>
+      <span className="wb-status-pill-dot" aria-hidden="true" />
+      {text}
+    </span>
+  );
 }
 
 export function SearchSelect({
@@ -160,6 +174,8 @@ export function SearchSelect({
           : { background: "var(--surface)", boxShadow: "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.12), inset -2px -2px 5px oklch(1 0 0 / 0.85)", border: "none" }}
       >
         <span className={`truncate ${isPlaceholder ? "text-[color:var(--muted-foreground)]" : "text-[color:var(--foreground)]"}`}>{currentLabel || placeholder}</span>
+        {/* 当前项的红色小标：主标截断、小标不缩；占位态不出 */}
+        {!isPlaceholder && currentOption?.badge ? <OptionBadge text={currentOption.badge} /> : null}
         <ChevronDown size={compact ? 12 : 13} strokeWidth={2} className={`shrink-0 text-[color:var(--muted-foreground)] transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
       {open && rect && createPortal(
@@ -227,7 +243,10 @@ export function SearchSelect({
                 className={`mb-0.5 flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-[7px] text-left text-xs font-bold ${o.disabled ? "cursor-not-allowed text-[color:var(--muted-foreground)]" : "text-[var(--accent)]"}`}
                 style={{ background: "oklch(1 0 0)", boxShadow: "inset 0 1px 0 oklch(1 0 0 / 0.95), 2px 2px 6px oklch(0.55 0.03 258 / 0.16), -1px -1px 2px oklch(1 0 0 / 0.9)" }}
               >
-                <span className="truncate">{o.label}</span>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate">{o.label}</span>
+                  {o.badge ? <OptionBadge text={o.badge} /> : null}
+                </span>
                 <Check size={12} strokeWidth={2.6} className="shrink-0" />
               </button>
             ) : (
@@ -244,7 +263,10 @@ export function SearchSelect({
                   : "flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-[7px] text-left text-xs text-[color:var(--foreground)] transition-colors hover:bg-[color-mix(in_oklch,var(--accent)_6%,transparent)]"}
               >
                 <span className="min-w-0">
-                  <span className="block truncate">{o.label}</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate">{o.label}</span>
+                    {o.badge ? <OptionBadge text={o.badge} /> : null}
+                  </span>
                   {o.sub && <span className="block truncate text-[10px] font-normal text-[color:var(--muted-foreground)]">{o.sub}</span>}
                 </span>
                 {o.meta && <span className="shrink-0 text-[10px] text-[color:var(--muted-foreground)]">{o.meta}</span>}

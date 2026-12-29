@@ -3,7 +3,8 @@
 /**
  * 现场画面轮询网格（:3007）——令牌页与监督视图共用。
  * 数据：GET /api/site-monitor/view（t 或 projectId）→ cameras；快照 <img src=/api/site-monitor/view/cameras/:id/snapshot?...&_=<ts>>。
- * 状态：NOT_STARTED「尚未开标，画面未开放」/ ENDED「开评标已结束，画面已关闭」/ INVALID「链接已失效，请联系经办人」。
+ * 状态：NOT_STARTED「尚未开标，画面未开放」/ ENDED「开评标已结束，画面已关闭」/ INVALID「链接已失效，请联系经办人」
+ *      / LOCATION「该项目开标地点不在视频监控场所」（§11 地点闸：服务端按项目开标地点实时判定，摄像机恒空）。
  * 行为：子码流轮询（逐台错峰）、页签不可见暂停、点击放大切主码流（遮罩层，X 关闭）。
  *
  * 观看接口非 200（登录失效的 401、限流 429 等）与网络异常一律落「加载失败 · 刷新」分支，不映射成「链接已失效」——
@@ -17,7 +18,7 @@ import { userFacingMessage } from '@water-erp/client';
 export type SiteCameraSource = { projectId?: string; t?: string };
 
 type ViewCamera = { id: string; name: string; sortOrder: number };
-type ViewStatus = 'OK' | 'NOT_STARTED' | 'ENDED' | 'INVALID';
+type ViewStatus = 'OK' | 'NOT_STARTED' | 'ENDED' | 'INVALID' | 'LOCATION';
 type ViewResponse = {
   status: ViewStatus;
   project?: { projectCode: string | null; name: string | null };
@@ -41,6 +42,7 @@ const STATUS_COPY: Record<Exclude<ViewStatus, 'OK'>, string> = {
   NOT_STARTED: '尚未开标，画面未开放',
   ENDED: '开评标已结束，画面已关闭',
   INVALID: '链接已失效，请联系经办人',
+  LOCATION: '该项目开标地点不在视频监控场所',
 };
 
 /** 通道参数：监督令牌（t）或内部登录（projectId）——与观看接口的双通道同尺，二者互斥、t 优先 */
