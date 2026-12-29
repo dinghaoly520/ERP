@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsInt, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { Prisma } from '@prisma/client';
@@ -6,6 +6,8 @@ import { Request } from 'express';
 import { Roles } from '../common/decorators/roles.decorator';
 import { sealPii } from '../common/crypto/sm-field-crypto';
 import { getClientIp } from '../common/client-ip.util';
+import { CompanyScopeService, NO_COMPANY } from '../company/company-scope';
+import type { AuthenticatedUser } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { SiteMonitorService } from './site-monitor.service';
 import { MonitorTokenService } from './monitor-token.service';
@@ -57,7 +59,20 @@ const reqMeta = (req: Request) => ({
   ua: (req.headers['user-agent'] as string) ?? null,
   actorId: (req as any).user?.sub ?? '',
 });
+type Actor = Pick<AuthenticatedUser, 'sub' | 'role'>;
+/** 公司隔离用的登录人（AuthGuard 已用库内角色覆盖 req.user.role） */
+const actorOf = (req: Request): Actor | undefined => {
+  const user = (req as any).user;
+  return user?.sub ? { sub: user.sub, role: user.role } : undefined;
+};
 
+/**
+ * 现场监控·管理面（用户裁定 2026-12-29 补公司隔离）：
+ *  - 摄像机为平台级资源，不按公司隔离（spec 裁定）；
+ *  - 签发面（项目选择器 / 签发 / 链接列表 / 访问记录）按登录人公司隔离，admin 全量——
+ *    视野由 CompanyScopeService 解析（与 :3005 驾驶舱同口径：非 admin 只限本公司，未归属账号为空集）。
+ *    监督链接是进入开评标现场的凭据，不随 :3011 总数据视野放开，故不传 portalSource。
+ */
 @ApiTags('现场监控')
 @Controller('site-monitor')
 @Roles('staff', 'leader', 'admin')
@@ -66,6 +81,7 @@ export class SiteMonitorAdminController {
     private readonly prisma: PrismaService,
     private readonly monitor: SiteMonitorService,
     private readonly tokens: MonitorTokenService,
+    private readonly companyScope: CompanyScopeService,
   ) {}
 
   @Get('cameras')
@@ -108,9 +124,13 @@ export class SiteMonitorAdminController {
 
   @Get('projects')
   @ApiOperation({ summary: '可关联的投标项目（签发链接选择器）' })
-  async projects(@Query('keyword') keyword?: string) {
+  async projects(@Query('keyword') keyword: string | undefined, @Req() req: Request) {
+    const scope = await this.companyScope.resolveScope(actorOf(req));
     return this.prisma.bidProject.findMany({
-      where: keyword ? { OR: [{ projectCode: { contains: keyword } }, { name: { contains: keyword } }] } : undefined,
+      where: {
+        ...this.companyScope.filter(scope),
+        ...(keyword ? { OR: [{ projectCode: { contains: keyword } }, { name: { contains: keyword } }] } : {}),
+      },
       select: { id: true, projectCode: true, name: true, stage: true },
       orderBy: { updatedAt: 'desc' },
       take: 50,
@@ -121,6 +141,9 @@ export class SiteMonitorAdminController {
   @ApiOperation({ summary: '签发监督观看链接（令牌只返回一次）' })
   async issueToken(@Body() dto: IssueTokenDto, @Req() req: Request) {
     const meta = reqMeta(req);
+    // 先确认项目在经办人公司视野内（不存在的不在此拦——交给服务层的「不存在」404）
+    const project = await this.prisma.bidProject.findUnique({ where: { id: dto.projectId }, select: { companyId: true } });
+    if (project) await this.assertProjectInScope(project.companyId, actorOf(req), '该项目不属于本公司，不能签发监督链接');
     // 经办人显示名按 sub 查库解析：req.user 是 JWT 载荷（只有 sub/username/role，没有 displayName），
     // 而留痕操作人一律显示名（2026-11-09 裁定；与国资监管发布人同款做法）。只取姓名与账号两列。
     const user = meta.actorId
@@ -133,8 +156,13 @@ export class SiteMonitorAdminController {
 
   @Get('tokens')
   @ApiOperation({ summary: '监督链接列表（不含令牌本体）' })
-  async listTokens() {
-    const rows = await this.prisma.monitorAccessToken.findMany({ orderBy: { createdAt: 'desc' }, take: 100 });
+  async listTokens(@Req() req: Request) {
+    const scope = await this.companyScope.resolveScope(actorOf(req));
+    // 令牌只存项目编号快照（无外键）：非 admin 先取本公司项目集再按它过滤令牌——最近 100 条的分页不被他公司链接挤占
+    const where = scope.all
+      ? {}
+      : { projectId: { in: (await this.prisma.bidProject.findMany({ where: this.companyScope.filter(scope), select: { id: true } })).map(p => p.id) } };
+    const rows = await this.prisma.monitorAccessToken.findMany({ where, orderBy: { createdAt: 'desc' }, take: 100 });
     const projects = await this.prisma.bidProject.findMany({
       where: { id: { in: [...new Set(rows.map(r => r.projectId))] } },
       select: { id: true, projectCode: true, name: true },
@@ -164,8 +192,30 @@ export class SiteMonitorAdminController {
 
   @Get('tokens/:id/access-log')
   @ApiOperation({ summary: '监督链接访问记录' })
-  async accessLog(@Param('id') id: string) {
+  async accessLog(@Param('id') id: string, @Req() req: Request) {
+    const token = await this.prisma.monitorAccessToken.findUnique({ where: { id }, select: { projectId: true } });
+    if (token) {
+      // 链接不存在 → 下面回空列表（原语义）；存在则按其项目归属校验。项目行已删（快照编号对不上）→ 归属不明，非 admin 拒绝
+      const project = await this.prisma.bidProject.findUnique({ where: { id: token.projectId }, select: { companyId: true } });
+      await this.assertProjectInScope(project?.companyId, actorOf(req), '该监督链接不属于本公司，无权查看访问记录');
+    }
     const rows = await this.prisma.monitorAccessLog.findMany({ where: { tokenId: id }, orderBy: { createdAt: 'desc' }, take: 200 });
     return rows.map(r => ({ id: r.id, cameraId: r.cameraId, action: r.action, ip: r.ip, createdAt: r.createdAt.toISOString() }));
+  }
+
+  /**
+   * 项目归属校验（单条写/读端点用）：admin 全量；其余项目公司须在视野内，否则 403 COMPANY_SCOPE_FORBIDDEN。
+   * 项目公司取 BidProject.companyId；存量无归属（null）回退操作人公司——与开评标主持人候选
+   * （bid.service listHosts）同口径。项目行缺失（undefined）归属无从判断，非 admin 拒绝。
+   */
+  private async assertProjectInScope(projectCompanyId: string | null | undefined, actor: Actor | undefined, message: string): Promise<void> {
+    const scope = await this.companyScope.resolveScope(actor);
+    if (scope.all) return;
+    // 非 admin 的视野恰为登录人公司（未归属账号为永假哨兵 NO_COMPANY，视作无公司）
+    const operatorCompanyId = scope.companyIds[0] === NO_COMPANY ? null : scope.companyIds[0];
+    const effective = projectCompanyId === undefined ? null : projectCompanyId ?? operatorCompanyId;
+    if (effective == null || !scope.companyIds.includes(effective)) {
+      throw new ForbiddenException({ error: message, code: 'COMPANY_SCOPE_FORBIDDEN' });
+    }
   }
 }

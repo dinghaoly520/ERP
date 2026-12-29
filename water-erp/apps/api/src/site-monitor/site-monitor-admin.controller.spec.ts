@@ -3,16 +3,22 @@ import { Test } from '@nestjs/testing';
 import { SiteMonitorAdminController } from './site-monitor-admin.controller';
 import { SiteMonitorService } from './site-monitor.service';
 import { MonitorTokenService } from './monitor-token.service';
+import { CompanyScopeService } from '../company/company-scope';
 import { ROLES_KEY } from '../common/decorators/roles.decorator';
 
 describe('SiteMonitorAdminController', () => {
   const svc = { getSnapshot: jest.fn(), getViewState: jest.fn(), listCamerasForView: jest.fn() };
   const tok = { issue: jest.fn(), revoke: jest.fn() };
+  // 公司隔离引擎替身：filter 与真实实现同形（all → {}；限定集 → { companyId: { in } }）；默认=甲公司经办
+  const scope = {
+    resolveScope: jest.fn().mockResolvedValue({ all: false, companyIds: ['coA'] }),
+    filter: jest.fn((s: { all: boolean; companyIds: string[] }) => (s.all ? {} : { companyId: { in: s.companyIds } })),
+  };
   const prisma = {
     monitorCamera: { findUnique: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
-    monitorAccessToken: { findMany: jest.fn() },
+    monitorAccessToken: { findMany: jest.fn(), findUnique: jest.fn() },
     monitorAccessLog: { findMany: jest.fn() },
-    bidProject: { findMany: jest.fn() },
+    bidProject: { findMany: jest.fn(), findUnique: jest.fn().mockResolvedValue({ companyId: 'coA' }) },
     // 经办人显示名按 sub 查库解析（JWT 载荷无 displayName）——默认命中张经办
     user: { findUnique: jest.fn().mockResolvedValue({ displayName: '张经办', username: 'Swhi-CGZX-05' }) },
   };
@@ -20,7 +26,7 @@ describe('SiteMonitorAdminController', () => {
 
   beforeAll(async () => {
     const ref = await Test.createTestingModule({ controllers: [SiteMonitorAdminController] })
-      .useMocker((token) => (token === SiteMonitorService ? svc : token === MonitorTokenService ? tok : prisma))
+      .useMocker((token) => (token === SiteMonitorService ? svc : token === MonitorTokenService ? tok : token === CompanyScopeService ? scope : prisma))
       .compile();
     ctrl = ref.get(SiteMonitorAdminController);
   });
@@ -86,5 +92,80 @@ describe('SiteMonitorAdminController', () => {
     await ctrl.issueToken({ projectId: 'p1', note: '督导' } as any, { user: {}, headers: {}, ip: '1.1.1.1' } as any);
     expect(prisma.user.findUnique.mock.calls.length).toBe(lookups);
     expect(tok.issue).toHaveBeenLastCalledWith(expect.objectContaining({ actorId: '', actorName: '' }));
+  });
+
+  // ── 公司隔离（用户裁定 2026-12-29）：签发面按登录人公司，admin 全量；摄像机为平台级资源不隔离 ──
+  const STAFF_A = { user: { sub: 'u1', username: 'Swhi-CGZX-05', role: 'staff' }, headers: {}, ip: '1.1.1.1' };
+  const ADMIN = { user: { sub: 'root', username: 'Swhi-CGZX-admin', role: 'admin' }, headers: {}, ip: '1.1.1.1' };
+  const ISSUED = { id: 't1', token: 'abc', path: '/bid/supervision?t=abc', expiresAt: '2030-01-01T00:00:00.000Z' };
+  const ISSUE_FORBIDDEN = { status: 403, response: { code: 'COMPANY_SCOPE_FORBIDDEN', error: '该项目不属于本公司，不能签发监督链接' } };
+  const lastCall = (fn: jest.Mock) => fn.mock.calls[fn.mock.calls.length - 1][0];
+
+  it('项目选择器：非 admin 注入本公司过滤、看不到他公司项目；admin 不过滤', async () => {
+    const all = [
+      { id: 'pA', projectCode: 'A-1', name: '项目甲', stage: 'OPENING', companyId: 'coA' },
+      { id: 'pB', projectCode: 'B-1', name: '项目乙', stage: 'OPENING', companyId: 'coB' },
+    ];
+    prisma.bidProject.findMany.mockImplementation(({ where }: any) => all.filter(p => !where.companyId || where.companyId.in.includes(p.companyId)));
+    const rowsA = await ctrl.projects(undefined, STAFF_A as any);
+    expect(rowsA.map(r => r.id)).toEqual(['pA']);
+    expect(lastCall(prisma.bidProject.findMany).where).toEqual(expect.objectContaining({ companyId: { in: ['coA'] } }));
+    scope.resolveScope.mockResolvedValueOnce({ all: true });
+    const rowsAll = await ctrl.projects(undefined, ADMIN as any);
+    expect(rowsAll.map(r => r.id)).toEqual(['pA', 'pB']);
+    expect(lastCall(prisma.bidProject.findMany).where.companyId).toBeUndefined();
+  });
+
+  it('签发：他公司项目 403 COMPANY_SCOPE_FORBIDDEN 且不调 issue；存量无归属项目回退操作人公司；admin 放行', async () => {
+    tok.issue.mockResolvedValue(ISSUED);
+    const before = tok.issue.mock.calls.length;
+    prisma.bidProject.findUnique.mockResolvedValueOnce({ companyId: 'coB' });
+    await expect(ctrl.issueToken({ projectId: 'pB', note: '督导' } as any, STAFF_A as any)).rejects.toMatchObject(ISSUE_FORBIDDEN);
+    expect(tok.issue.mock.calls.length).toBe(before);
+
+    prisma.bidProject.findUnique.mockResolvedValueOnce({ companyId: null }); // 存量无归属 → 视同操作人公司 coA
+    await ctrl.issueToken({ projectId: 'pLegacy', note: '督导' } as any, STAFF_A as any);
+    expect(tok.issue.mock.calls.length).toBe(before + 1);
+
+    prisma.bidProject.findUnique.mockResolvedValueOnce({ companyId: 'coB' });
+    scope.resolveScope.mockResolvedValueOnce({ all: true });
+    await ctrl.issueToken({ projectId: 'pB', note: '督导' } as any, ADMIN as any);
+    expect(tok.issue.mock.calls.length).toBe(before + 2);
+  });
+
+  it('链接列表：非 admin 只含本公司项目的链接（按本公司项目集过滤）；admin 全量', async () => {
+    const at = new Date('2030-01-01T00:00:00.000Z');
+    const tokens = [
+      { id: 'tA', projectId: 'pA', note: '甲', createdByName: '张经办', expiresAt: at, revokedAt: null, lastViewAt: null, viewCount: 1 },
+      { id: 'tB', projectId: 'pB', note: '乙', createdByName: '李经办', expiresAt: at, revokedAt: null, lastViewAt: null, viewCount: 0 },
+    ];
+    prisma.bidProject.findMany.mockImplementation(({ where }: any) =>
+      where.companyId ? [{ id: 'pA' }] : [{ id: 'pA', projectCode: 'A-1', name: '项目甲' }, { id: 'pB', projectCode: 'B-1', name: '项目乙' }]);
+    prisma.monitorAccessToken.findMany.mockImplementation(({ where }: any) => tokens.filter(t => !where.projectId || where.projectId.in.includes(t.projectId)));
+    const rowsA = await ctrl.listTokens(STAFF_A as any);
+    expect(rowsA.map(r => r.id)).toEqual(['tA']);
+    expect(lastCall(prisma.monitorAccessToken.findMany).where).toEqual({ projectId: { in: ['pA'] } });
+    scope.resolveScope.mockResolvedValueOnce({ all: true });
+    const rowsAll = await ctrl.listTokens(ADMIN as any);
+    expect(rowsAll.map(r => r.id)).toEqual(['tA', 'tB']);
+    expect(lastCall(prisma.monitorAccessToken.findMany).where).toEqual({});
+  });
+
+  it('访问记录：他公司项目的链接 403（不读记录）；项目已删归属不明亦 403；admin 放行', async () => {
+    prisma.monitorAccessLog.findMany.mockClear().mockResolvedValue([{ id: 'l1', cameraId: 'c1', action: 'view', ip: '2.2.2.2', createdAt: new Date() }]);
+    prisma.monitorAccessToken.findUnique.mockResolvedValueOnce({ projectId: 'pB' });
+    prisma.bidProject.findUnique.mockResolvedValueOnce({ companyId: 'coB' });
+    await expect(ctrl.accessLog('tB', STAFF_A as any)).rejects.toMatchObject({ status: 403, response: { code: 'COMPANY_SCOPE_FORBIDDEN' } });
+    expect(prisma.monitorAccessLog.findMany).not.toHaveBeenCalled();
+
+    prisma.monitorAccessToken.findUnique.mockResolvedValueOnce({ projectId: 'pGone' });
+    prisma.bidProject.findUnique.mockResolvedValueOnce(null);
+    await expect(ctrl.accessLog('tGone', STAFF_A as any)).rejects.toMatchObject({ response: { code: 'COMPANY_SCOPE_FORBIDDEN' } });
+    expect(prisma.monitorAccessLog.findMany).not.toHaveBeenCalled();
+
+    prisma.monitorAccessToken.findUnique.mockResolvedValueOnce({ projectId: 'pB' });
+    prisma.bidProject.findUnique.mockResolvedValueOnce({ companyId: 'coB' });
+    scope.resolveScope.mockResolvedValueOnce({ all: true });
+    expect((await ctrl.accessLog('tB', ADMIN as any)).map(r => r.id)).toEqual(['l1']);
   });
 });
