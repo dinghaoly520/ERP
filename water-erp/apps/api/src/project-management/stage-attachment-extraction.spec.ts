@@ -60,7 +60,7 @@ function makeService(overrides: { llm?: unknown } = {}) {
       create: jest.fn().mockResolvedValue({ id: 'att-1' }),
       findUnique: jest.fn().mockResolvedValue({ id: 'att-1' }),
     },
-    // 提取出处留痕落这里（extracted-provenance.util）：默认库里没有这个项目的留痕
+    // 提取出处留痕落这里（ai-provenance-store）：默认库里没有这个项目的留痕
     systemConfig: {
       findUnique: jest.fn().mockResolvedValue(null),
       upsert: jest.fn().mockResolvedValue({}),

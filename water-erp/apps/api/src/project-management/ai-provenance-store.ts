@@ -2,9 +2,11 @@
  *  （quote、note）随提取值落库，事后可追查「这个值是哪一版提示词、照哪段原文、怎么来的」。
  *
  *  落 SystemConfig 键值表、一个项目一行（键 `pmi:ai-provenance:<项目 id>`），载荷：
- *    { extractedFields: { [阶段键]: { [字段名]: { provenance, quote?, note?, promptVersion, at } } } }
- *  项目管理项没有可挂的 Json 列（只有终止留痕的 terminationSnapshot），本批不加迁移（spec §7）；
- *  同模块的合同校验结论（`pmi:contract-verify:<项目>:r<轮次>`）是同款落法——行不随项目级联，与它一致。 */
+ *    { extractedFields: { [场景键]: { [字段名]: { provenance, quote?, note?, promptVersion, at } } } }
+ *  场景键是阶段键（INITIATION、AWARD_DECISION…）或别的场景（各提取入口自定），彼此互不干扰。
+ *  项目管理项没有可挂的 Json 列（只有终止留痕的 terminationSnapshot），本批不加迁移（spec §7；2026-12-29 裁定）；
+ *  同模块的合同校验结论（`pmi:contract-verify:<项目>:r<轮次>`）是同款落法——行不随项目级联，与它一致。
+ *  各提取入口的落库都走这里，勿在 service 里各写一份。 */
 import { Logger } from '@nestjs/common';
 import type { ExtractedFieldValue } from './ai-field-extract.service';
 import { EXTRACTION_PROMPT_VERSION } from './prompts/extraction.prompt';
@@ -40,12 +42,14 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-/** 把一批条目并进项目的出处留痕：只动本阶段这几个字段，别的阶段、本阶段别的字段、载荷里别的键原样保留。
- *  读-改-写，不用 Json 路径函数（金仓的 jsonb_set 缺中间键时静默无操作）。一批条目共用一个留痕时刻。 */
+/** 把一批条目并进项目的出处留痕。深合并、保已有键：载荷里别的键、别的场景、本场景别的字段原样保留；
+ *  同一场景同一字段以新条目为准（条目是整体，不逐键合并——新旧两次提取的 quote、note 不该拼在一起）。
+ *  读-改-写，不用 Json 路径函数（金仓的 jsonb_set 缺中间键时静默无操作）。一批条目共用一个留痕时刻。
+ *  db 传 PrismaService 或事务客户端都行；条目传统一提取服务的原始结果，截断、提示词版本与时刻在这里加。 */
 export async function recordExtractedProvenance(
   db: Pick<PrismaService, 'systemConfig'>,
   projectId: string,
-  stageKey: string,
+  sceneKey: string,
   entries: Record<string, ExtractedFieldValue>,
   now: Date = new Date(),
 ): Promise<void> {
@@ -68,7 +72,7 @@ export async function recordExtractedProvenance(
   }
   const next: StoredPayload = {
     ...stored,
-    extractedFields: { ...stored.extractedFields, [stageKey]: { ...stored.extractedFields?.[stageKey], ...records } },
+    extractedFields: { ...stored.extractedFields, [sceneKey]: { ...stored.extractedFields?.[sceneKey], ...records } },
   };
   const value = JSON.stringify(next);
   // 首败重试一次：并发 upsert 撞唯一键（P2002）是瞬时态，重跑即走 update 分支

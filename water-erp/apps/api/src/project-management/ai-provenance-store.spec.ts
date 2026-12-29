@@ -6,7 +6,7 @@ import {
   PROVENANCE_NOTE_MAX_CHARS,
   PROVENANCE_QUOTE_MAX_CHARS,
   recordExtractedProvenance,
-} from './extracted-provenance.util';
+} from './ai-provenance-store';
 
 /** 内存里的键值表：findUnique 回行，upsert 没有就建、有就改 */
 function makeDb(initial: Record<string, string> = {}) {
@@ -75,7 +75,7 @@ describe('出处条目与落库键', () => {
 describe('recordExtractedProvenance：并进项目的出处留痕', () => {
   const read = (rows: Map<string, string>, projectId = 'pm-01') => JSON.parse(rows.get(extractedProvenanceKey(projectId)) ?? 'null');
 
-  it('项目还没有留痕：新建一行，形状为 extractedFields.<阶段键>.<字段名>，条目带 provenance、quote、提示词版本与留痕时刻', async () => {
+  it('项目还没有留痕：新建一行，形状为 extractedFields.<场景键>.<字段名>，条目带 provenance、quote、提示词版本与留痕时刻', async () => {
     const { db, rows, upsert } = makeDb();
 
     await recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, NOW);
@@ -94,7 +94,7 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
     });
   });
 
-  it('已有留痕：只动本阶段这几个字段——别的阶段、本阶段别的字段、载荷里别的键原样保留', async () => {
+  it('已有留痕：只动本场景这几个字段——别的场景、本场景别的字段、载荷里别的键原样保留（深合并）', async () => {
     const otherStage = { biddingUnits: { provenance: 'verbatim', quote: '投标单位：甲、乙', promptVersion: '旧版本', at: '2026-12-01T00:00:00.000Z' } };
     const sibling = { initiationDate: { provenance: 'inferred', note: '旧的', promptVersion: '旧版本', at: '2026-12-01T00:00:00.000Z' } };
     const { db, rows } = makeDb({
@@ -115,7 +115,7 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
     });
   });
 
-  it('同一阶段同一字段再次留痕：以新条目为准', async () => {
+  it('同一场景同一字段再次留痕：新条目整体替换，不逐键合并（旧条目的 note 不留）', async () => {
     const old = { provenance: 'inferred', note: '旧的', promptVersion: '旧版本', at: '2026-12-01T00:00:00.000Z' };
     const { db, rows } = makeDb({
       [extractedProvenanceKey('pm-01')]: JSON.stringify({ extractedFields: { INITIATION: { initiationDate: old } } }),
@@ -126,6 +126,22 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
     expect(read(rows).extractedFields).toEqual({
       INITIATION: {
         initiationDate: { provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, at: '2026-12-29T08:00:00.000Z' },
+      },
+    });
+  });
+
+  it('场景键不限于阶段键：别的场景（如公告核对供应商）与阶段各占一格，互不干扰', async () => {
+    const stage = { initiationDate: { provenance: 'verbatim', promptVersion: '旧版本', at: '2026-12-01T00:00:00.000Z' } };
+    const { db, rows } = makeDb({
+      [extractedProvenanceKey('pm-01')]: JSON.stringify({ extractedFields: { INITIATION: stage } }),
+    });
+
+    await recordExtractedProvenance(db, 'pm-01', 'SUPPLIER_CHECK', { awardedSupplier: VERBATIM }, NOW);
+
+    expect(read(rows).extractedFields).toEqual({
+      INITIATION: stage,
+      SUPPLIER_CHECK: {
+        awardedSupplier: { provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, at: '2026-12-29T08:00:00.000Z' },
       },
     });
   });

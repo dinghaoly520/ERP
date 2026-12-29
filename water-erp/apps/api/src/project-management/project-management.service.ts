@@ -81,7 +81,7 @@ import { detectMimeByMagic } from '../upload/file-content-policy';
 import { assertInputWithinBudget, estimateInputTokens } from '../ai-bid-analysis/utils/token-budget';
 import { AiFieldExtractService, type ExtractedFieldValue } from './ai-field-extract.service';
 import { type FieldSpec } from './prompts/extraction.prompt';
-import { fieldProvenanceOf, recordExtractedProvenance } from './extracted-provenance.util';
+import { fieldProvenanceOf, recordExtractedProvenance } from './ai-provenance-store';
 
 type ProjectManagementStatusValue = 'ACTIVE' | 'ARCHIVED' | 'RECYCLED' | 'TERMINATED';
 type ProjectStageStatusValue = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
