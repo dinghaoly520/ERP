@@ -463,6 +463,8 @@ ${toolList}
     const result = await tool.execute(toolArgs, ctx);
     AssistantService.addGrounding(grounding, result);
     const { attachedCount, droppedData } = this.pushCardsWithCharts(result, cards, this.lastUserQuestion(messages));
+    // 进第二轮提示词的派生文本同样入语料（与 handleNormalChat 同款，round 2 审查补齐直连路径）
+    for (const d of droppedData) grounding?.push(d);
 
     /* 提示词随挂载结果自适应（2026-11-03 回答跟随提问）：挂了卡→现文案；
        规则闸全弃（一句话可答）→ 关键数字写进正文，不再假装「卡片已渲染」 */
@@ -488,6 +490,7 @@ ${toolList}
     const dataCtx = tableCtx.length
       ? `【卡片数据 —— 回答必须以此为准，数字一个不能改】\n${JSON.stringify(tableCtx).slice(0, 3000)}\n\n`
       : '';
+    if (dataCtx) grounding?.push(dataCtx);
 
     const directMessages = [
       ...messages,
@@ -855,9 +858,11 @@ ${toolList}
     return '抱歉，AI 未能生成有效回复，请重新提问。';
   }
 
-  /** 清洗重写回文的安全网：剔 TOOL_CALL → Markdown → 英文，空文视同重写失败 */
+  /** 清洗重写回文的安全网：先剔 TOOL_CALL（标记含下划线，须在剥 Markdown 之前——否则
+   *  `TOOL_CALL` 被剥成 `TOOLCALL`、指令体 JSON 残留进正文），再按主路同序剥 Markdown → 英文；
+   *  空文视同重写失败 */
   private sanitizeRewrite(text: string | undefined): string {
-    return this.stripMarkdown(this.stripEnglish(this.stripAllToolCalls(text ?? ''))).trim();
+    return this.stripEnglish(this.stripMarkdown(this.stripAllToolCalls(text ?? ''))).trim();
   }
 
   /**
@@ -883,6 +888,11 @@ ${toolList}
       this.logger.error(`出口校验清洗重写模型调用失败，走确定性处置: ${(e as Error).message}`);
     }
     v = verifyAnswer(answer, corpus);
+    if (v.unsourcedNumberSentences.length || v.ungroundedQuoteTerms.length) {
+      this.logger.warn(
+        `出口校验确定性处置：重写后仍违例，剔除无源数字句 ${v.unsourcedNumberSentences.length} 句、无源「」词去引号 ${v.ungroundedQuoteTerms.length} 个`,
+      );
+    }
     if (v.unsourcedNumberSentences.length) answer = stripSentences(answer, v.unsourcedNumberSentences);
     if (v.ungroundedQuoteTerms.length) {
       answer = dequoteTerms(answer, v.ungroundedQuoteTerms);
@@ -891,11 +901,17 @@ ${toolList}
     return answer;
   }
 
-  /** 工具结果进 L3 溯源语料（三处工具执行点共用）：整份序列化截 8000 字，卡与 data 都在内 */
+  /**
+   * 工具结果进 L3 溯源语料（三处工具执行点共用）。整份序列化截 8000 字之外，cards 另单独
+   * 序列化一份再截 8000——list 类结果 data 在前、超窗时整份 JSON 的窗口里 cards 整段落空，
+   * 卡内数字会被判无源（round 2 审查 Important）。
+   */
   private static addGrounding(grounding: string[] | undefined, result: unknown): void {
     if (!grounding || result == null) return;
     try {
       grounding.push(JSON.stringify(result).slice(0, 8000));
+      const cards = (result as { cards?: unknown }).cards;
+      if (cards != null) grounding.push(JSON.stringify(cards).slice(0, 8000));
     } catch {
       // 序列化失败（循环引用等）：不加，出口校验按无源处理
     }

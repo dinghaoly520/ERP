@@ -827,6 +827,40 @@ describe('AssistantService', () => {
       expect(result.cards.length).toBeGreaterThan(0);
       expect(result.answer).toContain('1234'); // 直连路径的答文同样过出口咽喉、数字有据
     });
+
+    it('直连路径长结果：data 超窗、cards 落在整份 JSON 窗外 → 卡内数字仍入语料不误剔（round 2 审查 Important）', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      /* 键序照 list 类工具：data 在前、cards 在后；200 条 fillable 记录让 JSON.stringify(result) 的前 8000 字
+         全被 data 占满，cards 整段落窗外——只有 cards 另行入语料 + dataCtx 入语料才救得回来 */
+      const bigData = Array.from({ length: 200 }, (_, i) => ({ id: `x${i}`, name: `${'占位'.repeat(40)}${i}` }));
+      (moduleRef.get(GlobalOverviewTool) as any).execute.mockResolvedValue({
+        success: true,
+        data: bigData,
+        cards: overviewCards(), // 1234/567/89/12 只在卡里
+      });
+      expect(JSON.stringify({ success: true, data: bigData }).length).toBeGreaterThan(8000); // 夹具自证
+      model.chat.mockResolvedValue({ text: '目前采购项目1234个。' });
+
+      const result = await service.chat({ message: '请调用 global_overview 工具，参数 {}' }, staff);
+
+      expect(result.answer).toContain('1234');
+      expect(model.chat).toHaveBeenCalledTimes(1); // 溯源通过，未触发清洗重写
+    });
+
+    it('出口校验确定性处置有 WARN 留痕（spec L3§4）', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      model.chat.mockResolvedValue({ text: '第一步进入工作台。全系统已办结87个归档项目。' }); // 重写仍带 87
+      const warnSpy = jest.spyOn((service as any).logger, 'warn');
+
+      const result = await service.chat({ message: '采购经办人怎么发布公告' }, { guestKey: 'guest-aaaaaaaa' });
+
+      expect(result.answer).not.toContain('87');
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('出口校验违例'));
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('确定性处置'));
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('剔除无源数字句 1 句'));
+    });
   });
 
 });
