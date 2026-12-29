@@ -1,7 +1,9 @@
 import * as crypto from 'crypto';
 
 /* RFC 7616 HTTP Digest（MD5 / qop=auth）最小 GET 客户端——海康 ISAPI 默认认证方式。
-   2026-12-28 实测：curl --digest 抓图可用；Node fetch 不内建 digest，故自实现一次挑战-应答。 */
+   2026-12-28 实测：curl --digest 抓图可用；Node fetch 不内建 digest，故自实现一次挑战-应答。
+   2026-12-29 真机冒烟：一次 401 带「MD5 + SHA-256」两条挑战、各带 nonce，fetch 把它们并成一行——
+   须先 splitAuthChallenges 拆开再逐条解析（整串解析时后一条的 algorithm/nonce 覆盖前一条，恒判算法不支持）。 */
 
 export interface DigestFetch {
   (url: string, init: { headers: Record<string, string>; signal: AbortSignal }): Promise<{
@@ -29,6 +31,34 @@ export function parseDigestChallenge(header: string): Record<string, string> {
   let m: RegExpExecArray | null;
   while ((m = re.exec(body)) !== null) params[m[1].toLowerCase()] = m[2] ?? m[3] ?? '';
   return params;
+}
+
+/**
+ * 把合并成一行的多条 WWW-Authenticate 拆回逐条挑战。
+ * fetch 对同名多个响应头只给逗号拼接的一串（get/forEach 皆然，2026-12-29 海康真机实测）；海康一次 401
+ * 发两条 Digest 挑战——MD5（无 algorithm 项）与 SHA-256——各带自己的 nonce。整串一起解析会让后一条的
+ * nonce/algorithm 覆盖前一条，于是永远「算法不支持」。边界＝引号外的逗号后紧跟「方案名 + 空格」
+ * （`, Digest qop=`、`, Basic realm=`），同一挑战里的 `, key=` 不算；引号内的逗号与转义字符不算。
+ */
+export function splitAuthChallenges(combined: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let quoted = false;
+  for (let i = 0; i < combined.length; i++) {
+    const ch = combined[i];
+    if (quoted) {
+      if (ch === '\\') i++;
+      else if (ch === '"') quoted = false;
+      continue;
+    }
+    if (ch === '"') { quoted = true; continue; }
+    if (ch === ',' && /^\s*[A-Za-z][A-Za-z0-9_-]*\s/.test(combined.slice(i + 1))) {
+      parts.push(combined.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(combined.slice(start));
+  return parts.map(s => s.trim()).filter(Boolean);
 }
 
 export function buildDigestAuthorization(
@@ -77,9 +107,13 @@ export async function digestHttpGet(
   const first = await doFetch(url, { headers: {}, signal });
   if (first.status !== 401) return asResult(first);
 
-  const challenge = first.headers.get('www-authenticate') ?? '';
-  if (!/^Digest\s+/i.test(challenge)) throw new Error('摄像机返回了不支持的认证方式');
-  const auth = buildDigestAuthorization(parseDigestChallenge(challenge), username, password, 'GET', requestUri);
+  const raw = first.headers.get('www-authenticate') ?? '';
+  const challenges = splitAuthChallenges(raw).filter(c => /^Digest\s/i.test(c));
+  if (challenges.length === 0) throw new Error('摄像机返回了不支持的认证方式');
+  // 多条挑战各带自己的 nonce：按顺序取第一条算得动的（缺省即 MD5）；都算不动才报算法不支持
+  const params = challenges.map(parseDigestChallenge).find(p => (p.algorithm ?? 'MD5').toUpperCase() === 'MD5');
+  if (!params) throw new Error('摄像机返回了不支持的摘要算法');
+  const auth = buildDigestAuthorization(params, username, password, 'GET', requestUri);
   const second = await doFetch(url, { headers: { Authorization: auth }, signal });
   if (second.status === 401) throw new Error('摄像机认证失败');
   return asResult(second);
