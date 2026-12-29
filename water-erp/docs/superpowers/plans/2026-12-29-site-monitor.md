@@ -771,9 +771,9 @@ describe('SiteMonitorAdminController', () => {
 
   it('新增摄像机：密码 sealPii 落库、响应不含密码字段', async () => {
     prisma.monitorCamera.create.mockImplementationOnce(({ data }: any) => ({ id: 'c1', ...data }));
-    const row = await ctrl.create({ name: '开标室', host: '10.20.194.43', username: 'admin', password: 'P@ssw0rd' } as any);
+    const row = await ctrl.create({ name: '开标室', host: '10.20.194.43', username: 'admin', password: 'spec-camera-password' } as any);
     const stored = prisma.monitorCamera.create.mock.calls[0][0].data;
-    expect(stored.passwordEnc).not.toBe('P@ssw0rd');
+    expect(stored.passwordEnc).not.toBe('spec-camera-password');
     expect(stored.passwordEnc.length).toBeGreaterThan(10);
     expect(row.passwordEnc).toBeUndefined();
     expect(row.password).toBeUndefined();
@@ -1315,7 +1315,7 @@ describe('现场监控 (e2e)', () => {
     const created = await request(app.getHttpServer())
       .post('/api/site-monitor/cameras')
       .set('Cookie', staffCookie).set('X-Portal', 'web')
-      .send({ name: 'e2e摄像机', host: '10.20.194.43', username: 'admin', password: 'P@ssw0rd' })
+      .send({ name: 'e2e摄像机', host: '10.20.194.43', username: 'admin', password: 'e2e-camera-password' })
       .expect(201);
     expect(created.body.passwordEnc).toBeUndefined();
     cameraId = created.body.id;
@@ -1682,7 +1682,7 @@ curl -s -c /tmp/sm-cookie.txt -H 'X-Portal: web' -H 'Content-Type: application/j
   -d '{"username":"Swhi-CGZX-05","password":"Swhi-CGZX-05@2026"}' http://localhost:4001/api/auth/login
 # 3) 建摄像机（真实点位）
 curl -s -b /tmp/sm-cookie.txt -H 'X-Portal: web' -H 'Content-Type: application/json' \
-  -d '{"name":"3F-1号机","host":"10.20.194.43","username":"admin","password":"P@ssw0rd"}' http://localhost:4001/api/site-monitor/cameras
+  -d '{"name":"3F-1号机","host":"10.20.194.43","username":"admin","password":"<摄像机密码>"}' http://localhost:4001/api/site-monitor/cameras
 # 4) 连通性测试（应回 ok:true, image/jpeg, ~38KB）
 curl -s -b /tmp/sm-cookie.txt -H 'X-Portal: web' -X POST http://localhost:4001/api/site-monitor/cameras/<id>/test
 # 5) 找一个 OPENING 阶段项目（没有就临时把某测试项目置 OPENING），签发令牌并验证：

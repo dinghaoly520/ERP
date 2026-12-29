@@ -107,7 +107,7 @@ model MonitorAccessLog {
 
 - 签发（仅 :3005 管理页）：必填关联投标项目 + 发放对象说明 + 有效期（默认 4 小时、上限 72 小时）；令牌 = 随机 24 字节 base64url，库只存 sha256 哈希，**完整链接只显示一次**。
 - 校验：哈希命中 + 未过期 + 未吊销；任一不满足一律「链接已失效」**不区分原因**（防探测枚举）。
-- 应急总闸：SystemConfig `site-monitor:enabled`，置关后所有令牌端点立即失效（应对链接外泄）。
+- 应急总闸：SystemConfig `site-monitor:enabled`，值为 `false`（或 `0`/`off`）即关、键不存在或其它值=开；关后观看/令牌端点一律按「链接已失效」处理（应对链接外泄）——进程内缓存 10 秒，至多 10 秒生效；管理端点不受此闸（事故期间须能继续吊销、改配置）。
 - 审计：签发/吊销写 `AuditLog`；观看写 `MonitorAccessLog`（同一令牌同一摄像机每分钟至多 1 条，防轮询刷表）；管理页按令牌查访问记录。
 
 ### 5.3 例外（不走阶段闸）
@@ -130,7 +130,7 @@ model MonitorAccessLog {
 | `POST /api/site-monitor/tokens/:id/revoke` | 吊销 |
 | `GET /api/site-monitor/tokens/:id/access-log` | 访问记录 |
 
-### 6.2 观看端（@Public + 双通道守卫：令牌 ∨ 内部登录）
+### 6.2 观看端（@OptionalAuth + 双通道守卫：令牌 ∨ 内部登录；内部通道需 req.user，@Public 达不到）
 
 | 端点 | 说明 |
 |---|---|
@@ -141,7 +141,7 @@ model MonitorAccessLog {
 
 > 双通道的鉴权与阶段闸在同一个守卫/服务里收口：`t` 与 `projectId` 二选一——`t` 有效走令牌路（免登录），否则要求登录内部角色且 `projectId` 必填；两者同权同尺（§5.1），互不放宽。
 
-快照实现：服务端 digest 认证拉 `http://host/ISAPI/Streaming/channels/{102|101}/picture`；**进程内 1 秒共享缓存**（观看人数再多、每台摄像机负载恒定 1 次/秒）；超时 5 秒，失败 502 JSON；响应 `Cache-Control: no-store`。IP 与凭据绝不出服务端。
+快照实现：服务端 digest 认证拉 `http://host/ISAPI/Streaming/channels/{102|101}/picture`；**进程内 1 秒共享缓存**（观看人数再多、每台摄像机负载恒定 1 次/秒）；超时 5 秒，失败 503 JSON；响应 `Cache-Control: no-store`。IP 与凭据绝不出服务端。
 
 ## 7. 前端
 

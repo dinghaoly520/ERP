@@ -17,7 +17,7 @@
  *   curl -s "…/api/site-monitor/view?t=bogus"                                      → status INVALID + cameras []
  *   浏览器（不登录）打开 http://localhost:3007/bid/supervision?t=<token>            → 页头「开评标现场监控」+ 快照轮询
  *
- * 用法（在 apps/api 下；连接串与 FIELD_ENC_SECRET 只从进程环境读，开发机用 --env-file 给）：
+ * 用法（在 apps/api 下；连接串、FIELD_ENC_SECRET 与摄像机密码 SMOKE_CAMERA_PASSWORD 只从进程环境读，开发机用 --env-file 给）：
  *   node --env-file=.env ./node_modules/tsx/dist/cli.mjs scripts/site-monitor-smoke.ts
  * 冒烟留下的摄像机 / 冒烟项目 / 令牌都留在开发库：摄像机是真点位不算脏数据，令牌 2 小时后自然失效。
  */
@@ -27,16 +27,27 @@ import type { MonitorCamera } from '@prisma/client';
 import { sealPii } from '../src/common/crypto/sm-field-crypto';
 import { hashToken } from '../src/site-monitor/monitor-token.service';
 
-/** 开评标室海康摄像机真实点位（开发机可直通；凭据与 test/site-monitor.e2e-spec.ts 同一套开发用默认口令） */
+/** 开评标室海康摄像机真实点位（开发机可直通）；账号与密码见下方 CAMERA_USERNAME / cameraPassword */
 const CAMERAS = [
   { name: '3F-1号机', host: '10.20.194.43', sortOrder: 1 },
   { name: '3F-2号机', host: '10.20.194.44', sortOrder: 2 },
   { name: '3F-3号机', host: '10.20.194.45', sortOrder: 3 },
 ] as const;
 const CAMERA_USERNAME = 'admin';
-const CAMERA_PASSWORD = 'P@ssw0rd';
 const CHANNEL_MAIN = 101;
 const CHANNEL_SUB = 102;
+
+/**
+ * 摄像机密码只从进程环境读（2026-12-29 终审修复：真机凭据不入仓库）。脚本没有缺省口令——没设就明说并退出。
+ * 延后到 ensureCameras 才取：单测引入本文件不连库、也不该因为没配密码而导入失败。
+ */
+function cameraPassword(): string {
+  const v = process.env.SMOKE_CAMERA_PASSWORD;
+  if (!v) {
+    throw new Error('未设置环境变量 SMOKE_CAMERA_PASSWORD（摄像机密码）：冒烟脚本不内置口令，请经 --env-file 或进程环境提供后再跑');
+  }
+  return v;
+}
 
 /** 冒烟令牌：说明文案既是 :3005 列表里的「发放对象」，也是本脚本识别旧冒烟令牌的键——改一处须同改 */
 const SMOKE_NOTE = '真机冒烟';
@@ -52,12 +63,18 @@ type SmokePrisma = Pick<PrismaClient, 'monitorCamera' | 'monitorAccessToken' | '
 
 /** 按 host 幂等落摄像机：命中就按本脚本的值覆盖（凭据轮换 / 改名后重跑即对齐），没有就新建。返回按点位顺序的三行 */
 export async function ensureCameras(prisma: SmokePrisma): Promise<MonitorCamera[]> {
+  const password = cameraPassword();
+  // 密封失败不能静默落空串：空 passwordEnc 会让快照恒 503、冒烟看起来像摄像机不通（2026-12-29 终审修复）
+  const passwordEnc = sealPii(password);
+  if (!passwordEnc) {
+    throw new Error('摄像机密码密封失败：没有写入任何摄像机，请检查 FIELD_ENC_SECRET 是否已配置');
+  }
   const rows: MonitorCamera[] = [];
   for (const cam of CAMERAS) {
     const data = {
       name: cam.name,
       username: CAMERA_USERNAME,
-      passwordEnc: sealPii(CAMERA_PASSWORD) ?? '',
+      passwordEnc,
       channelMain: CHANNEL_MAIN,
       channelSub: CHANNEL_SUB,
       enabled: true,

@@ -38,9 +38,9 @@ describe('SiteMonitorAdminController', () => {
 
   it('新增摄像机：密码 sealPii 落库、响应不含密码字段', async () => {
     prisma.monitorCamera.create.mockImplementationOnce(({ data }: any) => ({ id: 'c1', ...data }));
-    const row = await ctrl.create({ name: '开标室', host: '10.20.194.43', username: 'admin', password: 'P@ssw0rd' } as any);
+    const row = await ctrl.create({ name: '开标室', host: '10.20.194.43', username: 'admin', password: 'spec-camera-password' } as any);
     const stored = prisma.monitorCamera.create.mock.calls[0][0].data;
-    expect(stored.passwordEnc).not.toBe('P@ssw0rd');
+    expect(stored.passwordEnc).not.toBe('spec-camera-password');
     expect(stored.passwordEnc.length).toBeGreaterThan(10);
     expect((row as any).passwordEnc).toBeUndefined();
     expect((row as any).password).toBeUndefined();

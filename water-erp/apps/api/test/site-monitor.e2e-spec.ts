@@ -39,7 +39,8 @@ async function loginAs(
 describe('SiteMonitor (e2e)', () => {
   /** 文档保留网段：永不路由到真实摄像机 */
   const CAMERA_HOST = '192.0.2.43';
-  const CAMERA_PASSWORD = 'P@ssw0rd';
+  /** 假口令：快照在进程内 stub，这个值只走「密文不出服务端」断言，不对应任何真机（真机凭据不入仓库） */
+  const CAMERA_PASSWORD = 'e2e-camera-password';
   const STAFF_USERNAME = 'Swhi-CGZX-05';
 
   let app: INestApplication;

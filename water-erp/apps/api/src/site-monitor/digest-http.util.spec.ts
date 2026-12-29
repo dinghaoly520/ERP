@@ -68,7 +68,7 @@ describe('digest-http.util', () => {
     const fetchImpl = jest.fn()
       .mockResolvedValueOnce({ status: 401, headers: { get: (n: string) => (n === 'www-authenticate' ? HIKVISION_JOINED : null) }, arrayBuffer: async () => new ArrayBuffer(0) })
       .mockResolvedValueOnce({ status: 200, headers: { get: () => 'image/jpeg' }, arrayBuffer: async () => new Uint8Array([9, 9]).buffer });
-    const res = await digestHttpGet('http://10.20.194.43/ISAPI/Streaming/channels/102/picture', 'admin', 'P@ssw0rd', { fetchImpl: fetchImpl as any });
+    const res = await digestHttpGet('http://10.20.194.43/ISAPI/Streaming/channels/102/picture', 'admin', 'digest-test-password', { fetchImpl: fetchImpl as any });
     expect(res.status).toBe(200);
     const auth = fetchImpl.mock.calls[1][1].headers.Authorization as string;
     expect(auth).toContain('algorithm=MD5');
