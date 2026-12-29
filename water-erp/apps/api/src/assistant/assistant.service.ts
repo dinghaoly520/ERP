@@ -85,7 +85,7 @@ const SECOND_ROUND_WRITING_RULES = [
  */
 const TYPE_POLICY: Record<QuestionType, string> = {
   operation:
-    '\n\n【本轮问题类型：系统操作】只回答所问的操作路径与步骤，不主动补充未问的延伸内容（「另外」「注意事项」类段落一律不写）。步骤、页面、菜单、按钮名只能来自知识库资料或系统骨架；没有覆盖的细节明说「这一步请以系统页面为准」。',
+    '\n\n【本轮问题类型：系统操作】只回答所问的操作路径与步骤，不主动补充未问的延伸内容（「另外」「注意事项」类段落一律不写）。回答结构固定：直答一句 → 操作路径一行 → 分步列表 → 至多一段必要提示（提示只写知识库资料或系统骨架里有依据的内容，无据不写）。步骤、页面、菜单、按钮名只能来自知识库资料或系统骨架；没有覆盖的细节明说「这一步请以系统页面为准」。',
   data: '',
   concept: '\n\n【本轮问题类型：概念/法规】直接简洁作答，禁止调用工具，禁止引用系统数据。',
   writing: '\n\n【本轮问题类型：写作起草】按用户要求起草，禁止调用工具，禁止引用系统数据。',
@@ -95,6 +95,16 @@ const TYPE_POLICY: Record<QuestionType, string> = {
 
 /** L0 分型 LLM 慢路径的等待上限：边缘问题不该让用户多等，超时按 general 走现行流程 */
 const CLASSIFY_TIMEOUT_MS = 3000;
+
+/**
+ * L3 重写轮的上下文基底（终审 M5）：handler 把「生成最终答文时实际喂给模型的消息序列」留在
+ * 这里——工具路径的二轮消息含工具数据序列化（toolSummary / dataCtx），出口校验的清洗重写以它
+ * 为基底，重写模型才看得见工具数据、二轮引用的卡内合法数字不再因基底缺数据而被改掉。
+ * 未留（直答/早退/二轮调用失败）则沿用首轮 messages。
+ */
+interface RewriteBase {
+  messages?: ChatMessage[];
+}
 
 /**
  * 卡片闸（L3）不清卡的问型：data 本就是数据问；general 维持现行行为（spec L0）——
@@ -354,15 +364,16 @@ ${toolList}
 
     let answer: string;
     const cards: unknown[] = [];
+    const rewriteBase: RewriteBase = {};
 
     try {
       // Quick path: direct tool dispatch from frontend quick cards（匹配已在分型前算好）
       if (directToolMatch) {
         answer = await this.handleDirectToolCall(
-          directToolMatch, messages, cards, allowedTools, toolCtx, grounding,
+          directToolMatch, messages, cards, allowedTools, toolCtx, grounding, rewriteBase,
         );
       } else {
-        answer = await this.handleNormalChat(messages, cards, allowedTools, toolCtx, qType, grounding);
+        answer = await this.handleNormalChat(messages, cards, allowedTools, toolCtx, qType, grounding, rewriteBase);
       }
     } catch (e) {
       answer = '抱歉，AI 服务暂时不可用，请稍后重试。';
@@ -377,8 +388,9 @@ ${toolList}
     answer = this.stripEnglish(answer);
     this.logger.log(`stripEnglish 完成, 长度=${answer.length}`);
 
-    // L3 出口咽喉（2026-12-29 五层约束）：数字/「」词元溯源，违例清洗重写→确定性处置
-    answer = await this.verifyAndCleanOutput(messages, answer, grounding);
+    // L3 出口咽喉（2026-12-29 五层约束）：数字/「」词元溯源，违例清洗重写→确定性处置。
+    // 重写基底=生成答文时的二轮消息（含工具数据，终审 M5）；handler 未留则沿用首轮 messages
+    answer = await this.verifyAndCleanOutput(rewriteBase.messages ?? messages, answer, grounding);
 
     // Guard against empty answers — if all paths produced nothing, give a fallback
     if (!answer || !answer.trim()) {
@@ -442,6 +454,7 @@ ${toolList}
     allowedTools: Set<string> | null = null,
     ctx: AssistantToolCtx = {},
     grounding?: string[],
+    rewriteBase?: RewriteBase,
   ): Promise<string> {
     const toolName = match[1];
     let toolArgs: Record<string, unknown> = {};
@@ -503,6 +516,7 @@ ${toolList}
       },
     ];
     const res = await this.model.chat(directMessages);
+    if (rewriteBase) rewriteBase.messages = directMessages; // L3 重写基底=这条含 dataCtx 的二轮消息（终审 M5）
     return res.text;
   }
 
@@ -572,6 +586,7 @@ ${toolList}
     ctx: AssistantToolCtx = {},
     qType: QuestionType = 'general',
     grounding?: string[],
+    rewriteBase?: RewriteBase,
   ): Promise<string> {
     const res = await this.model.chat(messages);
     let answer = res.text;
@@ -710,17 +725,22 @@ ${toolList}
     const followUp = await this.model.chat(followUpMessages);
       let followUpText = followUp.text?.trim();
       this.logger.debug(`handleNormalChat: 第二轮 LLM 回复长度=${followUpText?.length || 0}`);
+      /* L3 重写基底=含 toolSummary（工具数据序列化）的二轮消息（终审 M5）：重写模型看得见
+         工具数据，二轮引用的卡内合法数字不再因首轮基底无数据而被改掉 */
+      if (rewriteBase) rewriteBase.messages = followUpMessages;
       /* 防御网（2026-11-03 实录）：第二轮偶发再输出纯 TOOL_CALL/空文——剥离后正文
        * 为空、用户拿到「未能生成有效回复」。追加一条显式禁令重试一次（仅失败路径付费） */
       if (!followUpText || !this.stripAllToolCalls(followUpText).trim()) {
         this.logger.warn('handleNormalChat: 第二轮为空/纯 TOOL_CALL，追加禁令重试一次');
-        const retry = await this.model.chat([
+        const retryMessages: ChatMessage[] = [
           ...followUpMessages,
           { role: 'user' as const, content: '（系统消息）禁止再输出任何 TOOL_CALL——所有工具已执行完毕、上述即全部数据。请直接给出面向用户的最终中文回答。' },
-        ]);
+        ];
+        const retry = await this.model.chat(retryMessages);
         const retryText = retry.text?.trim();
         if (retryText && this.stripAllToolCalls(retryText).trim()) {
           followUpText = retryText;
+          if (rewriteBase) rewriteBase.messages = retryMessages; // 答文出自重试上下文，基底随之
           this.logger.log(`handleNormalChat: 重试成功，回复长度=${retryText.length}`);
         }
       }
@@ -767,7 +787,10 @@ ${toolList}
       const res = await Promise.race([
         this.model.chat(
           [{ role: 'user', content: `把下面的问题分类，只回以下六个词之一，不要任何其他内容：DATA、OPERATION、CONCEPT、WRITING、CHAT、GENERAL。\n问题：${q}` }],
-          { maxTokens: 16, temperature: 0, signal: controller.signal },
+          /* 预算 1024（终审 I2）：flash 的思维链与正文共享 max_tokens——16 时思维链独占预算、
+             正文恒截断，每次白付 3 秒超时落 general（Task 6 冒烟坐实）；终审探针实测
+             flash@1024 含思维链 0.86s 回枚举。3 秒超时常量不动 */
+          { maxTokens: 1024, temperature: 0, signal: controller.signal },
         ),
         new Promise<never>((_, rej) => {
           timer = setTimeout(() => {
@@ -777,8 +800,18 @@ ${toolList}
         }),
       ]);
       const t = (res.text ?? '').trim().toUpperCase();
-      const ok = QUESTION_TYPE_ENUM.find((x) => t.includes(x));
-      return (ok?.toLowerCase() ?? 'general') as QuestionType;
+      /* 取回文中首次出现的枚举值（终审 M7）：不按枚举序 find——LlmService 思考兜底回的是
+         reasoning 文本（「…不是 DATA…应为 GENERAL」）时，按序 find 恒被排首的 DATA 偏置 */
+      let picked: string | undefined;
+      let firstAt = Infinity;
+      for (const x of QUESTION_TYPE_ENUM) {
+        const at = t.indexOf(x);
+        if (at !== -1 && at < firstAt) {
+          firstAt = at;
+          picked = x;
+        }
+      }
+      return (picked?.toLowerCase() ?? 'general') as QuestionType;
     } catch {
       return 'general';
     } finally {

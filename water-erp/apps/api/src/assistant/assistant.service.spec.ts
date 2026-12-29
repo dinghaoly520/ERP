@@ -15,6 +15,7 @@ import { AnnouncementTool } from './tools/announcement.tool';
 import { NotificationTool } from './tools/notification.tool';
 import { CockpitTool } from './tools/cockpit.tool';
 import { AssistantRagService } from './knowledge/rag-retrieval.service';
+import type { ChatMessage } from './model/assistant-model-provider';
 
 describe('AssistantService', () => {
   let service: AssistantService;
@@ -644,6 +645,81 @@ describe('AssistantService', () => {
       const result = await service.chat({ message: '介绍一下这个平台的用法' }, { guestKey: 'guest-aaaaaaaa' });
       expect(result.answer).toContain('采购与招投标');
     });
+
+    /* ── 终审修复波 ── */
+    it('operation 策略段带 L4 结构句（终审 M6）：直答一句→操作路径一行→分步列表→至多一段必要提示', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+
+      await service.chat({ message: '采购经办人怎么发布公告' }, { guestKey: 'guest-aaaaaaaa' });
+
+      const system = model.chat.mock.calls[0][0][0].content as string;
+      expect(system).toContain('【本轮问题类型：系统操作】');
+      expect(system).toContain('直答一句 → 操作路径一行 → 分步列表 → 至多一段必要提示');
+      expect(system).toContain('无据不写');
+    });
+
+    it('分型调用预算 1024（终审 I2）：16 被思维链独占、正文恒截断白付 3 秒', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      model.chat
+        .mockResolvedValueOnce({ text: 'OPERATION' })
+        .mockResolvedValueOnce({ text: '到项目管理里操作即可。' });
+
+      await service.chat({ message: '介绍一下这个平台的用法' }, { guestKey: 'guest-aaaaaaaa' });
+
+      expect(model.chat.mock.calls[0][1]).toEqual({ maxTokens: 1024, temperature: 0, signal: expect.any(AbortSignal) });
+    });
+
+    it('慢路径枚举取回文首次出现者（终审 M7）：思维链兜底回「应归为 GENERAL，不是 DATA」不再被排首的 DATA 偏置', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      model.chat
+        .mockResolvedValueOnce({ text: '应归为 GENERAL，不是 DATA 类问题。' }) // reasoning 兜底文本含多个枚举
+        .mockResolvedValueOnce({ text: '系统里谈判采购评标为商务30分技术70分。先到项目管理里操作。' });
+      const logSpy = jest.spyOn((service as any).logger, 'log');
+
+      const result = await service.chat({ message: '介绍一下这个平台的用法' }, { guestKey: 'guest-aaaaaaaa' });
+
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('问题分型: general'));
+      /* 旧 find 按枚举序取到 DATA → 宽判把「系统…30分」当数据断言 → 匿名走兜底「需要登录」；
+         现 general 严判不命中 → 直答放行 */
+      expect(result.answer).toContain('商务30');
+      expect(result.answer).not.toContain('需要登录');
+      expect(model.chat).toHaveBeenCalledTimes(2);
+    });
+
+    it('慢路径 3 秒超时 → 取消底层请求、落 general 照常作答（终审 M7；假时钟不真等）', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      const signalState = { aborted: false };
+      model.chat
+        .mockImplementationOnce((_m: unknown, opts: { signal?: AbortSignal }) => new Promise<never>((_, __) => {
+          // 永不 resolve；只在调用方取消时留痕
+          opts?.signal?.addEventListener('abort', () => { signalState.aborted = true; });
+        }))
+        .mockResolvedValueOnce({ text: '到项目管理里操作即可。' });
+      const logSpy = jest.spyOn((service as any).logger, 'log');
+      const flushMicrotasks = async (rounds = 50) => { for (let i = 0; i < rounds; i++) await Promise.resolve(); };
+
+      jest.useFakeTimers();
+      try {
+        const pending = service.chat({ message: '介绍一下这个平台的用法' }, { guestKey: 'guest-aaaaaaaa' });
+        await flushMicrotasks(); // 走到分型调用：race 的 3 秒定时器已登记
+        expect(jest.getTimerCount()).toBe(1);
+        jest.advanceTimersByTime(2999);
+        expect(signalState.aborted).toBe(false); // 未到点不取消
+        jest.advanceTimersByTime(1);
+        const result = await pending;
+
+        expect(signalState.aborted).toBe(true); // 超时即取消底层请求
+        expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('问题分型: general'));
+        expect(result.answer).toContain('项目管理');
+        expect(model.chat).toHaveBeenCalledTimes(2);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 
   describe('L3 出口硬闸（2026-12-29 五层约束）', () => {
@@ -846,6 +922,49 @@ describe('AssistantService', () => {
 
       expect(result.answer).toContain('1234');
       expect(model.chat).toHaveBeenCalledTimes(1); // 溯源通过，未触发清洗重写
+    });
+
+    /* ── 终审修复波 ── */
+    it('normal 路径长结果（Task4 补钉）：data 超窗、cards 落在整份 JSON 窗外 → 二轮引用卡内数字不误剔——cards 单独推送单独钉住', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      /* 与直连夹具同构，但 normal 路径没有 dataCtx 入语料这一路——卡内数字只靠 addGrounding 的 cards 推送 */
+      const bigData = Array.from({ length: 200 }, (_, i) => ({ id: `x${i}`, name: `${'占位'.repeat(40)}${i}` }));
+      (moduleRef.get(GlobalOverviewTool) as any).execute.mockResolvedValue({
+        success: true,
+        data: bigData,
+        cards: overviewCards(), // 1234/567/89/12 只在卡里
+      });
+      expect(JSON.stringify({ success: true, data: bigData }).length).toBeGreaterThan(8000); // 夹具自证
+      model.chat
+        .mockResolvedValueOnce({ text: 'TOOL_CALL: {"tool": "global_overview", "args": {}}' })
+        .mockResolvedValueOnce({ text: '目前采购项目1234个。' });
+
+      const result = await service.chat({ message: '系统有多少个采购项目' }, staff);
+
+      expect(result.answer).toContain('1234');
+      expect(model.chat).toHaveBeenCalledTimes(2); // 溯源通过，未触发清洗重写
+    });
+
+    it('重写轮以二轮消息为基底（终审 M5）：重写模型看得见工具数据序列化，不拿首轮空上下文改写', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      mockOverview();
+      model.chat
+        .mockResolvedValueOnce({ text: 'TOOL_CALL: {"tool": "global_overview", "args": {}}' })
+        .mockResolvedValueOnce({ text: '目前采购项目1234个，另有87个未归档。' }) // 87 无源 → 出口校验触发重写
+        .mockResolvedValueOnce({ text: '目前采购项目1234个。' });
+
+      const result = await service.chat({ message: '系统有多少个采购项目' }, staff);
+
+      expect(model.chat).toHaveBeenCalledTimes(3);
+      const rewriteMsgs: ChatMessage[] = model.chat.mock.calls[2][0];
+      const rewriteCtx = JSON.stringify(rewriteMsgs);
+      expect(rewriteCtx).toContain('重写你的上一条回答');
+      expect(rewriteCtx).toContain('用于支撑你展开分析'); // 二轮 toolSummary（工具数据序列化）在重写基底里
+      expect(rewriteMsgs[0].role).toBe('system'); // 原系统提示词仍在最前
+      expect(result.answer).toContain('1234');
+      expect(result.answer).not.toContain('87');
     });
 
     it('出口校验确定性处置有 WARN 留痕（spec L3§4）', async () => {
