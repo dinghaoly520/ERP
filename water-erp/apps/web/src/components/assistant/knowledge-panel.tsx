@@ -276,7 +276,8 @@ export function KnowledgePanel({ open, onClose }: { open: boolean; onClose: () =
         <NeuSelect
           value={newShared ? 'shared' : 'private'}
           onChange={(e) => setNewShared(e.target.value === 'shared')}
-          className="w-[130px]"
+          className="w-[112px] shrink-0"
+          panelMinWidth={112}
         >
           <option value="private">仅自己</option>
           <option value="shared">所有人</option>
