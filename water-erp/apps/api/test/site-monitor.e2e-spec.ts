@@ -114,7 +114,9 @@ describe('SiteMonitor (e2e)', () => {
         await prisma.monitorAccessToken.deleteMany({ where: { projectId } }).catch(() => {});
         await prisma.bidProject.deleteMany({ where: { id: projectId } }).catch(() => {});
       }
+      // 空 id 一律跳过：deleteMany({ where: { id: undefined } }) 等价 where: {} = 全表清空（开发库有真实摄像机行）
       for (const id of cameraIds) {
+        if (!id) continue;
         await prisma.monitorAccessLog.deleteMany({ where: { cameraId: id } }).catch(() => {});
         await prisma.monitorCamera.deleteMany({ where: { id } }).catch(() => {});
       }
@@ -130,7 +132,7 @@ describe('SiteMonitor (e2e)', () => {
     expect(created.body.password).toBeUndefined();
     expect(created.body).toMatchObject({ name: 'e2e摄像机', host: CAMERA_HOST, username: 'admin', enabled: true });
     cameraId = created.body.id;
-    cameraIds.push(cameraId);
+    if (cameraId) cameraIds.push(cameraId);
 
     const sealedBefore = await prisma.monitorCamera.findUnique({ where: { id: cameraId }, select: { passwordEnc: true } });
     expect(sealedBefore?.passwordEnc).toBeTruthy();
@@ -154,7 +156,7 @@ describe('SiteMonitor (e2e)', () => {
     const throwaway = await asStaff('post', '/api/site-monitor/cameras')
       .send({ name: 'e2e一次性摄像机', host: CAMERA_HOST, username: 'admin', password: CAMERA_PASSWORD })
       .expect(201);
-    cameraIds.push(throwaway.body.id);
+    if (throwaway.body.id) cameraIds.push(throwaway.body.id);
     await asStaff('delete', `/api/site-monitor/cameras/${throwaway.body.id}`).expect(200).expect((r) => expect(r.body.ok).toBe(true));
     const list = await asStaff('get', '/api/site-monitor/cameras').expect(200);
     const listedIds: string[] = list.body.map((c: { id: string }) => c.id);
