@@ -16,6 +16,7 @@ import { Shield, AlertTriangle, Eye, Download, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { SEG_ACTIVE } from '@/components/bid/exchange-drawer';
 import { userFacingMessage } from '@water-erp/client';
+import { SiteCameraPanel } from './site-camera-panel';
 
 /** cgzxui 面板——无边框玻璃静态卡 + hairline 标题行 */
 function Panel({ title, children, className = '' }: { title?: string; children: React.ReactNode; className?: string }) {
@@ -118,6 +119,9 @@ export function SupervisionView({ projectId, project, liveLogs, anomalyEvents }:
 
   return (
     <div className="space-y-5">
+      {/* 现场画面 — 阶段闸内渲染（OPENING / EVALUATING），其余阶段组件自返 null */}
+      <SiteCameraPanel projectId={projectId} stage={project?.stage} />
+
       {/* 权限边界 — 无边框 danger 色调面板 */}
       <div className="flex items-center gap-4 rounded-2xl bg-[oklch(0.66_0.175_27_/_0.1)] p-4">
         <Shield size={18} strokeWidth={1.5} className="flex-shrink-0 text-[var(--danger)]" />
