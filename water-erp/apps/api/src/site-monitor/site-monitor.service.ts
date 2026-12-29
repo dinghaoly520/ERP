@@ -24,6 +24,44 @@ export function parseSiteMonitorEnabled(raw: string | null | undefined): boolean
   return !(v === 'false' || v === '0' || v === 'off');
 }
 
+const metaOf = (a: { metadata?: unknown } | null | undefined): Record<string, unknown> | null =>
+  (a?.metadata as Record<string, unknown> | null | undefined) ?? null;
+
+/** a 严格晚于 b（两边都得是有效 Date；缺一侧即不成立——没有采购公告的时间基准，变更就不能被证明「更晚」） */
+function isNewer(a: unknown, b: unknown): boolean {
+  if (!(a instanceof Date) || !(b instanceof Date)) return false;
+  const ta = a.getTime();
+  const tb = b.getTime();
+  return !Number.isNaN(ta) && !Number.isNaN(tb) && ta > tb;
+}
+
+/** 变更公告元数据里与 PMI 编码打架的「他项目」行判定（与采购公告链 metaPc 非空且 ≠ PMI 编码才算冲突同尺） */
+function isOtherProjectRow(row: { metadata: unknown }, pmCode: string | null | undefined): boolean {
+  const pc = metaOf(row)?.projectCode;
+  return !!pmCode && typeof pc === 'string' && !!pc && pc !== pmCode;
+}
+
+/** 变更登记 changeset（[{ field, label, from, to, stageKey }]）里「开标地点」项的新值；没有该项/形状不对 → undefined */
+export function openingLocationChangeTo(changeset: unknown): string | undefined {
+  if (!Array.isArray(changeset)) return undefined;
+  let found: string | undefined;
+  for (const c of changeset) {
+    if (!c || typeof c !== 'object') continue;
+    const e = c as { field?: unknown; to?: unknown };
+    if (e.field === 'openingLocation' && typeof e.to === 'string') found = e.to;
+  }
+  return found;
+}
+
+/** 变更公告候选（新→旧）里，第一条登记记录带开标地点变更的新值；没有 → undefined（采购公告值不被覆盖） */
+function pickOpeningLocationChange(candidates: ReadonlyArray<{ id: string }>, changeToByAnnouncement: ReadonlyMap<string, string>): string | undefined {
+  for (const c of candidates) {
+    const to = changeToByAnnouncement.get(c.id);
+    if (typeof to === 'string') return to;
+  }
+  return undefined;
+}
+
 @Injectable()
 export class SiteMonitorService {
   private readonly cache = new Map<string, { buffer: Buffer; contentType: string; at: number }>();
@@ -70,7 +108,8 @@ export class SiteMonitorService {
     return { ok: false, reason: project.stage === 'ARCHIVED' || project.stage === 'ABORTED' ? 'ENDED' : 'NOT_STARTED' };
   }
 
-  /** 地点闸判定链（spec §11.3，2026-12-29）：当前轮采购公告 metadata.openingLocation →（无公告/空）公司默认地点条目。
+  /** 地点闸判定链（spec §11.3，2026-12-29）：当前轮采购公告 metadata.openingLocation →（变更公告并入，终审裁定 A）比采购公告新的已发布变更公告
+      以其登记记录的开标地点新值为准 →（无公告/字段空）公司默认地点条目。
       公告解析复刻 supplier-portal resolveOwnAnnouncement 口径（PUBLISHED 硬过滤 + PMI 编码并候选 + metadata.projectCode 核对重查）。 */
   async resolveProjectOpeningAddress(project: {
     projectCode: string; projectManagementItemId: string | null; companyId: string | null;
@@ -84,26 +123,56 @@ export class SiteMonitorService {
       if (pmCode) codes.add(pmCode);
     }
     const visibility = { type: 'BID_NOTICE' as const, status: 'PUBLISHED' as const };
-    const metaOf = (a: { metadata: unknown } | null): Record<string, unknown> | null =>
-      (a?.metadata as Record<string, unknown> | null) ?? null;
     let row = await this.prisma.announcement.findFirst({
       where: { ...visibility, relatedProjectCode: { in: [...codes] } },
-      orderBy: { createdAt: 'desc' }, select: { metadata: true },
+      orderBy: { createdAt: 'desc' }, select: { metadata: true, createdAt: true },
     });
     if (row && pmCode) {
       const metaPc = metaOf(row)?.projectCode;
       if (metaPc && metaPc !== pmCode) {
         row = await this.prisma.announcement.findFirst({
           where: { ...visibility, metadata: { path: ['projectCode'], equals: pmCode } },
-          orderBy: { createdAt: 'desc' }, select: { metadata: true },
+          orderBy: { createdAt: 'desc' }, select: { metadata: true, createdAt: true },
         });
       }
     }
-    const fromAnnouncement = metaOf(row)?.openingLocation;
-    if (typeof fromAnnouncement === 'string' && fromAnnouncement.trim()) return fromAnnouncement;
+    let effective: unknown = metaOf(row)?.openingLocation;
+    if (row && row.createdAt instanceof Date) {
+      // 变更公告并入（终审裁定 A）：没有采购公告的时间基准就不查——变更不能被证明「更晚」
+      const bidCreatedAt: Date = row.createdAt;
+      const changeRows = await this.prisma.announcement.findMany({
+        where: {
+          type: 'CHANGE_NOTICE', status: 'PUBLISHED', createdAt: { gt: bidCreatedAt },
+          OR: [
+            { relatedProjectCode: { in: [...codes] } },
+            ...(pmCode ? [{ metadata: { path: ['projectCode'], equals: pmCode } }] : []),
+          ],
+        },
+        orderBy: { createdAt: 'desc' }, select: { id: true, createdAt: true, metadata: true },
+      });
+      const own = changeRows.filter(r => isNewer(r.createdAt, bidCreatedAt) && !isOtherProjectRow(r, pmCode));
+      const changedTo = pickOpeningLocationChange(own, await this.changeToByAnnouncement(own));
+      if (typeof changedTo === 'string') effective = changedTo;
+    }
+    if (typeof effective === 'string' && effective.trim()) return effective;
     if (!project.companyId) return null;
     const place = await this.prisma.companyPlace.findFirst({ where: { companyId: project.companyId, isDefault: true }, select: { address: true } });
     return place?.address ?? null;
+  }
+
+  /** 变更登记记录：按变更公告 id 取齐，映射 公告 id → 开标地点新值（只留带该项的记录）。候选为空不查库。 */
+  private async changeToByAnnouncement(changeRows: ReadonlyArray<{ id: string }>): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (changeRows.length === 0) return out;
+    const records = await this.prisma.projectChangeRecord.findMany({
+      where: { announcementId: { in: changeRows.map(r => r.id) } },
+      select: { announcementId: true, changeset: true },
+    });
+    for (const rec of records) {
+      const to = openingLocationChangeTo(rec.changeset);
+      if (typeof to === 'string' && rec.announcementId) out.set(rec.announcementId, to);
+    }
+    return out;
   }
 
   async isProjectAtMonitoredLocation(projectId: string): Promise<boolean> {
@@ -116,9 +185,10 @@ export class SiteMonitorService {
     return isMonitoredOpeningAddress(address);
   }
 
-  /** 选择器批量判定（避免逐项目 N+1）：公告一次取齐按编码留最新、公司默认条目一次取齐，内存计算。
-   *  与单查链 resolveProjectOpeningAddress 同尺的 metadata.projectCode 复核：bid 编码命中的公告若写着别的项目编号
-   *  （挂错/串号），改用 PMI 编码命中的那一行；PMI 编码下没有公告则回退公司默认条目（零额外查询，行已在内存）。 */
+  /** 选择器批量判定（避免逐项目 N+1）：采购公告与变更公告一次取齐（按编码留最新的采购公告；变更行按公告 id 一次取齐登记记录）、
+   *  公司默认条目一次取齐，内存计算。与单查链 resolveProjectOpeningAddress 同尺：metadata.projectCode 复核——bid 编码命中的公告若写着
+   *  别的项目编号（挂错/串号），改用 PMI 编码命中的那一行；PMI 编码下没有公告则回退公司默认条目（零额外查询，行已在内存）；
+   *  变更公告并入（终审裁定 A）——比选中的采购公告新的已发布变更公告，取最新一条带开标地点变更的登记记录新值覆盖采购公告值。 */
   async monitorableForProjects(
     projects: Array<{ id: string; projectCode: string; projectManagementItemId: string | null; companyId: string | null }>,
   ): Promise<Map<string, boolean>> {
@@ -135,16 +205,23 @@ export class SiteMonitorService {
     const pmCodeById = new Map(pmRows.map(r => [r.id, r.projectCode]));
     for (const c of pmCodeById.values()) if (c) codes.add(c); // PMI.projectCode 可空：空值不是候选编号（与单项目链 if (pm?.projectCode) 同尺）
 
+    // 采购公告与变更公告一次取齐（终审裁定 A：比采购公告新的已发布变更公告以其登记记录的开标地点新值为准），按 type 分流
     const announcements = await this.prisma.announcement.findMany({
-      where: { type: 'BID_NOTICE', status: 'PUBLISHED', relatedProjectCode: { in: [...codes] } },
-      orderBy: { createdAt: 'desc' }, select: { relatedProjectCode: true, metadata: true },
+      where: { type: { in: ['BID_NOTICE', 'CHANGE_NOTICE'] }, status: 'PUBLISHED', relatedProjectCode: { in: [...codes] } },
+      orderBy: { createdAt: 'desc' }, select: { id: true, type: true, createdAt: true, relatedProjectCode: true, metadata: true },
     });
-    const latestByCode = new Map<string, Record<string, unknown> | null>();
+    const latestByCode = new Map<string, { createdAt: unknown; metadata: Record<string, unknown> | null }>();
+    const changeRows: Array<{ id: string; createdAt: unknown; relatedProjectCode: string; metadata: Record<string, unknown> | null }> = [];
     for (const a of announcements) {
       const code = a.relatedProjectCode;
       if (code === null) continue; // 列可空；已按 relatedProjectCode in 过滤，运行时到不了这里
-      if (!latestByCode.has(code)) latestByCode.set(code, (a.metadata as Record<string, unknown> | null) ?? null);
+      if (a.type === 'CHANGE_NOTICE') {
+        changeRows.push({ id: a.id, createdAt: a.createdAt, relatedProjectCode: code, metadata: metaOf(a) }); // 查询只取两类，非变更即采购
+        continue;
+      }
+      if (!latestByCode.has(code)) latestByCode.set(code, { createdAt: a.createdAt, metadata: metaOf(a) });
     }
+    const changeToByAnnouncement = await this.changeToByAnnouncement(changeRows);
     const companyIds = [...new Set(projects.map(p => p.companyId).filter((c): c is string => !!c))];
     const defaultPlaces = companyIds.length
       ? await this.prisma.companyPlace.findMany({ where: { companyId: { in: companyIds }, isDefault: true }, select: { companyId: true, address: true } })
@@ -159,13 +236,20 @@ export class SiteMonitorService {
       const byPmi = pmCode ? latestByCode.get(pmCode) ?? null : null;
       // 复核口径同单查链：bid 编码行的 metadata.projectCode 非空且 ≠ PMI 编码才算冲突 → 改用 PMI 编码行
       // （没有则 null → 回退公司默认条目）；不冲突、或 bid 编码下本就没有公告（生产常态：公告挂 PMI 编码）→ bid 行优先、其次 PMI 行
-      const metaPc = byBid?.projectCode;
-      const meta = !pmCode
+      const metaPc = byBid?.metadata?.projectCode;
+      const bidRow = !pmCode
         ? byBid
         : byBid && metaPc && metaPc !== pmCode ? byPmi : byBid ?? byPmi;
-      const fromAnnouncement = meta?.openingLocation;
-      const address = typeof fromAnnouncement === 'string' && fromAnnouncement.trim()
-        ? fromAnnouncement
+      let effective: unknown = bidRow?.metadata?.openingLocation;
+      if (bidRow) {
+        // 变更公告并入（与单查链同尺）：本项目候选编号下的变更行、严格晚于选中的采购公告、metadata.projectCode 不指向他项目，新→旧取第一条带开标地点变更的
+        const ownCodes = new Set([p.projectCode, ...(pmCode ? [pmCode] : [])]);
+        const own = changeRows.filter(r => ownCodes.has(r.relatedProjectCode) && isNewer(r.createdAt, bidRow.createdAt) && !isOtherProjectRow(r, pmCode));
+        const changedTo = pickOpeningLocationChange(own, changeToByAnnouncement);
+        if (typeof changedTo === 'string') effective = changedTo;
+      }
+      const address = typeof effective === 'string' && effective.trim()
+        ? effective
         : (p.companyId ? defaultByCompany.get(p.companyId) ?? null : null);
       result.set(p.id, isMonitoredOpeningAddress(address));
     }

@@ -330,6 +330,9 @@ describe('SiteMonitor (e2e)', () => {
     let locProjectId: string;
     let locProjectCode: string;
     let announcementId = '';
+    /** 变更公告并入用例（终审裁定 A）建过的变更公告与变更登记记录，afterAll 清理 */
+    let changeAnnouncementId = '';
+    let changeRecordId = '';
     const issueForLocProject = () => asStaff('post', '/api/site-monitor/tokens').send({ projectId: locProjectId, note: '地点闸', ttlHours: 1 });
     const viewStatus = async (t: string): Promise<string> =>
       (await http().get(`/api/site-monitor/view?t=${t}`).expect(200)).body.status as string;
@@ -370,6 +373,8 @@ describe('SiteMonitor (e2e)', () => {
       }
       await prisma.monitorAccessToken.deleteMany({ where: { projectId: locProjectId } }).catch(() => {});
       if (announcementId) await prisma.announcement.deleteMany({ where: { id: announcementId } }).catch(() => {});
+      if (changeRecordId) await prisma.projectChangeRecord.deleteMany({ where: { id: changeRecordId } }).catch(() => {});
+      if (changeAnnouncementId) await prisma.announcement.deleteMany({ where: { id: changeAnnouncementId } }).catch(() => {});
       await prisma.bidProject.deleteMany({ where: { id: locProjectId } }).catch(() => {});
     });
 
@@ -420,6 +425,80 @@ describe('SiteMonitor (e2e)', () => {
       await prisma.companyPlace.update({ where: { id: defaultPlace!.id }, data: { address: MONITORED_ADDRESS } });
       expect(await viewStatus(t)).toBe('OK');
       await issueForLocProject().expect(201);
+    });
+
+    /**
+     * 变更公告并入（2026-12-29 终审裁定 A）：开标地点经「变更」系统改动后，闸须读当前生效值——比采购公告新的已发布变更公告，
+     * 以其变更登记记录（ProjectChangeRecord.changeset 的开标地点项，经 announcementId 关联到该公告）的新值为准。
+     * 形状按发布链核实：变更公告 metadata 只有轮次/理由/变更内容正文，不载 openingLocation；变更公告与登记记录都直接走 Prisma 建
+     * （真实链路是登记 → 发布向导 → 发布后回填 announcementId，两条发布路径都回填），不经发布服务（同上：避免回写投标项目与入队）。
+     * 承接上一用例的终态：采购公告已删、公司默认条目=监控地址。
+     */
+    it('变更公告并入：比采购公告新的已发布变更公告把开标地点移走 → LOCATION/签发 403/monitorable=false；新值改回 → 恢复；变更公告下架（未发布）→ 变更不算、回到采购公告值', async () => {
+      // ① 采购公告写着监控地址（createdAt = 一分钟前，给变更公告留出「更晚」的时间基准）→ 放行
+      announcementId = (
+        await prisma.announcement.create({
+          data: {
+            title: '地点闸e2e采购公告（变更用）',
+            type: 'BID_NOTICE',
+            status: 'PUBLISHED',
+            relatedProjectCode: locProjectCode,
+            content: '地点闸 e2e 夹具采购公告',
+            createdAt: new Date(Date.now() - 60_000),
+            metadata: { projectCode: locProjectCode, openingLocation: MONITORED_ADDRESS },
+          },
+        })
+      ).id;
+      const issued = await issueForLocProject().expect(201);
+      const t = new URLSearchParams(issued.body.path.split('?')[1]).get('t')!;
+      expect(await viewStatus(t)).toBe('OK');
+
+      // ② 变更系统把开标地点移到别处：已发布变更公告（晚于采购公告）+ 登记记录（新值=别处），记录经 announcementId 关联
+      //    → 采购公告仍写监控地址，但当前生效值是变更新值 → 观看 LOCATION、签发 403、选择器不可签（单查链与批量链同尺）
+      const locChange = (to: string) => [{ field: 'openingLocation', label: '开标地点', from: MONITORED_ADDRESS, to, stageKey: 'PUBLIC_ANNOUNCEMENT' }];
+      changeAnnouncementId = (
+        await prisma.announcement.create({
+          data: {
+            title: '地点闸e2e变更公告',
+            type: 'CHANGE_NOTICE',
+            status: 'PUBLISHED',
+            relatedProjectCode: locProjectCode,
+            content: '地点闸 e2e 夹具变更公告',
+            createdAt: new Date(),
+            metadata: { projectCode: locProjectCode, changeRound: '1', changeReason: 'e2e', changeContent: '将“开标地点”由监控地址变更为别处。' },
+          },
+        })
+      ).id;
+      changeRecordId = (
+        await prisma.projectChangeRecord.create({
+          data: {
+            projectManagementItemId: `e2e-loc-${Date.now()}`,
+            round: 1,
+            type: 'CHANGE',
+            reason: 'e2e 变更公告并入',
+            changeset: locChange(ELSEWHERE_ADDRESS),
+            needsAnnouncement: true,
+            announcementId: changeAnnouncementId,
+            operatorId: 'e2e',
+            operatorName: 'e2e',
+          },
+        })
+      ).id;
+      expect(await viewStatus(t)).toBe('LOCATION');
+      expect(await monitorableOf()).toBe(false);
+      const denied = await issueForLocProject().expect(403);
+      expect(denied.body.error).toBe('该项目开标地点不在视频监控场所，不能签发监督链接');
+
+      // ③ 登记记录的新值改回监控地址 → 以新值为准，立即恢复（同一令牌、无缓存）
+      await prisma.projectChangeRecord.update({ where: { id: changeRecordId }, data: { changeset: locChange(MONITORED_ADDRESS) } });
+      expect(await viewStatus(t)).toBe('OK');
+      expect(await monitorableOf()).toBe(true);
+
+      // ④ 新值再移走、但变更公告已下架（非 PUBLISHED）→ 变更不算生效，回到采购公告值（监控地址）→ 仍放行
+      await prisma.projectChangeRecord.update({ where: { id: changeRecordId }, data: { changeset: locChange(ELSEWHERE_ADDRESS) } });
+      await prisma.announcement.update({ where: { id: changeAnnouncementId }, data: { status: 'OFFLINE' } });
+      expect(await viewStatus(t)).toBe('OK');
+      expect(await monitorableOf()).toBe(true);
     });
   });
 });

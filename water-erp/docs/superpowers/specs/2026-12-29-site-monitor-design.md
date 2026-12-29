@@ -215,7 +215,7 @@ export function suggestMonitoredOpeningAddress(value): string | null  // 相似�
 
 ### 11.3 地点闸（服务端每次实时核验，与阶段闸同款）
 
-- 判定链：项目 → 当前轮采购公告 `metadata.openingLocation`（无公告/字段空 → 公司 `companyId` 的 `CompanyPlace` 默认条目地址）→ 归一化 == 内置规范地址。
+- 判定链：项目 → 当前轮采购公告 `metadata.openingLocation`（无公告/字段空 → 公司 `companyId` 的 `CompanyPlace` 默认条目地址）→ 归一化 == 内置规范地址。**变更（CHANGE_NOTICE）移动开标地点时以最新已发布变更公告的新值为准（2026-12-29 终审裁定 A）**——比当前轮采购公告更晚（`createdAt`）且已发布（PUBLISHED）的变更公告里，取最新一条带「开标地点」变更的登记记录 `ProjectChangeRecord.changeset` 新值（记录经 `announcementId` 关联到该公告；变更公告 `metadata` 本身不载 `openingLocation`，新值的唯一结构化来源是登记记录）；变更公告早于采购公告（重采后的新采购公告）、未发布或登记无该项 → 采购公告值不变；新值为空 → 同「字段空」回退公司默认条目。观看/签发/选择器 `monitorable` 同一条链。
 
 - 签发（POST tokens）：项目公司地址不匹配 → 403「该项目开标地点不在视频监控场所，不能签发监督链接」。
 - 观看（view/snapshot，两通道同尺）：不匹配 → 新状态 `LOCATION`「该项目开标地点不在视频监控场所」；快照 409 同文案；:3007 区块同文案。
