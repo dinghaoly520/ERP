@@ -201,7 +201,7 @@ describe('AiFieldExtractService：未取到与留空（Task 1 审查沉淀的配
     expect(r.budget.value).not.toBe('0');
   });
 
-  it.each(VALUE_BLANKS)('value 是$title 配 verbatim：判错（留空只有 none 配得上），二轮照旧则置 none', async ({ blank }) => {
+  it.each(VALUE_BLANKS)('value 是$title时配 verbatim：判错（留空只有 none 配得上），二轮照旧则置 none', async ({ blank }) => {
     const chatJson = jest.fn().mockResolvedValue({ fields: { initiationDate: { value: blank, provenance: 'verbatim', quote: 'q' }, budget: { value: 1, provenance: 'verbatim', quote: 'q' } } });
     const r = await mk(chatJson).extractFieldsWithAi('正文', SPECS);
     expect(chatJson).toHaveBeenCalledTimes(2);
@@ -276,14 +276,14 @@ describe('AiFieldExtractService：校验规则', () => {
   });
 
   it.each([
-    { raw: 1200000, expected: '1200000' },
-    { raw: '1200000', expected: '1200000' },
-    { raw: 120.5, expected: '120.5' },
-    { raw: '120.5', expected: '120.5' },
-    { raw: ' 987 ', expected: '987' },
-    { raw: -3.5, expected: '-3.5' },
-    { raw: '0', expected: '0' },
-  ])('number：$raw 收下并字符串化成「$expected」', async ({ raw, expected }) => {
+    { raw: 1200000, kind: '数字', expected: '1200000' },
+    { raw: '1200000', kind: '字符串', expected: '1200000' },
+    { raw: 120.5, kind: '数字', expected: '120.5' },
+    { raw: '120.5', kind: '字符串', expected: '120.5' },
+    { raw: ' 987 ', kind: '字符串', expected: '987' },
+    { raw: -3.5, kind: '数字', expected: '-3.5' },
+    { raw: '0', kind: '字符串', expected: '0' },
+  ])('number：$kind $raw 收下并字符串化成「$expected」', async ({ raw, expected }) => {
     const chatJson = jest.fn().mockResolvedValue({ fields: { budget: { value: raw, provenance: 'verbatim', quote: 'q' } } });
     const r = await mk(chatJson).extractFieldsWithAi('正文', [NUMBER]);
     expect(chatJson).toHaveBeenCalledTimes(1);
