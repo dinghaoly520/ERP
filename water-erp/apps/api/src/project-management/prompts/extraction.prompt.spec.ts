@@ -21,6 +21,11 @@ describe('PMI 提取提示词（2026-12-29 AI 权威化 spec）', () => {
     expect(joined).toContain('"quote"');
     expect(joined).toContain('"note"');
   });
+  it('空值约定进契约：value 为 null 时 provenance 固定填 none', () => {
+    const p = extractFieldsPrompt(specs);
+    const joined = p.system + p.user('X');
+    expect(joined).toContain('value 为 null 时 provenance 固定填 "none"');
+  });
   it('字段规格进提示词（名称/类型/要点），上下文进 user 段', () => {
     const p = extractFieldsPrompt(specs, { context: '本文件为定标审批表' });
     expect(p.system).toContain('开标时间');

@@ -29,7 +29,7 @@ export function extractFieldsPrompt(fieldSpecs: FieldSpec[], opts?: { context?: 
     CONSTRUCTION_RULE,
     `待提取字段：\n${fields}`,
     '输出 json：{"fields":{"<字段名>":{"value":"…或 null","provenance":"verbatim|normalized|inferred","quote":"…","note":"…"}}}',
-    'quote 仅 verbatim 必填；note 仅 normalized/inferred 必填；全部字段都要出现在 fields 里（取不到 value 为 null）。',
+    'quote 仅 verbatim 必填；note 仅 normalized/inferred 必填；全部字段都要出现在 fields 里（取不到 value 为 null）。value 为 null 时 provenance 固定填 "none"，quote/note 留空（表示该字段未取到，不是提取失败重试的标记）。',
   ].join('\n\n');
   const user = (text: string) => `${opts?.context ? `文档上下文：${opts.context}\n\n` : ''}文档全文：\n${text}`;
   return { system, user };
