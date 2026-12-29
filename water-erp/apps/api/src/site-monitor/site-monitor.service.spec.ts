@@ -1,4 +1,4 @@
-import { ENABLED_CACHE_MS, parseSiteMonitorEnabled, SITE_MONITOR_ENABLED_KEY, SiteMonitorService } from './site-monitor.service';
+import { ENABLED_CACHE_MS, parseSiteMonitorEnabled, SITE_MONITOR_ENABLED_KEY, SiteMonitorService, type ViewStageState } from './site-monitor.service';
 import { MONITORED_OPENING_ADDRESSES } from '@water-erp/shared';
 import * as digestUtil from './digest-http.util';
 import { sealPii } from '../common/crypto/sm-field-crypto';
@@ -268,6 +268,93 @@ describe('SiteMonitorService', () => {
       expect(prisma.projectManagementItem.findUnique).not.toHaveBeenCalled();
       expect(findFirst).not.toHaveBeenCalled();
       expect(prisma.companyPlace.findFirst).not.toHaveBeenCalled();
+    });
+
+    // ── Task 2 评审折叠进来的服务侧小项（2026-12-29）──
+
+    it('（追加）批量 PMI 分支：bid 编码命中的公告 metadata.projectCode 与 PMI 编码不符 → 改用 PMI 编码命中的公告行（与单查复核同尺）；一致/为空则沿用；冲突而 PMI 编码无公告 → 回退公司默认条目', async () => {
+      const stray = { relatedProjectCode: 'BID-1', metadata: { projectCode: 'OTHER', openingLocation: CANONICAL } }; // 挂错号的公告：地点在监控场所
+      const own = { relatedProjectCode: 'PMI-1', metadata: { projectCode: 'PMI-1', openingLocation: '别处' } };       // 本项目当前轮：地点在别处
+      const P = { id: 'x', projectCode: 'BID-1', projectManagementItemId: 'pm1', companyId: 'co1' };
+      const pm = { findUnique: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([{ id: 'pm1', projectCode: 'PMI-1' }]) };
+      const place = { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([{ companyId: 'co1', address: CANONICAL }]) }; // 默认条目是监控地址：误回退会显 true
+      const withRows = (rows: unknown[], places = place) => makeLocationPrisma({
+        projectManagementItem: pm,
+        announcement: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue(rows) },
+        companyPlace: places,
+        bidProject: { findUnique: jest.fn() },
+      });
+      // 冲突 → 改判 PMI 行「别处」→ false（复核前误取 bid 行 → true）
+      expect((await new SiteMonitorService(withRows([stray, own]) as any).monitorableForProjects([P])).get('x')).toBe(false);
+      // 只有 PMI 编码下有公告（生产常态：公告挂 PMI 编码）→ 取 PMI 行；公告值优先于默认条目（默认条目是监控地址也不放行）
+      expect((await new SiteMonitorService(withRows([own]) as any).monitorableForProjects([P])).get('x')).toBe(false);
+      expect((await new SiteMonitorService(withRows([{ ...own, metadata: { projectCode: 'PMI-1', openingLocation: CANONICAL } }]) as any).monitorableForProjects([P])).get('x')).toBe(true);
+      // 冲突而 PMI 编码下没有公告 → 回退公司默认条目（与单查「重查落空→回退」同尺）；默认条目也在别处 → false
+      const elsewhere = { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([{ companyId: 'co1', address: '别处-公司默认' }]) };
+      expect((await new SiteMonitorService(withRows([stray], elsewhere) as any).monitorableForProjects([P])).get('x')).toBe(false);
+      // 不冲突（bid 行 metadata.projectCode 与 PMI 编码一致）→ 沿用 bid 行
+      expect((await new SiteMonitorService(withRows([{ ...stray, metadata: { projectCode: 'PMI-1', openingLocation: CANONICAL } }]) as any).monitorableForProjects([P])).get('x')).toBe(true);
+      // metadata.projectCode 为空 → 视作不冲突，沿用 bid 行（与单查「metaPc 非空才复核」同尺）
+      expect((await new SiteMonitorService(withRows([{ ...stray, metadata: { openingLocation: CANONICAL } }]) as any).monitorableForProjects([P])).get('x')).toBe(true);
+      // 无 PMI 挂载的项目不走复核：bid 行照用
+      expect((await new SiteMonitorService(withRows([stray]) as any).monitorableForProjects([{ ...P, projectManagementItemId: null }])).get('x')).toBe(true);
+    });
+
+    it('（追加）热路径：PMI 编码只查一次——候选并入与 metadata.projectCode 复核共用同一行（复核重查落空 → 回退默认条目 → 无则 null）', async () => {
+      const pmFindUnique = jest.fn().mockResolvedValue({ projectCode: 'PMI-1' });
+      const OTHER = { metadata: { projectCode: 'OTHER', openingLocation: CANONICAL } };
+      const findFirst = jest.fn()
+        .mockResolvedValueOnce(OTHER).mockResolvedValueOnce(null)   // resolveProjectOpeningAddress：首查命中他项目 → 按 PMI 编码重查落空
+        .mockResolvedValueOnce(OTHER).mockResolvedValueOnce(null);  // isProjectAtMonitoredLocation：同上
+      const prisma = makeLocationPrisma({
+        projectManagementItem: { findUnique: pmFindUnique, findMany: jest.fn().mockResolvedValue([]) },
+        announcement: { findFirst, findMany: jest.fn().mockResolvedValue([]) },
+        companyPlace: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
+        bidProject: { findUnique: jest.fn().mockResolvedValue({ ...PROJ, projectManagementItemId: 'pm1' }) },
+      });
+      const svc = new SiteMonitorService(prisma as any);
+      expect(await svc.resolveProjectOpeningAddress({ ...PROJ, projectManagementItemId: 'pm1' })).toBeNull();
+      expect(await svc.isProjectAtMonitoredLocation('p1')).toBe(false);
+      expect(findFirst).toHaveBeenCalledTimes(4); // 每个入口：首查 + 按 PMI 编码复核重查
+      expect(pmFindUnique).toHaveBeenCalledTimes(2); // 两个入口各一次（此前每个入口两次）
+    });
+
+    it('（追加）字段空回退：公告 openingLocation 为空串/全空白、或 metadata 为 null → 回退公司默认条目', async () => {
+      for (const row of [{ metadata: { openingLocation: '' } }, { metadata: { openingLocation: '   ' } }, { metadata: null }]) {
+        const prisma = makeLocationPrisma({
+          announcement: { findFirst: jest.fn().mockResolvedValue(row), findMany: jest.fn().mockResolvedValue([]) },
+          companyPlace: { findFirst: jest.fn().mockResolvedValue({ address: CANONICAL }), findMany: jest.fn().mockResolvedValue([]) },
+          bidProject: { findUnique: jest.fn().mockResolvedValue({ ...PROJ }) },
+        });
+        expect(await new SiteMonitorService(prisma as any).isProjectAtMonitoredLocation('p1')).toBe(true);
+        expect(prisma.companyPlace.findFirst).toHaveBeenCalledWith({ where: { companyId: 'co1', isDefault: true }, select: { address: true } });
+      }
+    });
+
+    it('（追加）空输入短路：monitorableForProjects([]) 回空表且不查库', async () => {
+      const pmFindMany = jest.fn().mockResolvedValue([]);
+      const annFindMany = jest.fn().mockResolvedValue([]);
+      const placeFindMany = jest.fn().mockResolvedValue([]);
+      const prisma = {
+        bidProject: { findUnique: jest.fn() },
+        projectManagementItem: { findUnique: jest.fn().mockResolvedValue(null), findMany: pmFindMany },
+        announcement: { findFirst: jest.fn().mockResolvedValue(null), findMany: annFindMany },
+        companyPlace: { findFirst: jest.fn().mockResolvedValue(null), findMany: placeFindMany },
+      };
+      expect((await new SiteMonitorService(prisma as any).monitorableForProjects([])).size).toBe(0);
+      expect(pmFindMany).not.toHaveBeenCalled();
+      expect(annFindMany).not.toHaveBeenCalled();
+      expect(placeFindMany).not.toHaveBeenCalled();
+    });
+
+    it('（追加）类型钉：ViewStageState.ok.project 声明与 getViewState 运行时行同宽（含 projectManagementItemId/companyId）', () => {
+      // 用注解而非 as：对象字面量多出的键在声明过窄时是 TS2353 编译错（ts-jest 会红），拓宽后才成立
+      const s: ViewStageState = { ok: true, project: { ...OPENING } }; // OPENING 带 projectManagementItemId/companyId
+      if (!s.ok) throw new Error('unreachable');
+      expect(s.project.projectManagementItemId).toBeNull();
+      expect(s.project.companyId).toBe('co1');
+      const blocked: ViewStageState = { ok: false, reason: 'LOCATION' }; // reason 联合含 LOCATION（Task 2 已扩）
+      expect(blocked).toEqual({ ok: false, reason: 'LOCATION' });
     });
   });
 });

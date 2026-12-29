@@ -8,7 +8,7 @@ import { openPii } from '../common/crypto/sm-field-crypto';
 export const VIEWABLE_STAGES: ReadonlySet<string> = new Set(['OPENING', 'EVALUATING']);
 
 export type ViewStageState =
-  | { ok: true; project: { id: string; projectCode: string; name: string; stage: string } }
+  | { ok: true; project: { id: string; projectCode: string; name: string; stage: string; projectManagementItemId: string | null; companyId: string | null } } // 与 getViewState select 同宽
   | { ok: false; reason: 'NOT_FOUND' | 'NOT_STARTED' | 'ENDED' | 'LOCATION' }; // LOCATION=§11 地点闸
 
 const SNAPSHOT_CACHE_MS = 1000;
@@ -76,9 +76,12 @@ export class SiteMonitorService {
     projectCode: string; projectManagementItemId: string | null; companyId: string | null;
   }): Promise<string | null> {
     const codes = new Set([project.projectCode]);
+    // PMI 编码只查一次：并入候选与下面的 metadata.projectCode 复核共用同一行（快照端点每台摄像机 2 秒一拍，少打一次库）
+    let pmCode: string | null = null;
     if (project.projectManagementItemId) {
       const pm = await this.prisma.projectManagementItem.findUnique({ where: { id: project.projectManagementItemId }, select: { projectCode: true } });
-      if (pm?.projectCode) codes.add(pm.projectCode);
+      pmCode = pm?.projectCode ?? null;
+      if (pmCode) codes.add(pmCode);
     }
     const visibility = { type: 'BID_NOTICE' as const, status: 'PUBLISHED' as const };
     const metaOf = (a: { metadata: unknown } | null): Record<string, unknown> | null =>
@@ -87,12 +90,11 @@ export class SiteMonitorService {
       where: { ...visibility, relatedProjectCode: { in: [...codes] } },
       orderBy: { createdAt: 'desc' }, select: { metadata: true },
     });
-    if (row && project.projectManagementItemId) {
-      const pm = await this.prisma.projectManagementItem.findUnique({ where: { id: project.projectManagementItemId }, select: { projectCode: true } });
+    if (row && pmCode) {
       const metaPc = metaOf(row)?.projectCode;
-      if (pm?.projectCode && metaPc && metaPc !== pm.projectCode) {
+      if (metaPc && metaPc !== pmCode) {
         row = await this.prisma.announcement.findFirst({
-          where: { ...visibility, metadata: { path: ['projectCode'], equals: pm.projectCode } },
+          where: { ...visibility, metadata: { path: ['projectCode'], equals: pmCode } },
           orderBy: { createdAt: 'desc' }, select: { metadata: true },
         });
       }
@@ -114,10 +116,13 @@ export class SiteMonitorService {
     return isMonitoredOpeningAddress(address);
   }
 
-  /** 选择器批量判定（避免逐项目 N+1）：公告一次取齐按编码留最新、公司默认条目一次取齐，内存计算 */
+  /** 选择器批量判定（避免逐项目 N+1）：公告一次取齐按编码留最新、公司默认条目一次取齐，内存计算。
+   *  与单查链 resolveProjectOpeningAddress 同尺的 metadata.projectCode 复核：bid 编码命中的公告若写着别的项目编号
+   *  （挂错/串号），改用 PMI 编码命中的那一行；PMI 编码下没有公告则回退公司默认条目（零额外查询，行已在内存）。 */
   async monitorableForProjects(
     projects: Array<{ id: string; projectCode: string; projectManagementItemId: string | null; companyId: string | null }>,
   ): Promise<Map<string, boolean>> {
+    if (projects.length === 0) return new Map(); // 空输入短路：不查库
     const codes = new Set<string>();
     const pmIds = new Set<string>();
     for (const p of projects) {
@@ -150,7 +155,14 @@ export class SiteMonitorService {
     const result = new Map<string, boolean>();
     for (const p of projects) {
       const pmCode = p.projectManagementItemId ? pmCodeById.get(p.projectManagementItemId) : undefined;
-      const meta = latestByCode.get(p.projectCode) ?? (pmCode ? latestByCode.get(pmCode) : undefined) ?? null;
+      const byBid = latestByCode.get(p.projectCode) ?? null;
+      const byPmi = pmCode ? latestByCode.get(pmCode) ?? null : null;
+      // 复核口径同单查链：bid 编码行的 metadata.projectCode 非空且 ≠ PMI 编码才算冲突 → 改用 PMI 编码行
+      // （没有则 null → 回退公司默认条目）；不冲突、或 bid 编码下本就没有公告（生产常态：公告挂 PMI 编码）→ bid 行优先、其次 PMI 行
+      const metaPc = byBid?.projectCode;
+      const meta = !pmCode
+        ? byBid
+        : byBid && metaPc && metaPc !== pmCode ? byPmi : byBid ?? byPmi;
       const fromAnnouncement = meta?.openingLocation;
       const address = typeof fromAnnouncement === 'string' && fromAnnouncement.trim()
         ? fromAnnouncement
