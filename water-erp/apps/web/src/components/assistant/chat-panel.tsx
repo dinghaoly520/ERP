@@ -66,7 +66,9 @@ function MessageList({
 
       {displayMessages.map((msg, idx) => {
         const isLastBot = msg === lastBotMsg && msg.role === "assistant";
-        const fallbacks = isLastBot && msg.content
+        /* 跟问 chips 只在回答落定后出（终审 P3）：流式阶段末条是占位消息、卡未到齐——
+           此时点 chips 会 abort 在飞的回答；落定后按真实卡型重算（有图表卡才出图表跟问） */
+        const fallbacks = isLastBot && !isStreaming && msg.content
           ? getFallbackFollowUps(msg)
           : undefined;
         return (
