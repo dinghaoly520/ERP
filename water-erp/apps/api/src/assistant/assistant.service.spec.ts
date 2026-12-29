@@ -765,6 +765,25 @@ describe('AssistantService', () => {
       expect(result.answer).toContain('信息发布中心');
     });
 
+    it('general 型 → 卡片闸不作用（维持现行行为）：同一工具路径挂卡后保留，与 operation 型被清形成对照', async () => {
+      prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
+      prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });
+      mockOverview();
+      model.chat
+        .mockResolvedValueOnce({ text: 'GENERAL' }) // 词典未命中 → LLM 慢路径分型落 general
+        .mockResolvedValueOnce({ text: 'TOOL_CALL: {"tool": "global_overview", "args": {}}' }) // 模型自判取数
+        .mockResolvedValueOnce({ text: '目前采购项目1234个。' });
+      const logSpy = jest.spyOn((service as any).logger, 'log');
+
+      // 「系统整体运行状况」不含任何词典词
+      const result = await service.chat({ message: '系统整体运行状况' }, staff);
+
+      expect((moduleRef.get(GlobalOverviewTool) as any).execute).toHaveBeenCalledTimes(1);
+      expect(result.cards.length).toBeGreaterThan(0); // 与上一条 operation 型同路径、卡不被清
+      expect(logSpy).not.toHaveBeenCalledWith(expect.stringContaining('卡片闸'));
+      expect(result.answer).toContain('1234');
+    });
+
     it('data 型 → 卡片闸不作用，工具卡照挂', async () => {
       prisma.assistantConversation.create.mockResolvedValue({ ...mockConversation, messages: [] });
       prisma.assistantMessage.create.mockResolvedValue({ id: 'msg-1' });

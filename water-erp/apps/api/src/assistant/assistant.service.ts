@@ -96,6 +96,13 @@ const TYPE_POLICY: Record<QuestionType, string> = {
 /** L0 分型 LLM 慢路径的等待上限：边缘问题不该让用户多等，超时按 general 走现行流程 */
 const CLASSIFY_TIMEOUT_MS = 3000;
 
+/**
+ * 卡片闸（L3）不清卡的问型：data 本就是数据问；general 维持现行行为（spec L0）——
+ * 分型失败的问走到有卡的路径即模型自判为数据问，与 L2「general 严判命中按数据问对待」同口径
+ * （2026-12-29 裁定；若 flash 下 LLM 慢路径恒超时落 general，词典未命中的数据问才不至于普遍丢卡）。
+ */
+const CARD_GATE_EXEMPT_TYPES: ReadonlyArray<QuestionType> = ['data', 'general'];
+
 /** L0 慢路径可识别的枚举（模型回文里包含其一即采信，大小写不敏感） */
 const QUESTION_TYPE_ENUM = ['DATA', 'OPERATION', 'CONCEPT', 'WRITING', 'CHAT', 'GENERAL'] as const;
 
@@ -384,11 +391,13 @@ ${toolList}
       answer += `\n\n（参考知识库：${ragContext.fileNames.join('、')}）`;
     }
 
-    /* 卡片闸（2026-12-29 五层约束 L3）：非 data 型且用户未显式要图表 → 本轮卡片全部丢弃
-     * （含概览兜底/工具路径已挂的）——操作/概念/写作问不该带数据卡。直连快速卡路径按构造
+    /* 卡片闸（2026-12-29 五层约束 L3）：定型非 data（operation/concept/writing/chat）且用户未
+     * 显式要图表 → 本轮卡片全部丢弃（含概览兜底/工具路径已挂的）——操作/概念/写作问不该带数据卡。
+     * general 不在闸内（spec「维持现行行为」，2026-12-29 裁定）：分型失败的问走到有卡的路径，
+     * 说明模型自判为数据问，与 L2「general 严判命中按数据问对待」同口径。直连快速卡路径按构造
      * qType='data'（显式数据请求），天然不受影响。 */
     const askedChart = /图表|图示|画图|趋势图|分布图/.test(dto.message);
-    if (qType !== 'data' && !askedChart && cards.length > 0) {
+    if (!CARD_GATE_EXEMPT_TYPES.includes(qType) && !askedChart && cards.length > 0) {
       this.logger.log(`卡片闸：${qType} 型问题丢弃 ${cards.length} 张卡`);
       cards.length = 0;
     }
