@@ -113,6 +113,7 @@ function makeService() {
     { resolveActionable: jest.fn().mockResolvedValue({ count: 0 }) } as never, // notificationService
     { assertScoreStandardComplete: jest.fn().mockResolvedValue(undefined) } as never,
     {} as never, // companyScope
+    {} as never, // aiFieldExtract（2026-12-29 统一字段提取；本文件的用例不触达）
   );
   const setVerdict = (round: number, over: Partial<ContractVerifyRecord> = {}) => {
     verdicts.set(contractVerifyKey(PM, round), JSON.stringify({ ...confirmedRecord(round), ...over }));

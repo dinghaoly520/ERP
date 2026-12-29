@@ -53,6 +53,7 @@ describe('历史数据导入（台账向导）后端', () => {
       {} as never, // notificationService
       { assertScoreStandardComplete: jest.fn() } as never,
       {} as never, // companyScope
+      {} as never, // aiFieldExtract（2026-12-29 统一字段提取；本文件的用例不触达）
     );
     return { service, prisma, llm, documentParser };
   };

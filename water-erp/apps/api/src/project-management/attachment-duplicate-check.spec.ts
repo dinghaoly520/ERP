@@ -38,6 +38,7 @@ const mk = (attachments: unknown[]) => {
     {} as never, // notificationService
     {} as never, // scoreStandardValidator
     {} as never, // companyScope
+    {} as never, // aiFieldExtract（2026-12-29 统一字段提取；本文件的用例不触达）
   );
   return { service: service as unknown as { checkDuplicateAttachments: (id: string, s: string[]) => Promise<Array<{ sha256: string; duplicates: unknown[] }>>; ensureAttachmentLocal: (k: string) => Promise<string | null> }, prisma };
 };

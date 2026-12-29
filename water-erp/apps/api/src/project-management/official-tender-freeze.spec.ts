@@ -21,6 +21,7 @@ describe('正式盖章版冻结锁（OFFICIAL_TENDER_FROZEN）', () => {
       {} as never,
       { assertScoreStandardComplete: jest.fn().mockResolvedValue(undefined) } as never as ScoreStandardValidator,
       { resolveScope: async () => ({ all: false, companyIds: ['co-test'] }) } as never, // companyScope（2026-10-10）
+      {} as never, // aiFieldExtract（2026-12-29 统一字段提取；本文件的用例不触达）
     );
 
   const ATT = (over: Record<string, unknown> = {}) => ({

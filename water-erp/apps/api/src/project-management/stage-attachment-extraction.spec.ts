@@ -11,7 +11,9 @@ import { Logger } from '@nestjs/common';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import * as fieldExtractor from './docx/field-extractor';
 import { getTenderTextCachePath, isTenderMainFile, tenderTextCachePathFor } from './docx/file-utils';
-import { ProjectManagementService } from './project-management.service';
+import { ProjectManagementService, INITIATION_FIELD_SPECS } from './project-management.service';
+import { AiFieldExtractService, type ExtractedFieldValue } from './ai-field-extract.service';
+import { EXTRACTION_PROMPT_VERSION } from './prompts/extraction.prompt';
 
 // 只替身本文件走得到的四个函数，默认都按「成功、无返回值」回 Promise（与真实 fs 同形——
 // 代码里的 await / .catch 不会因为替身返回 undefined 而报错）。其余 fs 函数保持 undefined：
@@ -58,8 +60,16 @@ function makeService(overrides: { llm?: unknown } = {}) {
       create: jest.fn().mockResolvedValue({ id: 'att-1' }),
       findUnique: jest.fn().mockResolvedValue({ id: 'att-1' }),
     },
+    // 提取出处留痕落这里（extracted-provenance.util）：默认库里没有这个项目的留痕
+    systemConfig: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      upsert: jest.fn().mockResolvedValue({}),
+    },
   };
   const archiveFlow = { onTerminalAttachmentUploaded: jest.fn().mockResolvedValue(undefined) };
+  // 统一字段提取（2026-12-29）：真实服务套一个桩 LlmService；要指定提取结果的用例 spy aiFieldExtract.extractFieldsWithAi
+  const extractLlm = { chatJson: jest.fn(), getModel: jest.fn().mockReturnValue(null) };
+  const aiFieldExtract = new AiFieldExtractService(extractLlm as never);
   const service = new ProjectManagementService(
     prisma as never,
     {} as never, // gbCode
@@ -74,8 +84,9 @@ function makeService(overrides: { llm?: unknown } = {}) {
     {} as never, // notificationService
     {} as never, // scoreStandardValidator
     {} as never, // companyScope
+    aiFieldExtract, // aiFieldExtract（2026-12-29 统一字段提取：立项时间的回填走它）
   );
-  return { service, prisma, documentParser, archiveFlow, readFileMock, writeFileMock, mkdirMock, unlinkMock };
+  return { service, prisma, documentParser, archiveFlow, aiFieldExtract, extractLlm, readFileMock, writeFileMock, mkdirMock, unlinkMock };
 }
 
 /** 只静音 Logger.log：提取段沿途的正常日志（提取结果、字符数）不刷进测试输出。
@@ -254,11 +265,12 @@ describe('extractStageAttachmentFields', () => {
   });
 
   it('立项申请表：项目尚未登记立项时间 → 回填（落本地零点）', async () => {
-    const { service, prisma, documentParser } = makeService();
+    const { service, prisma, documentParser, aiFieldExtract } = makeService();
     documentParser.parse.mockResolvedValue(TEXT);
-    // 立项时间的正则提取不在本用例的考察范围：拿真实函数对空文本的产物当模板，只换立项时间
-    const blank = service.extractInitiationFieldsFromText('');
-    jest.spyOn(service, 'extractInitiationFieldsFromText').mockReturnValue({ ...blank, initiationDate: '2026-03-18' });
+    // 立项时间的提取不在本用例的考察范围：只给统一提取服务的结果
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      initiationDate: { value: '2026-03-18', provenance: 'verbatim', quote: '日期 2026-03-18' },
+    });
     inMemoryRow(prisma, { initiationDate: null });
     await service.extractStageAttachmentFields('pm-01', 'INITIATION', FILE('立项申请表.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
     expect(prisma.projectManagementItem.update).toHaveBeenCalledWith({
@@ -268,13 +280,226 @@ describe('extractStageAttachmentFields', () => {
   });
 
   it('立项申请表：项目已登记立项时间 → 不覆盖（仅空值回填）', async () => {
-    const { service, prisma, documentParser } = makeService();
+    const { service, prisma, documentParser, aiFieldExtract } = makeService();
     documentParser.parse.mockResolvedValue(TEXT);
-    const blank = service.extractInitiationFieldsFromText('');
-    jest.spyOn(service, 'extractInitiationFieldsFromText').mockReturnValue({ ...blank, initiationDate: '2026-03-18' });
+    const extract = jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      initiationDate: { value: '2026-03-18', provenance: 'verbatim', quote: '日期 2026-03-18' },
+    });
     inMemoryRow(prisma, { initiationDate: new Date('2026-03-01T00:00:00') });
     await service.extractStageAttachmentFields('pm-01', 'INITIATION', FILE('立项申请表.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
+    // 已登记就不白跑：正文不取、模型不调
+    expect(documentParser.parse).not.toHaveBeenCalled();
+    expect(extract).not.toHaveBeenCalled();
+  });
+
+  describe('立项时间回填走 AI（2026-12-29 AI 权威化 #2：INITIATION 步骤补传附件）', () => {
+    const run = (
+      made: ReturnType<typeof makeService>,
+      entry: Partial<ExtractedFieldValue> | 'reject' = {},
+      row: Record<string, unknown> = { initiationDate: null },
+    ) => {
+      made.documentParser.parse.mockResolvedValue(TEXT);
+      const extract =
+        entry === 'reject'
+          ? jest.spyOn(made.aiFieldExtract, 'extractFieldsWithAi').mockRejectedValue(new Error('boom'))
+          : jest.spyOn(made.aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+              initiationDate: { value: null, provenance: 'none', ...entry },
+            });
+      inMemoryRow(made.prisma, row);
+      return extract;
+    };
+    const upload = (made: ReturnType<typeof makeService>) =>
+      made.service.extractStageAttachmentFields('pm-01', 'INITIATION', FILE('立项申请表.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+
+    it('提取走统一提取服务：只提立项日期一个字段，正文取自附件，上下文与超时同向导端点', async () => {
+      const made = makeService();
+      const extract = run(made);
+
+      await upload(made);
+
+      expect(extract).toHaveBeenCalledTimes(1);
+      expect(extract.mock.calls[0][0]).toBe(TEXT);
+      expect(extract.mock.calls[0][1]).toMatchObject([{ name: 'initiationDate', type: 'date' }]);
+      expect(extract.mock.calls[0][1]).toHaveLength(1);
+      // 取的就是立项字段集里那一条规格，不另抄一份
+      expect(extract.mock.calls[0][1][0]).toEqual(INITIATION_FIELD_SPECS.find((s) => s.name === 'initiationDate'));
+      expect(extract.mock.calls[0][2]).toEqual({ context: '立项申请表', timeoutMs: 120_000 });
+    });
+
+    it('AI 未取到立项时间 → 不回填、不写库', async () => {
+      const made = makeService();
+      run(made);
+
+      await expect(upload(made)).resolves.toBeDefined();
+
+      expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+    });
+
+    it('模型给的值夹着别的字（统一提取服务只保证含一个可解析的年月日）→ 只取年月日回填', async () => {
+      const made = makeService();
+      run(made, { value: '工期 30 天，2026年7月5日 开工', provenance: 'verbatim', quote: '工期 30 天，2026年7月5日 开工' });
+
+      await upload(made);
+
+      expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({
+        where: { id: 'pm-01' },
+        data: { initiationDate: new Date('2026-07-05T00:00:00') },
+      });
+    });
+
+    it.each(['2026年13月40日', '2026-02-30', '二〇二六年七月五日'])('年月日不是日历上的一天或取不出数字日期（%s）→ 不回填', async (value) => {
+      const made = makeService();
+      run(made, { value, provenance: 'normalized', note: '归一' });
+
+      await upload(made);
+
+      expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+    });
+
+    it('统一提取服务抛错（它承诺不抛，这是契约之外的情形）→ 不回填，上传不报错', async () => {
+      const made = makeService();
+      run(made, 'reject');
+      const warnings: string[] = [];
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation((...args: unknown[]) => { warnings.push(args.map(String).join(' ')); });
+
+      await expect(upload(made)).resolves.toBeDefined();
+
+      expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+      expect(warnings.some((w) => w.includes('立项时间') && w.includes('boom'))).toBe(true);
+    });
+
+    it('空正文：统一提取服务不调模型，不回填', async () => {
+      const made = makeService();
+      made.documentParser.parse.mockResolvedValue('');
+      made.documentParser.parseWithOcr.mockResolvedValue('');
+      const extract = jest.spyOn(made.aiFieldExtract, 'extractFieldsWithAi');
+      inMemoryRow(made.prisma, { initiationDate: null });
+
+      await upload(made);
+
+      expect(extract).toHaveBeenCalledWith('', expect.any(Array), expect.anything());
+      expect(made.extractLlm.chatJson).not.toHaveBeenCalled();
+      expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+    });
+
+    describe('出处留痕（provenance）', () => {
+      const ENTRY = { value: '2026-03-18', provenance: 'verbatim', quote: '日期 2026-03-18' } as const;
+      type Made = ReturnType<typeof makeService>;
+      const lastStored = (made: Made) => {
+        const calls = made.prisma.systemConfig.upsert.mock.calls as Array<[{ where: { key: string }; create: { value: string }; update: { value: string } }]>;
+        return { args: calls[calls.length - 1][0], payload: JSON.parse(calls[calls.length - 1][0].create.value) as { extractedFields: Record<string, Record<string, unknown>> } };
+      };
+
+      it('回填成功后落一条：写进项目那一行，条目带 provenance、quote、提示词版本与留痕时刻', async () => {
+        const made = makeService();
+        run(made, ENTRY);
+        const logs: string[] = [];
+        jest.spyOn(Logger.prototype, 'log').mockImplementation((...args: unknown[]) => { logs.push(args.map(String).join(' ')); });
+
+        await upload(made);
+
+        expect(logs).toContain('[INITIATION] 从 立项申请表.pdf 提取立项时间 2026-03-18 已回填项目基本信息');
+        expect(made.prisma.systemConfig.findUnique).toHaveBeenCalledWith({ where: { key: 'pmi:ai-provenance:pm-01' } });
+        expect(made.prisma.systemConfig.upsert).toHaveBeenCalledTimes(1);
+        const { args, payload } = lastStored(made);
+        expect(args.where).toEqual({ key: 'pmi:ai-provenance:pm-01' });
+        expect(payload.extractedFields).toEqual({
+          INITIATION: {
+            initiationDate: {
+              provenance: 'verbatim',
+              quote: '日期 2026-03-18',
+              promptVersion: EXTRACTION_PROMPT_VERSION,
+              at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+            },
+          },
+        });
+        expect(args.update).toEqual({ value: args.create.value });
+      });
+
+      it('归一、构建的值带的是 note，照样留痕', async () => {
+        const made = makeService();
+        run(made, { value: '2026年3月18日', provenance: 'normalized', note: '「2026.3.18」补全成规范日期' });
+
+        await upload(made);
+
+        expect(lastStored(made).payload.extractedFields.INITIATION.initiationDate).toMatchObject({
+          provenance: 'normalized',
+          note: '「2026.3.18」补全成规范日期',
+          promptVersion: EXTRACTION_PROMPT_VERSION,
+        });
+      });
+
+      it('已有留痕（别的阶段、本阶段别的字段）原样保留，只并入立项日期', async () => {
+        const made = makeService();
+        const other = { provenance: 'verbatim', promptVersion: '旧版本', at: '2026-12-01T00:00:00.000Z' };
+        made.prisma.systemConfig.findUnique.mockResolvedValue({
+          key: 'pmi:ai-provenance:pm-01',
+          value: JSON.stringify({ extractedFields: { AWARD_DECISION: { biddingUnits: other }, INITIATION: { requesterName: other } } }),
+        });
+        run(made, ENTRY);
+
+        await upload(made);
+
+        const { extractedFields } = lastStored(made).payload;
+        expect(extractedFields.AWARD_DECISION).toEqual({ biddingUnits: other });
+        expect(extractedFields.INITIATION).toEqual({
+          requesterName: other,
+          initiationDate: { provenance: 'verbatim', quote: '日期 2026-03-18', promptVersion: EXTRACTION_PROMPT_VERSION, at: expect.any(String) },
+        });
+      });
+
+      it.each(['人工登记了立项时间', '附件已被删除', '项目已归档'] as const)('条件写入挡下（识别期间%s）→ 库里的值不是这一次提取的，不留痕、也不记「已回填」', async (how) => {
+        const made = makeService();
+        const row = inMemoryRow(made.prisma, { initiationDate: null });
+        made.documentParser.parse.mockResolvedValue(TEXT);
+        jest.spyOn(made.aiFieldExtract, 'extractFieldsWithAi').mockImplementation(async () => {
+          // 提取期间发生的变化：条件写入器拍完基线之后才改，挡得住
+          if (how === '人工登记了立项时间') row.initiationDate = new Date('2026-03-01T00:00:00');
+          if (how === '项目已归档') row.status = 'ARCHIVED';
+          return { initiationDate: { ...ENTRY } };
+        });
+        if (how === '附件已被删除') made.prisma.attachment.findUnique.mockResolvedValue(null);
+        const logs: string[] = [];
+        jest.spyOn(Logger.prototype, 'log').mockImplementation((...args: unknown[]) => { logs.push(args.map(String).join(' ')); });
+
+        await upload(made);
+
+        expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+        expect(made.prisma.systemConfig.upsert).not.toHaveBeenCalled();
+        expect(logs.some((l) => l.includes('已回填项目基本信息'))).toBe(false);
+      });
+
+      it.each([
+        ['未取到', { value: null, provenance: 'none' } as const],
+        ['年月日不是日历上的一天', { value: '2026年13月40日', provenance: 'normalized', note: '归一' } as const],
+      ])('AI %s → 没有回填，也就不留痕', async (_label, entry) => {
+        const made = makeService();
+        run(made, entry);
+
+        await upload(made);
+
+        expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+        expect(made.prisma.systemConfig.upsert).not.toHaveBeenCalled();
+      });
+
+      it('留痕写失败只告警：立项时间照常回填，上传不报错，也不被记成「没回填」', async () => {
+        const made = makeService();
+        made.prisma.systemConfig.upsert.mockRejectedValue(new Error('db down'));
+        run(made, ENTRY);
+        const warnings: string[] = [];
+        jest.spyOn(Logger.prototype, 'warn').mockImplementation((...args: unknown[]) => { warnings.push(args.map(String).join(' ')); });
+
+        await expect(upload(made)).resolves.toBeDefined();
+
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({
+          where: { id: 'pm-01' },
+          data: { initiationDate: new Date('2026-03-18T00:00:00') },
+        });
+        expect(warnings.some((w) => w.includes('出处留痕写入失败') && w.includes('db down'))).toBe(true);
+        expect(warnings.some((w) => w.includes('本次不回填'))).toBe(false);
+      });
+    });
   });
 
   // —— 合同校验（2026-12-22 spec 2026-12-22-contract-verify-design §2.3）：合同步骤上传不再自动写入基本信息，

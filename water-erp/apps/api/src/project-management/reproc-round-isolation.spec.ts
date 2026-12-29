@@ -21,6 +21,7 @@ describe('流标再采第二轮隔离', () => {
       {} as never,
       { assertScoreStandardComplete: jest.fn().mockResolvedValue(undefined) } as never,
       {} as never,
+      {} as never, // aiFieldExtract（2026-12-29 统一字段提取；本文件的用例不触达）
     );
 
   // ── 1) reproc 快照 + 清空 ──

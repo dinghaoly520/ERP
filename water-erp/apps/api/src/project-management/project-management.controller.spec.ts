@@ -34,7 +34,6 @@ describe('ProjectManagementController', () => {
     const controller = new ProjectManagementController({
       list: jest.fn(),
       createFromInitiation: jest.fn(),
-      extractInitiationFieldsFromText: jest.fn(),
       extractInitiationFromUploadedFile,
       updateStage: jest.fn(),
       addStageAttachment: jest.fn(),
@@ -78,7 +77,6 @@ describe('ProjectManagementController', () => {
     const controller = new ProjectManagementController({
       list: jest.fn(),
       createFromInitiation: jest.fn(),
-      extractInitiationFieldsFromText: jest.fn(),
       extractInitiationFromUploadedFile: jest.fn(),
       updateStage: jest.fn(),
       addStageAttachment: jest.fn(),
@@ -110,7 +108,6 @@ describe('ProjectManagementController', () => {
     const controller = new ProjectManagementController({
       list: jest.fn(),
       createFromInitiation: jest.fn(),
-      extractInitiationFieldsFromText: jest.fn(),
       extractInitiationFromUploadedFile: jest.fn(),
       updateStage: jest.fn(),
       addStageAttachment: jest.fn(),

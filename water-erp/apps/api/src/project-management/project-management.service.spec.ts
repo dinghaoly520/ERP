@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { getTenderTextCachePath, buildStageAnalysisFingerprint, getProjectSummaryCachePath } from './docx/file-utils';
-import { ProjectManagementService } from './project-management.service';
+import { ProjectManagementService, INITIATION_FIELD_SPECS } from './project-management.service';
+import { AiFieldExtractService, type ExtractedFieldValue } from './ai-field-extract.service';
 import { formatExpertSnapshotRoster, STAGE_REQUIRED_MATERIALS } from './pmi-step-analysis-sources';
 import { writeAttachmentCopy, readAttachmentBuffer, removeAttachmentCopy, removeAttachmentFiles } from '../common/attachment-object-store';
 import { stat, rename } from 'node:fs/promises';
@@ -421,6 +422,10 @@ describe('ProjectManagementService', () => {
       parse: jest.fn().mockResolvedValue(''),
       parseWithOcr: jest.fn().mockResolvedValue(''),
     };
+    // 统一字段提取（2026-12-29）：真实服务套一个桩 LlmService——空正文不调模型的分支照真实走；
+    // 要指定提取结果的用例 spy aiFieldExtract.extractFieldsWithAi
+    const extractLlm = { chatJson: jest.fn(), getModel: jest.fn().mockReturnValue(null) };
+    const aiFieldExtract = new AiFieldExtractService(extractLlm as never);
 
     const readFileMock = readFile as jest.MockedFunction<typeof readFile>;
     const writeFileMock = writeFile as jest.MockedFunction<typeof writeFile>;
@@ -565,6 +570,7 @@ describe('ProjectManagementService', () => {
         resolveScope: async () => ({ all: false, companyIds: ['co-test'] }),
         filter: (s: { all: boolean; companyIds: string[] }) => (s.all ? {} : { companyId: { in: s.companyIds } }),
       } as never, // companyScope（2026-10-10 leader 公司视野）
+      aiFieldExtract, // aiFieldExtract（2026-12-29 统一字段提取：立项与各阶段附件的提取都走它）
     );
     return {
       service,
@@ -572,6 +578,8 @@ describe('ProjectManagementService', () => {
       aiService,
       stageCompliance,
       documentParser,
+      aiFieldExtract,
+      extractLlm,
       archiveScope,
       readFileMock,
       writeFileMock,
@@ -3985,6 +3993,315 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
       await expect(service.extractInitiationFromUploadedFile(FILE(Buffer.from('hello')), 'u-1')).rejects.toThrow('db down');
 
       expect(removeFiles).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('立项提取走 AI（2026-12-29 AI 权威化 #1：创建向导的 extract-initiation）', () => {
+    const FILE = (buf: Buffer) =>
+      ({ originalname: '立项申请表.txt', buffer: buf, mimetype: 'text/plain', size: buf.length, fieldname: 'file', encoding: '7bit', stream: null, destination: '', filename: '', path: '' }) as unknown as Express.Multer.File;
+    /** 立项申请表正文（人与事项均为虚构）：够长（超过 50 字）才不被 extractFileText 当成稀疏文本转去 OCR */
+    const TEXT = [
+      '采购立项申请表',
+      '需求申请人：测试甲',
+      '需求部门：测试部',
+      '申请采购事项名称：测试设备采购',
+      '申请立项事由：因测试需要，采购测试设备一批。',
+      '对供方的主要要求：1. 具备相应资质；2. 按期交付。',
+      '采购预算价格(元)：250000.00',
+      '采购类别：其他',
+      '拟采购方式：谈判采购',
+      '采购组织形式：自行招标',
+      '是否属于 是 年度预算',
+      '日期 2026-03-18',
+    ].join('\n');
+    /** extract-initiation 响应里 fields 的键——原正则提取的返回键，一个不能少、不能改名 */
+    const OLD_KEYS = [
+      'requesterName', 'requesterDepartment', 'procurementTitle', 'procurementMethod', 'procurementCategory',
+      'procurementOrganizationForm', 'budgetAmount', 'isAnnualBudget', 'projectReason', 'supplierRequirements', 'initiationDate',
+    ];
+    /** 模型提取结果的替身：没给条目的字段一律未取到（统一提取服务对每个字段都有键） */
+    const reply = (entries: Record<string, Partial<ExtractedFieldValue>> = {}) =>
+      Object.fromEntries(OLD_KEYS.map((k) => [k, { value: null, provenance: 'none', ...entries[k] }])) as Record<string, ExtractedFieldValue>;
+    /** 一份各出处都有的提取结果：预算、类别、供方要求三项留着未取到 */
+    const MIXED = reply({
+      requesterName: { value: '测试甲', provenance: 'verbatim', quote: '需求申请人：测试甲' },
+      requesterDepartment: { value: '测试部', provenance: 'verbatim', quote: '需求部门：测试部' },
+      procurementTitle: { value: '测试设备采购', provenance: 'verbatim', quote: '申请采购事项名称：测试设备采购' },
+      procurementMethod: { value: '谈判采购', provenance: 'inferred', note: '按事由里的「采购测试设备一批」推断' },
+      procurementOrganizationForm: { value: '自行招标', provenance: 'verbatim', quote: '采购组织形式：自行招标' },
+      isAnnualBudget: { value: '是', provenance: 'verbatim', quote: '是否属于 是 年度预算' },
+      projectReason: { value: '因测试需要，采购测试设备一批。', provenance: 'verbatim', quote: '申请立项事由：因测试需要，采购测试设备一批。' },
+      initiationDate: { value: '2026年3月18日', provenance: 'normalized', note: '「2026-03-18」写成规范日期' },
+    });
+    const upload = (service: ProjectManagementService) => service.extractInitiationFromUploadedFile(FILE(Buffer.from('hello')), 'u-1');
+
+    beforeEach(() => {
+      // 提取沿途的正常日志不刷进测试输出；断言日志的用例自己再收集
+      jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('字段集与原返回键一一对应：11 个键，不改名、不增减', () => {
+      expect(INITIATION_FIELD_SPECS.map((s) => s.name)).toEqual(OLD_KEYS);
+    });
+
+    it.each([
+      ['budgetAmount', 'number'],
+      ['initiationDate', 'date'],
+      ['isAnnualBudget', 'string'],
+    ] as const)('字段类型：%s 声明为 %s', (name, type) => {
+      expect(INITIATION_FIELD_SPECS.find((s) => s.name === name)?.type).toBe(type);
+    });
+
+    // 真模型冒烟实录（2026-12-29）：要点只写「照原文的写法输出」时，「谈判采购 询比采购 竞价采购」三个选项并列、
+    // 取文丢了勾选标记的那一栏被整行照抄成了值（原正则时期这里是故意留空的已知陷阱）；写明「看不出填 null」后回 null
+    it.each(['procurementMethod', 'procurementCategory', 'procurementOrganizationForm', 'isAnnualBudget'])(
+      '限定选项的字段 %s：要点写明看不出选了哪项时填 null',
+      (name) => {
+        expect(INITIATION_FIELD_SPECS.find((s) => s.name === name)?.hint ?? '').toMatch(/填 null/);
+      },
+    );
+
+    it('提取走统一提取服务：正文取自附件，带立项字段集、上下文「立项申请表」与 120 秒超时', async () => {
+      const { service, documentParser, aiFieldExtract } = makeService();
+      documentParser.parse.mockResolvedValue(TEXT);
+      const extract = jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue(reply());
+
+      await upload(service);
+
+      expect(extract).toHaveBeenCalledTimes(1);
+      expect(extract).toHaveBeenCalledWith(TEXT, INITIATION_FIELD_SPECS, { context: '立项申请表', timeoutMs: 120_000 });
+    });
+
+    it('模型结果折平成 fields：文本照原值，预算转数字、年度预算「是/否」转布尔、立项日期补零成 YYYY-MM-DD；键与顺序同原返回', async () => {
+      const { service, prisma, documentParser, aiFieldExtract } = makeService();
+      prisma.attachment.create.mockResolvedValue({ id: 'stg-1', fileName: '立项申请表.txt', mimeType: 'text/plain', fileSize: 5 });
+      documentParser.parse.mockResolvedValue(TEXT);
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+        ...MIXED,
+        procurementCategory: { value: '其他', provenance: 'verbatim', quote: '采购类别：其他' },
+        budgetAmount: { value: '250000.00', provenance: 'normalized', note: '去掉小数位与单位' },
+        supplierRequirements: { value: '1. 具备相应资质；2. 按期交付。', provenance: 'verbatim', quote: '对供方的主要要求：1. 具备相应资质；2. 按期交付。' },
+      });
+
+      const result = await upload(service);
+
+      expect(Object.keys(result.fields)).toEqual(OLD_KEYS);
+      expect(result.fields).toEqual({
+        requesterName: '测试甲',
+        requesterDepartment: '测试部',
+        procurementTitle: '测试设备采购',
+        procurementMethod: '谈判采购',
+        procurementCategory: '其他',
+        procurementOrganizationForm: '自行招标',
+        budgetAmount: 250000,
+        isAnnualBudget: true,
+        projectReason: '因测试需要，采购测试设备一批。',
+        supplierRequirements: '1. 具备相应资质；2. 按期交付。',
+        initiationDate: '2026-03-18',
+      });
+      // 响应体的另两个键不变
+      expect(result.attachment).toEqual(expect.objectContaining({ fileName: '立项申请表.txt' }));
+      expect(result.extractedText).toBe(TEXT);
+    });
+
+    it('AI 全部未取到：fields 的 11 个键各值为 null（不是空串、0 或 false），上传照常返回、暂存行照建', async () => {
+      const { service, prisma, documentParser, aiFieldExtract } = makeService();
+      prisma.attachment.create.mockResolvedValue({ id: 'stg-9', fileName: '立项申请表.txt', mimeType: 'text/plain', fileSize: 5 });
+      documentParser.parse.mockResolvedValue(TEXT);
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue(reply());
+
+      const result = await upload(service);
+
+      expect(Object.keys(result.fields)).toEqual(OLD_KEYS);
+      expect(result.fields).toEqual(Object.fromEntries(OLD_KEYS.map((k) => [k, null])));
+      expect(prisma.attachment.create).toHaveBeenCalledTimes(1);
+      expect(result.attachment).toEqual({ id: 'stg-9', fileName: '立项申请表.txt', mimeType: 'text/plain', fileSize: 5 });
+    });
+
+    it('取到的与未取到的并存：取到的照原值，未取到的为 null', async () => {
+      const { service, documentParser, aiFieldExtract } = makeService();
+      documentParser.parse.mockResolvedValue(TEXT);
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue(MIXED);
+
+      const result = await upload(service);
+
+      expect(result.fields).toMatchObject({
+        requesterName: '测试甲',
+        procurementMethod: '谈判采购',
+        isAnnualBudget: true,
+        initiationDate: '2026-03-18',
+        procurementCategory: null,
+        budgetAmount: null,
+        supplierRequirements: null,
+      });
+    });
+
+    it('fieldProvenance 逐字段透出出处：quote、note 给了才带，未取到的只有 provenance', async () => {
+      const { service, documentParser, aiFieldExtract } = makeService();
+      documentParser.parse.mockResolvedValue(TEXT);
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue(MIXED);
+
+      const { fieldProvenance } = await upload(service);
+
+      expect(Object.keys(fieldProvenance)).toEqual(OLD_KEYS);
+      // toStrictEqual：toEqual 会忽略值为 undefined 的键，守不住「留空的不带键」
+      expect(fieldProvenance).toStrictEqual({
+        requesterName: { provenance: 'verbatim', quote: '需求申请人：测试甲' },
+        requesterDepartment: { provenance: 'verbatim', quote: '需求部门：测试部' },
+        procurementTitle: { provenance: 'verbatim', quote: '申请采购事项名称：测试设备采购' },
+        procurementMethod: { provenance: 'inferred', note: '按事由里的「采购测试设备一批」推断' },
+        procurementCategory: { provenance: 'none' },
+        procurementOrganizationForm: { provenance: 'verbatim', quote: '采购组织形式：自行招标' },
+        budgetAmount: { provenance: 'none' },
+        isAnnualBudget: { provenance: 'verbatim', quote: '是否属于 是 年度预算' },
+        projectReason: { provenance: 'verbatim', quote: '申请立项事由：因测试需要，采购测试设备一批。' },
+        supplierRequirements: { provenance: 'none' },
+        initiationDate: { provenance: 'normalized', note: '「2026-03-18」写成规范日期' },
+      });
+    });
+
+    it('fieldProvenance 里 quote 截到 500 字、note 截到 300 字（只截不判）；没超长的原样', async () => {
+      const { service, documentParser, aiFieldExtract } = makeService();
+      documentParser.parse.mockResolvedValue(TEXT);
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue(reply({
+        projectReason: { value: '甲', provenance: 'verbatim', quote: '引'.repeat(600), note: '注'.repeat(400) },
+        supplierRequirements: { value: '乙', provenance: 'verbatim', quote: '引'.repeat(500), note: '注'.repeat(300) },
+      }));
+
+      const { fieldProvenance } = await upload(service);
+
+      expect(fieldProvenance.projectReason).toStrictEqual({ provenance: 'verbatim', quote: '引'.repeat(500), note: '注'.repeat(300) });
+      expect(fieldProvenance.supplierRequirements).toStrictEqual({ provenance: 'verbatim', quote: '引'.repeat(500), note: '注'.repeat(300) });
+    });
+
+    it.each([
+      ['250000', 250000],
+      ['250000.00', 250000],
+      ['+120.5', 120.5],
+      ['.5', 0.5],
+      ['0', 0],
+      ['abc', null],
+      ['Infinity', null],
+      ['', null],
+    ])('预算 %s → %s（不是有限数就丢弃）', async (value, expected) => {
+      const { service, documentParser, aiFieldExtract } = makeService();
+      documentParser.parse.mockResolvedValue(TEXT);
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue(reply({
+        budgetAmount: { value: value === '' ? null : value, provenance: value === '' ? 'none' : 'normalized', note: '换算' },
+      }));
+
+      const { fields } = await upload(service);
+
+      expect(fields.budgetAmount).toBe(expected);
+    });
+
+    it.each([
+      ['是', true],
+      [' 否 ', false],
+      ['属于', null],
+      ['是（2026 年度预算内）', null],
+    ])('年度预算 %s → %s（只认「是」「否」，别的不猜）', async (value, expected) => {
+      const { service, documentParser, aiFieldExtract } = makeService();
+      documentParser.parse.mockResolvedValue(TEXT);
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue(reply({
+        isAnnualBudget: { value, provenance: 'verbatim', quote: '是否属于年度预算' },
+      }));
+
+      const { fields } = await upload(service);
+
+      expect(fields.isAnnualBudget).toBe(expected);
+    });
+
+    it.each([
+      ['2026年7月25日', '2026-07-25'],
+      ['2026-07-05', '2026-07-05'],
+      ['2026/7/5 下午三点半', '2026-07-05'],
+      ['2026.07.05', '2026-07-05'],
+      ['工期 30 天，2026-07-25 开工', '2026-07-25'],
+      ['2026年7月25日14:30', '2026-07-25'],
+      ['2026年13月40日', null],
+      ['2026-02-30', null],
+      ['2026-00-10', null],
+      ['待定', null],
+    ])('立项日期 %s → %s（只取年月日、补零；不是日历上的一天不写）', async (value, expected) => {
+      const { service, documentParser, aiFieldExtract } = makeService();
+      documentParser.parse.mockResolvedValue(TEXT);
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue(reply({
+        initiationDate: { value, provenance: 'normalized', note: '归一成规范日期' },
+      }));
+
+      const { fields } = await upload(service);
+
+      expect(fields.initiationDate).toBe(expected);
+    });
+
+    it('空正文：统一提取服务不调模型，fields 全部 null，上传照常返回', async () => {
+      const { service, prisma, documentParser, aiFieldExtract, extractLlm } = makeService();
+      prisma.attachment.create.mockResolvedValue({ id: 'stg-8', fileName: '立项申请表.txt', mimeType: 'text/plain', fileSize: 5 });
+      documentParser.parse.mockResolvedValue('');
+      documentParser.parseWithOcr.mockResolvedValue('');
+      const extract = jest.spyOn(aiFieldExtract, 'extractFieldsWithAi');
+
+      const result = await upload(service);
+
+      expect(extract).toHaveBeenCalledWith('', INITIATION_FIELD_SPECS, { context: '立项申请表', timeoutMs: 120_000 });
+      expect(extractLlm.chatJson).not.toHaveBeenCalled();
+      expect(result.fields).toEqual(Object.fromEntries(OLD_KEYS.map((k) => [k, null])));
+      expect(Object.values(result.fieldProvenance).every((p) => p.provenance === 'none')).toBe(true);
+    });
+
+    it('统一提取服务抛错（它承诺不抛，这是契约之外的情形）：各字段按未取到，上传不报错，记一条告警', async () => {
+      const { service, prisma, documentParser, aiFieldExtract } = makeService();
+      prisma.attachment.create.mockResolvedValue({ id: 'stg-7', fileName: '立项申请表.txt', mimeType: 'text/plain', fileSize: 5 });
+      documentParser.parse.mockResolvedValue(TEXT);
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockRejectedValue(new Error('boom'));
+      const warnings: string[] = [];
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation((...args: unknown[]) => { warnings.push(args.map(String).join(' ')); });
+
+      const result = await upload(service);
+
+      expect(result.fields).toEqual(Object.fromEntries(OLD_KEYS.map((k) => [k, null])));
+      expect(Object.keys(result.fieldProvenance)).toEqual(OLD_KEYS);
+      expect(warnings.some((w) => w.includes('立项字段提取出错') && w.includes('boom'))).toBe(true);
+    });
+
+    it('日志一行按出处计数', async () => {
+      const { service, documentParser, aiFieldExtract } = makeService();
+      documentParser.parse.mockResolvedValue(TEXT);
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue(MIXED);
+      const logs: string[] = [];
+      jest.spyOn(Logger.prototype, 'log').mockImplementation((...args: unknown[]) => { logs.push(args.map(String).join(' ')); });
+
+      await upload(service);
+
+      // MIXED：逐字摘录 6（申请人、部门、事项名称、组织形式、年度预算、事由）、构建 1（采购方式）、归一 1（立项日期）、未取到 3
+      expect(logs.filter((l) => l.includes('[INITIATION][AI]'))).toEqual([
+        '[INITIATION][AI] 11 字段：verbatim x 6, normalized x 1, inferred x 1, none x 3',
+      ]);
+    });
+
+    it('取到了但换算不成立的值按未取到，并记告警点名字段', async () => {
+      const { service, documentParser, aiFieldExtract } = makeService();
+      documentParser.parse.mockResolvedValue(TEXT);
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue(reply({
+        budgetAmount: { value: 'abc', provenance: 'normalized', note: '换算' },
+        isAnnualBudget: { value: '属于', provenance: 'verbatim', quote: '是否属于年度预算' },
+        initiationDate: { value: '2026年13月40日', provenance: 'normalized', note: '归一' },
+        requesterName: { value: '测试甲', provenance: 'verbatim', quote: '需求申请人：测试甲' },
+      }));
+      const warnings: string[] = [];
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation((...args: unknown[]) => { warnings.push(args.map(String).join(' ')); });
+
+      const { fields } = await upload(service);
+
+      expect(fields).toMatchObject({ budgetAmount: null, isAnnualBudget: null, initiationDate: null, requesterName: '测试甲' });
+      const dropped = warnings.filter((w) => w.includes('按未取到'));
+      expect(dropped).toHaveLength(1);
+      for (const name of ['budgetAmount', 'isAnnualBudget', 'initiationDate']) expect(dropped[0]).toContain(name);
+      expect(dropped[0]).not.toContain('requesterName');
     });
   });
 

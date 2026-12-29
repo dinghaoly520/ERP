@@ -12,6 +12,7 @@ import { basename, join, resolve } from 'node:path';
 import { PrismaClient } from '@prisma/client';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { LlmService } from '../src/local-ai/llm.service';
 import { SasacService } from '../src/sasac/sasac.service';
 import { StagedAttachmentCleanupService } from '../src/scheduler/staged-attachment-cleanup.service';
 import { ensureBucket, minioClient, MINIO_BUCKET } from '../src/upload/minio.client';
@@ -145,6 +146,10 @@ describe('建项目附件只认记录 id (e2e)', () => {
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     await app.init();
     prisma = app.get(PrismaService);
+    // 解析入口的立项字段提取走模型（2026-12-29 AI 权威化）：本机配了真实模型密钥、CI 没有——不打桩的话本机每次
+    // 跑都会真调模型，慢了还会越过限时等待窗、回 202 而不是本用例认的 201。本用例只看附件登记，模型一律按不可用打桩
+    // （提取结果各字段为空，不影响后面的建项与认领）。
+    jest.spyOn(app.get(LlmService), 'chatJson').mockRejectedValue(new Error('e2e：模型不可用'));
     await ensureBucket();
     staffCookie = await loginAs(app, 'Swhi-CGZX-05', 'Swhi-CGZX-05@2026', 'web');
     leaderCookie = await loginAs(app, 'Swhi-CGZX-01', 'Swhi-CGZX-01@2026', 'web');

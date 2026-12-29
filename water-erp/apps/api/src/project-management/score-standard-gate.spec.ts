@@ -30,6 +30,7 @@ describe('updateStage 评分标准闸（SCORE_STANDARD_REQUIRED）', () => {
       {} as never,
       (validator ?? { assertScoreStandardComplete: jest.fn().mockResolvedValue(undefined) }) as never,
       {} as never,
+      {} as never, // aiFieldExtract（2026-12-29 统一字段提取；本文件的用例不触达）
     );
 
   /** 全量放行链 mock：TENDER_DOCUMENT IN_PROGRESS → 完成推进 PUBLIC_ANNOUNCEMENT */
@@ -327,6 +328,7 @@ describe('listBidProjectRefs（只读解析，不创建）', () => {
     new ProjectManagementService(
       prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
       {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+      {} as never, // aiFieldExtract（2026-12-29 统一字段提取；本文件的用例不触达）
     );
 
   it('findMany 按 pmiId 查、按 round 升序直返（无创建路径）', async () => {

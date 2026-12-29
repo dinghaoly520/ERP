@@ -79,6 +79,9 @@ import { isInvalidAttachmentKeyError, isPathInside, resolveLocalAttachmentPath }
 import { archiveDirCandidates, archiveFileCandidates, safeDirSegment, safeFileName } from './archive-name.util';
 import { detectMimeByMagic } from '../upload/file-content-policy';
 import { assertInputWithinBudget, estimateInputTokens } from '../ai-bid-analysis/utils/token-budget';
+import { AiFieldExtractService, type ExtractedFieldValue } from './ai-field-extract.service';
+import { type FieldSpec } from './prompts/extraction.prompt';
+import { fieldProvenanceOf, recordExtractedProvenance } from './extracted-provenance.util';
 
 type ProjectManagementStatusValue = 'ACTIVE' | 'ARCHIVED' | 'RECYCLED' | 'TERMINATED';
 type ProjectStageStatusValue = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
@@ -173,6 +176,131 @@ const KNOWN_METHODS = [
 ];
 
 const KNOWN_ORGANIZATION_FORMS = ['自行招标', '委托招标'];
+
+// ── 立项申请表字段集与折平（2026-12-29 AI 权威化 #1/#2：立项提取从纯正则改为统一提取服务）────────────
+// 用户裁定：PMI 提取链路不允许纯正则、以模型结果为准、原文拾取不到或有错时授权模型依上下文构建。
+// 来路（逐字摘录/归一/构建/未取到）由统一提取服务逐字段标注；这里把它的结果折平成接口原有的键，并留痕。
+
+/** 立项日期那一条规格单独拿出：立项步骤补传文件时只提这一个字段（#2），不另抄一份 */
+const INITIATION_DATE_SPEC: FieldSpec = {
+  name: 'initiationDate',
+  type: 'date',
+  label: '立项日期',
+  hint: '表单基本信息里「日期」一栏的填表日期；审批流转区各环节的时间不算',
+};
+
+/** 立项申请表的字段集（#1：创建向导的 extract-initiation 一次提齐）。字段名就是响应里 fields 的键，
+ *  与原正则提取的返回键一一对应——不改名、不增减（创建向导与「重开已完成步骤」弹窗按键取值）。
+ *  要点按表单取文后的版式写：栏目名先出一列，各栏的值在后面依次出现，末尾是审批流转区。
+ *  年度预算没有布尔类型，声明成字符串取「是/否」，折平时再转。 */
+export const INITIATION_FIELD_SPECS: FieldSpec[] = [
+  { name: 'requesterName', type: 'string', label: '需求申请人', hint: '「需求申请人」一栏的填写人；审批流转区签字的审批人、接收人不算' },
+  { name: 'requesterDepartment', type: 'string', label: '需求部门', hint: '「需求部门」一栏，可能带上级部门（如「工程勘察院/钻探室」）' },
+  { name: 'procurementTitle', type: 'string', label: '申请采购事项名称' },
+  { name: 'procurementMethod', type: 'string', label: '拟采购方式', hint: '「拟采购方式」一栏勾选或填写的哪一项；几个选项并列、看不出选了哪项时填 null' },
+  {
+    name: 'procurementCategory',
+    type: 'string',
+    label: '采购类别',
+    hint: `「采购类别」一栏实际勾选或填写的哪一项（选项：${KNOWN_CATEGORIES.join('、')}）；表头「采购分类解释」是对各类别的说明，不是填写；看不出选了哪项时填 null`,
+  },
+  {
+    name: 'procurementOrganizationForm',
+    type: 'string',
+    label: '采购组织形式',
+    hint: `「采购组织形式」一栏勾选或填写的哪一项（${KNOWN_ORGANIZATION_FORMS.join('、')}）；看不出选了哪项时填 null`,
+  },
+  { name: 'budgetAmount', type: 'number', label: '采购预算价格', hint: '「采购预算价格(元)」一栏的金额，单位元、输出纯数字；大写金额换算成阿拉伯数字' },
+  { name: 'isAnnualBudget', type: 'string', label: '是否属于年度预算', hint: '「是否属于年度预算」一栏勾选或填写的结果，输出「是」或「否」；看不出时填 null' },
+  { name: 'projectReason', type: 'text', label: '申请立项事由', hint: '「申请立项事由/情况说明」一栏的正文' },
+  { name: 'supplierRequirements', type: 'text', label: '对供方的主要要求', hint: '「对供方的主要要求」一栏的正文，分条列写的照原样' },
+  INITIATION_DATE_SPEC,
+];
+
+/** extract-initiation 响应的 fields：值按原契约的类型落回去（预算数字、年度预算布尔、日期 YYYY-MM-DD）；
+ *  未取到与换算不成立的一律 null——两个消费面（创建向导、重开已完成步骤弹窗）都把 null 当空白 */
+type InitiationExtractFields = {
+  requesterName: string | null;
+  requesterDepartment: string | null;
+  procurementTitle: string | null;
+  procurementMethod: string | null;
+  procurementCategory: string | null;
+  procurementOrganizationForm: string | null;
+  budgetAmount: number | null;
+  isAnnualBudget: boolean | null;
+  projectReason: string | null;
+  supplierRequirements: string | null;
+  initiationDate: string | null;
+};
+
+/** 两个入口共用的调用参数。单次模型调用的超时：带重试与自修复最坏约 4 倍（约 480 秒），
+ *  两个入口都在转后台的契约里（@PmiPending 限时等待后转后台），界面不阻塞 */
+const INITIATION_EXTRACT_CONTEXT = '立项申请表';
+const INITIATION_EXTRACT_TIMEOUT_MS = 120_000;
+
+/** 与统一提取服务的形状校验同一条：值里含一个可解析的年月日即可 */
+const DATE_IN_VALUE = /(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/;
+
+/** 立项日期的模型值 → 本地零点。统一提取服务只保证值里含一个可解析的年月日，整串可能是「2026年7月25日」
+ *  或「工期 30 天，2026-07-25 开工」——按年月日取出来补零成 YYYY-MM-DD，不整串入库。
+ *  年月日不是日历上的一天（2026-13-40、2 月 30 日）回 null：越界的月日 new Date 会静默进位成别的日期，
+ *  那不是原文写的日子。date-only 补 T00:00:00 落本地零点——裸 new Date('YYYY-MM-DD') 按 UTC 零点解析，
+ *  时间轴再按本地折算会前移一天。 */
+function initiationDateOf(value: string | null): Date | null {
+  const matched = value === null ? null : DATE_IN_VALUE.exec(value);
+  if (!matched) return null;
+  const [, year, month, day] = matched;
+  const ymd = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  const date = new Date(`${ymd}T00:00:00`);
+  return Number.isNaN(date.getTime()) || formatLocalDate(date) !== ymd ? null : date;
+}
+
+/** 年度预算「是/否」→ 布尔；别的不猜 */
+function annualBudgetOf(value: string | null): boolean | null {
+  const text = value?.trim();
+  return text === '是' ? true : text === '否' ? false : null;
+}
+
+/** 模型结果折平成 fields；另回「模型取到了值、折平却没落成值」的字段名（预算不是有限数、年度预算不是「是/否」、
+ *  日期不是日历上的一天），调用方记告警——静默丢掉会看不出模型到底给没给 */
+function flattenInitiationFields(extracted: Record<string, ExtractedFieldValue>): {
+  fields: InitiationExtractFields;
+  dropped: string[];
+} {
+  const text = (name: keyof InitiationExtractFields): string | null => extracted[name].value;
+  const budgetRaw = text('budgetAmount');
+  const budget = budgetRaw === null ? Number.NaN : Number(budgetRaw);
+  const date = initiationDateOf(text('initiationDate'));
+  const fields: InitiationExtractFields = {
+    requesterName: text('requesterName'),
+    requesterDepartment: text('requesterDepartment'),
+    procurementTitle: text('procurementTitle'),
+    procurementMethod: text('procurementMethod'),
+    procurementCategory: text('procurementCategory'),
+    procurementOrganizationForm: text('procurementOrganizationForm'),
+    budgetAmount: Number.isFinite(budget) ? budget : null,
+    isAnnualBudget: annualBudgetOf(text('isAnnualBudget')),
+    projectReason: text('projectReason'),
+    supplierRequirements: text('supplierRequirements'),
+    initiationDate: date ? formatLocalDate(date) : null,
+  };
+  const dropped = (Object.keys(fields) as Array<keyof InitiationExtractFields>).filter(
+    (name) => extracted[name].value !== null && fields[name] === null,
+  );
+  return { fields, dropped };
+}
+
+/** 按出处计数的一行汇总 */
+function provenanceCountsOf(extracted: Record<string, ExtractedFieldValue>, specs: readonly FieldSpec[]): string {
+  const count = (provenance: ExtractedFieldValue['provenance']) =>
+    specs.filter((s) => extracted[s.name].provenance === provenance).length;
+  return `verbatim x ${count('verbatim')}, normalized x ${count('normalized')}, inferred x ${count('inferred')}, none x ${count('none')}`;
+}
+
+/** 统一提取服务每个字段都有键；它抛错时调用方按这份「全部未取到」顶上 */
+function noneExtracted(specs: readonly FieldSpec[]): Record<string, ExtractedFieldValue> {
+  return Object.fromEntries(specs.map((s) => [s.name, { value: null, provenance: 'none' as const }]));
+}
 
 /** 《直接采购商谈报告》模板固定章节题文（2026-11-19 商谈报告闸判定标记）：
  *  模板「模板文件/直接采购评审报告模板.docx」的固定文本——占位值替换不影响命中；
@@ -440,6 +568,9 @@ export class ProjectManagementService {
     private readonly notificationService: NotificationService,
     private readonly scoreStandardValidator: ScoreStandardValidator,
     private readonly companyScope: CompanyScopeService, // 末位追加（2026-10-10 leader 公司视野）：构造器 12 参，三个 spec 按位同步
+    // 统一字段提取（2026-12-29 AI 权威化）：立项与各阶段附件的字段提取都走它。必选——装配漏了启动即暴露，
+    // 不留到上传时才报错；必选参数不能排在可选参数后面，所以放在这里，sasac 仍是末位可选（spec 按位构造同步加这一位）
+    private readonly aiFieldExtract: AiFieldExtractService,
     @Optional() private readonly sasac?: SasacService, // 末位可选追加（2026-12-01）：归档后国资监管自动发布；spec 按位构造不受影响
   ) {
     /* 时间轴（2026-11-04 审查 B-5）：归档联动建台账轮次补采购日期——公告发布/邀请
@@ -1875,11 +2006,49 @@ ${shortlist}
       file.originalname,
     );
 
+    const { fields, fieldProvenance } = await this.extractInitiationFieldsWithAi(extractedText);
+
     return {
-      fields: await this.extractInitiationFieldsFromText(extractedText),
+      fields,
+      // 逐字段的来路（逐字摘录/归一/构建/未取到）与依据：创建向导暂不消费，先随响应透出
+      fieldProvenance,
       attachment: registered,
       extractedText,
     };
+  }
+
+  /** 立项申请表正文 → 表单字段与出处（2026-12-29 AI 权威化 #1）。
+   *  提取失败不算上传失败：统一提取服务自己承诺不抛（取不到的字段回未取到）；它抛错是契约之外的情形，
+   *  这里同样按全部未取到处理、留给人工填写——文件与暂存行都已落库，不该因为提取这一步让上传报错。 */
+  private async extractInitiationFieldsWithAi(text: string) {
+    let extracted: Record<string, ExtractedFieldValue>;
+    try {
+      extracted = await this.aiFieldExtract.extractFieldsWithAi(text, INITIATION_FIELD_SPECS, {
+        context: INITIATION_EXTRACT_CONTEXT,
+        timeoutMs: INITIATION_EXTRACT_TIMEOUT_MS,
+      });
+    } catch (e) {
+      this.logger.warn(`[INITIATION][AI] 立项字段提取出错，各字段按未取到：${(e as Error).message}`);
+      extracted = noneExtracted(INITIATION_FIELD_SPECS);
+    }
+
+    const { fields, dropped } = flattenInitiationFields(extracted);
+    if (dropped.length > 0) {
+      this.logger.warn(`[INITIATION][AI] 模型取到了值但换算不成立，按未取到：${dropped.join('、')}`);
+    }
+    this.logger.log(`[INITIATION][AI] ${INITIATION_FIELD_SPECS.length} 字段：${provenanceCountsOf(extracted, INITIATION_FIELD_SPECS)}`);
+    const fieldProvenance = Object.fromEntries(INITIATION_FIELD_SPECS.map((s) => [s.name, fieldProvenanceOf(extracted[s.name])]));
+    return { fields, fieldProvenance };
+  }
+
+  /** 把这次写进库的字段的出处留痕（阶段附件提取段各段共用）。写失败只告警：提取值已经落库，留痕是附属的，
+   *  不该反过来让上传报错、或被外层记成「没回填」。调用方只传真正写进去了的字段。 */
+  private async recordExtractionProvenance(projectId: string, stageKey: string, entries: Record<string, ExtractedFieldValue>) {
+    try {
+      await recordExtractedProvenance(this.prisma, projectId, stageKey, entries);
+    } catch (e) {
+      this.logger.warn(`出处留痕写入失败（${stageKey}，项目 ${projectId}）：${(e as Error).message}`);
+    }
   }
 
   /** 历史数据导入·识别任务登记表（进程内，向导会话级短任务）。同步长操作穿 :3005 代理
@@ -2224,28 +2393,38 @@ ${shortlist}
       }
     }
 
-    // For INITIATION stage, extract 立项时间 from 立项申请表：
+    // For INITIATION stage, extract 立项时间 from 立项申请表（2026-12-29 AI 权威化 #2：走统一提取服务）：
     // 项目基本信息的立项时间来源于本步骤上传的文件——此前只有创建向导的提取链
     // （extract-initiation → 表单 → 创建传参）写入 initiationDate，立项步骤补传/
     // 替换文件不回填，时间轴因此显示「未登记」。仅空值回填，不覆盖已登记值。
     if (stageKey === 'INITIATION' && /立项/.test(decodedFileName)) {
       try {
-        const text = await this.extractFileText(absolutePath, file.mimetype, file.originalname);
+        // 先看项目是否已登记，再取文、调模型：已登记就不白跑一遍识别
         const cur = await this.prisma.projectManagementItem.findUnique({
           where: { id: projectId },
           select: { initiationDate: true },
         });
         if (!cur?.initiationDate) {
-          const { initiationDate } = this.extractInitiationFieldsFromText(text);
+          const text = await this.extractFileText(absolutePath, file.mimetype, file.originalname);
+          const entry = (
+            await this.aiFieldExtract.extractFieldsWithAi(text, [INITIATION_DATE_SPEC], {
+              context: INITIATION_EXTRACT_CONTEXT,
+              timeoutMs: INITIATION_EXTRACT_TIMEOUT_MS,
+            })
+          ).initiationDate;
+          const initiationDate = initiationDateOf(entry.value);
           if (initiationDate) {
-            // date-only 字符串 new Date() 按 UTC 零点解析，时间轴 toIsoFromBare 再按本地
-            // 折算会前移一天（3/18 → 3/17 16:00）——补 T00:00:00 落本地零点
-            await writer.update({ initiationDate: new Date(initiationDate.length === 10 ? `${initiationDate}T00:00:00` : initiationDate) });
-            this.logger.log(`[INITIATION] 从 ${decodedFileName} 提取立项时间 ${initiationDate} 已回填项目基本信息`);
+            const applied = await writer.update({ initiationDate });
+            // 写进去了才留出处：被条件写入挡下时（识别期间人工登记了、附件已删、项目已不可变更），
+            // 库里的值不是这一次提取的，留了反而对不上
+            if (applied.includes('initiationDate')) {
+              await this.recordExtractionProvenance(projectId, stageKey, { initiationDate: entry });
+              this.logger.log(`[INITIATION] 从 ${decodedFileName} 提取立项时间 ${formatLocalDate(initiationDate)} 已回填项目基本信息`);
+            }
           }
         }
       } catch (err) {
-        this.logger.warn(`Failed to extract initiation date from document: ${err}`);
+        this.logger.warn(`[INITIATION] 立项时间提取出错，本次不回填：${(err as Error).message}`);
         // 提取失败不阻断上传
       }
     }
@@ -2514,726 +2693,6 @@ paymentPerformance 要求：提炼 3-6 条要点，涵盖支付方式与比例�
       this.logger.error('AI identify field failed:', error);
       return [];
     }
-  }
-
-  extractInitiationFieldsFromText(text: string) {
-    const normalizedText = this.normalizeInitiationText(text);
-    const lines = normalizedText
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
-
-    // Find key positions in the document
-    const titleIndex = lines.findIndex(
-      (line) => line.includes('申请采购事项名称') || line.includes('申请采购'),
-    );
-    const projectReasonIndex = lines.findIndex(
-      (line) => line.includes('申请立项事由') || line.includes('申请立项'),
-    );
-    const supplierReqIndex = lines.findIndex(
-      (line) => line.includes('对供方的主要要求') || line.includes('对供方的'),
-    );
-    const budgetIndex = lines.findIndex(
-      (line) => line.includes('采购预算价格') || line.includes('采购预算'),
-    );
-    const categoryIndex = lines.findIndex((line) => line.includes('采购类别'));
-    const methodIndex = lines.findIndex(
-      (line) => line.includes('拟采购方式') || line.includes('拟采购方'),
-    );
-
-    // Extract requester name and department using "name + department" pair detection
-    // This is the most robust method for pdf-parse output where labels and values are interleaved
-    let requesterName = '';
-    let requesterDepartment = '';
-
-    // Strategy 0: Find name+department on same line (new format: "陈迎迎人力资源部")
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i].trim();
-      // Match pattern: 2-4 Chinese chars followed by department keywords (without space)
-      // e.g., "陈迎迎人力资源部" -> name="陈迎迎", dept="人力资源部"
-      const nameDeptMatch = line.match(/^([一-龥]{2,4})(人力资源部|办公室|测绘分院|勘察分院|工程勘察院|造价咨询院|科技创新部|财务资产部|采购中心)$/);
-      if (nameDeptMatch) {
-        requesterName = nameDeptMatch[1];
-        requesterDepartment = nameDeptMatch[2];
-        break;
-      }
-      // Also match pattern like "张维刚工程勘察院/钻探室" - need more specific match to avoid partial matches
-      const nameDeptSlashMatch = line.match(/^([一-龥]{2,4})(工程勘察院\/[^/\s]+)$/);
-      if (nameDeptSlashMatch) {
-        requesterName = nameDeptSlashMatch[1];
-        requesterDepartment = nameDeptSlashMatch[2];
-        break;
-      }
-    }
-
-    // Strategy 1: Find the first "name + department" pair in the document (separate lines)
-    // Name: 2-4 pure Chinese characters
-    // Department: contains "/" (e.g., "测绘分院/测绘分院")
-    if (!requesterName) {
-      for (let i = 0; i < lines.length - 1; i++) {
-        const current = lines[i].trim();
-        const next = lines[i + 1]?.trim() || '';
-
-        // Check if current is a name (2-4 Chinese chars)
-        if (current.length >= 2 && current.length <= 4 && /^[一-龥]+$/.test(current)) {
-          // Check if next line is a department (contains "/")
-          if (next.match(/[^\/\s]+\/[^\/\s]+/)) {
-            requesterName = current;
-            // Check for sub-department on the following line
-            const subDept = lines[i + 2]?.trim() || '';
-            if (subDept.length >= 2 && subDept.length <= 10 &&
-                (subDept.includes('室') || subDept.includes('部')) &&
-                !subDept.includes('分院') && !subDept.match(/^\d/)) {
-              requesterDepartment = next + subDept;
-            } else {
-              requesterDepartment = next;
-            }
-            break;
-          }
-        }
-      }
-    }
-
-    // Fallback: try label-based extraction
-    if (!requesterName) {
-      for (const line of lines) {
-        const match = line.match(/需求申请人\s*[：:]?\s*([^\s]+)/);
-        if (match && match[1].length >= 2) {
-          requesterName = match[1].trim();
-          break;
-        }
-      }
-    }
-
-    if (!requesterDepartment) {
-      for (const line of lines) {
-        const matchFull = line.match(/([^\/\s]+\/[^\/\s]+)\s*需求部门\s*([^\s]+)/);
-        if (matchFull) {
-          requesterDepartment = `${matchFull[1]}${matchFull[2]}`;
-          break;
-        }
-        const matchSlash = line.match(/需求部门\s*[：:]?\s*([^\/\s]+\/[^\s]+)/);
-        if (matchSlash) {
-          requesterDepartment = matchSlash[1].trim();
-          break;
-        }
-        const match = line.match(/需求部门\s*[：:]?\s*([^\s]+)/);
-        if (match) {
-          requesterDepartment = match[1].trim();
-          break;
-        }
-      }
-    }
-
-    // Final fallback to layout-based extraction
-    if (!requesterName) {
-      requesterName = this.findRequesterNameFromLayout(lines);
-    }
-    if (!requesterDepartment) {
-      requesterDepartment = this.findRequesterDepartmentFromLayout(lines);
-    }
-
-    // Extract procurement title - try multiple patterns
-    let procurementTitle = '';
-    // Pattern 1: "申请采购 人工智能数据分析处理工作站 事项名称"
-    for (const line of lines) {
-      const match = line.match(/申请采购\s*([^\s]+(?:\s+[^\s]+)*?)\s*事项名称/);
-      if (match) {
-        let title = match[1].trim();
-        // Stop at "所属项目" or "合同及编号" if captured
-        const stopIdx = title.search(/所属项目|合同及编号|合同及编/);
-        if (stopIdx > 0) {
-          title = title.substring(0, stopIdx).trim();
-        }
-        procurementTitle = title;
-        break;
-      }
-      // Pattern 2: "申请采购事项名称 人工智能数据分析处理工作站"
-      const match2 = line.match(/申请采购事项名称\s*[：:]?\s*(.+)$/);
-      if (match2) {
-        let title = match2[1].trim();
-        // Stop at "所属项目" or "合同及编号" if captured
-        const stopIdx = title.search(/所属项目|合同及编号|合同及编/);
-        if (stopIdx > 0) {
-          title = title.substring(0, stopIdx).trim();
-        }
-        procurementTitle = title;
-        break;
-      }
-    }
-    // Pattern 3: For new format "采购立项申请表(新)" - title appears after "申请采购事项名称" label on separate line
-    if (!procurementTitle) {
-      const titleLabelIdx = lines.findIndex((line) => line.includes('申请采购事项名称'));
-      if (titleLabelIdx >= 0) {
-        // Check if the label line ends with "名称" and next line has content
-        for (let i = titleLabelIdx + 1; i < Math.min(lines.length, titleLabelIdx + 3); i++) {
-          const nextLine = lines[i].trim();
-          // Skip empty lines, labels, and short content
-          if (!nextLine || nextLine.includes('所属项目') || nextLine.includes('合同及编号') ||
-              nextLine.includes('申请立项') || nextLine.length < 3) {
-            continue;
-          }
-          // This should be the title
-          procurementTitle = nextLine;
-          break;
-        }
-      }
-    }
-    // Fallback to original logic
-    if (!procurementTitle && titleIndex >= 0) {
-      for (let i = titleIndex + 1; i < lines.length; i++) {
-        const line = lines[i];
-        if (
-          line.includes('所属项目') ||
-          line.includes('合同及编号') ||
-          line.includes('申请立项')
-        ) {
-          break;
-        }
-        if (
-          line.length > 2 &&
-          !line.includes('申请采购') &&
-          !line.includes('事项名称') &&
-          !line.match(/^(需求|基本信息|日期)/)  // Skip label-like lines
-        ) {
-          procurementTitle = line;
-          break;
-        }
-      }
-    }
-
-    // Extract project reason - try multiple patterns
-    let projectReason = '';
-
-    // Pattern 0: For "采购立项申请表(新)" format - find "申请立项" label and get content from next line
-    const newFormReasonIdx = lines.findIndex((line) =>
-      line === '申请立项' || line === '申请立项事由' || line === '申请立项事由/情况说明');
-    if (newFormReasonIdx >= 0) {
-      const reasonLines: string[] = [];
-      for (let i = newFormReasonIdx + 1; i < Math.min(lines.length, newFormReasonIdx + 10); i++) {
-        const nextLine = lines[i].trim();
-        // Stop at markers
-        if (nextLine.includes('对供方') || nextLine.includes('主要要求') ||
-            nextLine.includes('采购预算') || nextLine.includes('采购类别') ||
-            nextLine.includes('所属项目') || nextLine.includes('合同及编号')) {
-          break;
-        }
-        // Skip short lines, labels, and dates
-        if (nextLine.length > 3 &&
-            !nextLine.match(/^(申请|需求|采购|拟采购|基本信息|日期)/) &&
-            !nextLine.match(/^\d{4}[./-]\d{1,2}[./-]\d{1,2}$/)) {
-          reasonLines.push(nextLine);
-        }
-      }
-      if (reasonLines.length > 0) {
-        projectReason = reasonLines.join('').trim();
-      }
-    }
-
-    // Pattern 1: Find the line that contains "申请立项" and "事由"
-    // The content is typically BEFORE these keywords in OCR output
-    if (!projectReason) {
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        if (line.includes('申请立项') && line.includes('事由')) {
-          // The reason content is before "申请立项" keyword
-          // Find the start of the reason (look for previous lines that contain content)
-          const reasonLines: string[] = [];
-
-          // First, check if there's content before "申请立项" on the same line
-          const beforeMatch = line.match(/(.+?)\s*申请立项/);
-          if (beforeMatch) {
-            let content = beforeMatch[1].trim();
-            // Remove any leading date or department info
-            content = content.replace(/^日期[^\s]+\s*/, '');
-            content = content.replace(/^[^/\s]+\/[^/\s]+\s*需求部门[^\s]*\s*/, '');
-            content = content.replace(/^需求部门[^\s]*\s*/, '');
-            if (content.length > 5) {
-              reasonLines.push(content);
-            }
-          }
-
-          // Part 2: Content BETWEEN "申请立项" and "事由"
-          const middleMatch = line.match(/申请立项\s*(.+?)\s*事由/);
-          if (middleMatch) {
-            const middleContent = middleMatch[1].trim();
-            if (middleContent.length > 2) {
-              reasonLines.push(middleContent);
-            }
-          }
-
-          // Content after "事由" on the same line
-          const afterMatch = line.match(/事由\s*(.+)$/);
-          if (afterMatch) {
-            let afterContent = afterMatch[1].trim();
-            const stopIdx = afterContent.search(/对供方|采购预算|采购类别/);
-            if (stopIdx > 0) {
-              afterContent = afterContent.substring(0, stopIdx).trim();
-            }
-            if (afterContent.length > 2) {
-              reasonLines.push(afterContent);
-            }
-          }
-
-          // Look for content in previous lines (for OCR format where content is before keywords)
-          // Only search backwards if inline content was found on this line (OCR format)
-          // In pdf-parse format, label is standalone with no inline content - skip backwards search
-          const hasInlineReasonContent = (beforeMatch && beforeMatch[1].trim().length > 5) ||
-            (middleMatch && middleMatch[1].trim().length > 2) ||
-            (afterMatch && afterMatch[1].trim().length > 2);
-
-          if (hasInlineReasonContent) {
-            for (let j = i - 1; j >= Math.max(0, i - 5); j--) {
-              const prevLine = lines[j];
-              // Skip lines that are just labels, dates, or short
-              if (prevLine.length > 10 &&
-                  !prevLine.includes('申请采购') &&
-                  !prevLine.includes('事项名称') &&
-                  !prevLine.includes('所属项目') &&
-                  !prevLine.includes('合同及编号') &&
-                  !prevLine.includes('合同及编') &&
-                  !prevLine.match(/^日期/) &&
-                  !prevLine.match(/^\d{4}[./-]/) && // Skip date lines
-                  !prevLine.match(/需求部门/) &&
-                  !prevLine.match(/[^/\s]+\/[^/\s]+/)) { // Skip department lines like "测绘分院/测绘分院"
-                reasonLines.unshift(prevLine);
-              }
-            }
-          }
-
-          // Collect subsequent lines until we hit a real stop marker (for pdf-parse format)
-          for (let j = i + 1; j < Math.min(lines.length, i + 10); j++) {
-            const nextLine = lines[j];
-            // Stop at real markers, not "项目名称" which is part of content
-            if (nextLine.includes('对供方') ||
-                nextLine.includes('主要要求') ||
-                nextLine.includes('采购预算') ||
-                nextLine.includes('采购类别') ||
-                nextLine.match(/^\d+\s*具有/)) {
-              break;
-            }
-            if (nextLine.length > 5) {
-              reasonLines.push(nextLine);
-            }
-          }
-
-          projectReason = reasonLines.join('').replace(/\s+/g, '').trim();
-          break;
-        }
-
-        // Pattern 2: "申请立项事由 为推进科研试验项目..."
-        const match2 = line.match(/申请立项事由\s*[：:]?\s*(.+)$/);
-        if (match2) {
-          projectReason = match2[1].trim();
-          break;
-        }
-      }
-    }
-
-    // Fallback to original logic
-    if (!projectReason && projectReasonIndex >= 0) {
-      const endIdx =
-        supplierReqIndex > projectReasonIndex ? supplierReqIndex : lines.length;
-      const reasonLines: string[] = [];
-      for (let i = projectReasonIndex + 1; i < endIdx; i++) {
-        const line = lines[i];
-        if (line.includes('对供方') || line.includes('主要要求')) break;
-        if (
-          !line.includes('申请立项') &&
-          !line.includes('事由') &&
-          line.length > 2
-        ) {
-          reasonLines.push(line);
-        }
-      }
-      projectReason = reasonLines.join('').replace(/\s+/g, '').trim();
-    }
-
-    // Extract supplier requirements
-    let supplierRequirements = '';
-
-    // Pattern 0: For new format - find "对供方的主要要求" label on separate line
-    const newFormSupplierIdx = lines.findIndex((line) =>
-      line === '对供方的主要要求' || line === '对供方' || line.includes('主要要求'));
-    if (newFormSupplierIdx >= 0 && !lines[newFormSupplierIdx].match(/\d+[.、]/)) {
-      // Label is on its own line, content follows
-      const reqLines: string[] = [];
-      for (let i = newFormSupplierIdx + 1; i < Math.min(lines.length, newFormSupplierIdx + 10); i++) {
-        const nextLine = lines[i].trim();
-        // Stop at markers
-        if (nextLine.includes('采购预算') || nextLine.includes('采购类别') ||
-            nextLine.includes('采购组织') || nextLine.includes('采购内容明细') ||
-            nextLine.includes('拟采购方')) {
-          break;
-        }
-        // Collect numbered requirements or substantial content
-        if (nextLine.match(/^\d+[.、:]/) || nextLine.startsWith('具有') ||
-            nextLine.startsWith('法律') || nextLine.startsWith('参加') ||
-            nextLine.length > 10) {
-          reqLines.push(nextLine);
-        }
-      }
-      if (reqLines.length > 0) {
-        supplierRequirements = reqLines.join(' ').trim();
-      }
-    }
-
-    // Pattern 1: Find the line that contains "对供方" (or OCR errors like "对供n的") and "主要要求"
-    // The requirements are typically BEFORE these keywords in OCR output
-    if (!supplierRequirements) {
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        // Use loose matching for OCR errors: "对供方", "对供n的", "对供方的" etc.
-        const hasSupplierKeyword = line.match(/对供[方n]/) || line.includes('主要要求');
-
-        if (line.match(/对供[方n]/) && line.includes('主要要求')) {
-          // Both keywords on same line
-          const reqLines: string[] = [];
-
-          // Check content before "对供方" on the same line
-          const beforeMatch = line.match(/(.+?)\s*对供[方n]/);
-          if (beforeMatch) {
-            let content = beforeMatch[1].trim();
-            if (content.startsWith('具有') && !content.match(/^1[.、]/)) {
-              content = '1. ' + content;
-            }
-            reqLines.push(content);
-          }
-
-          // Extract content between "对供方" and "主要要求"
-          const middleMatch = line.match(/对供[方n][^\d]*(\d+[.、\s][^对]+?)主要要求/);
-          if (middleMatch) {
-            reqLines.push(middleMatch[1].trim());
-        }
-
-        // Content after "主要要求" on the same line
-        const afterMatch = line.match(/主要要求\s*(.+)$/);
-        if (afterMatch) {
-          const afterContent = afterMatch[1].trim();
-          if (afterContent.match(/^\d+[.、\s]/) || afterContent.startsWith('参加')) {
-            reqLines.push(afterContent);
-          }
-        }
-
-        // Only search backwards/forwards if content was found on the same line (OCR format)
-        // In pdf-parse format, label is standalone - skip to let fallback handle it
-        const hasInlineContent = (beforeMatch && beforeMatch[1].trim().length > 5) ||
-          middleMatch || (afterMatch && afterMatch[1].trim().length > 2);
-
-        if (hasInlineContent) {
-          // Look for numbered requirement items in previous lines (OCR format)
-          for (let j = i - 1; j >= Math.max(0, i - 5); j--) {
-            const prevLine = lines[j];
-            if (prevLine.match(/^\d+[.、\s]/) ||
-                prevLine.startsWith('具有') ||
-                prevLine.startsWith('参加') ||
-                prevLine.startsWith('法律') ||
-                prevLine.startsWith('对方')) {
-              let content = prevLine;
-              if (content.startsWith('具有') && !content.match(/^1[.、]/)) {
-                content = '1. ' + content;
-              }
-              reqLines.unshift(content);
-            }
-          }
-
-          // Collect subsequent numbered items
-          for (let j = i + 1; j < Math.min(lines.length, i + 5); j++) {
-            const nextLine = lines[j];
-            if (nextLine.includes('采购预算') || nextLine.includes('采购类别')) break;
-            if (nextLine.match(/^\d+[.、\s]/) ||
-                nextLine.startsWith('法律') ||
-                nextLine.startsWith('行政法规')) {
-              reqLines.push(nextLine);
-            }
-          }
-
-          supplierRequirements = reqLines.join(' ').trim();
-        }
-        break;
-      }
-
-      // Pattern for split "对供方" and "主要要求" across lines
-      // Format: "1.对方提供...快\n对供方的\n速，信号强，2.图形操作...3.\n主要要求\n能无网续测.4.售后完善。"
-      if (line.match(/对供[方n]/) && !line.includes('主要要求')) {
-        const reqLines: string[] = [];
-
-        // Look for content before "对供方" in previous lines
-        for (let j = i - 1; j >= Math.max(0, i - 3); j--) {
-          const prevLine = lines[j];
-          if (prevLine.match(/^\d+[.、\s]/) ||
-              prevLine.startsWith('对方') ||
-              prevLine.startsWith('具有') ||
-              prevLine.startsWith('参加')) {
-            reqLines.unshift(prevLine);
-          }
-        }
-
-        // Look for content between "对供方" line and "主要要求" line
-        for (let j = i + 1; j < Math.min(lines.length, i + 5); j++) {
-          const nextLine = lines[j];
-          if (nextLine.includes('主要要求')) {
-            // Check for content after "主要要求"
-            const afterMatch = nextLine.match(/主要要求\s*(.+)$/);
-            if (afterMatch) {
-              reqLines.push(afterMatch[1].trim());
-            }
-            // Continue collecting after "主要要求" line
-            for (let k = j + 1; k < Math.min(lines.length, j + 3); k++) {
-              const afterLine = lines[k];
-              if (afterLine.includes('采购预算') || afterLine.includes('采购类别')) break;
-              if (afterLine.match(/^\d+[.、\s]/) || afterLine.length > 5) {
-                reqLines.push(afterLine);
-              }
-            }
-            break;
-          }
-          if (nextLine.match(/^\d+[.、\s]/) || nextLine.length > 3) {
-            reqLines.push(nextLine);
-          }
-        }
-
-        if (reqLines.length > 0) {
-          supplierRequirements = reqLines.join('').replace(/\s+/g, '').trim();
-          break;
-        }
-      }
-
-      // Pattern 2: "对供方的主要要求 1.具有独立承担..."
-      const match2 = line.match(/对供[方n].*主要要求\s*[：:]?\s*(.+)$/);
-      if (match2) {
-        supplierRequirements = match2[1].trim();
-        // Collect subsequent numbered items
-        for (let j = i + 1; j < Math.min(lines.length, i + 5); j++) {
-          const nextLine = lines[j];
-          if (nextLine.includes('采购预算') || nextLine.includes('采购类别')) break;
-          if (nextLine.match(/^\d+[.、\s]/)) {
-            supplierRequirements += ' ' + nextLine;
-          }
-        }
-        break;
-      }
-    }
-    }
-
-    // Fallback to original method
-    if (!supplierRequirements) {
-      supplierRequirements = this.findSupplierRequirementsFromLayout(lines);
-    }
-
-    // Strategy for pdf-parse native text format:
-    // In pdf-parse output, "对供方的主要要求" value may not follow the label.
-    // Instead, the value appears after "拟采购方式" section with numbered items like "1.对方提供..."
-    if (!supplierRequirements) {
-      // Find the line "拟采购方" and look for numbered requirement items after it
-      const procurementMethodIdx = lines.findIndex(
-        (line) => line.includes('拟采购方'),
-      );
-      if (procurementMethodIdx >= 0) {
-        // Search for numbered content starting with "1." after procurement method
-        for (let i = procurementMethodIdx + 1; i < Math.min(lines.length, procurementMethodIdx + 15); i++) {
-          if (lines[i].match(/^1[.、:]/)) {
-            const reqLines: string[] = [];
-            for (let j = i; j < Math.min(lines.length, i + 5); j++) {
-              const currentLine = lines[j];
-              if (
-                currentLine.includes('公开招标') ||
-                currentLine.includes('邀请招标') ||
-                currentLine.includes('谈判采购') ||
-                currentLine === '其他' ||
-                currentLine.includes('采购组织形式') ||
-                currentLine.startsWith('2025/')
-              ) {
-                break;
-              }
-              reqLines.push(currentLine);
-            }
-            if (reqLines.length > 0) {
-              supplierRequirements = reqLines.join(' ').trim();
-            }
-            break;
-          }
-        }
-      }
-    }
-
-    // Extract budget amount - try multiple patterns
-    let budgetAmount = 0;
-    // Pattern 1: "采购预算价格(元) 250000.00"
-    for (const line of lines) {
-      const match = line.match(/采购预算[^0-9]*([0-9]+(?:\.[0-9]+)?)/);
-      if (match) {
-        budgetAmount = Number.parseFloat(match[1]);
-        break;
-      }
-    }
-    // Fallback to original logic
-    if (!budgetAmount && budgetIndex >= 0) {
-      for (
-        let i = budgetIndex;
-        i < Math.min(budgetIndex + 3, lines.length);
-        i++
-      ) {
-        const match = lines[i].match(/([0-9]+(?:\.[0-9]+)?)/);
-        if (match) {
-          budgetAmount = Number(match[1]);
-          break;
-        }
-      }
-    }
-
-    // Extract procurement category
-    let procurementCategory = '';
-    // Pattern 1: "采购类别 科技研发类采购"
-    for (const line of lines) {
-      const match = line.match(/采购类别\s*[：:]?\s*([^\s\[\(]+)/);
-      if (match) {
-        const potentialCat = match[1].trim();
-        if (KNOWN_CATEGORIES.includes(potentialCat)) {
-          procurementCategory = potentialCat;
-          break;
-        }
-      }
-      // Pattern 2: Look for known category at start of line after "采购类别"
-      if (line.includes('采购类别')) {
-        for (const cat of KNOWN_CATEGORIES) {
-          if (line.includes(cat) && line.indexOf(cat) < 30) {
-            procurementCategory = cat;
-            break;
-          }
-        }
-        if (procurementCategory) break;
-      }
-    }
-    // Fallback: find any known category in the document
-    if (!procurementCategory) {
-      procurementCategory =
-        lines.find((line) => KNOWN_CATEGORIES.includes(line)) || '';
-    }
-
-    // Extract procurement method: PDF extraction merges all method options into one
-    // line (can't tell which is selected) — left empty for manual selection.
-    const procurementMethod = '';
-
-    // Extract procurement organization form
-    let procurementOrganizationForm = '';
-    // Pattern 1: "采购组织 自行招标 形式" (split across line)
-    for (const line of lines) {
-      if (line.includes('采购组织') && line.includes('形式')) {
-        // Extract the word between "采购组织" and "形式"
-        const match = line.match(/采购组织\s*[：:]?\s*(\S+)\s*形式/);
-        if (match && KNOWN_ORGANIZATION_FORMS.includes(match[1])) {
-          procurementOrganizationForm = match[1];
-          break;
-        }
-      }
-      // Pattern 2: "采购组织形式 自行招标"
-      const match2 = line.match(/采购组织形式\s*[：:]?\s*([^\s]+)/);
-      if (match2 && KNOWN_ORGANIZATION_FORMS.includes(match2[1])) {
-        procurementOrganizationForm = match2[1];
-        break;
-      }
-    }
-    // Pattern 3: pdf-parse format - look for organization form right after the label
-    if (!procurementOrganizationForm) {
-      const formIdx = lines.findIndex((l) => l.includes('采购组织形式'));
-      if (formIdx >= 0) {
-        // Search next few lines for known organization forms
-        for (let i = formIdx + 1; i < Math.min(lines.length, formIdx + 10); i++) {
-          const candidate = lines[i].trim();
-          if (KNOWN_ORGANIZATION_FORMS.includes(candidate)) {
-            procurementOrganizationForm = candidate;
-            break;
-          }
-          // Also check if it's part of a line (e.g., "自行招标附件")
-          for (const form of KNOWN_ORGANIZATION_FORMS) {
-            if (candidate.startsWith(form)) {
-              procurementOrganizationForm = form;
-              break;
-            }
-          }
-          if (procurementOrganizationForm) break;
-        }
-      }
-    }
-    // Fallback
-    if (!procurementOrganizationForm) {
-      procurementOrganizationForm =
-        this.findExactValueAfterAnchor(
-          lines,
-          '采购组织形式',
-          KNOWN_ORGANIZATION_FORMS,
-        ) ||
-        lines.find((line) => KNOWN_ORGANIZATION_FORMS.includes(line)) ||
-        '';
-    }
-
-    // Extract annual budget flag
-    // Pattern 1: "是否属于 是 年度预算"
-    let isAnnualBudget = false;
-    for (const line of lines) {
-      if (line.includes('是否属于') && line.includes('年度预算')) {
-        // Check if "是" appears between "是否属于" and "年度预算"
-        const match = line.match(/是否属于\s*(是)\s*年度预算/);
-        if (match) {
-          isAnnualBudget = true;
-          break;
-        }
-      }
-      if (line.includes('是否属于年度预算')) {
-        isAnnualBudget = line.includes('是');
-        break;
-      }
-    }
-    // Fallback
-    if (!isAnnualBudget) {
-      const annualBudgetSection = this.collectSection(lines, '是否属于年度预算', [
-        '三重一大佐证材料',
-        '采购内容明细',
-      ]);
-      isAnnualBudget =
-        annualBudgetSection.some((line) => line === '是') ||
-        this.findAnnualBudgetFlag(lines);
-    }
-
-    // Extract initiation date (立项时间)
-    // Pattern: Look for "日期" or "基本信息日期" label, then extract date from next line or inline
-    let initiationDate = '';
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      // Pattern 1: "日期 2025-09-29" or "基本信息日期 2025-07-07"
-      const inlineMatch = line.match(/(?:基本信息)?日期\s*[：:]?\s*(\d{4}[./-]\d{1,2}[./-]\d{1,2})/);
-      if (inlineMatch) {
-        initiationDate = inlineMatch[1].replace(/[./]/g, '-');
-        break;
-      }
-      // Pattern 2: Label on one line, date on next line (pdf-parse format)
-      if (line === '日期' || line === '基本信息日期' || line.match(/^基本信息\s*日期$/)) {
-        const nextLine = lines[i + 1]?.trim() || '';
-        const dateMatch = nextLine.match(/^(\d{4}[./-]\d{1,2}[./-]\d{1,2})$/);
-        if (dateMatch) {
-          initiationDate = dateMatch[1].replace(/[./]/g, '-');
-          break;
-        }
-      }
-    }
-
-    // Clean up whitespace in all extracted text fields
-    const cleanText = (t: string) => t.replace(/\s+/g, ' ').trim();
-
-    return {
-      requesterName: cleanText(requesterName),
-      requesterDepartment: cleanText(requesterDepartment),
-      procurementTitle: cleanText(procurementTitle),
-      procurementMethod,
-      procurementCategory: cleanText(procurementCategory),
-      procurementOrganizationForm: cleanText(procurementOrganizationForm),
-      budgetAmount,
-      isAnnualBudget,
-      projectReason: cleanText(projectReason),
-      supplierRequirements: cleanText(supplierRequirements),
-      initiationDate,
-    };
   }
 
   async extractDemandFieldsFromText(text: string) {
@@ -8048,81 +7507,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
     return section.find((line) => !isLabelLine(line)) ?? '';
   }
 
-  private findRequesterNameFromLayout(lines: string[]) {
-    // Look for pattern: short name (2-4 chars) followed by department line
-    for (let i = 0; i < lines.length - 1; i++) {
-      const currentLine = lines[i];
-      const nextLine = lines[i + 1];
-      // Skip if current line is a label
-      if (
-        currentLine.includes('需求申请') ||
-        currentLine.includes('申请人') ||
-        currentLine.includes('采购') ||
-        currentLine.includes('审核') ||
-        currentLine.includes('其他') ||
-        currentLine.includes('意见')
-      ) {
-        continue;
-      }
-      // Name is typically 2-4 Chinese characters, followed by a department line
-      if (
-        currentLine.length >= 2 &&
-        currentLine.length <= 10 &&
-        /^[一-龥]+$/.test(currentLine) &&
-        (nextLine.includes('分院') ||
-          nextLine.includes('部门') ||
-          nextLine.includes('公司'))
-      ) {
-        return currentLine;
-      }
-    }
-    return '';
-  }
-
-  private findRequesterDepartmentFromLayout(lines: string[]) {
-    // Find requester name first, then get department from next line
-    for (let i = 0; i < lines.length - 1; i++) {
-      const currentLine = lines[i];
-      const nextLine = lines[i + 1];
-      // Skip if current line is a label
-      if (
-        currentLine.includes('需求申请') ||
-        currentLine.includes('申请人') ||
-        currentLine.includes('采购') ||
-        currentLine.includes('审核') ||
-        currentLine.includes('其他') ||
-        currentLine.includes('意见')
-      ) {
-        continue;
-      }
-      // Name is typically 2-4 Chinese characters, followed by a department line
-      if (
-        currentLine.length >= 2 &&
-        currentLine.length <= 10 &&
-        /^[一-龥]+$/.test(currentLine) &&
-        (nextLine.includes('分院') ||
-          nextLine.includes('部门') ||
-          nextLine.includes('公司'))
-      ) {
-        const deptLine = nextLine;
-        const subDeptLine = lines[i + 2] || '';
-        // Check if next line is a sub-department like "综合室" or "地质室"
-        if (
-          subDeptLine.length <= 10 &&
-          subDeptLine.length >= 2 &&
-          (subDeptLine.includes('室') || subDeptLine.includes('部')) &&
-          !subDeptLine.includes('分院') &&
-          !subDeptLine.includes('采购') &&
-          !/^1[.、]/.test(subDeptLine)
-        ) {
-          return deptLine + ' ' + subDeptLine;
-        }
-        return deptLine;
-      }
-    }
-    return '';
-  }
-
   private findValueAfterAnchor(
     lines: string[],
     anchor: string,
@@ -8165,163 +7549,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
     }
 
     return matches[0] ?? '';
-  }
-
-  private findAnnualBudgetFlag(lines: string[]) {
-    const startIndex = lines.findIndex((line) =>
-      line.includes('是否属于年度预算'),
-    );
-    if (startIndex < 0) {
-      return false;
-    }
-
-    const endIndex = lines.findIndex(
-      (line, index) => index > startIndex && line.includes('流转意见'),
-    );
-    const section = lines.slice(
-      startIndex + 1,
-      endIndex > startIndex ? endIndex : startIndex + 35,
-    );
-    return section.includes('是');
-  }
-
-  private findExactValueAfterAnchor(
-    lines: string[],
-    anchor: string,
-    candidates: string[],
-  ) {
-    const startIndex = lines.findIndex((line) => line.includes(anchor));
-    if (startIndex < 0) {
-      return '';
-    }
-
-    for (let index = startIndex + 1; index < lines.length; index += 1) {
-      if (candidates.includes(lines[index])) {
-        return lines[index];
-      }
-    }
-
-    return '';
-  }
-
-  private findSupplierRequirementsFromLayout(lines: string[]) {
-    // Strategy 1: Look for supplier requirements after requester info
-    // Find requester info pattern: name followed by department (e.g., "戴金旅" then "测绘分院/测绘分院")
-    let requesterInfoEndIndex = -1;
-    for (let i = 0; i < lines.length - 2; i++) {
-      const currentLine = lines[i];
-      const nextLine = lines[i + 1];
-      // Skip if current line is a label
-      if (
-        currentLine.includes('需求申请') ||
-        currentLine.includes('申请人') ||
-        currentLine.includes('采购') ||
-        currentLine.includes('审核') ||
-        currentLine.includes('其他') ||
-        currentLine.includes('意见')
-      ) {
-        continue;
-      }
-      // Name is typically 2-4 Chinese characters, followed by a department line
-      if (
-        currentLine.length >= 2 &&
-        currentLine.length <= 10 &&
-        /^[一-龥]+$/.test(currentLine) &&
-        (nextLine.includes('分院') ||
-          nextLine.includes('部门') ||
-          nextLine.includes('公司'))
-      ) {
-        requesterInfoEndIndex = i + 2; // After name and department
-        // Check if there's a third line like "综合室" or "地质室"
-        const thirdLine = lines[i + 2] || '';
-        if (
-          thirdLine.length <= 10 &&
-          thirdLine.length >= 2 &&
-          (thirdLine.includes('室') || thirdLine.includes('部')) &&
-          !thirdLine.includes('分院') &&
-          !thirdLine.includes('采购') &&
-          !/^1[.、]/.test(thirdLine)
-        ) {
-          requesterInfoEndIndex = i + 3;
-        }
-        break;
-      }
-    }
-
-    if (requesterInfoEndIndex >= 0) {
-      // Look for requirement content starting with "1." or "1、" after requester info
-      const searchEndIndex = lines.findIndex(
-        (line, index) =>
-          index > requesterInfoEndIndex && KNOWN_CATEGORIES.includes(line),
-      );
-      const endIdx =
-        searchEndIndex > requesterInfoEndIndex ? searchEndIndex : lines.length;
-
-      for (let i = requesterInfoEndIndex; i < endIdx; i++) {
-        const line = lines[i].trim();
-        if (/^1[.、]/.test(line)) {
-          const requirementLines: string[] = [];
-          for (let j = i; j < endIdx; j++) {
-            const currentLine = lines[j].trim();
-            if (
-              KNOWN_CATEGORIES.includes(currentLine) ||
-              currentLine.startsWith('2025/') ||
-              currentLine.includes('采购立项申请表')
-            ) {
-              break;
-            }
-            requirementLines.push(currentLine);
-          }
-          if (requirementLines.length > 0) {
-            return requirementLines.join('\n').trim();
-          }
-          break;
-        }
-      }
-    }
-
-    // Strategy 2: Look for requirements after "拟采购方式" section (fallback for first PDF pattern)
-    const procurementMethodIndex = lines.findIndex(
-      (line) => line.includes('拟采购方') || line.includes('采购方式'),
-    );
-
-    if (procurementMethodIndex >= 0) {
-      const methodOptionsIndex = lines.findIndex(
-        (line, index) =>
-          index > procurementMethodIndex &&
-          (line.includes('公开招标') ||
-            line.includes('邀请招标') ||
-            line.includes('谈判采购')),
-      );
-
-      const searchEnd =
-        methodOptionsIndex > 0 ? methodOptionsIndex : lines.length;
-
-      for (let i = procurementMethodIndex + 1; i < searchEnd; i++) {
-        const line = lines[i];
-        if (/^1[.、]/.test(line.trim())) {
-          const requirementLines: string[] = [];
-          for (let j = i; j < searchEnd; j++) {
-            const currentLine = lines[j].trim();
-            if (
-              currentLine.includes('公开招标') ||
-              currentLine === '其他' ||
-              currentLine.startsWith('2025/') ||
-              currentLine.includes('采购组织形式')
-            ) {
-              break;
-            }
-            requirementLines.push(currentLine);
-          }
-          if (requirementLines.length > 0) {
-            return requirementLines.join('\n').trim();
-          }
-          break;
-        }
-      }
-    }
-
-    return '';
   }
 
   /**
