@@ -1,4 +1,5 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { isMonitoredOpeningAddress } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { digestHttpGet } from './digest-http.util';
 import { openPii } from '../common/crypto/sm-field-crypto';
@@ -8,7 +9,7 @@ export const VIEWABLE_STAGES: ReadonlySet<string> = new Set(['OPENING', 'EVALUAT
 
 export type ViewStageState =
   | { ok: true; project: { id: string; projectCode: string; name: string; stage: string } }
-  | { ok: false; reason: 'NOT_FOUND' | 'NOT_STARTED' | 'ENDED' };
+  | { ok: false; reason: 'NOT_FOUND' | 'NOT_STARTED' | 'ENDED' | 'LOCATION' }; // LOCATION=§11 地点闸
 
 const SNAPSHOT_CACHE_MS = 1000;
 
@@ -52,14 +53,111 @@ export class SiteMonitorService {
     return value;
   }
 
+  /** 阶段闸在前、地点闸在后（spec §11.3）：阶段不可看按阶段口径回（NOT_STARTED/ENDED），阶段可看才查地点。
+   *  地点判定直接用本次已取到的项目行（select 已带 projectManagementItemId/companyId），不按 id 再查一次——
+   *  快照端点每台摄像机 2 秒一拍，不多打一次库；阶段与地点读的是同一行。 */
   async getViewState(projectId: string): Promise<ViewStageState> {
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
-      select: { id: true, projectCode: true, name: true, stage: true },
+      select: { id: true, projectCode: true, name: true, stage: true, projectManagementItemId: true, companyId: true },
     });
     if (!project) return { ok: false, reason: 'NOT_FOUND' };
-    if (VIEWABLE_STAGES.has(project.stage)) return { ok: true, project };
+    if (VIEWABLE_STAGES.has(project.stage)) {
+      const atMonitoredLocation = isMonitoredOpeningAddress(await this.resolveProjectOpeningAddress(project));
+      if (!atMonitoredLocation) return { ok: false, reason: 'LOCATION' };
+      return { ok: true, project };
+    }
     return { ok: false, reason: project.stage === 'ARCHIVED' || project.stage === 'ABORTED' ? 'ENDED' : 'NOT_STARTED' };
+  }
+
+  /** 地点闸判定链（spec §11.3，2026-12-29）：当前轮采购公告 metadata.openingLocation →（无公告/空）公司默认地点条目。
+      公告解析复刻 supplier-portal resolveOwnAnnouncement 口径（PUBLISHED 硬过滤 + PMI 编码并候选 + metadata.projectCode 核对重查）。 */
+  async resolveProjectOpeningAddress(project: {
+    projectCode: string; projectManagementItemId: string | null; companyId: string | null;
+  }): Promise<string | null> {
+    const codes = new Set([project.projectCode]);
+    if (project.projectManagementItemId) {
+      const pm = await this.prisma.projectManagementItem.findUnique({ where: { id: project.projectManagementItemId }, select: { projectCode: true } });
+      if (pm?.projectCode) codes.add(pm.projectCode);
+    }
+    const visibility = { type: 'BID_NOTICE' as const, status: 'PUBLISHED' as const };
+    const metaOf = (a: { metadata: unknown } | null): Record<string, unknown> | null =>
+      (a?.metadata as Record<string, unknown> | null) ?? null;
+    let row = await this.prisma.announcement.findFirst({
+      where: { ...visibility, relatedProjectCode: { in: [...codes] } },
+      orderBy: { createdAt: 'desc' }, select: { metadata: true },
+    });
+    if (row && project.projectManagementItemId) {
+      const pm = await this.prisma.projectManagementItem.findUnique({ where: { id: project.projectManagementItemId }, select: { projectCode: true } });
+      const metaPc = metaOf(row)?.projectCode;
+      if (pm?.projectCode && metaPc && metaPc !== pm.projectCode) {
+        row = await this.prisma.announcement.findFirst({
+          where: { ...visibility, metadata: { path: ['projectCode'], equals: pm.projectCode } },
+          orderBy: { createdAt: 'desc' }, select: { metadata: true },
+        });
+      }
+    }
+    const fromAnnouncement = metaOf(row)?.openingLocation;
+    if (typeof fromAnnouncement === 'string' && fromAnnouncement.trim()) return fromAnnouncement;
+    if (!project.companyId) return null;
+    const place = await this.prisma.companyPlace.findFirst({ where: { companyId: project.companyId, isDefault: true }, select: { address: true } });
+    return place?.address ?? null;
+  }
+
+  async isProjectAtMonitoredLocation(projectId: string): Promise<boolean> {
+    const bp = await this.prisma.bidProject.findUnique({
+      where: { id: projectId },
+      select: { projectCode: true, projectManagementItemId: true, companyId: true },
+    });
+    if (!bp) return false;
+    const address = await this.resolveProjectOpeningAddress(bp);
+    return isMonitoredOpeningAddress(address);
+  }
+
+  /** 选择器批量判定（避免逐项目 N+1）：公告一次取齐按编码留最新、公司默认条目一次取齐，内存计算 */
+  async monitorableForProjects(
+    projects: Array<{ id: string; projectCode: string; projectManagementItemId: string | null; companyId: string | null }>,
+  ): Promise<Map<string, boolean>> {
+    const codes = new Set<string>();
+    const pmIds = new Set<string>();
+    for (const p of projects) {
+      codes.add(p.projectCode);
+      if (p.projectManagementItemId) pmIds.add(p.projectManagementItemId);
+    }
+    const pmRows = pmIds.size
+      ? await this.prisma.projectManagementItem.findMany({ where: { id: { in: [...pmIds] } }, select: { id: true, projectCode: true } })
+      : [];
+    const pmCodeById = new Map(pmRows.map(r => [r.id, r.projectCode]));
+    for (const c of pmCodeById.values()) if (c) codes.add(c); // PMI.projectCode 可空：空值不是候选编号（与单项目链 if (pm?.projectCode) 同尺）
+
+    const announcements = await this.prisma.announcement.findMany({
+      where: { type: 'BID_NOTICE', status: 'PUBLISHED', relatedProjectCode: { in: [...codes] } },
+      orderBy: { createdAt: 'desc' }, select: { relatedProjectCode: true, metadata: true },
+    });
+    const latestByCode = new Map<string, Record<string, unknown> | null>();
+    for (const a of announcements) {
+      const code = a.relatedProjectCode;
+      if (code === null) continue; // 列可空；已按 relatedProjectCode in 过滤，运行时到不了这里
+      if (!latestByCode.has(code)) latestByCode.set(code, (a.metadata as Record<string, unknown> | null) ?? null);
+    }
+    const companyIds = [...new Set(projects.map(p => p.companyId).filter((c): c is string => !!c))];
+    const defaultPlaces = companyIds.length
+      ? await this.prisma.companyPlace.findMany({ where: { companyId: { in: companyIds }, isDefault: true }, select: { companyId: true, address: true } })
+      : [];
+    const defaultByCompany = new Map<string, string>();
+    for (const d of defaultPlaces) if (!defaultByCompany.has(d.companyId)) defaultByCompany.set(d.companyId, d.address);
+
+    const result = new Map<string, boolean>();
+    for (const p of projects) {
+      const pmCode = p.projectManagementItemId ? pmCodeById.get(p.projectManagementItemId) : undefined;
+      const meta = latestByCode.get(p.projectCode) ?? (pmCode ? latestByCode.get(pmCode) : undefined) ?? null;
+      const fromAnnouncement = meta?.openingLocation;
+      const address = typeof fromAnnouncement === 'string' && fromAnnouncement.trim()
+        ? fromAnnouncement
+        : (p.companyId ? defaultByCompany.get(p.companyId) ?? null : null);
+      result.set(p.id, isMonitoredOpeningAddress(address));
+    }
+    return result;
   }
 
   async listCamerasForView() {
