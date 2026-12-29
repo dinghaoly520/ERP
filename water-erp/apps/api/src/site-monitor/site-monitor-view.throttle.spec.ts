@@ -1,35 +1,47 @@
 import 'reflect-metadata';
-import type { ExecutionContext } from '@nestjs/common';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
+import type { ExecutionContext, Type } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerException, ThrottlerStorage } from '@nestjs/throttler';
-import { SiteMonitorViewController, viewThrottleTracker } from './site-monitor-view.controller';
+import { ThrottlerException, ThrottlerGuard, ThrottlerStorage } from '@nestjs/throttler';
+import {
+  IP_THROTTLE_LIMIT,
+  IP_THROTTLER_NAME,
+  SITE_MONITOR_IP_THROTTLER,
+  SiteMonitorViewController,
+  siteMonitorIpThrottleSkipIf,
+  viewThrottleTracker,
+} from './site-monitor-view.controller';
 import { hashToken } from './monitor-token.service';
 
 /**
- * 观看端限流按观看者计、不按 IP（2026-12-29 终审修复：办公室 NAT 下按 IP 第 3 位观看者必 429）。
+ * 观看端限流两层（2026-12-29 终审修复 + 终审复审）：
+ *  - default 按观看者计（带 t → sha256(t)、登录态 → u:<sub>、都没有 → IP）——修办公室 NAT 下按 IP 第 3 位必 429；
+ *  - ip 按 IP 总上限 600/分（不论 t 是否有效）——堵「轮换随机 t 值每请求换一个桶、无限打 tokens.validate 查库」的旁路。
  *
  * 两层证据：
- *  1. 路由元数据——读的是 @nestjs/throttler 的元数据键（常量 + 限流器名，v6 写法 'THROTTLER:TRACKERdefault'，
+ *  1. 路由元数据——读的是 @nestjs/throttler 的元数据键（常量 + 限流器名，v6 写法 'THROTTLER:TRACKERdefault' / 'THROTTLER:LIMITip'，
  *     与 ThrottlerGuard 取值同源），不是读源码文本；tracker 函数本身按请求形状选键。
  *  2. 真 ThrottlerGuard 跑一遍——app.module 的全局 APP_GUARD 就是用 @nestjs/throttler 的 ThrottlerGuard 类，
- *     这里直接构造同一个类（只换掉存储为计数桩），证明路由级 getTracker 被它采纳、不需要另挂守卫或 @SkipThrottle。
+ *     这里直接构造同一个类（只换掉存储为计数桩），证明路由级 getTracker / 具名限流器 / skipIf 作用域都被它采纳，
+ *     不需要另挂守卫或 @SkipThrottle。另有一条绊线钉住 app.module 确实注册了具名限流器（没注册=路由上的 ip 条目是空的）。
  */
 
 const handlerOf = (name: 'getView' | 'getSnapshot') => SiteMonitorViewController.prototype[name];
 const trackerOf = (name: 'getView' | 'getSnapshot') =>
   Reflect.getMetadata('THROTTLER:TRACKERdefault', handlerOf(name)) as ((req: Record<string, any>) => string) | undefined;
 
-/** 最小 ExecutionContext 桩：处理器/控制器指向真实元数据所在的那个方法，请求按用例给 */
-function ctxFor(req: Record<string, any>, name: 'getView' | 'getSnapshot' = 'getSnapshot'): ExecutionContext {
+/** 最小 ExecutionContext 桩：处理器/控制器指向真实元数据所在的那个方法，请求按用例给；klass 用来演「别的控制器」 */
+function ctxFor(req: Record<string, any>, name: 'getView' | 'getSnapshot' = 'getSnapshot', klass: Type<unknown> = SiteMonitorViewController): ExecutionContext {
   return {
     getHandler: () => handlerOf(name),
-    getClass: () => SiteMonitorViewController,
+    getClass: () => klass,
     switchToHttp: () => ({ getRequest: () => req, getResponse: () => ({ header: () => undefined }) }),
   } as unknown as ExecutionContext;
 }
 
 /** 计数桩：按 key 计次，超过 limit 即判阻塞（不起定时器，不占 jest 进程） */
-function makeGuard(limit: number) {
+function makeStorage() {
   const counts = new Map<string, number>();
   const storage: ThrottlerStorage = {
     increment: async (key: string, _ttl: number, lim: number) => {
@@ -38,12 +50,27 @@ function makeGuard(limit: number) {
       return { totalHits, timeToExpire: 60, isBlocked: totalHits > lim, timeToBlockExpire: 60 };
     },
   };
+  return { storage, counts };
+}
+
+/** 只挂 default 一层的守卫（看按观看者那层的行为） */
+function makeGuard(limit: number) {
+  const { storage, counts } = makeStorage();
   const guard = new ThrottlerGuard([{ ttl: 60_000, limit }], storage, new Reflector());
   void guard.onModuleInit();
   return { guard, counts };
 }
 
+/** 与 app.module 同构的守卫：全局 default（120/分，被路由级覆盖）+ 具名 ip（SITE_MONITOR_IP_THROTTLER） */
+function makeDualGuard() {
+  const { storage, counts } = makeStorage();
+  const guard = new ThrottlerGuard([{ ttl: 60_000, limit: 120 }, SITE_MONITOR_IP_THROTTLER], storage, new Reflector());
+  void guard.onModuleInit();
+  return { guard, counts };
+}
+
 const OFFICE_IP = '10.0.0.9'; // 办公室 NAT 出口
+class SomeOtherController {}
 
 describe('观看端限流 tracker（按观看者计、不按 IP）', () => {
   it('两个观看端点都挂了路由级 getTracker；额度按观看者计（view ≥60/分、快照 ≥240/分）', () => {
@@ -86,7 +113,7 @@ describe('观看端限流 tracker（按观看者计、不按 IP）', () => {
     expect(await hit({ query: {}, ip: OFFICE_IP, user: { sub: 'u-staff' } })).toBe(true);
     // 链接 A 换一个 IP 继续：仍被限——桶跟着链接走，不跟着 IP 走
     await expect(hit({ query: { t: 'link-A' }, ip: '10.0.0.10' })).rejects.toThrow(ThrottlerException);
-    // 匿名探测没有身份：回落 IP，与链接 A 的桶互不相干
+    // 既无 t 又未登录：回落 IP，与链接 A 的桶互不相干
     expect(await hit({ query: {}, ip: OFFICE_IP })).toBe(true);
   });
 
@@ -96,5 +123,75 @@ describe('观看端限流 tracker（按观看者计、不按 IP）', () => {
     for (let i = 0; i < 60; i++) expect(await hit({ query: { t: 'link-A' }, ip: OFFICE_IP })).toBe(true);
     await expect(hit({ query: { t: 'link-A' }, ip: OFFICE_IP })).rejects.toThrow(ThrottlerException);
     expect(await hit({ query: { t: 'link-B' }, ip: OFFICE_IP })).toBe(true);
+  });
+});
+
+/**
+ * 第二层 ip（终审复审）：按观看者计的那一层对「不带有效令牌、每请求换一个随机 t」的探测方是每请求一个新桶、没有上限，
+ * 每个请求都让 tokens.validate 查一次库。ip 层不论 t 是否有效都按 IP 计 600/分，把这条路堵上。
+ */
+describe('观看端第二层限流：按 IP 总上限（不论 t 是否有效）', () => {
+  it('两个观看端点的路由级 @Throttle 都引用了具名 ip 条目（600/分、60 秒）', () => {
+    for (const name of ['getView', 'getSnapshot'] as const) {
+      expect(Reflect.getMetadata(`THROTTLER:LIMIT${IP_THROTTLER_NAME}`, handlerOf(name))).toBe(IP_THROTTLE_LIMIT);
+      expect(Reflect.getMetadata(`THROTTLER:TTL${IP_THROTTLER_NAME}`, handlerOf(name))).toBe(60_000);
+    }
+  });
+
+  it('具名限流器的定义：名字 ip、600/分、tracker 恒为 IP；skipIf 只放行 SiteMonitorViewController 的上下文', () => {
+    expect(SITE_MONITOR_IP_THROTTLER.name).toBe('ip');
+    expect(SITE_MONITOR_IP_THROTTLER.limit).toBe(600);
+    expect(SITE_MONITOR_IP_THROTTLER.ttl).toBe(60_000);
+    const getTracker = SITE_MONITOR_IP_THROTTLER.getTracker!;
+    expect(getTracker({ query: { t: 'abc' }, ip: OFFICE_IP, user: { sub: 'u1' } }, ctxFor({}))).toBe(OFFICE_IP); // 不看 t / 登录态
+    expect(siteMonitorIpThrottleSkipIf(ctxFor({}))).toBe(false);
+    expect(siteMonitorIpThrottleSkipIf(ctxFor({}, 'getView'))).toBe(false);
+    expect(siteMonitorIpThrottleSkipIf(ctxFor({}, 'getSnapshot', SomeOtherController))).toBe(true);
+  });
+
+  it('app.module 的 ThrottlerModule.forRoot 注册了这个具名限流器（没注册=路由上的 ip 条目是空的）', () => {
+    const source = readFileSync(resolve(__dirname, '../app.module.ts'), 'utf8');
+    const forRoot = /ThrottlerModule\.forRoot\(\[([\s\S]*?)\]\)/.exec(source);
+    expect(forRoot).not.toBeNull();
+    expect(forRoot![1]).toContain('SITE_MONITOR_IP_THROTTLER');
+  });
+
+  it('对照：只有 default 一层时，同一 IP 轮换随机 t 值永远不会被限（每个请求一个新桶）——这就是复审指出的旁路', async () => {
+    const { guard, counts } = makeGuard(240);
+    for (let i = 0; i < 300; i++) {
+      expect(await guard.canActivate(ctxFor({ query: { t: `guess-${i}` }, ip: OFFICE_IP }))).toBe(true);
+    }
+    expect(counts.size).toBe(300); // 300 个请求 = 300 个互不相干的桶，没有一个桶到过 240
+  });
+
+  it('真 ThrottlerGuard 双层：同一 IP 轮换 600 个随机 t 值都放行（每个各占一个观看者桶），第 601 个仍被 IP 上限拦下', async () => {
+    const { guard } = makeDualGuard();
+    const hit = (req: Record<string, any>) => guard.canActivate(ctxFor(req));
+    // 探测方：每请求一个新的随机 t——default 层每请求一个新桶、永远不会满；ip 层按 IP 累计
+    for (let i = 0; i < IP_THROTTLE_LIMIT; i++) {
+      expect(await hit({ query: { t: `guess-${i}` }, ip: OFFICE_IP })).toBe(true);
+    }
+    await expect(hit({ query: { t: 'guess-next' }, ip: OFFICE_IP })).rejects.toThrow(ThrottlerException);
+    // 换一个 IP 又是另一个 ip 桶（上限按 IP 计）
+    expect(await hit({ query: { t: 'guess-next' }, ip: '10.0.0.10' })).toBe(true);
+  });
+
+  it('真 ThrottlerGuard 双层：合法观看者照旧只受观看者额度约束——同一 IP 下链接 A 用满 240 后被限、链接 B 仍放行（ip 层 600 远未到）', async () => {
+    const { guard } = makeDualGuard();
+    const hit = (req: Record<string, any>) => guard.canActivate(ctxFor(req));
+    for (let i = 0; i < 240; i++) expect(await hit({ query: { t: 'link-A' }, ip: OFFICE_IP })).toBe(true);
+    await expect(hit({ query: { t: 'link-A' }, ip: OFFICE_IP })).rejects.toThrow(ThrottlerException);
+    for (let i = 0; i < 240; i++) expect(await hit({ query: { t: 'link-B' }, ip: OFFICE_IP })).toBe(true);
+    await expect(hit({ query: { t: 'link-B' }, ip: OFFICE_IP })).rejects.toThrow(ThrottlerException);
+    // 两位观看者 480 次 < 600：第三位仍可看
+    expect(await hit({ query: { t: 'link-C' }, ip: OFFICE_IP })).toBe(true);
+  });
+
+  it('作用域：别的控制器上下文不落 ip 桶（skipIf 跳过、零额外计数），只有全局 default 一层', async () => {
+    const { guard, counts } = makeDualGuard();
+    expect(await guard.canActivate(ctxFor({ query: { t: 'x' }, ip: OFFICE_IP }, 'getSnapshot', SomeOtherController))).toBe(true);
+    expect(counts.size).toBe(1); // 仅 default
+    expect(await guard.canActivate(ctxFor({ query: { t: 'x' }, ip: OFFICE_IP }))).toBe(true);
+    expect(counts.size).toBe(3); // default + ip 各一个新键（ip 键与 default 键不同）
   });
 });

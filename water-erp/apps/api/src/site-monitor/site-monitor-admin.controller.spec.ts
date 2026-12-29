@@ -116,6 +116,17 @@ describe('SiteMonitorAdminController', () => {
     expect(lastCall(prisma.bidProject.findMany).where.companyId).toBeUndefined();
   });
 
+  it('项目选择器关键词：编号/名称包含匹配且不区分大小写；先去首尾空白，全是空白视作没带关键词', async () => {
+    prisma.bidProject.findMany.mockResolvedValue([]);
+    await ctrl.projects(' swhi-tp ', STAFF_A as any);
+    expect(lastCall(prisma.bidProject.findMany).where.OR).toEqual([
+      { projectCode: { contains: 'swhi-tp', mode: 'insensitive' } },
+      { name: { contains: 'swhi-tp', mode: 'insensitive' } },
+    ]);
+    await ctrl.projects('   ', STAFF_A as any);
+    expect(lastCall(prisma.bidProject.findMany).where.OR).toBeUndefined();
+  });
+
   it('签发：他公司项目 403 COMPANY_SCOPE_FORBIDDEN 且不调 issue；存量无归属项目回退操作人公司；admin 放行', async () => {
     tok.issue.mockResolvedValue(ISSUED);
     const before = tok.issue.mock.calls.length;

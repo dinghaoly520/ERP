@@ -7,6 +7,7 @@ import { TenderClarificationModule } from './tender-clarification/tender-clarifi
 import { RedisModule } from './redis/redis.module';
 import { CaModule } from './ca/ca.module';
 import { SiteMonitorModule } from './site-monitor/site-monitor.module';
+import { SITE_MONITOR_IP_THROTTLER } from './site-monitor/site-monitor-view.controller';
 import { VerificationModule } from './verification/verification.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
@@ -74,8 +75,12 @@ import { RequestMetaGuard } from './logging/request-meta.guard';
       },
     }),
     // 全局限流（CTS 4.8）；压测/性能验证可经 THROTTLE_LIMIT 临时调高
+    // 第二个具名限流器 ip（2026-12-29 终审复审）：现场监控观看端按观看者计的 default 之上再叠按 IP 的总上限，
+    // 堵「轮换随机 t 值无限打查库」的旁路；它带 skipIf 只对 SiteMonitorViewController 的路由生效，
+    // 其余路由不额外计数（@nestjs/throttler v6 守卫对每个路由遍历全部已注册限流器，作用域只能靠 skipIf 收口）
     ThrottlerModule.forRoot([
       { ttl: Number(process.env.THROTTLE_TTL_MS ?? 60000), limit: Number(process.env.THROTTLE_LIMIT ?? 120) },
+      SITE_MONITOR_IP_THROTTLER,
     ]),
     PrismaModule,
     CompanyScopeModule,

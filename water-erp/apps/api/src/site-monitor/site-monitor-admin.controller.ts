@@ -126,10 +126,13 @@ export class SiteMonitorAdminController {
   @ApiOperation({ summary: '可关联的投标项目（签发链接选择器）' })
   async projects(@Query('keyword') keyword: string | undefined, @Req() req: Request) {
     const scope = await this.companyScope.resolveScope(actorOf(req));
+    // 关键词按编号/名称包含匹配、不区分大小写（2026-12-29 终审复审）：它替代的选择器客户端过滤本就不区分大小写，
+    // Postgres 的 contains 默认区分——编号里的字母（SWHI-TP-…）小写输入会搜不到
+    const kw = keyword?.trim();
     return this.prisma.bidProject.findMany({
       where: {
         ...this.companyScope.filter(scope),
-        ...(keyword ? { OR: [{ projectCode: { contains: keyword } }, { name: { contains: keyword } }] } : {}),
+        ...(kw ? { OR: [{ projectCode: { contains: kw, mode: 'insensitive' } }, { name: { contains: kw, mode: 'insensitive' } }] } : {}),
       },
       select: { id: true, projectCode: true, name: true, stage: true },
       orderBy: { updatedAt: 'desc' },

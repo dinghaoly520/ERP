@@ -1,5 +1,6 @@
 import { ConflictException, Controller, Get, Param, Query, Req, Res, StreamableFile, UnauthorizedException } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
+import type { ExecutionContext } from '@nestjs/common';
+import { Throttle, type ThrottlerOptions } from '@nestjs/throttler';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request, Response } from 'express';
 import { OptionalAuth } from '../common/decorators/optional-auth.decorator';
@@ -14,13 +15,21 @@ type Channel =
   | { kind: 'invalid' };
 
 /**
- * 观看端限流按「观看者」计、不按 IP（2026-12-29 终审修复）：令牌页每台摄像机 2 秒一拍，一位观看者 =
+ * 观看端限流分两层（都由 app.module 全局注册的 ThrottlerGuard 执行，不另挂守卫、不用 @SkipThrottle）：
+ *
+ * 第一层 `default`——按「观看者」计、不按 IP（2026-12-29 终审修复）：令牌页每台摄像机 2 秒一拍，一位观看者 =
  * 摄像机数 × 30 次/分（3 台 90/分）；办公室 NAT 出口只有一个 IP，按 IP 计第 3 位观看者就 429。
- *  - 带 t → sha256(t)：一条链接一个桶（哈希后令牌明文不进限流存储键；同链接多人分看共享额度，链接本就是发给一位监督人员的）；
+ *  - 带字符串 t → sha256(t)：一条链接一个桶（哈希后令牌明文不进限流存储键；同链接多人分看共享额度）；
  *  - 内部通道登录态 → u:<sub>；
- *  - 两者都没有（匿名探测）→ 回落 IP：暴力猜令牌仍按 IP 受限。
- * 接法：@nestjs/throttler v6 的路由级 getTracker，由 app.module 全局注册的 ThrottlerGuard 读取——不另挂守卫、
- * 不用 @SkipThrottle，避免双重计数。t 只认字符串：?t=a&t=b 是数组，按没带处理（交给通道判定落 INVALID）。
+ *  - 都没有 → 回落 IP。**注意：不带有效令牌的探测方总是带 t（随机值），所以这一层对他们是每请求一个新桶、
+ *    形同没有上限**——IP 回落只在既无 t 又未登录（必然 INVALID）的请求上起作用，不能把它当成防猜令牌的那一层。
+ *
+ * 第二层 `ip`——按 IP 的总上限（终审复审补）：在第一层之上叠一层每 IP 600 次/分，不论 t 是否有效都计数，
+ * 堵住「轮换随机 t 值无限打 tokens.validate 查库」的旁路。600 = 3 台 90/分的 6.6 位观看者（同一 NAT 出口）。
+ * 注册为 app.module forRoot 里的具名限流器；@nestjs/throttler v6 的守卫对每个路由遍历**全部**已注册限流器、
+ * 路由级 @Throttle 只按名覆盖 limit/ttl/tracker 不决定作用域，故用它的 skipIf 收口到本控制器——其余路由零额外计数。
+ *
+ * t 只认字符串：?t=a&t=b 是数组，按没带处理（交给通道判定落 INVALID）。
  */
 export function viewThrottleTracker(req: Record<string, any>): string {
   const t = req?.query?.t;
@@ -29,6 +38,27 @@ export function viewThrottleTracker(req: Record<string, any>): string {
   if (typeof sub === 'string' && sub) return `u:${sub}`;
   return req?.ip ?? '';
 }
+
+/** 按 IP 上限那一路的名字（app.module 注册的同名具名限流器；路由级 @Throttle 以名字引用） */
+export const IP_THROTTLER_NAME = 'ip';
+/** 每 IP 每分钟总上限：不论 t 是否有效都计（见文件头「第二层」） */
+export const IP_THROTTLE_LIMIT = 600;
+const IP_THROTTLE_TTL = 60_000;
+
+/** 按 IP 那一路只在现场监控观看端生效：其余路由的上下文（控制器类不是本控制器）一律跳过 */
+export const siteMonitorIpThrottleSkipIf = (ctx: ExecutionContext): boolean => ctx.getClass() !== SiteMonitorViewController;
+
+/** 注册进 app.module ThrottlerModule.forRoot 的具名限流器（skipIf 收口作用域；tracker 恒为 IP） */
+export const SITE_MONITOR_IP_THROTTLER: ThrottlerOptions = {
+  name: IP_THROTTLER_NAME,
+  ttl: IP_THROTTLE_TTL,
+  limit: IP_THROTTLE_LIMIT,
+  getTracker: (req) => req?.ip ?? '',
+  skipIf: siteMonitorIpThrottleSkipIf,
+};
+
+/** 观看端两个路由共用的限流映射：default 按观看者（limit 各路由给）、ip 按 IP 总上限 */
+const VIEW_THROTTLE_IP = { limit: IP_THROTTLE_LIMIT, ttl: IP_THROTTLE_TTL } as const;
 
 @ApiTags('现场监控')
 @Controller('site-monitor')
@@ -54,7 +84,7 @@ export class SiteMonitorViewController {
   }
 
   @OptionalAuth()
-  @Throttle({ default: { limit: 60, ttl: 60000, getTracker: viewThrottleTracker } })
+  @Throttle({ default: { limit: 60, ttl: 60000, getTracker: viewThrottleTracker }, [IP_THROTTLER_NAME]: VIEW_THROTTLE_IP })
   @Get('view')
   @ApiOperation({ summary: '观看会话信息（监督令牌或内部登录）' })
   async getView(@Query('t') t?: string, @Query('projectId') projectId?: string, @Req() req: Request = {} as Request) {
@@ -72,9 +102,10 @@ export class SiteMonitorViewController {
     };
   }
 
-  // 每位观看者 240 次/分 = 3 台 × 30 次/分的 2.6 倍余量（放大看主码流时 4 路 120 次/分也在内）；按观看者计，见 viewThrottleTracker
+  // 每位观看者 240 次/分 = 3 台 × 30 次/分的 2.6 倍余量（放大看主码流时 4 路 120 次/分也在内）；按观看者计，见 viewThrottleTracker。
+  // 之上再叠按 IP 600 次/分的总上限（不论 t 是否有效），见文件头「第二层」
   @OptionalAuth()
-  @Throttle({ default: { limit: 240, ttl: 60000, getTracker: viewThrottleTracker } })
+  @Throttle({ default: { limit: 240, ttl: 60000, getTracker: viewThrottleTracker }, [IP_THROTTLER_NAME]: VIEW_THROTTLE_IP })
   @Get('view/cameras/:id/snapshot')
   @ApiOperation({ summary: '现场画面快照（监督令牌或内部登录）' })
   async getSnapshot(

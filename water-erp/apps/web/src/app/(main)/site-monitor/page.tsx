@@ -136,8 +136,10 @@ export default function SiteMonitorPage() {
   const baseProjectsRef = useRef<MonitorProjectOption[]>([]);
   const [projectsSearching, setProjectsSearching] = useState(false);
   const projectSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** 当前生效的搜索词（去首尾空白）：在途请求按它判「回来的是不是最新一拍」 */
+  /** 当前生效的搜索词（去首尾空白）：同词不重复发请求 */
   const lastProjectKeywordRef = useRef('');
+  /** 搜索拍号：每次改词 / 重读全量都加一，在途请求按它判「回来的是不是最新一拍」、以及收尾能不能碰「搜索中」标记 */
+  const projectSearchSeqRef = useRef(0);
   /** 已选中的项目行：名单被搜索结果换掉后仍并进选项，触发框不退化成显示主键 */
   const [pickedProject, setPickedProject] = useState<MonitorProjectOption | null>(null);
   const [projectsError, setProjectsError] = useState<string | null>(null);
@@ -171,8 +173,10 @@ export default function SiteMonitorPage() {
       const rows = await siteMonitorApi.listProjects();
       setProjects(rows);
       baseProjectsRef.current = rows;
-      // 重读全量后把搜索词归零：在途的搜索结果不再覆盖这份名单
+      // 重读全量后把搜索词归零、在途搜索作废（它们回来后既不覆盖名单，也不再碰「搜索中」标记——标记在这里清）
       lastProjectKeywordRef.current = '';
+      projectSearchSeqRef.current += 1;
+      setProjectsSearching(false);
       setProjectsError(null);
     } catch (e) {
       setProjectsError(userFacingMessage(e, '加载失败'));
@@ -182,31 +186,34 @@ export default function SiteMonitorPage() {
   /**
    * 项目选择器的服务端搜索（2026-12-29 终审修复：选择器只拿得到最近 50 条，更早的项目在客户端过滤里永远搜不到）。
    * 300ms 防抖后按关键词请求（后端 ?keyword= 按编号/名称包含匹配，仍取 50 条）；空词回到无关键词的全量名单、不发请求。
-   * 结果只认「回来时搜索词仍是这一拍」的：慢回来的旧结果不覆盖新词的名单。
+   * 结果只认「回来时仍是最新一拍」的：慢回来的旧结果不覆盖新词的名单。
+   * 「搜索中」标记只由最新一拍收尾（拍号相同才清）：改词 / 清空 / 重读全量都会把拍号加一并当场清标记，
+   * 旧请求的 finally 不再碰它——否则重读全量后旧请求的 finally 因拍号不符跳过清理，标记会卡在「正在搜索…」。
    */
   const searchProjects = useCallback((raw: string) => {
     const keyword = raw.trim();
     if (keyword === lastProjectKeywordRef.current) return;
     lastProjectKeywordRef.current = keyword;
     if (projectSearchTimerRef.current) clearTimeout(projectSearchTimerRef.current);
+    const seq = ++projectSearchSeqRef.current;
     if (!keyword) {
       setProjectsSearching(false);
       setProjects(baseProjectsRef.current);
       return;
     }
     projectSearchTimerRef.current = setTimeout(async () => {
-      if (keyword !== lastProjectKeywordRef.current) return;
+      if (seq !== projectSearchSeqRef.current) return;
       setProjectsSearching(true);
       try {
         const rows = await siteMonitorApi.listProjects(keyword);
-        if (keyword !== lastProjectKeywordRef.current) return;
+        if (seq !== projectSearchSeqRef.current) return;
         setProjects(rows);
         setProjectsError(null);
       } catch (e) {
-        if (keyword !== lastProjectKeywordRef.current) return;
+        if (seq !== projectSearchSeqRef.current) return;
         toast.error(userFacingMessage(e, '项目搜索失败'));
       } finally {
-        if (keyword === lastProjectKeywordRef.current) setProjectsSearching(false);
+        if (seq === projectSearchSeqRef.current) setProjectsSearching(false);
       }
     }, 300);
   }, []);
