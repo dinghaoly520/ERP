@@ -91,7 +91,11 @@ export class SiteMonitorViewController {
     const channel = await this.resolveChannel(t, projectId, req);
     if (channel.kind === 'invalid') return { status: 'INVALID' as const, cameras: [] };
     const state = await this.monitor.getViewState(channel.projectId);
-    if (!state.ok) return { status: state.reason === 'ENDED' ? 'ENDED' as const : 'NOT_STARTED' as const, cameras: [] };
+    // NOT_FOUND 与 NOT_STARTED 同归 NOT_STARTED（防探测：不暴露项目是否存在）；ENDED 与 LOCATION（§11.3 地点闸）各显各的状态，摄像机恒空
+    if (!state.ok) {
+      if (state.reason === 'LOCATION') return { status: 'LOCATION' as const, cameras: [] };
+      return { status: state.reason === 'ENDED' ? 'ENDED' as const : 'NOT_STARTED' as const, cameras: [] };
+    }
     const cameras = await this.monitor.listCamerasForView();
     return {
       status: 'OK' as const,
@@ -120,7 +124,12 @@ export class SiteMonitorViewController {
     if (channel.kind === 'invalid') throw new UnauthorizedException('链接已失效，请联系经办人');
     const state = await this.monitor.getViewState(channel.projectId);
     if (!state.ok) {
-      throw new ConflictException(state.reason === 'ENDED' ? '开评标已结束，画面已关闭' : '尚未开标，画面未开放');
+      // 阶段闸消息链在前、地点闸（§11.3）在后：NOT_FOUND 与 NOT_STARTED 同句（防探测）
+      throw new ConflictException(
+        state.reason === 'LOCATION' ? '该项目开标地点不在视频监控场所'
+          : state.reason === 'ENDED' ? '开评标已结束，画面已关闭'
+            : '尚未开标，画面未开放',
+      );
     }
     const quality = q === 'main' ? 'main' : 'sub';
     const snap = await this.monitor.getSnapshot(id, quality);

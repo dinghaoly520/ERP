@@ -129,15 +129,21 @@ export class SiteMonitorAdminController {
     // 关键词按编号/名称包含匹配、不区分大小写（2026-12-29 终审复审）：它替代的选择器客户端过滤本就不区分大小写，
     // Postgres 的 contains 默认区分——编号里的字母（SWHI-TP-…）小写输入会搜不到
     const kw = keyword?.trim();
-    return this.prisma.bidProject.findMany({
+    // companyId/projectManagementItemId 不外发（select 只为地点判定取列，出口按白名单投影）；:3005 亦不应读到这两列
+    const rows = await this.prisma.bidProject.findMany({
       where: {
         ...this.companyScope.filter(scope),
         ...(kw ? { OR: [{ projectCode: { contains: kw, mode: 'insensitive' } }, { name: { contains: kw, mode: 'insensitive' } }] } : {}),
       },
-      select: { id: true, projectCode: true, name: true, stage: true },
+      select: { id: true, projectCode: true, name: true, stage: true, companyId: true, projectManagementItemId: true },
       orderBy: { updatedAt: 'desc' },
       take: 50,
     });
+    // 地点闸（§11.3）的提示标记：一次批量判定（公告与公司默认条目各取齐一次），与签发/观看两道闸同一判定链；
+    // 只作提示不拦选择（签发时服务端仍实时判）——签发那一刻公告可能已改，标记以签发结果为准
+    const monitorable = await this.monitor.monitorableForProjects(rows);
+    // 出口白名单：判定用的 companyId/projectManagementItemId 不随行外发（与 toCameraRow 同款做法），响应 = 原四列 + monitorable
+    return rows.map(r => ({ id: r.id, projectCode: r.projectCode, name: r.name, stage: r.stage, monitorable: monitorable.get(r.id) ?? false }));
   }
 
   @Post('tokens')
@@ -147,6 +153,11 @@ export class SiteMonitorAdminController {
     // 先确认项目在经办人公司视野内（不存在的不在此拦——交给服务层的「不存在」404）
     const project = await this.prisma.bidProject.findUnique({ where: { id: dto.projectId }, select: { companyId: true } });
     if (project) await this.assertProjectInScope(project.companyId, actorOf(req), '该项目不属于本公司，不能签发监督链接');
+    // 地点闸（§11.3）排在公司隔离之后：只有监控场所的开标可签发监督链接，地点是客观事实、admin 不豁免。
+    // 不存在的项目仍交给服务层的 404（与上一行同口径，不以地点文案顶替「不存在」）
+    if (project && !(await this.monitor.isProjectAtMonitoredLocation(dto.projectId))) {
+      throw new ForbiddenException('该项目开标地点不在视频监控场所，不能签发监督链接');
+    }
     // 经办人显示名按 sub 查库解析：req.user 是 JWT 载荷（只有 sub/username/role，没有 displayName），
     // 而留痕操作人一律显示名（2026-11-09 裁定；与国资监管发布人同款做法）。只取姓名与账号两列。
     const user = meta.actorId

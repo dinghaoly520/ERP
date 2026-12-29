@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { Test } from '@nestjs/testing';
+import { NotFoundException } from '@nestjs/common';
 import { SiteMonitorAdminController } from './site-monitor-admin.controller';
 import { SiteMonitorService } from './site-monitor.service';
 import { MonitorTokenService } from './monitor-token.service';
@@ -7,7 +8,12 @@ import { CompanyScopeService } from '../company/company-scope';
 import { ROLES_KEY } from '../common/decorators/roles.decorator';
 
 describe('SiteMonitorAdminController', () => {
-  const svc = { getSnapshot: jest.fn(), getViewState: jest.fn(), listCamerasForView: jest.fn() };
+  // 地点闸（§11.3）两方法给「放行」缺省：本 spec 无 resetAllMocks，缺省值持久——既有签发/选择器用例不必逐个补桩，地点用例按次覆盖
+  const svc = {
+    getSnapshot: jest.fn(), getViewState: jest.fn(), listCamerasForView: jest.fn(),
+    isProjectAtMonitoredLocation: jest.fn().mockResolvedValue(true),
+    monitorableForProjects: jest.fn().mockResolvedValue(new Map<string, boolean>()),
+  };
   const tok = { issue: jest.fn(), revoke: jest.fn() };
   // 公司隔离引擎替身：filter 与真实实现同形（all → {}；限定集 → { companyId: { in } }）；默认=甲公司经办
   const scope = {
@@ -127,6 +133,31 @@ describe('SiteMonitorAdminController', () => {
     expect(lastCall(prisma.bidProject.findMany).where.OR).toBeUndefined();
   });
 
+  it('项目选择器地点闸（§11.3）：行带 monitorable（服务端批量判定、按 id 映射）；select 带 companyId/projectManagementItemId；判定表缺项按 false', async () => {
+    const rows = [
+      { id: 'a', projectCode: 'A-1', name: '项目甲', stage: 'OPENING', companyId: 'coA', projectManagementItemId: null },
+      { id: 'b', projectCode: 'B-1', name: '项目乙', stage: 'OPENING', companyId: null, projectManagementItemId: 'pm-b' },
+    ];
+    prisma.bidProject.findMany.mockResolvedValueOnce(rows);
+    svc.monitorableForProjects.mockResolvedValueOnce(new Map([['a', true], ['b', false]]));
+    const out = await ctrl.projects(undefined, STAFF_A as any);
+    expect(lastCall(prisma.bidProject.findMany).select).toEqual(expect.objectContaining({ companyId: true, projectManagementItemId: true }));
+    expect(svc.monitorableForProjects).toHaveBeenCalledWith(rows);
+    expect(out.map(r => r.id)).toEqual(['a', 'b']);
+    expect(out.map(r => r.monitorable)).toEqual([true, false]);
+    // 出口白名单：判定用的两列不随行外发，响应 = 原四列 + monitorable
+    expect(Object.keys(out[0]).sort()).toEqual(['id', 'monitorable', 'name', 'projectCode', 'stage']);
+    // 判定表缺项（服务端没给这一行）→ 按不可监控兜底，不显 undefined
+    prisma.bidProject.findMany.mockResolvedValueOnce(rows);
+    svc.monitorableForProjects.mockResolvedValueOnce(new Map([['a', true]]));
+    expect((await ctrl.projects(undefined, STAFF_A as any)).map(r => r.monitorable)).toEqual([true, false]);
+    // 空结果也照常走批量判定（服务端空输入短路），不抛
+    prisma.bidProject.findMany.mockResolvedValueOnce([]);
+    svc.monitorableForProjects.mockResolvedValueOnce(new Map());
+    expect(await ctrl.projects(undefined, STAFF_A as any)).toEqual([]);
+    expect(lastCall(svc.monitorableForProjects)).toEqual([]);
+  });
+
   it('签发：他公司项目 403 COMPANY_SCOPE_FORBIDDEN 且不调 issue；存量无归属项目回退操作人公司；admin 放行', async () => {
     tok.issue.mockResolvedValue(ISSUED);
     const before = tok.issue.mock.calls.length;
@@ -142,6 +173,45 @@ describe('SiteMonitorAdminController', () => {
     scope.resolveScope.mockResolvedValueOnce({ all: true });
     await ctrl.issueToken({ projectId: 'pB', note: '督导' } as any, ADMIN as any);
     expect(tok.issue.mock.calls.length).toBe(before + 2);
+  });
+
+  it('签发地点闸（§11.3）：项目不在监控场所 → 403 中文且不调 issue；排在公司隔离之后（他公司项目先回隔离 403、不查地点）；在监控场所照常签发', async () => {
+    tok.issue.mockResolvedValue(ISSUED);
+    const before = tok.issue.mock.calls.length;
+    // 本公司项目（隔离通过）但地点不符 → 403 地点文案（纯消息，不带隔离码）；两次调用各钉一次 false（缺省是 true）
+    prisma.bidProject.findUnique.mockResolvedValue({ companyId: 'coA' });
+    svc.isProjectAtMonitoredLocation.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+    await expect(ctrl.issueToken({ projectId: 'p1', note: '督导', ttlHours: 1 } as any, STAFF_A as any))
+      .rejects.toThrow('该项目开标地点不在视频监控场所，不能签发监督链接');
+    await expect(ctrl.issueToken({ projectId: 'p1', note: '督导', ttlHours: 1 } as any, STAFF_A as any)).rejects.toMatchObject({ status: 403 });
+    expect(tok.issue.mock.calls.length).toBe(before);
+    expect(svc.isProjectAtMonitoredLocation).toHaveBeenLastCalledWith('p1');
+    // 顺序：他公司项目即使地点也不符，先回隔离 403，且不查地点（隔离在地点之前）
+    svc.isProjectAtMonitoredLocation.mockClear();
+    prisma.bidProject.findUnique.mockResolvedValueOnce({ companyId: 'coB' });
+    await expect(ctrl.issueToken({ projectId: 'pB', note: '督导' } as any, STAFF_A as any)).rejects.toMatchObject(ISSUE_FORBIDDEN);
+    expect(svc.isProjectAtMonitoredLocation).not.toHaveBeenCalled();
+    // 在监控场所 → 照常签发（透传经办身份、回一次性路径）
+    prisma.bidProject.findUnique.mockResolvedValueOnce({ companyId: 'coA' });
+    svc.isProjectAtMonitoredLocation.mockResolvedValueOnce(true);
+    const r = await ctrl.issueToken({ projectId: 'p1', note: '督导', ttlHours: 1 } as any, STAFF_A as any);
+    expect(r.path).toContain('/bid/supervision?t=');
+    expect(tok.issue.mock.calls.length).toBe(before + 1);
+  });
+
+  it('签发地点闸：项目不存在时不在此拦（保住服务层的「不存在」404），也不查地点；admin 同受地点闸', async () => {
+    prisma.bidProject.findUnique.mockResolvedValueOnce(null);
+    svc.isProjectAtMonitoredLocation.mockClear();
+    tok.issue.mockRejectedValueOnce(new NotFoundException('关联的投标项目不存在'));
+    await expect(ctrl.issueToken({ projectId: 'nope', note: '督导' } as any, STAFF_A as any)).rejects.toThrow(NotFoundException);
+    expect(svc.isProjectAtMonitoredLocation).not.toHaveBeenCalled();
+    // admin 全量视野但地点不符仍 403（地点是客观事实，不随视野放开）
+    svc.isProjectAtMonitoredLocation.mockClear();
+    prisma.bidProject.findUnique.mockResolvedValueOnce({ companyId: 'coB' });
+    scope.resolveScope.mockResolvedValueOnce({ all: true });
+    svc.isProjectAtMonitoredLocation.mockResolvedValueOnce(false);
+    await expect(ctrl.issueToken({ projectId: 'pB', note: '督导' } as any, ADMIN as any)).rejects.toThrow('该项目开标地点不在视频监控场所，不能签发监督链接');
+    expect(svc.isProjectAtMonitoredLocation).toHaveBeenCalledWith('pB');
   });
 
   it('链接列表：非 admin 只含本公司项目的链接（按本公司项目集过滤）；admin 全量', async () => {

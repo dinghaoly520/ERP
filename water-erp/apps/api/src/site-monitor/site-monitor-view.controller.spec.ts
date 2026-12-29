@@ -95,4 +95,26 @@ describe('SiteMonitorViewController', () => {
     expect(await ctrl.getView(['a', 'b'] as any, undefined, {} as any)).toEqual({ status: 'INVALID', cameras: [] });
     expect(tok.validate).not.toHaveBeenCalled();
   });
+
+  it('地点闸（§11.3）：reason LOCATION → status LOCATION 且不吐摄像机；快照 409 中文；两通道同尺', async () => {
+    // 两通道都放行到阶段/地点判定：令牌有效、内部角色 + projectId（beforeEach resetAllMocks 后须重新钉令牌行）
+    tok.validate.mockResolvedValue({ id: 't1', projectId: 'p1', note: '督导', expiresAt: new Date(Date.now() + 3600_000) });
+    svc.getViewState.mockResolvedValue({ ok: false, reason: 'LOCATION' });
+    // 令牌通道
+    expect(await ctrl.getView('TOKEN', undefined, {} as any)).toEqual({ status: 'LOCATION', cameras: [] });
+    await expect(ctrl.getSnapshot('c1', 'TOKEN', undefined, undefined, {} as any, res)).rejects.toThrow('该项目开标地点不在视频监控场所');
+    await expect(ctrl.getSnapshot('c1', 'TOKEN', undefined, undefined, {} as any, res)).rejects.toThrow(ConflictException);
+    // 内部通道同一把尺
+    expect(await ctrl.getView(undefined, 'p1', { user: { sub: 'u1', role: 'staff' } } as any)).toEqual({ status: 'LOCATION', cameras: [] });
+    await expect(ctrl.getSnapshot('c1', undefined, 'p1', undefined, { user: { sub: 'u1', role: 'staff' } } as any, res)).rejects.toThrow('该项目开标地点不在视频监控场所');
+    // 地点不符不出图、不吐摄像机、不写观看留痕
+    expect(svc.listCamerasForView).not.toHaveBeenCalled();
+    expect(svc.getSnapshot).not.toHaveBeenCalled();
+    expect(tok.logView).not.toHaveBeenCalled();
+    // 阶段口径的两个原因映射不变（不被 LOCATION 分支吞掉）
+    svc.getViewState.mockResolvedValueOnce({ ok: false, reason: 'NOT_STARTED' });
+    expect(await ctrl.getView('TOKEN', undefined, {} as any)).toEqual({ status: 'NOT_STARTED', cameras: [] });
+    svc.getViewState.mockResolvedValueOnce({ ok: false, reason: 'ENDED' });
+    await expect(ctrl.getSnapshot('c1', 'TOKEN', undefined, undefined, {} as any, res)).rejects.toThrow('开评标已结束，画面已关闭');
+  });
 });
