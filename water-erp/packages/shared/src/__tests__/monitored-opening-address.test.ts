@@ -23,6 +23,12 @@ test('精确判定：规范地址与常见等价写法放行，其余拒绝', ()
   assert.equal(isMonitoredOpeningAddress('水发科创中心B栋3楼采购中心'), true);
   assert.equal(isMonitoredOpeningAddress('成都市高新区天府大道北段1号'), false);
   assert.equal(isMonitoredOpeningAddress('水发科创中心C栋3楼采购中心'), false); // 楼栋不同=不同地点
+  // 铁律钉死：闸只认对称去缀后的精确相等，任何包含关系都不放行（包含/相似只在 suggest 侧）
+  assert.equal(isMonitoredOpeningAddress('水发科创中心B栋3楼'), false);       // 无「采购中心」尾
+  assert.equal(isMonitoredOpeningAddress('四川省成都市水发科创中心B栋3楼采购中心旁'), false); // 尾部多字
+  assert.equal(isMonitoredOpeningAddress('采购中心'), false);                  // 仅尾段
+  // 去缀只剥前导行政区划：内部夹的「市」不许被剥掉（全局剥 市|省 会把它误判成规范地址）
+  assert.equal(isMonitoredOpeningAddress('成都市水发市科创中心B栋3楼采购中心'), false); // 内部夹字
   assert.equal(isMonitoredOpeningAddress(''), false);
   assert.equal(isMonitoredOpeningAddress(null), false);
 });

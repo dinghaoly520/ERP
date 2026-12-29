@@ -15,7 +15,8 @@ export const MONITORED_OPENING_ADDRESSES: readonly MonitoredOpeningAddress[] = [
 
 const CN_DIGITS: Record<string, string> = { 一: '1', 二: '2', 三: '3', 四: '4', 五: '5', 六: '6', 七: '7', 八: '8', 九: '9' };
 
-/** 归一化：去空白、全角→半角、小写、座→栋、层→楼、汉字楼层数字→阿拉伯、数字后缀 F→楼 */
+/** 归一化：去空白、全角→半角、小写、座→栋、层→楼、汉字楼层数字→阿拉伯、数字后缀 F→楼。
+    不含去省/市缀——去缀在匹配器内对称进行（闸与提示共用 looseForm），勿单独用本函数做等值比较。 */
 export function normalizeOpeningAddress(value: string | null | undefined): string {
   if (!value) return '';
   let s = value.trim();
@@ -37,10 +38,11 @@ export function isMonitoredOpeningAddress(value: string | null | undefined): boo
   return MONITORED_OPENING_ADDRESSES.some((m) => looseForm(normalizeOpeningAddress(m.address)) === looseForm(n));
 }
 
-/** 去行政区划缀后的宽松形态：剔除「四川/省/成都市/市」等片段。
+/** 去行政区划缀后的宽松形态：只剥**前导**行政区划前缀（四川省/四川/成都市/成都，可叠加），不碰内部字——
+    全局删 市|省 会把「…水发市科创中心…」这类夹字误剥成规范地址（评审加固 2026-12-29）。
     提示侧与闸侧共用——闸侧只拿它做对称去缀后的精确相等，不含包含/相似度；改这个正则等于同时改闸的宽严。 */
 function looseForm(normalized: string): string {
-  return normalized.replace(/四川省|四川|成都市|成都|市|省/g, '');
+  return normalized.replace(/^(四川省|四川|成都市|成都)+/, '');
 }
 
 function bigramDice(a: string, b: string): number {
