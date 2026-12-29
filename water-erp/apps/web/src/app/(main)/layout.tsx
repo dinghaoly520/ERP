@@ -37,6 +37,8 @@ const routeToKey: Record<string, string> = {
   "/notifications": "notifications",
   // 公司信息管理（资源管理组，leader）
   "/company-info": "company-info",
+  // 现场监控（采购业务组，staff/leader/admin）
+  "/site-monitor": "site-monitor",
   // 供应商管理
   "/supplier/approval": "supplier-approval",
   "/supplier/repository": "supplier-repo",
@@ -68,6 +70,7 @@ const routeToModule: Record<string, string> = {
   "/clar-notice": "澄清说明",
   "/notifications": "通知中心",
   "/company-info": "公司信息管理",
+  "/site-monitor": "现场监控",
   "/supplier": "供应商管理",
   "/expert": "专家管理",
 };

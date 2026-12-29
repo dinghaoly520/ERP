@@ -29,6 +29,7 @@ import { Bell,
   ChevronDown,
   ChevronsLeft,
   ChevronsRight,
+  Radio,
 } from "lucide-react";
 import { AppUserActions } from "@/components/app-user-actions";
 import { ReviewCenterButton } from "@/components/app-user-actions";
@@ -89,6 +90,9 @@ const navGroups: NavGroup[] = [
       { key: "projects", label: "项目管理", href: "/projects", icon: FolderOpen, meta: "项目全生命周期" },
       { key: "tender-write", label: "采购文件编写", href: "/tender-write", icon: FileEdit, meta: "AI辅助编写" },
       { key: "tender-review", label: "采购文件审查", href: "/tender-review", icon: FileSearch, meta: "合规性审查" },
+      // 现场监控（2026-12-29）：开评标现场画面——摄像机配置与监督链接签发，经办（staff/leader）与 admin 共用；
+      // 「系统管理」组整组仅 admin 可见，故落在采购业务组末尾（spec docs/superpowers/specs/2026-12-29-site-monitor-design.md §7.3）
+      { key: "site-monitor", label: "现场监控", href: "/site-monitor", icon: Radio, meta: "开评标现场画面与监督链接", roles: ["admin", "leader", "staff"] },
     ],
   },
   {
