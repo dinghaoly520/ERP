@@ -337,12 +337,9 @@ export default function SiteMonitorPage() {
       await siteMonitorApi.revokeToken(token.id);
       toast.success('链接已吊销');
       setModal(null);
-      // 吊销会新增一条记录：丢掉缓存，再次展开时重新读取
-      setLogs((prev) => {
-        const next = { ...prev };
-        delete next[token.id];
-        return next;
-      });
+      // 吊销会新增一条访问记录：直接重读——展开中的行即时带上吊销留痕，收起着的行下次展开用新缓存。
+      // 不能只删缓存不重读：行仍处于展开态会停在读取态，而唯一取数入口是点击切换（评审修复 2026-12-29）
+      void fetchLog(token.id);
       await loadTokens();
     } catch (e) {
       toast.error(userFacingMessage(e, '操作失败'));
