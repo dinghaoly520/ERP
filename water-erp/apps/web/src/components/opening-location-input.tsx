@@ -66,7 +66,7 @@ export function OpeningLocationInput({
   /** 落在 <input> 上；缺省 :3005 标准表单输入框 */
   className?: string;
   disabled?: boolean;
-  onFocus?: () => void;
+  onFocus?: (event: FocusEvent<HTMLInputElement>) => void;
   onBlur?: (event: FocusEvent<HTMLInputElement>) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
 }) {

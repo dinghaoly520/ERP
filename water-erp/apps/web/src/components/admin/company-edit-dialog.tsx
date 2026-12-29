@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Gavel, Landmark, Loader2, MapPin, Save, ShieldAlert, UserRound } from 'lucide-react';
 import { Modal } from '@/components/workbench';
 import { EntryListCard } from '@/components/company/company-entry-list-card';
+import { MonitoredAddressBadge, OpeningLocationInput } from '@/components/opening-location-input';
 import {
   createCompanyPlace,
   createCompanyPurchaser,
@@ -196,12 +197,22 @@ export function CompanyEditDialog({
             </div>
           </div>
 
-          {/* ══════ 开标地点条目 ══════ */}
+          {/* ══════ 开标地点条目（2026-12-29 监控地点联动：与公司信息管理页同一对接法——识别输入 + 行内「视频监控」红标） ══════ */}
           <EntryListCard
             icon={MapPin}
             title="开标地点"
             hint="默认地点在采购文件编写时预填「开标地点」字段，编写中可改选其他地点；不设默认则不预填。"
-            fields={[{ key: 'address', label: '地址', placeholder: '完整地址（写入采购文件）' }]}
+            fields={[
+              {
+                key: 'address',
+                label: '地址',
+                placeholder: '完整地址（写入采购文件）',
+                renderInput: ({ value, onChange, disabled, placeholder }) => (
+                  <OpeningLocationInput value={value} onChange={onChange} disabled={disabled} placeholder={placeholder} />
+                ),
+                renderBadge: (address) => <MonitoredAddressBadge address={address} />,
+              },
+            ]}
             entries={info.places ?? []}
             onReload={reloadEntries}
             onCreate={async (v) => {

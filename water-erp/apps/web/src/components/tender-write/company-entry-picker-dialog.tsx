@@ -13,7 +13,7 @@ import {
   updateSupervision,
 } from "@/lib/api/company-info";
 import { fetchCurrentUser } from "@/lib/api/auth";
-import { MonitoredAddressBadge } from "@/components/opening-location-input";
+import { MonitoredAddressBadge, OpeningLocationInput } from "@/components/opening-location-input";
 import { userFacingMessage } from "@water-erp/client";
 
 /**
@@ -318,7 +318,15 @@ export function CompanyEntryPickerDialog({
                     </div>
                     <label className="block space-y-1">
                       <span className="text-xs font-semibold text-[var(--muted-foreground)]">地址 <span className="text-[var(--danger)]">*</span></span>
-                      <input value={placeForm.address} onChange={(e) => setPlaceForm({ address: e.target.value })} className="neu-input" placeholder="开标地点完整地址" />
+                      {/* 弹窗自带的新增/编辑入口同样识别内置监控地点（2026-12-29）：空值出候选、相似出「采用」、精确命中出红标；
+                          保存期间随忙碌锁置灰，与下方保存/取消按钮同一把锁 */}
+                      <OpeningLocationInput
+                        value={placeForm.address}
+                        onChange={(v) => setPlaceForm({ address: v })}
+                        disabled={busy}
+                        className="neu-input"
+                        placeholder="开标地点完整地址"
+                      />
                     </label>
                     <div className="flex items-center gap-2">
                       <button type="button" disabled={busy} onClick={() => void submitAdd()} className="neu-btn-primary !h-9 !text-xs">
