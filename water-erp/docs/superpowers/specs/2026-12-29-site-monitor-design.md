@@ -245,9 +245,9 @@ export function suggestMonitoredOpeningAddress(value): string | null  // 相似�
 
 ### 12.2 鉴权整合——临时流名即凭证
 
-- **不做**静态 mediamtx 配置、**不开**公网匿名流：API 在观看会话（view 端点，闸门=令牌+阶段+地点全过后）经 mediamtx 管理 API **动态注册临时路径**：路径名 = 随机 24 字节（不可猜），source = 该摄像机 RTSP 地址（**凭据从库解密后只写进 mediamtx 内存配置，绝不出现在任何响应**）。
-- 浏览器拿到的只是 `WHEP 地址 = <mediamtx 对外源>/site-monitor/<随机名>/whep`——随机名即观看能力，TTL 与令牌一致（到期由清理任务删除路径）。
-- 吊销/总闸/阶段翻转：revoke 与关闸时**删除对应 mediamtx 路径**；前端每 60 秒重取 view（复验全闸、换新流名重连）——已建立的长连接最迟随路径 TTL 失效。
+- **不做**静态 mediamtx 配置、**不开**公网匿名流：API 在观看会话（view 端点，闸门=令牌+阶段+地点全过后）经 mediamtx 管理 API **动态注册临时路径**：路径名 = `sm-` + 18 字节 base64url（24 字符、144 位熵，不可猜），source = 该摄像机 RTSP 地址（**凭据从库解密后只写进 mediamtx 内存配置，绝不出现在任何响应**）。
+- 浏览器拿到的只是 `WHEP 地址 = <mediamtx 对外源>/<随机名>/whep`——随机名即观看能力，TTL 与令牌一致（到期由清理任务删除路径）。
+- 吊销/总闸/阶段翻转：revoke 删除对应 mediamtx 路径；前端每 60 秒重取 view 复验全闸（失败格借复验强制重试一次）；**安静期兜底**——Scheduler 每 2 分钟跑一次 `reconcileStale()`（Redis 台账键 TTL 过期即判无主回收），已捕获流名的路径在总闸/吊销后最迟 2 分钟被删（2026-12-30 终审收口：mediamtx 路径本身无 TTL，此前只在有人新注册时顺带回收）。
 - 防御纵深（可选后续）：另开 mediamtx `authHTTPAddress` 回调二次校验。
 
 ### 12.3 前端
@@ -261,7 +261,7 @@ export function suggestMonitoredOpeningAddress(value): string | null  // 相似�
 ### 12.4 部署与运维
 
 - **开发机**：mediamtx 已就位（brew，路径注册走 `http://127.0.0.1:9997` 管理 API）；API env：`MEDIAMTX_API_URL`、`MEDIAMTX_WHEP_ORIGIN`（浏览器可达源，dev 为本机 LAN IP）。
-- **生产**：mediamtx 容器随 API 同机部署（编排加一个服务，镜像 `bluenviron/mediamtx`，须能通摄像机网段）；浏览器需能直连 mediamtx 的 8889/TCP 与 UDP ICE 端口段（现场/办公 LAN 满足；**公网远程监督**需网络侧开端口或后续加 TURN——v1 按 LAN，公网另票）。
+- **生产**：mediamtx 容器随 API 同机部署（编排加一个服务，镜像 `bluenviron/mediamtx`，须能通摄像机网段）；浏览器需能直连 mediamtx 的 8889/TCP 与 UDP ICE 端口段（现场/办公 LAN 满足；**公网远程监督**需网络侧开端口或后续加 TURN——v1 按 LAN，公网另票）。**发布验收项（2026-12-30 终审）**：①生产 https 门户下 WHEP 必须经 TLS 反代——nginx 为 8889 加 https location、`MEDIAMTX_WHEP_ORIGIN` 指 https 地址，否则 `http://` 混合内容被浏览器拦截、真视频**静默降级为快照且无任何报错**；②管理 API 9997 只绑回环（容器分立时走同网络命名空间或防火墙收口）；③生产配置建议 `rtsp: no` 关闭 8554（无人向桥发布，收发布面）。
 - 资源：零转码，每路子码流 ~1Mbps；观看人数不影响摄像机与桥负载（mediamtx 扇出）。
 
 ### 12.5 快照链路去留
@@ -270,4 +270,4 @@ export function suggestMonitoredOpeningAddress(value): string | null  // 相似�
 
 ### 12.6 边界（不做）
 
-录像/回放/对讲（另票）；多路同开声音（一路裁定）；公网远程监督的 TURN；主码流真视频（H.265 不能 WebRTC，放大用子码流全屏）。
+录像/回放/对讲（另票）；多路同开声音（一路裁定）；公网远程监督的 TURN；主码流真视频（H.265 不能 WebRTC，放大用子码流全屏）；连通性测试暂不探测编码——摄像机被重置回 H.265 静音时表现为真视频静默回退快照（另票加编码探测）。

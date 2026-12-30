@@ -15,5 +15,7 @@ import { MediamtxService } from './mediamtx.service';
 @Module({
   controllers: [SiteMonitorAdminController, SiteMonitorViewController],
   providers: [SiteMonitorService, MonitorTokenService, MediamtxService],
+  // MediamtxService 导出给 SchedulerModule（2 分钟定时回收，spec §12.2 终审收口）
+  exports: [MediamtxService],
 })
 export class SiteMonitorModule {}

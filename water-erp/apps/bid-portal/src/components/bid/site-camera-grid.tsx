@@ -154,7 +154,7 @@ function VolumeControl({ name, on, volume, onChange }: {
  *  有地址走真视频：默认静音，点画面开该路声音（开新关旧）、悬停出音量条、名称行右侧放大；
  *  连接失败静默回退快照轮询（快照 <img> 常驻盖上，下一拍仍能把它救回来），其余机位不受影响。
  *  无地址的机位整卡就是快照轮询（点画面放大，与升级前同款）。 */
-function CameraCard({ camera, source, frame, offline, failed, stream, soundOn, soundSuppressed, volume, onToggleSound, onVolume, onEnlarge, onError, onLoad, onStream, onLiveFail, onLiveReady }: {
+function CameraCard({ camera, source, frame, offline, failed, stream, soundOn, soundSuppressed, volume, retryToken, onToggleSound, onVolume, onEnlarge, onError, onLoad, onStream, onLiveFail, onLiveReady }: {
   camera: ViewCamera;
   source: SiteCameraSource;
   frame?: number;
@@ -172,6 +172,8 @@ function CameraCard({ camera, source, frame, offline, failed, stream, soundOn, s
   onStream: (id: string, stream: MediaStream | null) => void;
   onLiveFail: (id: string) => void;
   onLiveReady: (id: string) => void;
+  /** 复验重试轮次：变化即重连（失败格专用——地址可能没变但链路已恢复） */
+  retryToken?: number;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   /** 首帧等待定时器：首帧到了/连接被替换/卸载都要清 */
@@ -184,8 +186,9 @@ function CameraCard({ camera, source, frame, offline, failed, stream, soundOn, s
 
   // 真视频连接（标准客户端流程，无第三方库）。依赖只有地址、机位与轮次——60 秒复验拿回同一地址时
   // 依赖不变、不打断画面；地址轮换了才会拆旧建新。失败静默回退（onLiveFail 逐格上报，网格补快照轮询）：
-  // 建连阶段（发请求/应答）抛错、连接中途断开（ICE failed）、首帧超时未到三类都算失败。失败后不自动重试——
-  // 该格由快照轮询接管，恢复途径是页签切回（epoch 重连）或复验拿到新地址，避免坏链路上无限自旋。
+  // 建连阶段（发请求/应答）抛错、连接中途断开（ICE failed）、首帧超时未到三类都算失败。失败后该格由快照
+  // 轮询接管，不无限自旋——恢复途径：页签切回（epoch 重连）、地址轮换、以及失败格在下一次 60 秒复验时
+  // 的 retryToken 强制重试一次（桥按 owner+camera 复用同一流名，地址不变但链路可能已恢复）。
   useEffect(() => {
     if (!whepUrl) return;
     if (!isVisible()) {
@@ -237,7 +240,7 @@ function CameraCard({ camera, source, frame, offline, failed, stream, soundOn, s
       onStream(camera.id, null);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [whepUrl, camera.id, epoch, onStream, onLiveFail, onLiveReady]);
+  }, [whepUrl, camera.id, epoch, retryToken, onStream, onLiveFail, onLiveReady]);
 
   // 声音三件套（默认静音、点开一路、音量条）+ ontrack 之外的流绑定兜底
   useEffect(() => {
@@ -438,6 +441,9 @@ export function SiteCameraGrid({ source }: { source: SiteCameraSource }) {
   const [offline, setOffline] = useState<Record<string, boolean>>({});
   /** 真视频连接失败的机位（回退快照轮询；复验拿到新地址会再试） */
   const [liveFailed, setLiveFailed] = useState<Record<string, boolean>>({});
+  /** 复验重试轮次：key=cameraId。失败格在下一次 60 秒复验时强制重连一次（同地址也重试）——
+   *  桥重启后端按 (owner,camera) 复用同一流名，地址不变但链路已恢复，靠这个轮次驱动 effect 重连 */
+  const [retryTokens, setRetryTokens] = useState<Record<string, number>>({});
   /** 各机当前的画面流（放大层放同一画面） */
   const [streams, setStreams] = useState<Record<string, MediaStream | null>>({});
   /** 正在放声音的机位（开新关旧；null=全静音） */
@@ -474,7 +480,17 @@ export function SiteCameraGrid({ source }: { source: SiteCameraSource }) {
     let cancelled = false;
     const timer = setInterval(() => {
       fetchView(query)
-        .then(view => { if (!cancelled) setState({ kind: 'ready', view }); })
+        .then(view => {
+          if (cancelled) return;
+          setState({ kind: 'ready', view });
+          // 失败格借复验重试一次（地址可能未变，但桥/链路可能已恢复）
+          setRetryTokens(prev => {
+            const next = { ...prev };
+            let changed = false;
+            for (const id of Object.keys(next)) { next[id] = (next[id] ?? 0) + 1; changed = true; }
+            return changed ? next : prev;
+          });
+        })
         .catch(() => { /* 静默：不打断正在看的画面 */ });
     }, VIEW_REFRESH_MS);
     return () => {
@@ -525,9 +541,11 @@ export function SiteCameraGrid({ source }: { source: SiteCameraSource }) {
   }, []);
   const handleLiveFail = useCallback((id: string) => {
     setLiveFailed(prev => (prev[id] ? prev : { ...prev, [id]: true }));
+    setRetryTokens(prev => (id in prev ? prev : { ...prev, [id]: 0 })); // 登记：此后每次 60 秒复验 bump 一次（强制重试）
   }, []);
   const handleLiveReady = useCallback((id: string) => {
     setLiveFailed(prev => (prev[id] ? { ...prev, [id]: false } : prev));
+    setRetryTokens(prev => { if (!(id in prev)) return prev; const next = { ...prev }; delete next[id]; return next; }); // 成功即摘：不再复验重试
   }, []);
   /** 点画面开该路声音并静音其余（开新关旧）；再点同一路=关掉 */
   const toggleSound = useCallback((id: string) => {
@@ -602,6 +620,7 @@ export function SiteCameraGrid({ source }: { source: SiteCameraSource }) {
               frame={frames[camera.id]}
               offline={!!offline[camera.id]}
               failed={!!liveFailed[camera.id]}
+              retryToken={retryTokens[camera.id] ?? 0}
               stream={streams[camera.id] ?? null}
               soundOn={audioId === camera.id}
               soundSuppressed={enlargedId === camera.id}

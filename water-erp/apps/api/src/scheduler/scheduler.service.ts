@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { resolveProjectCreatorId } from '../bid/bid-project-notify.util';
@@ -11,6 +11,7 @@ import { BidService } from '../bid/bid.service';
 import { nudgeWindowOpen } from '../bid/opening-deadline.util';
 import { BID_DEADLINE_BEFORE_OPENING_MS, renderNotificationPayload } from '@water-erp/shared';
 import { formatLocalDate, formatLocalDateTime } from '../common/local-date-format.util';
+import { MediamtxService } from '../site-monitor/mediamtx.service';
 
 /** 资质到期扫描幂等窗口（天）：同资质 7 天内不重发（2026-11-04 堆积治理） */
 const QUALIFICATION_NOTICE_SKIP_DAYS = 7;
@@ -87,6 +88,8 @@ export class SchedulerService {
     private expertAdmin: ExpertAdminService,
     private announcementService: AnnouncementService,
     private bidService: BidService,
+    // @Optional：桥服务由 SiteMonitorModule 导出（模块已全局注册），仅测试直构省参时可能缺省
+    @Optional() private readonly mediamtx?: MediamtxService,
   ) {}
 
   /** 幽灵待办对账（2026-10-22）：每日 04:45。可操作类通知镜像底层 pending 状态，
@@ -990,5 +993,18 @@ export class SchedulerService {
       },
     });
     if (deleted.count > 0) this.logger.log(`通知保留期清理：删除 ${deleted.count} 条已终态过期通知（>${days} 天）`);
+  }
+
+  /** 现场监控桥路径定时回收（spec §12.2，2026-12-30 终审收口）：每 2 分钟。为何存在——mediamtx
+   *  路径本身无 TTL，且 reconcileStale 此前只在新注册时顺带触发：无人再取流的安静期，已捕获
+   *  whepUrl 的客户端可无限期续看，应急总闸对它不断流。Redis 台账键带 TTL、过期即判「无主」，
+   *  本任务兜底回收——总闸/吊销后最迟 2 分钟断掉已捕获流名的路径。桥禁用（env 未设）整体跳过，
+   *  不给缺省地址发请求；fire-and-forget，失败只告警不打断调度。 */
+  @Cron('0 */2 * * * *')
+  reconcileStaleMonitorPaths() {
+    if (!this.mediamtx?.isEnabled()) return;
+    void this.mediamtx.reconcileStale().catch((err: unknown) => {
+      this.logger.warn(`监控桥路径回收失败：${err instanceof Error ? err.message : err}`);
+    });
   }
 }

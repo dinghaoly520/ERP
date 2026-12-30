@@ -63,8 +63,8 @@ describe('现场画面网格 — 60 秒复验与页签可见性', () => {
     assert.match(grid, /clearInterval\(timer\);/);
   });
 
-  it('地址没变不打断画面：连接的依赖只有地址与本格轮次（复验换新地址才重连）', () => {
-    assert.match(grid, /\}, \[whepUrl, camera\.id, epoch, onStream, onLiveFail, onLiveReady\]\);/);
+  it('地址没变不打断画面：连接的依赖只有地址与本格轮次（复验换新地址才重连；失败格另带 retryToken——复验时强制重试一次）', () => {
+    assert.match(grid, /\}, \[whepUrl, camera\.id, epoch, retryToken, onStream, onLiveFail, onLiveReady\]\);/);
   });
 
   it('页签不可见断开全部连接、回前台重连、卸载清理', () => {

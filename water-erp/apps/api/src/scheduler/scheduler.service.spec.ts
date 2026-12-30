@@ -134,6 +134,38 @@ describe('remindBondReturns 已停发（2026-12-21 用户裁定「暂不设计�
   });
 });
 
+describe('reconcileStaleMonitorPaths — 监控桥路径定时回收（spec §12.2 终审收口，2026-12-30）', () => {
+  // mediamtx 路径无 TTL、reconcileStale 此前只在新注册时顺带触发——安静期已捕获 whepUrl 的
+  // 客户端可无限期续看，应急总闸对它不断流。守卫钉两件事：2 分钟定时入口存在；桥禁用不触发。
+  const src = stripComments(readFileSync(join(process.cwd(), 'src/scheduler/scheduler.service.ts'), 'utf8'));
+  it('每 2 分钟一次的定时入口存在并走 isEnabled 闸', () => {
+    expect(src.includes("@Cron('0 */2 * * * *')")).toBe(true);
+    expect(src.includes('reconcileStaleMonitorPaths()')).toBe(true);
+    // 只在桥启用时回收（禁用=env 未设，不给缺省地址发请求）
+    expect(src.includes('if (!this.mediamtx?.isEnabled()) return;')).toBe(true);
+    expect(src.includes('.reconcileStale()')).toBe(true);
+  });
+
+  it('桥禁用不回收、启用才回收（fire-and-forget 不抛）', () => {
+    const mediamtx: any = {
+      isEnabled: jest.fn().mockReturnValue(false),
+      reconcileStale: jest.fn().mockResolvedValue(undefined),
+    };
+    const scheduler = new SchedulerService({} as any, {} as any, {} as any, {} as any, {} as any, mediamtx);
+    scheduler.reconcileStaleMonitorPaths();
+    expect(mediamtx.isEnabled).toHaveBeenCalled();
+    expect(mediamtx.reconcileStale).not.toHaveBeenCalled();
+    mediamtx.isEnabled.mockReturnValue(true);
+    scheduler.reconcileStaleMonitorPaths();
+    expect(mediamtx.reconcileStale).toHaveBeenCalledTimes(1);
+  });
+
+  it('未注入桥服务（旧直构形态）不抛', () => {
+    const scheduler = new SchedulerService({} as any, {} as any, {} as any, {} as any, {} as any);
+    expect(() => scheduler.reconcileStaleMonitorPaths()).not.toThrow();
+  });
+});
+
 describe('publishScheduledAnnouncements — P0-2 走 announcementService.update 发布闸门', () => {
   const makeScheduler = () => {
     const prisma: any = {
