@@ -89,7 +89,7 @@ test("联系人按钮统一（2026-12-22）：与采购文件编写/公告编写
 
 test("发布预览多家切换（2026-12-21 用户指令）：预览栏头下拉切换当前编制家", () => {
   assert.ok(dialog.includes('aria-label="切换预览的中标人"'), "切换器存在");
-  assert.ok(/winnerOptions\.length > 1 && \([\s\S]{0,400}<select/.test(dialog), "多家才出下拉");
+  assert.ok(/winnerOptions\.length > 1 && \([\s\S]{0,400}<NeuSelect/.test(dialog), "多家才出下拉");
 });
 
 test("中标人下拉弹层不遮触发框（2026-12-22 用户裁定）：NeuSelect 替代原生 select（公告 2026-12-04 同款先例）", () => {
