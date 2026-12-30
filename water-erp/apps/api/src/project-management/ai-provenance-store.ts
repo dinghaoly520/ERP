@@ -22,8 +22,9 @@ export type FieldProvenance = Pick<ExtractedFieldValue, 'provenance' | 'quote' |
  *  取不到的、以及加 `model` 之前落库的旧条目都没有这一个键，不回填——读的一侧要按可选对待。
  *  `applied: false`＝这一条只记提取事实，值没有写进字段——文书里的值还不是定局，或这一步不是它的合法写入时点
  *  （如开标评标步骤的评标报告里排名第一的中标候选人：是候选，不是定标事实，2026-10-16 用户收口的写入时点里
- *  没有评标报告）。没有这个键＝写进去了；同样按可选对待，旧条目不带、不回填。 */
-export type ExtractedProvenanceRecord = FieldProvenance & { promptVersion: string; at: string; model?: string; applied?: boolean };
+ *  没有评标报告）。没有这个键＝写进去了；条目里永远不出现 `applied: true`，类型就此收窄。同样按可选对待，
+ *  旧条目不带、不回填。 */
+export type ExtractedProvenanceRecord = FieldProvenance & { promptVersion: string; at: string; model?: string; applied?: false };
 
 /** quote、note 的上限。统一提取服务不设长度上限，落库与响应体之前只截不判（先例：资格条款的 sourceExcerpt 截 500） */
 export const PROVENANCE_QUOTE_MAX_CHARS = 500;
@@ -54,7 +55,7 @@ export function extractedProvenanceKey(projectId: string): string {
 /** 落库条目：出处三项（截断）加提示词版本与留痕时刻；模型名取得到才带；只提不写的带 `applied: false`（写进去了的不带键） */
 export function provenanceRecordOf(
   entry: ExtractedFieldValue,
-  meta: { model: string | null; now: Date; applied?: boolean },
+  meta: { model: string | null; now: Date; applied?: false },
 ): ExtractedProvenanceRecord {
   const record: ExtractedProvenanceRecord = { ...fieldProvenanceOf(entry), promptVersion: EXTRACTION_PROMPT_VERSION, at: meta.now.toISOString() };
   if (meta.model) record.model = meta.model;
@@ -80,6 +81,8 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  *  模型名传 `provenanceModelName(…)` 的结果（取不到是 null，条目就不带）；时刻不给取当前。
  *  `extractedOnly` 是这一批里只提不写的字段名：它们的条目带 `applied: false`（调用方只提了、没有落值）；
  *  名单里有而不在这一批条目里的字段名不起作用。
+ *  合并时只提不写的来件不覆盖该场景该字段已有的任何条目（2026-12-30 审查 I-1 裁定甲：已写入的出处是载荷，
+ *  候选是旁证）；带写入语义的来件（无 applied 键）照常最新覆盖。
  *
  *  写法是「读—合并—条件更新」，不用 upsert：本机库上核过，Prisma 的 upsert 生成的是
  *  INSERT … ON CONFLICT DO UPDATE——两个任务并发首写时，后到者会把先到者刚写进去的条目整条覆盖，而且不报错，
@@ -96,7 +99,9 @@ export async function recordExtractedProvenance(
   const records: Record<string, ExtractedProvenanceRecord> = {};
   const entryMeta = { model: meta.model, now: meta.now ?? new Date() };
   for (const [name, entry] of Object.entries(entries)) {
-    records[name] = provenanceRecordOf(entry, { ...entryMeta, applied: !meta.extractedOnly?.includes(name) });
+    // 只提不写字段的条目带 applied: false；写进去了的不带键——boolean 不能直接给（条目里永远不出现 true）
+    const applied = meta.extractedOnly?.includes(name) ? false : undefined;
+    records[name] = provenanceRecordOf(entry, { ...entryMeta, applied });
   }
 
   for (let attempt = 1; ; attempt++) {
@@ -131,10 +136,17 @@ function parseStored(value: string, key: string): StoredPayload {
   }
 }
 
-/** 把这批条目并进已有载荷：三层都保留已有键，只有同一场景的同一字段被新条目替换 */
+/** 把这批条目并进已有载荷：三层都保留已有键，同一场景的同一字段被新条目替换——唯一的例外是只提不写的来件
+ *  （applied: false，候选）：该字段已有条目时跳过，不覆盖（见 recordExtractedProvenance 的说明） */
 function mergeRecords(stored: StoredPayload, sceneKey: string, records: Record<string, ExtractedProvenanceRecord>): StoredPayload {
+  const existing = stored.extractedFields?.[sceneKey];
+  const merged: Record<string, ExtractedProvenanceRecord> = { ...existing };
+  for (const [name, record] of Object.entries(records)) {
+    if (record.applied === false && existing?.[name] !== undefined) continue;
+    merged[name] = record;
+  }
   return {
     ...stored,
-    extractedFields: { ...stored.extractedFields, [sceneKey]: { ...stored.extractedFields?.[sceneKey], ...records } },
+    extractedFields: { ...stored.extractedFields, [sceneKey]: merged },
   };
 }

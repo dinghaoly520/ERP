@@ -260,6 +260,42 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
     expect(read(rows).extractedFields.BID_EVALUATION).toStrictEqual({ awardedSupplier: stored(WINNER) });
   });
 
+  // —— 候选不覆盖（2026-12-30 Task 5 审查 I-1，裁定甲）：已写入的出处是载荷，候选是旁证——
+  //    applied: false 的来件不覆盖该场景该字段已有的任何条目；带写入语义的来件（无 applied 键）照常最新覆盖 ——
+
+  it('先写进去了、后来又只提不写（如定标审批表写入后，又传了一份评标报告）→ 已写入的条目保留，候选不覆盖', async () => {
+    const { db, rows } = makeDb();
+    await recordExtractedProvenance(db, 'pm-01', 'AWARD_DECISION', { awardedSupplier: WINNER }, META);
+    const later = { ...META, now: new Date('2026-12-30T10:00:00.000Z') };
+
+    await recordExtractedProvenance(db, 'pm-01', 'AWARD_DECISION', { awardedSupplier: { value: '丙公司', provenance: 'inferred', note: '评标报告推荐的第一名' } }, { ...later, extractedOnly: ['awardedSupplier'] });
+
+    expect(read(rows).extractedFields.AWARD_DECISION).toStrictEqual({ awardedSupplier: stored(WINNER) });
+  });
+
+  it('先只提不写、后又只提不写 → 已有的候选条目也保留（来件不覆盖「任何」已有条目）', async () => {
+    const { db, rows } = makeDb();
+    const first = await recordExtractedProvenance(db, 'pm-01', 'BID_EVALUATION', { awardedSupplier: WINNER }, { ...META, extractedOnly: ['awardedSupplier'] });
+    void first;
+    const later = { ...META, now: new Date('2026-12-30T10:00:00.000Z') };
+
+    await recordExtractedProvenance(db, 'pm-01', 'BID_EVALUATION', { awardedSupplier: { value: '丙公司', provenance: 'inferred', note: '另一份评标报告的第一名' } }, { ...later, extractedOnly: ['awardedSupplier'] });
+
+    expect(read(rows).extractedFields.BID_EVALUATION).toStrictEqual({ awardedSupplier: { ...stored(WINNER), applied: false } });
+  });
+
+  it('同批里写进去的与只提不写的并存：写入条目照常落，候选只补没有条目的字段', async () => {
+    const { db, rows } = makeDb();
+    await recordExtractedProvenance(db, 'pm-01', 'AWARD_DECISION', { awardedSupplier: WINNER }, META);
+
+    await recordExtractedProvenance(db, 'pm-01', 'AWARD_DECISION', { biddingUnits: BIDDERS, awardedSupplier: { value: '丙公司', provenance: 'inferred', note: '旁证' } }, { ...META, extractedOnly: ['awardedSupplier'] });
+
+    expect(read(rows).extractedFields.AWARD_DECISION).toStrictEqual({
+      biddingUnits: stored(BIDDERS),
+      awardedSupplier: stored(WINNER),
+    });
+  });
+
   it('只提不写的条目落进已有载荷：本场景别的字段、别的场景原样保留（深合并不变）', async () => {
     const sibling = { provenance: 'verbatim', promptVersion: '旧版本', at: '2026-12-01T00:00:00.000Z' };
     const { db, rows } = makeDb({ [extractedProvenanceKey('pm-01')]: JSON.stringify({ extractedFields: { BID_EVALUATION: { biddingUnits: sibling }, AWARD_DECISION: { awardedSupplier: sibling } } }) });

@@ -833,8 +833,10 @@ describe('extractStageAttachmentFields', () => {
       // 收口清单是文书类型、不是步骤：开标评标步骤一律只提不写；定标步骤也只有定标审批表、中标通知书
       // （按文件名认，与正则时期同一组词：定标/审批表/中标/通知书）才写，别的文书同样只提不写。
       const BOTH = { biddingUnits: BIDDERS, awardedSupplier: WINNER } as const;
-      const CANDIDATE_WARN = '[BID_EVALUATION] 评标阶段文书不写中标人：已提取候选 甲公司（verbatim）';
-      const OTHER_DOCUMENT_WARN = '[AWARD_DECISION] 定标步骤只有定标审批表、中标通知书才写中标人：已提取候选 甲公司（verbatim）';
+      const candidateWarn = (file: string) => `[BID_EVALUATION] 评标阶段文书不写中标人（项目 pm-01，文件 ${file}）：已提取候选 甲公司（verbatim）`;
+      const otherDocumentWarn = (file: string) => `[AWARD_DECISION] 定标步骤只有定标审批表、中标通知书才写中标人（项目 pm-01，文件 ${file}）：已提取候选 甲公司（verbatim）`;
+      const CANDIDATE_WARN = candidateWarn('评标报告.pdf');
+      const OTHER_DOCUMENT_WARN = otherDocumentWarn('澄清函.pdf');
 
       it('定标步骤上传澄清函取到候选 → 投标单位写入，中标人不写，告警一条', async () => {
         const made = makeService();
@@ -883,7 +885,7 @@ describe('extractStageAttachmentFields', () => {
 
         expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { biddingUnits: '甲公司、乙公司' } });
         expect(project.awardedSupplier).toBeNull();
-        expect(warnings).toEqual([OTHER_DOCUMENT_WARN]);
+        expect(warnings).toEqual([otherDocumentWarn(fileName)]);
       });
 
       it('定标步骤已登记过中标人 → 上传别的文书时原值不动', async () => {
@@ -920,7 +922,7 @@ describe('extractStageAttachmentFields', () => {
 
         expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { biddingUnits: '甲公司、乙公司' } });
         expect(project.awardedSupplier).toBeNull();
-        expect(warnings).toEqual([CANDIDATE_WARN]);
+        expect(warnings).toEqual([candidateWarn(fileName)]);
       });
 
       it('项目已登记过中标人（评标结果回写或人工登记）→ 原值不动', async () => {
@@ -953,7 +955,7 @@ describe('extractStageAttachmentFields', () => {
 
         await upload(made, 'BID_EVALUATION', '评标报告.pdf');
 
-        expect(warnings).toEqual(['[BID_EVALUATION] 评标阶段文书不写中标人：已提取候选 甲公司（inferred）']);
+        expect(warnings).toEqual(['[BID_EVALUATION] 评标阶段文书不写中标人（项目 pm-01，文件 评标报告.pdf）：已提取候选 甲公司（inferred）']);
         expect(lastStored(made).extractedFields.BID_EVALUATION.awardedSupplier).toStrictEqual({
           provenance: 'inferred',
           note: '名单被扫描件截断，按得分的文字描述推定',
@@ -976,6 +978,40 @@ describe('extractStageAttachmentFields', () => {
         expect(made.prisma.attachment.findUnique).not.toHaveBeenCalled();
         expect(Object.keys(lastStored(made).extractedFields.BID_EVALUATION)).toEqual(['awardedSupplier']);
         expect(warnings).toEqual([CANDIDATE_WARN]);
+      });
+
+      it('候选值带换行、超长：告警里压成一行并截到 40 字（与其它告警同款）', async () => {
+        const made = makeService();
+        const longCandidate = {
+          value: '甲建设有限公司、\n丙工程有限责任公司\n并列第一（报价相同，按采购文件确定为并列中标候选人）',
+          provenance: 'inferred' as const,
+          note: '两份评标报告推荐的第一名不一致',
+        };
+        run(made, { awardedSupplier: longCandidate });
+        const warnings = collectWarnings();
+
+        await upload(made, 'BID_EVALUATION', '评标报告.pdf');
+
+        const flat = longCandidate.value.replace(/\s+/g, ' ');
+        expect(warnings).toEqual([
+          `[BID_EVALUATION] 评标阶段文书不写中标人（项目 pm-01，文件 评标报告.pdf）：已提取候选 ${flat.slice(0, 40)}…（inferred）`,
+        ]);
+        expect(warnings[0]).not.toContain('\n');
+      });
+
+      it.each([
+        ['压平后恰 41 字：超过 40，截', '甲'.repeat(41), `甲`.repeat(40) + '…'],
+        ['压平后恰 40 字：不超过，不截', '乙'.repeat(40), '乙'.repeat(40)],
+      ])('截长门槛在 40：%s', async (_label, value, expectedInWarning) => {
+        const made = makeService();
+        run(made, { awardedSupplier: { value, provenance: 'verbatim' as const, quote: '出处' } });
+        const warnings = collectWarnings();
+
+        await upload(made, 'BID_EVALUATION', '评标报告.pdf');
+
+        expect(warnings).toEqual([
+          `[BID_EVALUATION] 评标阶段文书不写中标人（项目 pm-01，文件 评标报告.pdf）：已提取候选 ${expectedInWarning}（verbatim）`,
+        ]);
       });
 
       it('没取到候选（如只有报价的开标记录）→ 不告警、也不留这一条', async () => {
@@ -1014,10 +1050,9 @@ describe('extractStageAttachmentFields', () => {
         await upload(made, 'BID_EVALUATION', '评标报告.pdf');
 
         expect(warnings).toEqual([CANDIDATE_WARN]);
-        expect(logs).toContain('[BID_EVALUATION] 投标人取到了值但没有写入（识别期间被人工改过、附件已被删除或项目已不可变更）');
-        expect(lastStored(made).extractedFields.BID_EVALUATION).toStrictEqual({
-          awardedSupplier: { provenance: 'verbatim', quote: '中标单位：甲公司', promptVersion: EXTRACTION_PROMPT_VERSION, model: 'stub-model', at: STORED_AT, applied: false },
-        });
+        expect(logs).toContain('[BID_EVALUATION] 投标人取到了值但没有写入（项目 pm-01，文件 评标报告.pdf；识别期间被人工改过、附件已被删除或项目已不可变更）');
+        // 留痕只记写进去了的：投标单位被挡下，场景里只剩候选那一条（条目形状见「只提不写也留痕」）
+        expect(Object.keys(lastStored(made).extractedFields.BID_EVALUATION)).toEqual(['awardedSupplier']);
       });
 
       it('定标步骤不受影响：定标审批表里的中标人照写，不告警', async () => {
@@ -1187,7 +1222,7 @@ describe('extractStageAttachmentFields', () => {
         await upload(made, 'AWARD_DECISION', '定标审批表.pdf');
 
         expect(logs).toContain('[AWARD_DECISION] 从 定标审批表.pdf 提取中标人已写入项目基本信息');
-        expect(logs).toContain('[AWARD_DECISION] 投标人取到了值但没有写入（识别期间被人工改过、附件已被删除或项目已不可变更）');
+        expect(logs).toContain('[AWARD_DECISION] 投标人取到了值但没有写入（项目 pm-01，文件 定标审批表.pdf；识别期间被人工改过、附件已被删除或项目已不可变更）');
       });
 
       it('一个字段都没写进去 → 只记「没有写入」那一行，不记「已写入」', async () => {
@@ -1202,7 +1237,7 @@ describe('extractStageAttachmentFields', () => {
 
         await upload(made, 'AWARD_DECISION', '定标审批表.pdf');
 
-        expect(logs).toContain('[AWARD_DECISION] 投标人、中标人取到了值但没有写入（识别期间被人工改过、附件已被删除或项目已不可变更）');
+        expect(logs).toContain('[AWARD_DECISION] 投标人、中标人取到了值但没有写入（项目 pm-01，文件 定标审批表.pdf；识别期间被人工改过、附件已被删除或项目已不可变更）');
         expect(logs.some((l) => l.includes('已写入项目基本信息'))).toBe(false);
       });
     });
@@ -1265,7 +1300,7 @@ describe('extractStageAttachmentFields', () => {
     expect(logs.some((l) => l.includes('已提取、待合同校验确认后写入') && l.includes('E-FALLBACK'))).toBe(true);
   });
 
-  it('其他阶段的提取写入不受影响（定标审批表仍写投标单位与中标人）', async () => {
+  it('其他阶段的提取写入不受影响（定标审批表仍写投标单位；中标人未取到则不写）', async () => {
     const { service, prisma, documentParser, aiFieldExtract } = makeService();
     documentParser.parse.mockResolvedValue(TEXT);
     jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
@@ -1274,6 +1309,8 @@ describe('extractStageAttachmentFields', () => {
     });
     inMemoryRow(prisma, { biddingUnits: null, awardedSupplier: null });
     await service.extractStageAttachmentFields('pm-01', 'AWARD_DECISION', FILE('定标审批表.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+    // 只写了投标单位这一回：中标人未取到，没有第二次写入
+    expect(prisma.projectManagementItem.update).toHaveBeenCalledTimes(1);
     expect(prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { biddingUnits: '甲公司、乙公司' } });
   });
 });

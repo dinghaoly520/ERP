@@ -287,6 +287,12 @@ const BID_EVALUATION_EXTRACT_ONLY: ExtractOnlyFields = { fields: ['awardedSuppli
 const AWARD_DOCUMENT_MARKERS = ['定标', '审批表', '中标', '通知书'];
 const AWARD_OTHER_DOCUMENT_EXTRACT_ONLY: ExtractOnlyFields = { fields: ['awardedSupplier'], reason: '定标步骤只有定标审批表、中标通知书才写中标人' };
 
+/** 告警里引用模型给的候选值：压掉换行（日志一行一条）、截到 40 字——与统一提取服务问题清单的 preview 同款 */
+function previewOf(value: string): string {
+  const flattened = value.replace(/\s+/g, ' ');
+  return flattened.length > 40 ? `${flattened.slice(0, 40)}…` : flattened;
+}
+
 /** 这一份附件上，中标人是不是只提不写（判法见上）。 */
 function awardedSupplierExtractOnlyFor(stageKey: string, fileName: string): ExtractOnlyFields | undefined {
   if (stageKey === 'BID_EVALUATION') return BID_EVALUATION_EXTRACT_ONLY;
@@ -2181,10 +2187,8 @@ ${shortlist}
   }
 
   /** 把这次写进库的字段的出处留痕（阶段附件提取段各段共用）。写失败只告警：提取值已经落库，留痕是附属的，
-   *  不该反过来让上传报错、或被外层记成「没回填」。调用方只传真正写进去了的字段。 */
-  /** 把这次写进库的字段的出处留痕（阶段附件提取段各段共用）。写失败只告警：提取值已经落库，留痕是附属的，
    *  不该反过来让上传报错、或被外层记成「没回填」。调用方只传真正写进去了的字段，外加只提不写的那些
-   *  （extractedOnly：提取到了、按口径不落值的字段，条目带 applied: false——记的是提取事实）。 */
+   *  （extractedOnly：提取到了、按口径不落值的字段，条目带 applied: false——记的是提取事实；合并不覆盖已有条目）。 */
   private async recordExtractionProvenance(
     projectId: string,
     stageKey: string,
@@ -2253,13 +2257,14 @@ ${shortlist}
     const blocked = writable.filter((key) => !applied.includes(key));
     if (blocked.length > 0) {
       this.logger.log(
-        `[${stageKey}] ${blocked.map(labelOf).join('、')}取到了值但没有写入（识别期间被人工改过、附件已被删除或项目已不可变更）`,
+        `[${stageKey}] ${blocked.map(labelOf).join('、')}取到了值但没有写入（项目 ${projectId}，文件 ${fileName}；识别期间被人工改过、附件已被删除或项目已不可变更）`,
       );
     }
-    // 只提不写又取到了值，不能静默：值没落库，留一行告警说明提的是什么、为什么没写
+    // 只提不写又取到了值，不能静默：值没落库，留一行告警说明提的是什么、为什么没写（候选值压换行截 40，
+    // 条目里存的出处（quote/note）不受影响）
     if (extractOnly) {
       for (const key of candidates) {
-        this.logger.warn(`[${stageKey}] ${extractOnly.reason}：已提取候选 ${extracted[key].value}（${extracted[key].provenance}）`);
+        this.logger.warn(`[${stageKey}] ${extractOnly.reason}（项目 ${projectId}，文件 ${fileName}）：已提取候选 ${previewOf(extracted[key].value ?? '')}（${extracted[key].provenance}）`);
       }
     }
   }
