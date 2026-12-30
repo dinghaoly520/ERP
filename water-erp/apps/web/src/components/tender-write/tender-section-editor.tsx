@@ -1,3 +1,4 @@
+import { NeuSelect } from '@/components/workbench/neu-select';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { DatetimeInput } from '@/components/workbench/datetime-input';
 import { ScoreStandardEditor, ScoreStandardLocalEditor } from '@/components/projects/score-standard/score-standard-editor';
@@ -847,20 +848,20 @@ export function TenderSectionEditor({
                   </div>
                   <div className="flex gap-2">
                     <div className="flex items-center">
-                      <select
+                      <NeuSelect
                         value={typeValue || ""}
                         onChange={(event) => onChange(field.composite!.typeKey, event.target.value)}
-                        className="w-32 shrink-0 rounded-[18px] border border-[oklch(0.6_0.04_258_/_0.25)] bg-[oklch(1_0_0_/_0.5)] px-4 py-3 text-sm text-[color:var(--foreground)] outline-none transition-all duration-200 focus:border-[rgba(107,149,240,0.34)] focus:bg-[oklch(1_0_0_/_0.7)] hover:border-[oklch(0.6_0.04_258_/_0.35)]"
+                        className="w-32 shrink-0"
+                        placeholder="请选择"
+                        panelMinWidth={120}
+                        aria-label={field.composite.typeLabel}
                       >
-                        <option value="" disabled>
-                          请选择
-                        </option>
                         {field.composite.typeOptions.map((opt) => (
                           <option key={opt.value} value={opt.value}>
                             {opt.label}
                           </option>
                         ))}
-                      </select>
+                      </NeuSelect>
                     </div>
                     {!typeValue ? (
                       <div className="flex-1 flex items-center">
