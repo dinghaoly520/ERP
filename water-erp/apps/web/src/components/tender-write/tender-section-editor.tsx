@@ -809,7 +809,7 @@ export function TenderSectionEditor({
                       <span className="text-[0.82rem] font-semibold tracking-[-0.02em] text-[color:var(--foreground)]">
                         {field.label}
                       </span>
-                      {selected.length === 0 && <span className="text-[10px] font-bold text-[oklch(0.52_0.19_25)]">待完善</span>}
+                      {!effectiveHasValue && <span className="text-[10px] font-bold text-[oklch(0.52_0.19_25)]">待完善</span>}
                     </div>
                     <div className="flex items-center gap-2">
                       {!shouldHideActions && (
