@@ -10,6 +10,8 @@ import { Writable } from 'node:stream';
 import { getTenderTextCachePath, buildStageAnalysisFingerprint, getProjectSummaryCachePath } from './docx/file-utils';
 import { ProjectManagementService, INITIATION_FIELD_SPECS, DEMAND_FIELD_SPECS } from './project-management.service';
 import { AiFieldExtractService, type ExtractedFieldValue } from './ai-field-extract.service';
+import { AiService } from '../ai/ai.service';
+import { Prisma } from '@prisma/client';
 import { formatExpertSnapshotRoster, STAGE_REQUIRED_MATERIALS } from './pmi-step-analysis-sources';
 import { writeAttachmentCopy, readAttachmentBuffer, removeAttachmentCopy, removeAttachmentFiles } from '../common/attachment-object-store';
 import { stat, rename } from 'node:fs/promises';
@@ -40,7 +42,9 @@ jest.mock('mammoth', () => ({
 }));
 
 describe('ProjectManagementService', () => {
-  const makeService = () => {
+  /** overrides.aiService：换入别的 AiService（如套桩 LLM 的真实实例——提示词与 token 源同源，只有两边都走真的才测得出）；
+   *  返回值里的 aiService 仍是下面这个桩 */
+  const makeService = (overrides: { aiService?: unknown } = {}) => {
     const aiService = {
       analyzeProjectDetail: jest.fn(),
       chat: jest.fn(),
@@ -183,7 +187,7 @@ describe('ProjectManagementService', () => {
     const service = new ProjectManagementService(
       prisma as never,
       { allocateProjectCode: async () => 'GB-TEST', allocateProcureCode: async () => 'GB-PROC-TEST' } as never, // gbCode
-      aiService as never,
+      (overrides.aiService ?? aiService) as never,
       {} as never, // llm（合同 AI 提取用；单测不触达）
       {} as never, // ocr（第 5 位必选，df6127cfa 挪入必选区；单测不触达）
       documentParser as never,
@@ -4579,57 +4583,114 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
     });
   });
 
-  describe('改写面事实保全（2026-12-29 spec §3.3：润色/抛光/立项优化/摘要四处接规则 + 漂移返回 + 摘要自检）', () => {
-    it('aiPolishAttachmentSelection：systemPrompt 含事实保全规则段，响应带 drift 与 lengthRatio', async () => {
-      const { service, aiService } = makeService();
-      aiService.chat.mockResolvedValue('本合同工期为90日历天，质保期为两年。');
+  describe('改写面事实保全（2026-12-29 spec §3.3；2026-12-30 审查裁定：三处接规则 + 简报走数字自检）', () => {
+    const warnOf = (service: unknown) =>
+      jest.spyOn((service as unknown as { logger: { warn: jest.Mock } }).logger, 'warn').mockImplementation(() => undefined);
+    const systemPromptOf = (aiService: { chat: jest.Mock }) => aiService.chat.mock.calls[0][0] as string;
 
-      const res = await service.aiPolishAttachmentSelection('pm-01', {
-        text: '本合同工期为60日历天，质保期为两年。',
-        instruction: '表述更正式一些',
+    describe('润色端点 attachment-ai-polish', () => {
+      it('systemPrompt 含事实保全规则段；模型改了数字，drift 把丢的与增的都报出来；不等长改写的 lengthRatio 是「改后／原文」', async () => {
+        const { service, aiService } = makeService();
+        const text = '本合同工期为60日历天，质保期为两年。';
+        const polished = '本合同工期调整为90日历天，质保期延长至三十六个月，质保期内免费维修。';
+        aiService.chat.mockResolvedValue(polished);
+
+        const res = await service.aiPolishAttachmentSelection('pm-01', { text, instruction: '表述更正式一些' });
+
+        expect(systemPromptOf(aiService)).toContain('保留原文全部数字');
+        expect(res.polished).toBe(polished);
+        expect(res.drift).toEqual({ lost: ['60'], added: ['90'] });
+        // 改后比原文长：比值大于 1——实参写反（原文／改后）即小于 1
+        expect(polished.length).toBeGreaterThan(text.length);
+        expect(res.lengthRatio).toBeGreaterThan(1);
+        expect(res.lengthRatio).toBeCloseTo(polished.length / text.length, 12);
       });
 
-      const [systemPrompt] = aiService.chat.mock.calls[0];
-      expect(systemPrompt).toContain('保留原文全部数字');
-      expect(res.polished).toBe('本合同工期为90日历天，质保期为两年。');
-      // 模型改了数字（60 → 90）：drift 要让经办人看见（前端警示条消费）
-      expect(res.drift.lost).toContain('60');
-      expect(res.drift.added).toContain('90');
-      expect(res.lengthRatio).toBeCloseTo(
-        '本合同工期为90日历天，质保期为两年。'.length / '本合同工期为60日历天，质保期为两年。'.length,
-      );
+      it('AI 空输出回原文：drift 恒空、lengthRatio 为 1', async () => {
+        const { service, aiService } = makeService();
+        aiService.chat.mockResolvedValue('   ');
+
+        const res = await service.aiPolishAttachmentSelection('pm-01', { text: '工期60天。', instruction: '润色' });
+
+        expect(res).toEqual({ polished: '工期60天。', drift: { lost: [], added: [] }, lengthRatio: 1 });
+      });
+
+      it('AI 原样返回原文：同样零漂移', async () => {
+        const { service, aiService } = makeService();
+        aiService.chat.mockResolvedValue('工期60天。');
+
+        const res = await service.aiPolishAttachmentSelection('pm-01', { text: '工期60天。', instruction: '润色' });
+
+        expect(res.polished).toBe('工期60天。');
+        expect(res.drift).toEqual({ lost: [], added: [] });
+        expect(res.lengthRatio).toBe(1);
+      });
+
+      it('suggestion=true（要一条修改方向建议的那次调用）：systemPrompt 不带事实保全规则段——「不超过 30 字」与「输出长度与原文相当」相斥', async () => {
+        const { service, aiService } = makeService();
+        const text = '供应商应在合同签订后60日历天内完成供货，并提供24个月免费质保。';
+        const suggestion = '建议补充质保起算时点与响应时限。';
+        aiService.chat.mockResolvedValue(suggestion);
+
+        const res = await service.aiPolishAttachmentSelection('pm-01', {
+          text,
+          instruction: '给出一个简洁的修改方向建议（不超过30字）。',
+          suggestion: true,
+        });
+
+        expect(systemPromptOf(aiService)).toContain('招标/采购文件编写助手');
+        expect(systemPromptOf(aiService)).not.toContain('保留原文全部数字');
+        // 建议不是改写后的正文：drift 照算且 lost 必然非空——只对润色有意义，前端警示条只认润色那一次的响应
+        expect(res.polished).toBe(suggestion);
+        expect(res.drift).toEqual({ lost: ['60', '24'], added: [] });
+        expect(res.lengthRatio).toBeCloseTo(suggestion.length / text.length, 12);
+      });
+
+      it.each([
+        ['缺省', undefined],
+        ['false', false],
+        ['字符串 "true"（只认布尔真）', 'true'],
+      ])('suggestion %s：按润色处理，规则段照常带上', async (_label, suggestion) => {
+        const { service, aiService } = makeService();
+        aiService.chat.mockResolvedValue('改写后的文本。');
+
+        await service.aiPolishAttachmentSelection('pm-01', { text: '原文内容。', instruction: '润色', ...(suggestion === undefined ? {} : { suggestion: suggestion as boolean }) });
+
+        expect(systemPromptOf(aiService)).toContain('保留原文全部数字');
+      });
     });
 
-    it('aiPolishAttachmentSelection：AI 空输出回原文时 drift 恒空、lengthRatio 为 1', async () => {
-      const { service, aiService } = makeService();
-      aiService.chat.mockResolvedValue('   ');
+    describe('aiMinimalPolish（概况抛光）', () => {
+      const polish = (service: unknown, text: string) =>
+        (service as unknown as { aiMinimalPolish: (t: string) => Promise<string> }).aiMinimalPolish(text);
 
-      const res = await service.aiPolishAttachmentSelection('pm-01', { text: '工期60天。', instruction: '润色' });
+      it('systemPrompt 含事实保全规则段', async () => {
+        const { service, aiService } = makeService();
+        aiService.chat.mockResolvedValue('校对后的概况文本，内容未变。');
 
-      expect(res).toEqual({ polished: '工期60天。', drift: { lost: [], added: [] }, lengthRatio: 1 });
-    });
+        const out = await polish(service, '一段需要校对的概况文本，共二十个字符。');
 
-    it('aiPolishAttachmentSelection：AI 原样返回原文（无改写）同样 drift 恒空、lengthRatio 为 1', async () => {
-      const { service, aiService } = makeService();
-      aiService.chat.mockResolvedValue('工期60天。');
+        expect(systemPromptOf(aiService)).toContain('保留原文全部数字');
+        expect(out).toBe('校对后的概况文本，内容未变。');
+      });
 
-      const res = await service.aiPolishAttachmentSelection('pm-01', { text: '工期60天。', instruction: '润色' });
+      it('模型回的文本不足原文六成长度：不采用，返回原文（长度闸）', async () => {
+        const { service, aiService } = makeService();
+        const text = '甲'.repeat(20);
+        const tooShort = '乙'.repeat(11); // 55%
+        aiService.chat.mockResolvedValue(tooShort);
 
-      expect(res.polished).toBe('工期60天。');
-      expect(res.drift).toEqual({ lost: [], added: [] });
-      expect(res.lengthRatio).toBe(1);
-    });
+        expect(await polish(service, text)).toBe(text);
+        expect(aiService.chat).toHaveBeenCalledTimes(1);
+      });
 
-    it('aiMinimalPolish：systemPrompt 含事实保全规则段（0.6 长度闸保留）', async () => {
-      const { service, aiService } = makeService();
-      const text = '一段概况文本，长度超过十字以进入抛光分支，不含任何数字。';
-      aiService.chat.mockResolvedValue(`${text}（校对后）`);
+      it('模型回的文本恰好六成长度：采用', async () => {
+        const { service, aiService } = makeService();
+        const exact = '乙'.repeat(12); // 60%
+        aiService.chat.mockResolvedValue(exact);
 
-      const out = await (service as unknown as { aiMinimalPolish: (t: string) => Promise<string> }).aiMinimalPolish(text);
-
-      const [systemPrompt] = aiService.chat.mock.calls[0];
-      expect(systemPrompt).toContain('保留原文全部数字');
-      expect(out).toBe(`${text}（校对后）`);
+        expect(await polish(service, '甲'.repeat(20))).toBe(exact);
+      });
     });
 
     it('optimizeInitiationFields：调用 ai.service 时传事实保全规则段（extraRules）', async () => {
@@ -4658,94 +4719,363 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
       );
     });
 
-    it('摘要自检：简报丢了项目关键数字 → 带「须保留」清单重调一次、采用第二次结果', async () => {
-      const { service, aiService } = makeService();
-      aiService.generateProjectSummary
-        .mockResolvedValueOnce('项目预算充足，推进顺利。')
-        .mockResolvedValueOnce('项目预算380000元，推进顺利。');
+    /** 套桩 LLM 的真实 AiService——token 源与提示词是否同源，只有两边都走真的才测得出（桩的 factStrings 是自己说的） */
+    const makeReal = () => {
+      const llm = { chat: jest.fn(), chatJson: jest.fn() };
+      const realAi = new AiService(undefined as never, undefined as never, llm as never, undefined as never, undefined as never, undefined as never);
+      return { ...makeService({ aiService: realAi }), llm };
+    };
+    const PROJECT = { id: 'pm-01', projectCode: 'SW-TEST-001' };
+    const run = (service: unknown, context: unknown) =>
+      (service as unknown as { summaryWithFactCheck: (c: unknown, p: unknown) => Promise<string> }).summaryWithFactCheck(context, PROJECT);
+    const IN_PROGRESS = {
+      project: {
+        title: '2026年度办公家具采购（第二批）',
+        requesterName: '某甲',
+        requesterDepartment: '采购中心',
+        procurementMethod: '询比采购',
+        procurementCategory: '货物',
+        currentStage: 'PUBLIC_ANNOUNCEMENT',
+        projectReason: '改善办公环境，首批120个工位',
+        supplierRequirements: '按期交付，质保3年',
+        budgetAmount: new Prisma.Decimal('1234000'),
+      },
+      fileAnalysisResults: [
+        { stageKey: 'PUBLIC_ANNOUNCEMENT', fileName: '采购公告.pdf', contentSummary: '公示期5个工作日，3家供应商。' },
+      ],
+      isCompleted: false,
+    };
+    const ARCHIVED = {
+      project: {
+        ...IN_PROGRESS.project,
+        currentStage: 'CONTRACT',
+        awardedSupplier: '示例家具公司',
+        contractAmount: new Prisma.Decimal('1234000.50'),
+        budgetAmount: new Prisma.Decimal('1500000'),
+        expertInfo: null,
+        biddingUnits: null,
+      },
+      fileAnalysisResults: IN_PROGRESS.fileAnalysisResults,
+      isCompleted: true,
+    };
 
-      const out = await (service as unknown as { summaryWithFactCheck: (c: unknown) => Promise<string> })
-        .summaryWithFactCheck({
-          project: { title: '测试项目', budgetAmount: 380000 },
-          fileAnalysisResults: [],
-          isCompleted: false,
-        });
+    describe('简报数字自检的 token 源：与提示词同一次装配（真实 AiService 套桩 LLM）', () => {
+      it('在办简报：预算与标题年份提示词里没有，简报不带也不重试（此前在办项目只要有预算就必重试）', async () => {
+        const { service, llm } = makeReal();
+        llm.chat.mockResolvedValue('本项目为改善办公环境首批设置120个工位，质保3年，正推进至采购公告公示。');
 
-      expect(out).toBe('项目预算380000元，推进顺利。');
-      expect(aiService.generateProjectSummary).toHaveBeenCalledTimes(2);
-      // 第一次的 context 不带自检提示；第二次带丢失清单
-      expect(aiService.generateProjectSummary.mock.calls[0][0].factCheckNote).toBeUndefined();
-      expect(aiService.generateProjectSummary.mock.calls[1][0].factCheckNote).toContain('380000');
-    });
+        const out = await run(service, IN_PROGRESS);
 
-    it('摘要自检：关键数字齐全只调一次', async () => {
-      const { service, aiService } = makeService();
-      aiService.generateProjectSummary.mockResolvedValue('项目预算380000元，各阶段推进正常。');
+        expect(out).toBe('本项目为改善办公环境首批设置120个工位，质保3年，正推进至采购公告公示。');
+        expect(llm.chat).toHaveBeenCalledTimes(1);
+        const userPrompt = llm.chat.mock.calls[0][1] as string;
+        expect(userPrompt).toContain('首批120个工位');
+        expect(userPrompt).not.toContain('归档信息');
+        expect(userPrompt).not.toContain('1,234,000');
+      });
 
-      const out = await (service as unknown as { summaryWithFactCheck: (c: unknown) => Promise<string> })
-        .summaryWithFactCheck({
-          project: { title: '测试项目', budgetAmount: 380000 },
-          fileAnalysisResults: [],
-          isCompleted: false,
-        });
+      it('已归档简报丢了合同金额与预算 → 重调一次，清单里的数字都是模型这次看得到的；二轮补回后采用二轮', async () => {
+        const { service, llm } = makeReal();
+        const second = '本项目为改善办公环境首批设置120个工位，质保3年，合同金额1,234,000.5元（预算1,500,000元），已归档。';
+        llm.chat
+          .mockResolvedValueOnce('本项目为改善办公环境首批设置120个工位，质保3年，采购已完成归档。')
+          .mockResolvedValueOnce(second);
 
-      expect(out).toBe('项目预算380000元，各阶段推进正常。');
-      expect(aiService.generateProjectSummary).toHaveBeenCalledTimes(1);
-    });
+        const out = await run(service, ARCHIVED);
 
-    it('摘要自检：重试后仍丢 → 采用第二次结果并记告警', async () => {
-      const { service, aiService } = makeService();
-      aiService.generateProjectSummary.mockResolvedValue('项目推进顺利。'); // 两次都丢 380000
-      const warnSpy = jest
-        .spyOn((service as unknown as { logger: { warn: jest.Mock } }).logger, 'warn')
-        .mockImplementation(() => undefined);
+        expect(out).toBe(second);
+        expect(llm.chat).toHaveBeenCalledTimes(2);
+        const [firstUser, secondUser] = [llm.chat.mock.calls[0][1] as string, llm.chat.mock.calls[1][1] as string];
+        expect(firstUser).toContain('- 合同金额：1,234,000.5 元');
+        expect(firstUser).toContain('- 预算金额：1,500,000 元');
+        expect(firstUser).not.toContain('须保留');
+        expect(secondUser).toContain('摘要须保留以下原文数字：1234000.5、1500000');
+      });
 
-      const out = await (service as unknown as { summaryWithFactCheck: (c: unknown) => Promise<string> })
-        .summaryWithFactCheck({
-          project: { title: '测试项目', budgetAmount: 380000 },
-          fileAnalysisResults: [],
-          isCompleted: false,
-        });
+      it('Decimal 形态的金额进 token 源：简报不带就重试，清单点名它（refreshProjectAnalysis 调用处传的正是 Decimal）', async () => {
+        const { service, llm } = makeReal();
+        llm.chat.mockResolvedValue('项目已完成采购并归档。');
 
-      expect(out).toBe('项目推进顺利。');
-      expect(aiService.generateProjectSummary).toHaveBeenCalledTimes(2);
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('380000'));
-      warnSpy.mockRestore();
-    });
+        await run(service, { ...ARCHIVED, project: { ...ARCHIVED.project, projectReason: '改善办公环境', supplierRequirements: '按期交付' } });
 
-    it('摘要自检的 token 源：枚举/文件级数字不进（不制造假 lost），Decimal 形态的金额照算', async () => {
-      const { service, aiService } = makeService();
-      // currentStage 是枚举（字母 token 中文简报永远不会有）、fileAnalysisResults 是文件级数字
-      // （简报是压缩产物、不承诺全量保留）——这两类都不该进 token 源；budgetAmount 以 Prisma
-      // Decimal 的形态出现（refreshProjectAnalysis 调用处不预转 Number）
-      aiService.generateProjectSummary.mockResolvedValue('项目由采购中心发起，预算1234000元，已完成归档。');
+        expect(llm.chat).toHaveBeenCalledTimes(2);
+        expect(llm.chat.mock.calls[1][1]).toContain('摘要须保留以下原文数字：1234000.5、1500000');
+      });
 
-      const out = await (service as unknown as { summaryWithFactCheck: (c: unknown) => Promise<string> })
-        .summaryWithFactCheck({
+      it('相邻两行的数字不被千分位归并（token 源按行空格拼接，不用逗号）', async () => {
+        const { service, llm } = makeReal();
+        llm.chat.mockResolvedValue('项目将分批更换办公座椅，首批12把，要求345天内完成供货。');
+
+        await run(service, {
+          ...IN_PROGRESS,
           project: {
-            title: '测试项目',
-            currentStage: 'CONTRACT',
-            budgetAmount: { toString: () => '1234000' },
-            projectReason: '为满足用水监测需要',
-            supplierRequirements: '不限',
+            ...IN_PROGRESS.project,
+            projectReason: '分两批更换办公座椅，首批共计12',
+            supplierRequirements: '345天内完成供货安装',
           },
-          fileAnalysisResults: [
-            { stageKey: 'BID_EVALUATION', fileName: '评审表.pdf', contentSummary: '5家投标，3名专家，2026年8月8日开标。' },
-          ],
-          isCompleted: true,
         });
 
-      expect(out).toContain('1234000');
-      expect(aiService.generateProjectSummary).toHaveBeenCalledTimes(1);
+        // 逗号拼接会把「12」与「345」并成「12,345」→ 假 token 12345 → 误报丢失 → 调两次
+        expect(llm.chat).toHaveBeenCalledTimes(1);
+      });
+
+      it('文件分析里的数字不进 token 源：简报不带公示期与家数也不重试', async () => {
+        const { service, llm } = makeReal();
+        llm.chat.mockResolvedValue('本项目为改善办公环境首批设置120个工位，质保3年，正推进至采购公告公示。');
+
+        await run(service, IN_PROGRESS);
+
+        expect(llm.chat).toHaveBeenCalledTimes(1);
+      });
+
+      it('文字预算项目（budgetAmount 落库为 0）：归档段渲染「暂缺」，简报不带 0 也不重试', async () => {
+        const { service, llm } = makeReal();
+        // 桩简报带着合同金额、不带 0：源里若有 0（渲染成「0 元」）就会重试
+        llm.chat.mockResolvedValue('项目合同金额1,234,000.5元，已完成采购并归档。');
+
+        const out = await run(service, {
+          ...ARCHIVED,
+          project: { ...ARCHIVED.project, projectReason: '改善办公环境', supplierRequirements: '按期交付', budgetAmount: new Prisma.Decimal('0') },
+        });
+
+        expect(llm.chat).toHaveBeenCalledTimes(1);
+        expect(llm.chat.mock.calls[0][1]).toContain('- 预算金额：暂缺');
+        expect(out).toBe('项目合同金额1,234,000.5元，已完成采购并归档。');
+      });
     });
 
-    it('两处简报调用都走带自检的包装、规则段来自共用常量而非手抄（读源码守接线）', () => {
+    describe('简报数字自检的采用规则：二轮确实更好才换', () => {
+      const ok = (summary: string) => ({ summary, degraded: false, factStrings: ['合同金额 1,234,000 元', '工期 60 日'] });
+      const fallback = (summary: string) => ({ summary, degraded: true, factStrings: ['合同金额 1,234,000 元', '工期 60 日'] });
+      const NONE = '项目已完成归档。';
+      const ALL = '合同金额1,234,000元，工期60日，项目已完成归档。';
+      const AMOUNT_ONLY = '合同金额1,234,000元，项目已完成归档。';
+      const DAYS_ONLY = '工期60日，项目已完成归档。';
+      const context = { project: { title: '示例项目' }, fileAnalysisResults: [], isCompleted: true };
+
+      it('二轮全部补回：用二轮，无告警', async () => {
+        const { service, aiService } = makeService();
+        const warn = warnOf(service);
+        aiService.generateProjectSummary.mockResolvedValueOnce(ok(NONE)).mockResolvedValueOnce(ok(ALL));
+
+        expect(await run(service, context)).toBe(ALL);
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('二轮补回一部分：用二轮，告警带项目编号与仍缺的数字', async () => {
+        const { service, aiService } = makeService();
+        const warn = warnOf(service);
+        aiService.generateProjectSummary.mockResolvedValueOnce(ok(NONE)).mockResolvedValueOnce(ok(AMOUNT_ONLY));
+
+        expect(await run(service, context)).toBe(AMOUNT_ONLY);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('SW-TEST-001'));
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('60'));
+        expect(warn.mock.calls[0][0]).not.toContain('1234000');
+      });
+
+      it('二轮一个没补回：用首轮并告警', async () => {
+        const { service, aiService } = makeService();
+        const warn = warnOf(service);
+        aiService.generateProjectSummary.mockResolvedValueOnce(ok(NONE)).mockResolvedValueOnce(ok('项目已顺利完成归档。'));
+
+        expect(await run(service, context)).toBe(NONE);
+        expect(aiService.generateProjectSummary).toHaveBeenCalledTimes(2);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('SW-TEST-001'));
+      });
+
+      it('二轮丢了首轮没丢的数字：用首轮并告警', async () => {
+        const { service, aiService } = makeService();
+        const warn = warnOf(service);
+        aiService.generateProjectSummary.mockResolvedValueOnce(ok(DAYS_ONLY)).mockResolvedValueOnce(ok(NONE));
+
+        expect(await run(service, context)).toBe(DAYS_ONLY);
+        expect(warn).toHaveBeenCalledTimes(1);
+      });
+
+      it('二轮补回一个又丢一个（数量相同、集合不同）：用首轮并告警', async () => {
+        const { service, aiService } = makeService();
+        const warn = warnOf(service);
+        aiService.generateProjectSummary.mockResolvedValueOnce(ok(DAYS_ONLY)).mockResolvedValueOnce(ok(AMOUNT_ONLY));
+
+        expect(await run(service, context)).toBe(DAYS_ONLY);
+        expect(warn).toHaveBeenCalledTimes(1);
+      });
+
+      it('二轮缺的数量少了、但丢了首轮没丢的数字（不是收窄）：用首轮并告警', async () => {
+        const { service, aiService } = makeService();
+        const warn = warnOf(service);
+        const four = (summary: string) => ({ summary, degraded: false, factStrings: ['甲 11 元', '乙 22 元', '丙 33 元', '丁 44 元'] });
+        // 首轮只带了 44；二轮补回 22、33 却把 44 丢了——缺 3 个变缺 2 个，但 44 不在首轮的缺失清单里
+        aiService.generateProjectSummary.mockResolvedValueOnce(four('丁44元。')).mockResolvedValueOnce(four('乙22元、丙33元。'));
+
+        expect(await run(service, context)).toBe('丁44元。');
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('44'));
+      });
+
+      it('二轮调用抛错：用首轮并告警', async () => {
+        const { service, aiService } = makeService();
+        const warn = warnOf(service);
+        aiService.generateProjectSummary.mockResolvedValueOnce(ok(AMOUNT_ONLY)).mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+
+        expect(await run(service, context)).toBe(AMOUNT_ONLY);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('SW-TEST-001'));
+      });
+
+      it('二轮回兜底文案：用首轮并告警——兜底句恰好带着全部数字也不顶首轮', async () => {
+        const { service, aiService } = makeService();
+        const warn = warnOf(service);
+        aiService.generateProjectSummary.mockResolvedValueOnce(ok(NONE)).mockResolvedValueOnce(fallback(ALL));
+
+        expect(await run(service, context)).toBe(NONE);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('SW-TEST-001'));
+      });
+
+      it('首轮就是兜底文案：不自检、不再调模型、原样返回', async () => {
+        const { service, aiService } = makeService();
+        const warn = warnOf(service);
+        aiService.generateProjectSummary.mockResolvedValue(fallback('采购中心发起「示例项目」（询比采购），预算未知。项目已完成归档。'));
+
+        expect(await run(service, context)).toBe('采购中心发起「示例项目」（询比采购），预算未知。项目已完成归档。');
+        expect(aiService.generateProjectSummary).toHaveBeenCalledTimes(1);
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('首轮数字齐全：只调一次、无告警', async () => {
+        const { service, aiService } = makeService();
+        const warn = warnOf(service);
+        aiService.generateProjectSummary.mockResolvedValue(ok(ALL));
+
+        expect(await run(service, context)).toBe(ALL);
+        expect(aiService.generateProjectSummary).toHaveBeenCalledTimes(1);
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('二轮的 context 只比首轮多一份自检清单，清单列出首轮丢的数字', async () => {
+        const { service, aiService } = makeService();
+        warnOf(service);
+        aiService.generateProjectSummary.mockResolvedValueOnce(ok(DAYS_ONLY)).mockResolvedValueOnce(ok(ALL));
+
+        await run(service, context);
+
+        expect(aiService.generateProjectSummary.mock.calls[1][0]).toEqual({
+          ...context,
+          factCheckNote: '摘要须保留以下原文数字：1234000',
+        });
+      });
+    });
+
+    describe('两处调用点缓存的都是最终采用的那一份', () => {
+      const attachment = {
+        id: 'att-01',
+        fileName: '采购公告.pdf',
+        objectKey: 'project-management/file-01.pdf',
+        mimeType: 'application/pdf',
+        fileSize: 2048,
+        createdAt: new Date('2026-05-11T10:00:00.000Z'),
+      };
+      const archivedProject = () => ({
+        id: 'pm-01',
+        projectCode: 'SW-TEST-001',
+        title: '示例灌区量测水设施采购',
+        requesterName: '某甲',
+        requesterDepartment: '采购中心',
+        procurementMethod: '询比采购',
+        procurementCategory: '货物',
+        currentStage: 'CONTRACT',
+        status: 'ARCHIVED',
+        projectReason: '为掌握示例灌区用水情况',
+        supplierRequirements: '按期交付',
+        awardedSupplier: '示例量测科技公司',
+        contractAmount: new Prisma.Decimal('1234000.5'),
+        budgetAmount: new Prisma.Decimal('1500000'),
+        expertInfo: null,
+        biddingUnits: null,
+        stages: [
+          {
+            id: 'stage-ann',
+            stageKey: 'PUBLIC_ANNOUNCEMENT',
+            stageName: '采购公告公示',
+            stageOrder: 4,
+            status: 'COMPLETED',
+            round: 1,
+            attachments: [attachment],
+          },
+          { id: 'stage-contract', stageKey: 'CONTRACT', stageName: '合同', stageOrder: 8, status: 'COMPLETED', round: 1, attachments: [] },
+        ],
+      });
+      const summaryWrites = (prisma: Record<string, any>) =>
+        prisma.systemConfig.upsert.mock.calls.map(([arg]) => arg as { where: { key: string }; create: { value: string } }).filter((arg) => arg.where.key === 'pm-summary:pm-01');
+      /** 真实的 generateProjectSummary（桩 LLM）+ 桩的文件分析——缓存落谁，要两半都是真的才测得出 */
+      const realSummaryAi = (llm: { chat: jest.Mock; chatJson: jest.Mock }) => {
+        const real = new AiService(undefined as never, undefined as never, llm as never, undefined as never, undefined as never, undefined as never);
+        return {
+          analyzeProjectDetail: jest.fn().mockResolvedValue({
+            fileAnalyses: [{ objectKey: attachment.objectKey, fileName: attachment.fileName, stageMatch: '与采购公告公示步骤匹配。', contentSummary: '健康的文件摘要。' }],
+          }),
+          generateProjectSummary: real.generateProjectSummary.bind(real),
+        };
+      };
+      const FIRST = '项目采购已完成并归档，流程规范。';
+      const SECOND = '本项目合同金额1,234,000.5元，预算1,500,000元，已完成归档。';
+
+      it('refreshProjectAnalysis：二轮回兜底文案 → 返回与缓存都是首轮简报', async () => {
+        const llm = { chat: jest.fn(), chatJson: jest.fn() };
+        const { service, prisma } = makeService({ aiService: realSummaryAi(llm) });
+        prisma.projectManagementItem.findUnique.mockResolvedValue(archivedProject());
+        llm.chat.mockResolvedValueOnce(FIRST).mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+
+        const res = (await service.refreshProjectAnalysis('pm-01')) as { summary: string };
+
+        expect(res.summary).toBe(FIRST);
+        expect(llm.chat).toHaveBeenCalledTimes(2);
+        const writes = summaryWrites(prisma);
+        expect(writes).toHaveLength(1);
+        expect(writes[0].create.value).toBe(JSON.stringify({ summary: FIRST }));
+        expect(JSON.stringify(prisma.systemConfig.upsert.mock.calls)).not.toContain('发起「');
+      });
+
+      it('refreshProjectAnalysis：二轮补回 → 缓存的是二轮', async () => {
+        const llm = { chat: jest.fn(), chatJson: jest.fn() };
+        const { service, prisma } = makeService({ aiService: realSummaryAi(llm) });
+        prisma.projectManagementItem.findUnique.mockResolvedValue(archivedProject());
+        llm.chat.mockResolvedValueOnce(FIRST).mockResolvedValueOnce(SECOND);
+
+        const res = (await service.refreshProjectAnalysis('pm-01')) as { summary: string };
+
+        expect(res.summary).toBe(SECOND);
+        expect(summaryWrites(prisma).map((w) => w.create.value)).toEqual([JSON.stringify({ summary: SECOND })]);
+      });
+
+      it('analyzeProject：二轮回兜底文案 → 返回与缓存都是首轮简报', async () => {
+        const llm = { chat: jest.fn(), chatJson: jest.fn() };
+        const { service, prisma, readFileMock } = makeService({ aiService: realSummaryAi(llm) });
+        prisma.projectManagementItem.findUnique.mockResolvedValue(archivedProject());
+        readFileMock.mockRejectedValueOnce(Object.assign(new Error('enoent'), { code: 'ENOENT' })); // 简报旧文件缓存 miss
+        llm.chat.mockResolvedValueOnce(FIRST).mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+
+        const res = await service.analyzeProject('pm-01', 'PUBLIC_ANNOUNCEMENT');
+
+        expect(res.summary.contentSummary).toBe(FIRST);
+        expect(llm.chat).toHaveBeenCalledTimes(2);
+        const writes = summaryWrites(prisma);
+        expect(writes).toHaveLength(1);
+        expect(writes[0].create.value).toBe(JSON.stringify({ summary: FIRST }));
+        expect(JSON.stringify(prisma.systemConfig.upsert.mock.calls)).not.toContain('发起「');
+      });
+    });
+
+    it('三处接规则、简报走数字自检不接规则，规则段来自共用常量而非手抄（读源码守接线）', () => {
       const source = stripComments(readFileSync(resolve(__dirname, 'project-management.service.ts'), 'utf8'));
-      // generateProjectSummary 只允许出现在 summaryWithFactCheck 包装器内部（首轮 + 自检重试共两次）
+      // 规则段恰接三处：润色、概况抛光、立项优化（外加 import 那一处）
+      expect((source.match(/\bFACT_PRESERVATION_RULE\b/g) ?? []).length).toBe(4);
+      // 简报包装器不接规则（审查裁定 I-3：与 150–400 字压缩相斥），简报的事实闸是数字自检
+      const wrapper = source.slice(source.indexOf('private async summaryWithFactCheck('), source.indexOf('async refreshProjectAnalysis('));
+      expect(wrapper).not.toContain('FACT_PRESERVATION_RULE');
+      expect(wrapper).not.toContain('extraRules');
+      // generateProjectSummary 只允许出现在包装器内部（首轮 + 自检重试共两次）；两处调用点都走包装
       expect((source.match(/this\.aiService\.generateProjectSummary\(/g) ?? []).length).toBe(2);
-      // 两处调用点（refreshProjectAnalysis / analyzeProject）都改走包装
       expect((source.match(/this\.summaryWithFactCheck\(/g) ?? []).length).toBe(2);
-      // 规则段单源：从 prompts/common.prompt 引入常量，服务源码里不出现规则正文
+      // 规则段单源：服务源码里不出现规则正文
       expect(source).toContain("FACT_PRESERVATION_RULE } from './prompts/common.prompt'");
       expect(source.match(/保留原文全部数字/g) ?? []).toEqual([]);
     });

@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger, ServiceUnavailableException } 
 import { ConfigService } from '@nestjs/config';
 import { createId } from '@paralleldrive/cuid2';
 import { randomBytes } from 'node:crypto';
-import { PMI_STAGE_LABEL, bidDocumentLabel, coerceScoringSnapshot, tenderDocumentLabel, validateScoringSnapshot } from '@water-erp/shared';
+import { bidDocumentLabel, coerceScoringSnapshot, tenderDocumentLabel, validateScoringSnapshot } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { readInsightCache, writeInsightCache } from '../common/company-data-fingerprint';
 import { LlmService } from '../local-ai/llm.service';
@@ -10,6 +10,7 @@ import { NotificationService } from '../notification/notification.service';
 import { CompanyScopeService } from '../company/company-scope';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { SupplierSelectionAiService } from './supplier-selection-ai.service';
+import { buildProjectSummaryPrompt, type ProjectSummaryContext, type ProjectSummaryResult } from './project-summary-prompt';
 import { signRsvpToken } from '../supplier/rsvp-token.util';
 import { supplierCompanyWhere } from '../supplier/supplier-company-filter';
 import { ShareShortlistDto } from './dto/share-shortlist.dto';
@@ -3230,111 +3231,24 @@ stageMatch 字段需要输出两部分判断结果：
     }
   }
 
-  /** 生成项目摘要 — 基于项目全量信息 + 各阶段文件分析结果的深度综述，支持归档模式 */
-  /** extraRules（2026-12-29 spec §3.3）：改写面事实保全规则段，由调用方传入、拼在 system 尾部，
-   *  不传提示词不变；context.factCheckNote 是摘要自检重试的「须保留数字」清单（见 user 段渲染处）。 */
-  async generateProjectSummary(context: {
-    title?: string; method?: string; category?: string;
-    budget?: string; stageCount?: number; completedStages?: number;
-    project?: any; fileAnalysisResults?: any; isCompleted?: boolean;
-    [key: string]: any;
-  }, extraRules?: string): Promise<string> {
-    const p = context.project || {};
-    const title = context.title || p.title || '未命名项目';
-    const method = context.method || p.procurementMethod || '未知';
-    const category = context.category || p.procurementCategory || '未知';
-    const budget = context.budget || p.budgetAmount || '未知';
-    const requesterName = p.requesterName || '未知';
-    const requesterDepartment = p.requesterDepartment || '未知';
-    const currentStage = p.currentStage || '未知';
-    const projectReason = (p.projectReason || '无').slice(0, 300);
-    const supplierRequirements = (p.supplierRequirements || '无').slice(0, 300);
-    const stageCount = context.stageCount ?? (p.stages?.length || 0);
-    const completedStages = context.completedStages ?? (p.stages?.filter((s: any) => s.status === 'COMPLETED').length || 0);
-
-    // 阶段名取共享包的项目管理阶段表（九阶段 canon，2026-12-16 术语终审）——此前本地另写一份，
-    // 「项目立项／采购公示／评标过程」不是阶段名，还漏了供应商邀请与直接采购备案表
-    const stageNames: Record<string, string> = PMI_STAGE_LABEL;
-
-    const systemPrompt = `
-你是项目采购简报生成助手，负责基于已有的文件分析结果生成项目整体简报。
-
-【重要】根据项目状态选择输出模式：
-
-一、如果当前状态为"已归档完成"，输出详细的归档总结简报（300-400字），必须包含：
-1. 项目采购目标、背景和立项依据
-2. 采购方式及执行过程概述（采购文件、专家抽取、评标、定标等关键环节）
-3. 投标人竞争情况（如有）
-4. 中标结果：中标人、合同金额（与预算对比）
-5. 全流程材料归档情况：各阶段上传的材料清单和完整性评价（含审批文件的审批链路是否完整、各环节审批意见是否齐备）
-6. 项目整体评价：采购流程规范性（含审批流程规范性）、材料完备性、执行效率等
-
-二、如果当前状态不是"已归档完成"，输出阶段性简报（150-200字），包含：
-1. 项目采购目标和背景
-2. 当前推进到哪个阶段
-3. 已上传材料的情况概述（若有审批类文件的分析结果，应提及审批流转情况）
-4. 项目整体推进状态
-
-【写作格式要求 - 非常重要】
-1. 使用流畅的自然语言叙述，不要使用 Markdown 格式（禁止使用 ** 加粗符号）
-2. 不要使用"项目名称：xxx"、"申请人：xxx"等键值对格式
-3. 采用连贯的段落式表达，信息之间用逗号或句号连接，形成完整的叙述句
-4. 保持专业、简洁的公文风格
-5. 归档简报应分段落叙述，层次清晰
-
-约束：
-1. 直接基于输入的文件分析结果进行综合，不要重新分析文件内容
-2. 如果文件分析结果为空或内容不可用，说明"文件内容暂无法获取"
-3. 用语专业、简洁，全部使用中文输出
-4. 只输出简报文本，不要输出 JSON 或其他格式
-5. 归档简报结束语必须体现归档完成状态，如"至此，本项目采购流程已完整归档，各项材料齐备可查"
-`.trim() + (extraRules ? '\n' + extraRules : '');
-
-    const fileAnalysisResults = context.fileAnalysisResults || [];
-    const fileAnalysisText = fileAnalysisResults
-      .map((f: any) => `【${stageNames[f.stageKey] || f.stageKey || f.stageName || ''}阶段 - ${f.fileName || ''}】\n${f.contentSummary || ''}`)
-      .join('\n\n');
-
-    const currentStageLabel = context.isCompleted
-      ? '已归档完成'
-      : (stageNames[currentStage] || currentStage);
-
-    // Build archive info section if completed
-    const archiveInfoSection = context.isCompleted ? `
-归档信息：
-- 中标人：${p.awardedSupplier || '暂缺'}
-- 合同金额：${p.contractAmount ? `${Number(p.contractAmount).toLocaleString('zh-CN')} 元` : '暂缺'}
-- 预算金额：${p.budgetAmount ? `${Number(p.budgetAmount).toLocaleString('zh-CN')} 元` : '暂缺'}
-- 专家信息：${p.expertInfo || '暂缺'}
-- 投标人：${p.biddingUnits || '暂缺'}
-` : '';
-
-    // 摘要自检重试的「须保留数字」清单（2026-12-29 spec §3.3，Task 10）：调用方检测到首轮简报丢了
-    // 关键数字后经此键捎话——不传不渲染，user 提示词形状不变
-    const factCheckNote = typeof context.factCheckNote === 'string' ? context.factCheckNote.trim() : '';
-
-    const userPrompt = `
-项目信息：
-- 项目名称：${title}
-- 申请人：${requesterName}
-- 申请部门：${requesterDepartment}
-- 采购方式：${method}
-- 采购类别：${category}
-- 当前状态：${currentStageLabel}
-- 申请事由：${projectReason}
-- 供应商要求：${supplierRequirements}
-${archiveInfoSection}
-已上传文件的分析结果：
-${fileAnalysisText || '（暂无文件分析结果）'}
-${factCheckNote ? `\n${factCheckNote}\n` : ''}
-请生成项目简报。
-`.trim();
-
+  /**
+   * 生成项目摘要 — 基于项目全量信息 + 各阶段文件分析结果的深度综述，支持归档模式。
+   * 提示词与数字自检的 token 源出自 buildProjectSummaryPrompt 的同一次装配。返回三件：
+   * - summary：简报正文（模型失败时是程序拼的兜底句）；
+   * - degraded：模型调用失败或回了空内容——summary 不是模型写的，调用方不做数字自检，也不拿它顶掉已有的真简报；
+   * - factStrings：这次 user 段实际渲染的事实行，调用方据此自检（模型看得到的数字才有资格说「丢了」）。
+   * 2026-12-30 审查裁定 I-3：简报不接 FACT_PRESERVATION_RULE——规则的「输出长度与原文相当」与 150–400 字的
+   * 压缩要求相斥，简报的事实闸是数字自检。extraRules 留作通用口（目前零调用方），不传提示词不变。
+   * context.factCheckNote：调用方自检重试时捎带的「须保留数字」清单，渲染在 user 段末尾，不传不渲染。
+   */
+  async generateProjectSummary(context: ProjectSummaryContext, extraRules?: string): Promise<ProjectSummaryResult> {
+    const input = buildProjectSummaryPrompt(context, extraRules);
     try {
-      const result = await this.llm.chat(systemPrompt, userPrompt, 0.3);
-      return await this.sanitizeAiText(result.trim() || `${requesterDepartment}发起「${title}」（${method}），预算${budget}。${context.isCompleted ? '项目已完成归档。' : `${completedStages}/${stageCount}阶段完成。`}`);
+      const text = (await this.llm.chat(input.systemPrompt, input.userPrompt, 0.3)).trim();
+      if (text) return { summary: await this.sanitizeAiText(text), degraded: false, factStrings: input.factStrings };
+      return { summary: await this.sanitizeAiText(input.fallbackOnEmpty), degraded: true, factStrings: input.factStrings };
     } catch {
-      return `${requesterDepartment}发起「${title}」（${method}），预算${budget}。${context.isCompleted ? '项目已完成归档。' : `${completedStages}/${stageCount}阶段完成，当前处于${currentStageLabel}阶段。`}`;
+      return { summary: input.fallbackOnError, degraded: true, factStrings: input.factStrings };
     }
   }
 

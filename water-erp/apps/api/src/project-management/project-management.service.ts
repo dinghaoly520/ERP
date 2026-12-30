@@ -8,6 +8,7 @@ import { Response } from 'express';
 import { ResultStatus, SourceType, type Attachment, type Prisma } from '@prisma/client';
 import { BID_DEADLINE_BEFORE_OPENING_MS, STAGE_LABEL } from '@water-erp/shared';
 import { AiService, isDegradedFileAnalysis } from '../ai/ai.service';
+import type { ProjectSummaryContext, ProjectSummaryResult } from '../ai/project-summary-prompt';
 import { parseFlexibleDate } from '../common/parse-date.util';
 import { normalizeMultipartFilename } from '../common/filename-encoding.util';
 import { formatLocalDate } from '../common/local-date-format.util';
@@ -5471,62 +5472,56 @@ ${JSON.stringify(algorithmResult, null, 2)}
     return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
   }
 
-  /** 摘要自检的数字 token 源（2026-12-29 spec §3.3，Task 10 裁定①）：只取「简报被期望转述」的
-   *  项目级字段——显式数字（预算/合同金额/stageCount 等）与含数字的叙述性字符串（标题/事由/
-   *  要求/中标人/专家信息/投标单位），空格拼接。枚举与键名不进（currentStage='CONTRACT' 这类
-   *  字母 token 中文简报永远不会有，整份序列化的假丢失即由此来——Task 2 实测教训）；逗号不拼接
-   *  （千分位会跨字段归并成假 token）；fileAnalysisResults 也不进——简报是全部文件分析的压缩
-   *  产物，文件级数字本就不承诺全量进简报，把它们当丢失只会把重试变成常态。 */
-  private summaryFactSource(context: Record<string, unknown>): string {
-    const parts: string[] = [];
-    const push = (v: unknown) => {
-      if (v == null) return;
-      if (typeof v === 'number' && Number.isFinite(v)) {
-        parts.push(String(v));
-        return;
-      }
-      if (typeof v === 'string' && v.trim()) {
-        parts.push(v.trim());
-        return;
-      }
-      // Prisma Decimal（budgetAmount/contractAmount 落库为 Decimal，refreshProjectAnalysis 处不预转 Number）
-      if (typeof v === 'object') {
-        const s = String(v);
-        if (/^-?\d+(\.\d+)?$/.test(s)) parts.push(s);
-      }
-    };
-    // generateProjectSummary 顶层标量（title/budget/stageCount/completedStages——别的调用方可能用这形状）
-    for (const key of ['title', 'budget', 'stageCount', 'completedStages']) push(context[key]);
-    const p = (context.project ?? {}) as Record<string, unknown>;
-    for (const key of [
-      'title', 'projectReason', 'supplierRequirements', 'awardedSupplier',
-      'budgetAmount', 'contractAmount', 'expertInfo', 'biddingUnits',
-    ]) push(p[key]);
-    return parts.join(' ');
-  }
-
-  /** 项目简报带数字自检（2026-12-29 spec §3.3）：生成后对 token 源做漂移检测，丢了关键数字就把
-   *  清单经 factCheckNote 追加进 context 重调一次；仍丢用第二次结果并告警——简报照出，不因自检
-   *  失败降级。两处调用（refreshProjectAnalysis / analyzeProject）都走这里。 */
-  private async summaryWithFactCheck(context: {
-    project?: Record<string, unknown>;
-    fileAnalysisResults?: unknown;
-    isCompleted?: boolean;
-    [key: string]: unknown;
-  }): Promise<string> {
-    const source = this.summaryFactSource(context);
+  /** 项目简报带数字自检（2026-12-29 spec §3.3；2026-12-30 审查修复 I-1/I-2）。两处调用
+   *  （refreshProjectAnalysis / analyzeProject）都走这里，缓存落的都是这里最终采用的那一份。
+   *
+   *  比什么：首轮那次调用 user 段里实际渲染的事实行（generateProjectSummary 返回的 factStrings，与提示词
+   *  同一次装配）——模型看得到的数字才有资格说「丢了」。在办简报没有归档信息段，预算、合同金额就不比。
+   *
+   *  用谁：首轮丢了数字 → 把丢失清单经 factCheckNote 追加进 context 重调一次；二轮只在「确实是模型写的、
+   *  且丢失集合真收窄」时采用（二轮缺的都在首轮缺的之内、且至少补回一个）。二轮调用抛错、回兜底文案、
+   *  一个没补回或丢得更多 → 用首轮并告警。首轮就是兜底文案时不自检、也不再多打一次模型（它不是模型写的；
+   *  模型刚连败，再打一次只把等待时间翻倍）。首轮抛错照旧外抛，由调用点降级。 */
+  private async summaryWithFactCheck(
+    context: ProjectSummaryContext,
+    project: { id: string; projectCode?: string | null },
+  ): Promise<string> {
+    // 建项后的后台刷新没有请求上下文，告警自带项目编号才对得上项目
+    const tag = `项目简报自检（项目 ${project.projectCode || project.id}）`;
     const first = await this.aiService.generateProjectSummary(context);
-    const lost = factDrift(source, first).lost;
-    if (lost.length === 0) return first;
-    const second = await this.aiService.generateProjectSummary({
-      ...context,
-      factCheckNote: `摘要须保留以下原文数字：${lost.join('、')}`,
-    });
-    const still = factDrift(source, second).lost;
-    if (still.length > 0) {
-      this.logger.warn(`项目简报自检：重试后仍缺原文数字 ${still.join('、')}，采用第二次结果`);
+    if (first.degraded) return first.summary;
+    // 各事实行之间用空格拼接：逗号会把相邻两行的数字并成千分位（「12」+「345」→ 假 token 12345）
+    const source = first.factStrings.join(' ');
+    const lostFirst = factDrift(source, first.summary).lost;
+    if (lostFirst.length === 0) return first.summary;
+
+    const missingFirst = lostFirst.join('、');
+    let second: ProjectSummaryResult;
+    try {
+      second = await this.aiService.generateProjectSummary({
+        ...context,
+        factCheckNote: `摘要须保留以下原文数字：${missingFirst}`,
+      });
+    } catch (e) {
+      this.logger.warn(`${tag}：重试调用失败，采用首轮简报（首轮缺原文数字 ${missingFirst}）：${(e as Error)?.message}`);
+      return first.summary;
     }
-    return second;
+    if (second.degraded) {
+      this.logger.warn(`${tag}：重试没有得到模型结果，采用首轮简报（首轮缺原文数字 ${missingFirst}）`);
+      return first.summary;
+    }
+    const lostSecond = factDrift(source, second.summary).lost;
+    const narrowed = lostSecond.length < lostFirst.length && lostSecond.every((t) => lostFirst.includes(t));
+    if (!narrowed) {
+      this.logger.warn(
+        `${tag}：重试没有补回（首轮缺 ${missingFirst}；重试后缺 ${lostSecond.join('、') || '无'}），采用首轮简报`,
+      );
+      return first.summary;
+    }
+    if (lostSecond.length > 0) {
+      this.logger.warn(`${tag}：重试后仍缺原文数字 ${lostSecond.join('、')}，采用重试结果`);
+    }
+    return second.summary;
   }
 
   async refreshProjectAnalysis(projectId: string) {
@@ -5615,7 +5610,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
         },
         fileAnalysisResults,
         isCompleted,
-      });
+      }, project);
     } catch (e) {
       this.logger.warn(`refreshProjectAnalysis: 简报生成失败 ${(e as Error).message}`);
       return { summary: '项目简报生成中，请稍后点击刷新。' };
@@ -5962,7 +5957,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
               contentSummary: f.contentSummary,
             })),
             isCompleted,
-          });
+          }, project);
           // 简报落共享层缓存（全员此后同读这份）
           await this.writePmiCacheJson(summaryKey, { summary: generated });
           return generated;
@@ -7758,21 +7753,24 @@ ${JSON.stringify(algorithmResult, null, 2)}
   /** 对选中的文本段进行 AI 辅助修改（仅润色，不改变实质性内容）。
    *  2026-12-29 spec §3.3：提示词接事实保全规则段；返回体带程序算的漂移检测——drift 管形状
    *  不管真假（数字/日期/编号变了要让经办人看见，前端警示条消费），lengthRatio 供长度对照。
-   *  AI 空输出回原文（或原样返回）时没有改写，drift 恒空、lengthRatio 为 1。 */
+   *  AI 空输出回原文（或原样返回）时没有改写，drift 恒空、lengthRatio 为 1。
+   *
+   *  dto.suggestion（2026-12-30 审查 I-4）：:3005 的润色面板用同一个端点做两件事——要一条「修改方向
+   *  建议」（不超过 30 字）和真正的润色。建议不是改写，规则段的「输出长度与原文相当」与 30 字相斥，
+   *  suggestion=true 时 systemPrompt 不带规则段（只认布尔真，其余取值按润色处理）。
+   *  响应的 drift／lengthRatio 两种用途都照算，但只对润色有意义：建议那句不是改写后的正文，lost 必然
+   *  非空——前端警示条只认润色那一次的响应。 */
   async aiPolishAttachmentSelection(
     _projectId: string,
-    dto: { text: string; instruction: string },
+    dto: { text: string; instruction: string; suggestion?: boolean },
   ): Promise<{ polished: string; drift: { lost: string[]; added: string[] }; lengthRatio: number }> {
     const systemPrompt =
       '你是招标/采购文件编写助手。请根据用户的修改要求，对以下文本段进行修改。' +
-      '仅修改用户要求的部分，不要改动其他内容，不要添加解释。直接输出修改后的文本。\n' +
-      FACT_PRESERVATION_RULE;
+      '仅修改用户要求的部分，不要改动其他内容，不要添加解释。直接输出修改后的文本。' +
+      (dto.suggestion === true ? '' : `\n${FACT_PRESERVATION_RULE}`);
     const userPrompt = `原文：\n${dto.text}\n\n修改要求：${dto.instruction}`;
     const polished = await this.aiService.chat(systemPrompt, userPrompt, 0.3);
     const text = polished.trim() || dto.text;
-    if (text === dto.text) {
-      return { polished: text, drift: { lost: [], added: [] }, lengthRatio: 1 };
-    }
     return {
       polished: text,
       drift: factDrift(dto.text, text),

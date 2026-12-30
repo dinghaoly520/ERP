@@ -675,13 +675,14 @@ export class ProjectManagementController {
     return this.projectManagementService.getAttachmentParagraphs(attachmentId);
   }
 
-  /** AI 辅助修改选中段落文本 */
+  /** AI 辅助修改选中段落文本。suggestion=true 表示这次是要一条修改方向建议（不超过 30 字），不是润色——
+   *  提示词不带事实保全规则段；响应的 drift／lengthRatio 只对润色有意义 */
   @PmiPending('attachment-ai-polish')
   @Post(':id/attachment-ai-polish')
   @ApiOperation({ summary: 'AI 润色附件段落' })
   aiPolishAttachmentSelection(
     @Param('id') projectId: string,
-    @Body() dto: { text: string; instruction: string },
+    @Body() dto: { text: string; instruction: string; suggestion?: boolean },
   ) {
     return this.projectManagementService.aiPolishAttachmentSelection(projectId, dto);
   }

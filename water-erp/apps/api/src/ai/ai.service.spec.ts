@@ -925,6 +925,14 @@ describe('AiService', () => {
       expect(userPrompt).toContain('摘要须保留以下原文数字：380000、60');
     });
 
+    it('generateProjectSummary：不带 factCheckNote 时 user 提示词里没有「须保留」那一行（反例）', async () => {
+      (service as any).llm.chat.mockResolvedValue('示例简报。');
+      await service.generateProjectSummary({ project: { title: '示例项目' } });
+      const [, userPrompt] = (service as any).llm.chat.mock.calls[0];
+      expect(userPrompt).not.toContain('须保留');
+      expect(userPrompt.endsWith('请生成项目简报。')).toBe(true);
+    });
+
     it('optimizeInitiationReasonAndRequirements：不传 extraRules 提示词不变，传入则拼在 system 尾部', async () => {
       (service as any).llm.chatJson.mockResolvedValue({ projectReason: '甲', supplierRequirements: '乙' });
       await service.optimizeInitiationReasonAndRequirements({ projectName: '示例项目' });
@@ -938,6 +946,71 @@ describe('AiService', () => {
       const [system2] = (service as any).llm.chatJson.mock.calls[1];
       expect(system2).toContain('保留原文全部数字');
       expect(system2.trimEnd().endsWith('只改表达。')).toBe(true);
+    });
+  });
+
+  describe('generateProjectSummary 返回三件：简报、是否兜底、token 源（Task 10 修复轮一 I-1/I-2）', () => {
+    const ARCHIVED = {
+      project: {
+        title: '示例项目', requesterDepartment: '采购中心', procurementMethod: '询比采购',
+        currentStage: 'CONTRACT', projectReason: '改善办公环境，首批120个工位',
+        awardedSupplier: '示例家具公司', contractAmount: 1234000, budgetAmount: 880000,
+      },
+      fileAnalysisResults: [],
+      isCompleted: true,
+    };
+
+    it('模型正常返回：degraded=false，factStrings 是这次 user 段里渲染的事实行（与提示词同一次装配）', async () => {
+      (service as any).llm.chat.mockResolvedValue('  示例简报。  ');
+
+      const res = await service.generateProjectSummary(ARCHIVED);
+
+      expect(res).toEqual({
+        summary: '示例简报。',
+        degraded: false,
+        factStrings: ['改善办公环境，首批120个工位', '无', '示例家具公司', '1,234,000 元', '880,000 元', '暂缺', '暂缺'],
+      });
+      const [, userPrompt] = (service as any).llm.chat.mock.calls[0];
+      for (const line of res.factStrings) expect(userPrompt).toContain(`：${line}`);
+    });
+
+    it('模型调用抛错：不外抛，degraded=true，summary 是程序拼的兜底句', async () => {
+      (service as any).llm.chat.mockRejectedValue(new Error('connect ECONNREFUSED'));
+
+      const res = await service.generateProjectSummary(ARCHIVED);
+
+      expect(res.degraded).toBe(true);
+      expect(res.summary).toBe('采购中心发起「示例项目」（询比采购），预算880000。项目已完成归档。');
+      expect(res.factStrings).toContain('1,234,000 元');
+    });
+
+    it('模型回空内容：degraded=true（回空那句兜底与抛错那句在归档态同文）', async () => {
+      (service as any).llm.chat.mockResolvedValue('   ');
+
+      const res = await service.generateProjectSummary(ARCHIVED);
+
+      expect(res.degraded).toBe(true);
+      expect(res.summary).toBe('采购中心发起「示例项目」（询比采购），预算880000。项目已完成归档。');
+    });
+
+    it('在办简报：factStrings 不含预算与合同金额（提示词里没有归档信息段）', async () => {
+      (service as any).llm.chat.mockResolvedValue('示例简报。');
+
+      const res = await service.generateProjectSummary({ ...ARCHIVED, isCompleted: false });
+
+      expect(res.factStrings).toEqual(['改善办公环境，首批120个工位', '无']);
+    });
+
+    it('在办简报的两句兜底不混用：抛错带「当前处于…阶段」，回空不带', async () => {
+      const inProgress = { ...ARCHIVED, isCompleted: false };
+
+      (service as any).llm.chat.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+      const onError = await service.generateProjectSummary(inProgress);
+      (service as any).llm.chat.mockResolvedValueOnce('   ');
+      const onEmpty = await service.generateProjectSummary(inProgress);
+
+      expect(onError.summary).toBe('采购中心发起「示例项目」（询比采购），预算880000。0/0阶段完成，当前处于合同阶段。');
+      expect(onEmpty.summary).toBe('采购中心发起「示例项目」（询比采购），预算880000。0/0阶段完成。');
     });
   });
 });
