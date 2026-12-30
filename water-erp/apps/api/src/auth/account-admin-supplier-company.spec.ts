@@ -139,7 +139,7 @@ describe('AccountAdminController.listSuppliers（列表带多归属 companies）
       },
       auditLog: { findMany: jest.fn().mockResolvedValue([]) },
     };
-    const r = await new AccountAdminController(prisma, {} as any).listSuppliers();
+    const r = (await new AccountAdminController(prisma, {} as any).listSuppliers()).rows;
     expect(r[0].supplier!.companies).toEqual([
       { id: 'co-a', name: '蜀水建设' },
       { id: 'co-c', name: '亭子口' },
