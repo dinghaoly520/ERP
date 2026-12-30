@@ -42,8 +42,8 @@ describe('现场画面网格 — 真视频内核（§12.3 回退/元素/复验�
   });
 
   it('真视频元素：默认静音、行内播放、自动播放', () => {
-    assert.match(grid, /muted playsInline autoPlay/);
-    assert.ok((grid.match(/muted playsInline autoPlay/g) ?? []).length >= 2, '卡片与放大层各一个真视频元素');
+    assert.match(grid, /muted\s+playsInline\s+autoPlay/);
+    assert.ok((grid.match(/muted\s+playsInline\s+autoPlay/g) ?? []).length >= 2, '卡片与放大层各一个真视频元素');
   });
 
   it('标准客户端流程：双轨 recvonly + ontrack 挂流 + SDP POST 应答', () => {
@@ -86,5 +86,25 @@ describe('现场画面网格 — 声音交互与放大遮罩', () => {
     assert.match(grid, /高清抓图/);
     assert.match(grid, /quality="main"/);
     assert.match(grid, /snapshotSrc\(source, camera\.id, 'main', grabTs\)/);
+  });
+});
+
+describe('现场画面网格 — 连接中途失败与首帧窗口（fix round 1）', () => {
+  it('ICE failed 即刻回退快照：挂 iceconnectionstatechange，failed 落失败名单并断开', () => {
+    assert.match(grid, /pc\.oniceconnectionstatechange = \(\) => \{/);
+    assert.match(grid, /pc\.iceConnectionState !== 'failed'/);
+    assert.match(grid, /onLiveFail\(camera\.id\);\s*pc\.close\(\);/);
+  });
+
+  it('失败标记在首帧到达才摘除（onLoadedData），不再挂在 SDP 应答时刻', () => {
+    assert.match(grid, /onLoadedData=\{\(\) => \{/);
+    assert.match(grid, /onLoadedData=\{\(\) => \{[\s\S]*?onLiveReady\(camera\.id\);/);
+    assert.doesNotMatch(grid, /setRemoteDescription\(\{ type: 'answer', sdp: await res\.text\(\) \}\);\s*if \(!closed\) onLiveReady\(camera\.id\);/);
+  });
+
+  it('首帧超时窗口（8 秒）未到也按失败回退；定时器随首帧到达/换连接/卸载清理', () => {
+    assert.match(grid, /const FIRST_FRAME_TIMEOUT_MS = 8_000;/);
+    assert.match(grid, /firstFrameTimerRef\.current = setTimeout\(/);
+    assert.ok((grid.match(/clearTimeout\(firstFrameTimerRef\.current\);/g) ?? []).length >= 2, '首帧到达与 effect 清理各清一次');
   });
 });

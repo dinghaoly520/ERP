@@ -40,6 +40,8 @@ const POLL_MS = 200; // 0.2 秒一拍（2026-12-30 用户裁定提频）；与�
 const STAGGER_MS = 100;
 /** 观看会话复验间隔：重取状态与新的真视频地址；地址没变不打断已建立的画面 */
 const VIEW_REFRESH_MS = 60_000;
+/** 首帧等待窗口：应答成功后这么久还没等到第一帧，按连接失败回退快照 */
+const FIRST_FRAME_TIMEOUT_MS = 8_000;
 
 const NO_CAMERAS: ViewCamera[] = [];
 
@@ -172,6 +174,8 @@ function CameraCard({ camera, source, frame, offline, failed, stream, soundOn, s
   onLiveReady: (id: string) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  /** 首帧等待定时器：首帧到了/连接被替换/卸载都要清 */
+  const firstFrameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [started, setStarted] = useState(false);
   /** 本格连接轮次：页签不可见→断开，回到前台→按当前地址重连 */
   const [epoch, setEpoch] = useState(0);
@@ -179,7 +183,9 @@ function CameraCard({ camera, source, frame, offline, failed, stream, soundOn, s
   const whepUrl = camera.whepUrl;
 
   // 真视频连接（标准客户端流程，无第三方库）。依赖只有地址、机位与轮次——60 秒复验拿回同一地址时
-  // 依赖不变、不打断画面；地址轮换了才会拆旧建新。失败静默回退（onLiveFail 逐格上报，网格补快照轮询）。
+  // 依赖不变、不打断画面；地址轮换了才会拆旧建新。失败静默回退（onLiveFail 逐格上报，网格补快照轮询）：
+  // 建连阶段（发请求/应答）抛错、连接中途断开（ICE failed）、首帧超时未到三类都算失败。失败后不自动重试——
+  // 该格由快照轮询接管，恢复途径是页签切回（epoch 重连）或复验拿到新地址，避免坏链路上无限自旋。
   useEffect(() => {
     if (!whepUrl) return;
     if (!isVisible()) {
@@ -200,12 +206,21 @@ function CameraCard({ camera, source, frame, offline, failed, stream, soundOn, s
           if (video) video.srcObject = e.streams[0];
           onStream(camera.id, e.streams[0]);
         };
+        // 应答成功≠画面能到：桥中途断开（重启/网络抖动）即刻回退快照，不让人盯着冻结画面
+        pc.oniceconnectionstatechange = () => {
+          if (closed || !pc || pc.iceConnectionState !== 'failed') return;
+          onLiveFail(camera.id);
+          pc.close();
+        };
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         const res = await fetch(whepUrl, { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: offer.sdp! });
         if (!res.ok) throw new Error('桥不可达');
         await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() });
-        if (!closed) onLiveReady(camera.id);
+        // 失败标记的摘除挪到首帧到达（video onLoadedData）：应答成功但轨迟迟不来，超窗按失败回退
+        firstFrameTimerRef.current = setTimeout(() => {
+          if (!closed) onLiveFail(camera.id);
+        }, FIRST_FRAME_TIMEOUT_MS);
       } catch {
         if (!closed) onLiveFail(camera.id);
       }
@@ -214,6 +229,10 @@ function CameraCard({ camera, source, frame, offline, failed, stream, soundOn, s
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       closed = true;
+      if (firstFrameTimerRef.current) {
+        clearTimeout(firstFrameTimerRef.current);
+        firstFrameTimerRef.current = null;
+      }
       pc?.close();
       onStream(camera.id, null);
       document.removeEventListener('visibilitychange', onVisibility);
@@ -243,7 +262,22 @@ function CameraCard({ camera, source, frame, offline, failed, stream, soundOn, s
       <div className="group relative aspect-video bg-[oklch(0.18_0.02_258)]">
         {live ? (
           <>
-            <video ref={videoRef} muted playsInline autoPlay onPlaying={() => setStarted(true)} className="h-full w-full object-contain" />
+            <video
+              ref={videoRef}
+              muted
+              playsInline
+              autoPlay
+              onPlaying={() => setStarted(true)}
+              onLoadedData={() => {
+                setStarted(true);
+                onLiveReady(camera.id);
+                if (firstFrameTimerRef.current) {
+                  clearTimeout(firstFrameTimerRef.current);
+                  firstFrameTimerRef.current = null;
+                }
+              }}
+              className="h-full w-full object-contain"
+            />
             {failed ? (
               <span className="absolute inset-0">
                 <SnapshotImg source={source} cameraId={camera.id} alt={`${camera.name} 现场画面`} quality="sub" frame={frame} onError={onError} onLoad={onLoad} />
