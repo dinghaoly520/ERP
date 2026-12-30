@@ -895,6 +895,51 @@ describe('AiService', () => {
         .rejects.toThrow('AI 响应超时');
     });
   });
+
+  describe('改写面事实保全：extraRules 可选参与摘要自检提示（2026-12-29 spec §3.3）', () => {
+    it('generateProjectSummary 不传 extraRules：system 提示词不含规则段（既有行为不变）', async () => {
+      (service as any).llm.chat.mockResolvedValue('示例简报。');
+      await service.generateProjectSummary({ project: { title: '示例项目' } });
+      const [systemPrompt] = (service as any).llm.chat.mock.calls[0];
+      expect(systemPrompt).not.toContain('保留原文全部数字');
+    });
+
+    it('generateProjectSummary 传 extraRules：规则段拼接在 system 提示词尾部', async () => {
+      (service as any).llm.chat.mockResolvedValue('示例简报。');
+      await service.generateProjectSummary(
+        { project: { title: '示例项目' } },
+        '硬性约束：保留原文全部数字、日期、金额，只改表达。',
+      );
+      const [systemPrompt] = (service as any).llm.chat.mock.calls[0];
+      expect(systemPrompt).toContain('保留原文全部数字');
+      expect(systemPrompt.trimEnd().endsWith('只改表达。')).toBe(true);
+    });
+
+    it('generateProjectSummary：context.factCheckNote（摘要自检重试的须保留清单）渲染进 user 提示词', async () => {
+      (service as any).llm.chat.mockResolvedValue('示例简报。');
+      await service.generateProjectSummary({
+        project: { title: '示例项目' },
+        factCheckNote: '摘要须保留以下原文数字：380000、60',
+      });
+      const [, userPrompt] = (service as any).llm.chat.mock.calls[0];
+      expect(userPrompt).toContain('摘要须保留以下原文数字：380000、60');
+    });
+
+    it('optimizeInitiationReasonAndRequirements：不传 extraRules 提示词不变，传入则拼在 system 尾部', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ projectReason: '甲', supplierRequirements: '乙' });
+      await service.optimizeInitiationReasonAndRequirements({ projectName: '示例项目' });
+      const [system1] = (service as any).llm.chatJson.mock.calls[0];
+      expect(system1).not.toContain('保留原文全部数字');
+
+      await service.optimizeInitiationReasonAndRequirements(
+        { projectName: '示例项目' },
+        '硬性约束：保留原文全部数字、日期、金额，只改表达。',
+      );
+      const [system2] = (service as any).llm.chatJson.mock.calls[1];
+      expect(system2).toContain('保留原文全部数字');
+      expect(system2.trimEnd().endsWith('只改表达。')).toBe(true);
+    });
+  });
 });
 
 describe('AiController — 供应商名称不允许 AI 生成（2026-10-16 用户裁定）', () => {

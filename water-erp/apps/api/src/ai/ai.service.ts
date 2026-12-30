@@ -3231,12 +3231,14 @@ stageMatch 字段需要输出两部分判断结果：
   }
 
   /** 生成项目摘要 — 基于项目全量信息 + 各阶段文件分析结果的深度综述，支持归档模式 */
+  /** extraRules（2026-12-29 spec §3.3）：改写面事实保全规则段，由调用方传入、拼在 system 尾部，
+   *  不传提示词不变；context.factCheckNote 是摘要自检重试的「须保留数字」清单（见 user 段渲染处）。 */
   async generateProjectSummary(context: {
     title?: string; method?: string; category?: string;
     budget?: string; stageCount?: number; completedStages?: number;
     project?: any; fileAnalysisResults?: any; isCompleted?: boolean;
     [key: string]: any;
-  }): Promise<string> {
+  }, extraRules?: string): Promise<string> {
     const p = context.project || {};
     const title = context.title || p.title || '未命名项目';
     const method = context.method || p.procurementMethod || '未知';
@@ -3286,7 +3288,7 @@ stageMatch 字段需要输出两部分判断结果：
 3. 用语专业、简洁，全部使用中文输出
 4. 只输出简报文本，不要输出 JSON 或其他格式
 5. 归档简报结束语必须体现归档完成状态，如"至此，本项目采购流程已完整归档，各项材料齐备可查"
-`.trim();
+`.trim() + (extraRules ? '\n' + extraRules : '');
 
     const fileAnalysisResults = context.fileAnalysisResults || [];
     const fileAnalysisText = fileAnalysisResults
@@ -3307,6 +3309,10 @@ stageMatch 字段需要输出两部分判断结果：
 - 投标人：${p.biddingUnits || '暂缺'}
 ` : '';
 
+    // 摘要自检重试的「须保留数字」清单（2026-12-29 spec §3.3，Task 10）：调用方检测到首轮简报丢了
+    // 关键数字后经此键捎话——不传不渲染，user 提示词形状不变
+    const factCheckNote = typeof context.factCheckNote === 'string' ? context.factCheckNote.trim() : '';
+
     const userPrompt = `
 项目信息：
 - 项目名称：${title}
@@ -3320,7 +3326,7 @@ stageMatch 字段需要输出两部分判断结果：
 ${archiveInfoSection}
 已上传文件的分析结果：
 ${fileAnalysisText || '（暂无文件分析结果）'}
-
+${factCheckNote ? `\n${factCheckNote}\n` : ''}
 请生成项目简报。
 `.trim();
 
@@ -3337,6 +3343,8 @@ ${fileAnalysisText || '（暂无文件分析结果）'}
    * 依据采购需求(PROCUREMENT_DEMAND)与采购立项(INITIATION)两阶段上传文件的分析/原文内容，
    * 结合项目基本信息，在已有内容基础上优化润色。仅返回，不写库（由前端填编辑态、用户确认后保存）。
    * 失败直接抛错，不做兜底伪造。
+   * extraRules（2026-12-29 spec §3.3）：改写面事实保全规则段，由 PMI 调用方传入（ai/ 模块不
+   * import PMI 的 prompts）；不传提示词不变。
    */
   async optimizeInitiationReasonAndRequirements(input: {
     projectName?: string;
@@ -3349,7 +3357,7 @@ ${fileAnalysisText || '（暂无文件分析结果）'}
     currentSupplierRequirements?: string;
     demandFileContext?: string;
     initiationFileContext?: string;
-  }): Promise<{ projectReason: string; supplierRequirements: string }> {
+  }, extraRules?: string): Promise<{ projectReason: string; supplierRequirements: string }> {
     const system = [
       '你是国有企业采购立项文书撰写专家，擅长从"采购需求表"与"立项申请材料"中提炼并优化"申请立项事由"和"对供方的主要要求"两段文字。',
       '# 任务',
@@ -3363,7 +3371,7 @@ ${fileAnalysisText || '（暂无文件分析结果）'}
       '- 语言正式、简洁，符合国企采购立项文书风格；严禁使用"根据善意推断"等放行性措辞。',
       '# 输出格式',
       '严格返回 JSON：{"projectReason":"...","supplierRequirements":"..."}，不要附加任何解释。',
-    ].join('\n');
+    ].join('\n') + (extraRules ? '\n' + extraRules : '');
     const user = JSON.stringify({
       project: {
         name: input.projectName || '',

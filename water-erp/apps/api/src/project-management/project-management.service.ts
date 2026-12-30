@@ -81,6 +81,8 @@ import { detectMimeByMagic } from '../upload/file-content-policy';
 import { assertInputWithinBudget, estimateInputTokens } from '../ai-bid-analysis/utils/token-budget';
 import { AiFieldExtractService, type ExtractedFieldValue } from './ai-field-extract.service';
 import { type FieldSpec } from './prompts/extraction.prompt';
+import { FACT_PRESERVATION_RULE } from './prompts/common.prompt';
+import { factDrift, lengthRatio } from './ai-fact-drift.util';
 import { fieldProvenanceOf, provenanceModelName, recordExtractedProvenance, type FieldProvenance } from './ai-provenance-store';
 
 type ProjectManagementStatusValue = 'ACTIVE' | 'ARCHIVED' | 'RECYCLED' | 'TERMINATED';
@@ -5230,7 +5232,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       currentSupplierRequirements: project.supplierRequirements || '',
       demandFileContext,
       initiationFileContext,
-    });
+    }, FACT_PRESERVATION_RULE);
   }
 
   /** 读取某阶段上传文件的内容上下文：优先 AI 分析缓存（共享层，按最新轮取），回退附件原文（带截断保护）。 */
@@ -5469,6 +5471,64 @@ ${JSON.stringify(algorithmResult, null, 2)}
     return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
   }
 
+  /** 摘要自检的数字 token 源（2026-12-29 spec §3.3，Task 10 裁定①）：只取「简报被期望转述」的
+   *  项目级字段——显式数字（预算/合同金额/stageCount 等）与含数字的叙述性字符串（标题/事由/
+   *  要求/中标人/专家信息/投标单位），空格拼接。枚举与键名不进（currentStage='CONTRACT' 这类
+   *  字母 token 中文简报永远不会有，整份序列化的假丢失即由此来——Task 2 实测教训）；逗号不拼接
+   *  （千分位会跨字段归并成假 token）；fileAnalysisResults 也不进——简报是全部文件分析的压缩
+   *  产物，文件级数字本就不承诺全量进简报，把它们当丢失只会把重试变成常态。 */
+  private summaryFactSource(context: Record<string, unknown>): string {
+    const parts: string[] = [];
+    const push = (v: unknown) => {
+      if (v == null) return;
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        parts.push(String(v));
+        return;
+      }
+      if (typeof v === 'string' && v.trim()) {
+        parts.push(v.trim());
+        return;
+      }
+      // Prisma Decimal（budgetAmount/contractAmount 落库为 Decimal，refreshProjectAnalysis 处不预转 Number）
+      if (typeof v === 'object') {
+        const s = String(v);
+        if (/^-?\d+(\.\d+)?$/.test(s)) parts.push(s);
+      }
+    };
+    // generateProjectSummary 顶层标量（title/budget/stageCount/completedStages——别的调用方可能用这形状）
+    for (const key of ['title', 'budget', 'stageCount', 'completedStages']) push(context[key]);
+    const p = (context.project ?? {}) as Record<string, unknown>;
+    for (const key of [
+      'title', 'projectReason', 'supplierRequirements', 'awardedSupplier',
+      'budgetAmount', 'contractAmount', 'expertInfo', 'biddingUnits',
+    ]) push(p[key]);
+    return parts.join(' ');
+  }
+
+  /** 项目简报带数字自检（2026-12-29 spec §3.3）：生成后对 token 源做漂移检测，丢了关键数字就把
+   *  清单经 factCheckNote 追加进 context 重调一次；仍丢用第二次结果并告警——简报照出，不因自检
+   *  失败降级。两处调用（refreshProjectAnalysis / analyzeProject）都走这里。 */
+  private async summaryWithFactCheck(context: {
+    project?: Record<string, unknown>;
+    fileAnalysisResults?: unknown;
+    isCompleted?: boolean;
+    [key: string]: unknown;
+  }): Promise<string> {
+    const source = this.summaryFactSource(context);
+    const first = await this.aiService.generateProjectSummary(context);
+    const lost = factDrift(source, first).lost;
+    if (lost.length === 0) return first;
+    const second = await this.aiService.generateProjectSummary({
+      ...context,
+      factCheckNote: `摘要须保留以下原文数字：${lost.join('、')}`,
+    });
+    const still = factDrift(source, second).lost;
+    if (still.length > 0) {
+      this.logger.warn(`项目简报自检：重试后仍缺原文数字 ${still.join('、')}，采用第二次结果`);
+    }
+    return second;
+  }
+
   async refreshProjectAnalysis(projectId: string) {
     const project = await this.prisma.projectManagementItem.findUnique({
       where: { id: projectId },
@@ -5537,7 +5597,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
     // （F3 2026-11-23：失败降级「生成中」不 500、不落简报缓存——下次刷新重试，与 analyzeProject 口径对齐）
     let summary: string;
     try {
-      summary = await this.aiService.generateProjectSummary({
+      summary = await this.summaryWithFactCheck({
         project: {
           title: project.title,
           requesterName: project.requesterName,
@@ -5880,7 +5940,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
         try {
           const contractStage = project.stages.find((s) => s.stageKey === 'CONTRACT');
           const isCompleted = contractStage?.status === 'COMPLETED';
-          const generated = await this.aiService.generateProjectSummary({
+          const generated = await this.summaryWithFactCheck({
             project: {
               title: project.title,
               requesterName: project.requesterName,
@@ -7178,7 +7238,9 @@ ${JSON.stringify(algorithmResult, null, 2)}
    * 取值通常是日期或日期区间（如"2026年8月1日至8月5日"）。精确匹配失败时回退到标签附近窗口。
    */
 
-  /** 最小限度优化：仅修正标点符号和语言不一致，不改变内容、不改编句子结构。 */
+  /** 最小限度优化：仅修正标点符号和语言不一致，不改变内容、不改编句子结构。
+   *  2026-12-29 spec §3.3：systemPrompt 串接事实保全规则段（Task 6 起概况 AI 直出不再过这里，
+   *  接规则是为将来复用时口径就位）。 */
   private async aiMinimalPolish(text: string): Promise<string> {
     if (!text || text.length < 10) return text;
     try {
@@ -7187,7 +7249,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
         '仅更正标点符号错误（中英文标点混用、缺失顿号/句号等）、' +
         '纠正语序不通顺或语法小错误，以及将不合适的用词调整为更正式、更准确的表达。' +
         '不得添加、删除或改写任何实质性内容，不得改变段落结构，不得增加任何解释或说明。' +
-        '直接输出修正后的文本。';
+        '直接输出修正后的文本。\n' +
+        FACT_PRESERVATION_RULE;
       // 预算上限：v4-flash 为推理模型，默认 180s 超时×2 重试会让左栏「AI 提取」
       // 转圈十几分钟无反馈；此处收紧为 60s×1 重试（输出 ≤500 字，2048 token 充裕）
       const result = await this.aiService.chat(systemPrompt, text, 0.2, undefined, undefined, {
@@ -7692,17 +7755,29 @@ ${JSON.stringify(algorithmResult, null, 2)}
     return { fileName: attachment.fileName, paragraphs: resultParagraphs };
   }
 
-  /** 对选中的文本段进行 AI 辅助修改（仅润色，不改变实质性内容）。 */
+  /** 对选中的文本段进行 AI 辅助修改（仅润色，不改变实质性内容）。
+   *  2026-12-29 spec §3.3：提示词接事实保全规则段；返回体带程序算的漂移检测——drift 管形状
+   *  不管真假（数字/日期/编号变了要让经办人看见，前端警示条消费），lengthRatio 供长度对照。
+   *  AI 空输出回原文（或原样返回）时没有改写，drift 恒空、lengthRatio 为 1。 */
   async aiPolishAttachmentSelection(
     _projectId: string,
     dto: { text: string; instruction: string },
-  ): Promise<{ polished: string }> {
+  ): Promise<{ polished: string; drift: { lost: string[]; added: string[] }; lengthRatio: number }> {
     const systemPrompt =
       '你是招标/采购文件编写助手。请根据用户的修改要求，对以下文本段进行修改。' +
-      '仅修改用户要求的部分，不要改动其他内容，不要添加解释。直接输出修改后的文本。';
+      '仅修改用户要求的部分，不要改动其他内容，不要添加解释。直接输出修改后的文本。\n' +
+      FACT_PRESERVATION_RULE;
     const userPrompt = `原文：\n${dto.text}\n\n修改要求：${dto.instruction}`;
     const polished = await this.aiService.chat(systemPrompt, userPrompt, 0.3);
-    return { polished: polished.trim() || dto.text };
+    const text = polished.trim() || dto.text;
+    if (text === dto.text) {
+      return { polished: text, drift: { lost: [], added: [] }, lengthRatio: 1 };
+    }
+    return {
+      polished: text,
+      drift: factDrift(dto.text, text),
+      lengthRatio: lengthRatio(text, dto.text),
+    };
   }
 
   /** 用修改后的段落文本覆盖 DOCX 文件中的文字，保留原始格式。 */
