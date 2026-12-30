@@ -1,0 +1,20 @@
+# dev 链常驻 mediamtx——现场监控真视频桥（spec §12，2026-12-30）
+#
+# 与沙箱验证期的 /tmp/mediamtx/mediamtx.yml（静态 cam1/cam2/cam3 三路径）不同：本配置
+# 「动态路径模式」——paths 留空，全部 sm-* 临时流名由 API 的 MediamtxService 经管理 API
+# （:9997）按需注册/删除，凭据只进 mediamtx 内存、不落任何配置文件。
+#
+# 启动（后台常驻；日志 /tmp/mediamtx/mediamtx-dynamic.log）：
+#   mkdir -p /tmp/mediamtx && nohup mediamtx scripts/dev-services/mediamtx.yml \
+#     > /tmp/mediamtx/mediamtx-dynamic.log 2>&1 &
+# 核对：curl -s http://127.0.0.1:9997/v3/config/paths/list   → itemCount 0（无人观看时）
+# 停止：kill <PID>（lsof -nP -iTCP:9997 -sTCP:LISTEN 查 PID；停桥后 view 的 whepUrl 恒
+# null、前端自动回退快照，不需要停 API）。
+# 配套 env（apps/api/.env，两行都设桥才启用；任一缺失=桥禁用、恒快照回退）：
+#   MEDIAMTX_API_URL=http://127.0.0.1:9997
+#   MEDIAMTX_WHEP_ORIGIN=http://localhost:8889
+logLevel: info
+api: yes
+webrtc: yes
+webrtcAdditionalHosts: [localhost]
+paths: {}

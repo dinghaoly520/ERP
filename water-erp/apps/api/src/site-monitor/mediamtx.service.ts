@@ -203,7 +203,7 @@ export class MediamtxService {
   }
 
   private async registerInRedis(key: string, tokenId: string, cameraId: string, ttlMs: number): Promise<void> {
-    if (!this.redis) throw new Error('Redis 不可用');
+    if (!this.redis) throw new Error('Redis 不可用'); // copy-lint-allow: 该异常只在 ensureStreamKey 内被捕获、进服务端日志，不出任何用户面
     const ttl = Math.max(1, Math.ceil(ttlMs / 1000));
     await this.redis.set(STREAM_KEY_PREFIX + key, JSON.stringify({ tokenId, cameraId }), 'EX', ttl);
     await this.redis.sadd(TOKEN_SET_PREFIX + tokenId, key);

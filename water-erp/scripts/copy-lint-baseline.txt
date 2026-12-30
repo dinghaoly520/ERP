@@ -31,7 +31,6 @@ A1	apps/api/src/common/crypto/sm-field-crypto.ts	`FIELD_ENC_SECRET 未配置或�
 A1	apps/api/src/common/crypto/sm-field-crypto.ts	`字段密文 keyId ${keyId} 无对应密钥（检查 FIELD_ENC_SECRET / FIELD_ENC_SECRET_OLD 配置）`,
 A1	apps/api/src/common/jwt-secret.helper.ts	'FATAL: 生产环境必须配置 JWT_SECRET 且长度 ≥32 字符，拒绝启动。',
 A1	apps/api/src/common/port-preflight.ts	reject(new Error(`PORT_IN_USE:${port}`));
-A1	apps/api/src/expert/expert-extraction-ai.service.ts	if (!apiKey) throw new Error('AI 服务未配置（缺少 DEEPSEEK_API_KEY 环境变量）');
 A1	apps/api/src/expert/expert.service.ts	throw new BadRequestException({ error: '电子签名验证失败，请对最新载荷重新签名', code: 'EXPERT_ESIGN_INVALID' });
 A1	apps/api/src/local-ai/embedding.service.ts	'Embedding service unavailable. Please check vLLM status.',
 A1	apps/api/src/local-ai/llm.service.ts	'DeepSeek LLM not configured. Set DEEPSEEK_API_KEY in .env',
@@ -166,7 +165,6 @@ S3	apps/web/src/components/procurements/archive-volume-modal.tsx	title="重新�
 S3	apps/web/src/components/projects/bid-confirm/handover-preview.tsx	<span className="inline-flex items-center gap-1.5" title="保密承诺 / 评标纪律 / AI 辅助声明 / 回避确认">
 S3	apps/web/src/components/projects/bid-confirm/handover-preview.tsx	title="下载原始数据文件（与上方下载链接指向同一文件）"
 S3	apps/web/src/components/projects/bid-confirm/opening-progress-block.tsx	<ProgressStat icon={<AlertTriangle size={12} />} label="开标异议" done={disputed} total={total} plain tone={disputed > 0 ? 'danger' : 'success'} title="统计已提交开标异议、且尚未经主持人裁决的供应商家数；已裁决完毕的异议不计入此数" />
-S3	apps/web/src/components/projects/direct-filing-dialog.tsx	title="直接采购备案表 · 备案表编写"
 S3	apps/web/src/components/projects/direct-talk-report-dialog.tsx	title="AI 自动填充所有未填写的字段"
 S3	apps/web/src/components/projects/project-card.tsx	title={`前轮已流标，当前为第 ${round} 轮再次采购`}
 S3	apps/web/src/components/projects/project-change-entry.tsx	title="修改项目信息（登记轮次与理由）"
