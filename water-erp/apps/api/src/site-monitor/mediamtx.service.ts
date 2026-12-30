@@ -10,7 +10,7 @@ import { openPii } from '../common/crypto/sm-field-crypto';
  * 摄像机凭据解密后只写进 mediamtx 配置（本机内存），任何日志/响应不得出现。
  *
  * 管理 API 动词按本机 mediamtx v1.23 实测（2026-12-30，:9997）：
- *   GET    /v3/config/paths/list?itemsPerPage=&page=   → { itemCount, pageCount, items:[{name,…}] }
+ *   GET    /v3/config/paths/list?itemsPerPage=&page=   → { itemCount, pageCount, items:[{name,…}] }（页码 0 起）
  *   POST   /v3/config/paths/add/{name}                 body { source, sourceOnDemand } → 200；同名已存在 400 "path already exists"
  *   DELETE /v3/config/paths/delete/{name}              → 200；已不在 404 "path not found"
  *
@@ -37,7 +37,7 @@ const envValue = (raw: string | undefined): string | null => {
 };
 
 /** 随机流名：sm- + 24 字符（base64url 18 字节，不可猜——这就是播放凭证本体） */
-export function newStreamName(): string {
+function newStreamName(): string {
   return STREAM_NAME_PREFIX + crypto.randomBytes(18).toString('base64url');
 }
 
@@ -94,9 +94,10 @@ export class MediamtxService {
     return key;
   }
 
-  /** 吊销收口：删本令牌全部桥上路径与 Redis 登记。桥侧失败不阻塞吊销（Redis 已清，桥路径由回收兜底删除）。 */
+  /** 吊销收口：删本令牌全部桥上路径与 Redis 登记。桥侧失败不阻塞吊销（Redis 已清，桥路径由回收兜底删除）。
+   *  桥禁用（env 未设）时整体跳过——不给缺省地址发删请求。 */
   async deleteByToken(tokenId: string): Promise<void> {
-    if (!this.redis) return;
+    if (!this.isEnabled() || !this.redis) return;
     const setKey = TOKEN_SET_PREFIX + tokenId;
     let members: string[] = [];
     try {
@@ -183,18 +184,19 @@ export class MediamtxService {
     return false;
   }
 
-  /** 列桥上全部 sm- 前缀路径名（分页取齐） */
+  /** 列桥上全部 sm- 前缀路径名（分页取齐）。页码 0 起（本机 mediamtx v1.23 实测 2026-12-30：
+   *  itemsPerPage=2 时 page=0→[cam1,cam2]、page=1→[cam3]、page=2→[]；越界页回空不报错）。 */
   private async listStreamPathNames(): Promise<string[]> {
     const names: string[] = [];
-    let page = 1;
+    let page = 0;
     for (;;) {
       const res = await this.mtxFetch(`/v3/config/paths/list?itemsPerPage=${LIST_PAGE_SIZE}&page=${page}`);
       if (!res.ok) throw new Error(`桥回状态 ${res.status}`);
       const body = (await res.json()) as { pageCount?: number; items?: Array<{ name?: unknown }> };
       const items = body.items ?? [];
       for (const it of items) if (typeof it.name === 'string' && it.name.startsWith(STREAM_NAME_PREFIX)) names.push(it.name);
-      const pages = typeof body.pageCount === 'number' && body.pageCount > 0 ? body.pageCount : 1;
-      if (page >= pages || items.length === 0) break;
+      const pages = typeof body.pageCount === 'number' && body.pageCount > 0 ? body.pageCount : 1; // itemCount=0 时 pageCount 可能为 0
+      if (page + 1 >= pages || items.length === 0) break;
       page += 1;
     }
     return names;

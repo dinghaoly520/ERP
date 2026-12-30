@@ -234,6 +234,19 @@ describe('MediamtxService', () => {
     expect(redis.sets.has('site-monitor:stream-keys:t1')).toBe(false);
   });
 
+  it('deleteByToken：桥禁用（env 未设）时整体跳过——不发删请求、不动 Redis', async () => {
+    const svc = makeService();
+    const key = await svc.ensureStreamKey('t1', 'c1', EXPIRES_AT());
+    expect(key).toBeTruthy();
+    delete process.env[ENV_WHEP];
+    fetchMock.mockClear();
+    await expect(svc.deleteByToken('t1')).resolves.toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+    // 登记 untouched（禁用=只读静默；再启用后仍可正常收口）
+    expect(redis.store.has(`site-monitor:stream:${key}`)).toBe(true);
+    expect(redis.sets.has('site-monitor:stream-keys:t1')).toBe(true);
+  });
+
   it('reconcileStale：删除无主 sm-* 路径，保留有主的与非 sm- 前缀路径', async () => {
     const svc = makeService();
     // 有主流名：Redis 里已登记
@@ -253,12 +266,43 @@ describe('MediamtxService', () => {
     await svc.reconcileStale();
 
     const deleteUrls = fetchMock.mock.calls.filter(c => c[1]?.method === 'DELETE').map(c => c[0]);
-    expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:9997/v3/config/paths/list?itemsPerPage=100&page=1');
+    expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:9997/v3/config/paths/list?itemsPerPage=100&page=0');
     expect(deleteUrls).toEqual([
       'http://127.0.0.1:9997/v3/config/paths/delete/sm-orphan',
       'http://127.0.0.1:9997/v3/config/paths/delete/sm-nohost',
     ]);
     // 有主路径（live）与非 sm- 路径（cam1）不动
+  });
+
+  it('reconcileStale：分页 0 起多页取齐——跨页的孤儿都删、无重复无遗漏', async () => {
+    const svc = makeService();
+    const live = await svc.ensureStreamKey('t1', 'c1', EXPIRES_AT());
+    fetchMock.mockClear();
+
+    // 本机 mediamtx v1.23 实测：页码 0 起（itemsPerPage=2 时 page=0→前两台、page=1→第三台、越界页回空）。
+    // 这里按 pageCount=2 模拟两页：第 0 页 [cam1, sm-a]、第 1 页 [sm-b, live]——sm-a/sm-b 均无主，live 有主。
+    fetchMock.mockResolvedValue(jsonRes(200, { status: 'ok' })); // 孤儿的删除都回成功
+    fetchMock
+      .mockResolvedValueOnce(jsonRes(200, {
+        itemCount: 4, pageCount: 2,
+        items: [{ name: 'cam1' }, { name: 'sm-a' }],
+      }))
+      .mockResolvedValueOnce(jsonRes(200, {
+        itemCount: 4, pageCount: 2,
+        items: [{ name: 'sm-b' }, { name: live! }],
+      }));
+    await svc.reconcileStale();
+
+    const listUrls = fetchMock.mock.calls.filter(c => c[1]?.method !== 'DELETE').map(c => c[0]);
+    expect(listUrls).toEqual([
+      'http://127.0.0.1:9997/v3/config/paths/list?itemsPerPage=100&page=0',
+      'http://127.0.0.1:9997/v3/config/paths/list?itemsPerPage=100&page=1',
+    ]);
+    const deleteUrls = fetchMock.mock.calls.filter(c => c[1]?.method === 'DELETE').map(c => c[0]);
+    expect(deleteUrls).toEqual([
+      'http://127.0.0.1:9997/v3/config/paths/delete/sm-a',
+      'http://127.0.0.1:9997/v3/config/paths/delete/sm-b',
+    ]);
   });
 
   it('reconcileStale：桥清单读不到（桥不可达/非 2xx）时跳过本次、不抛', async () => {
