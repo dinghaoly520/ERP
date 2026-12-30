@@ -20,7 +20,7 @@ import { htmlToDocxChildren } from './docx/html-to-docx.converter';
 import { getTenderTextCachePath, isLabelLine, isTenderMainFile, normalizeStageMatchText, tenderTextCachePathFor, getUploadDir, getProjectSummaryCachePath, getStageAnalysisCachePath, getStepAnalysisCachePath, buildStageAnalysisFingerprint, sanitizeFileName, normalizeUploadedFileName, summarizeHtmlDiff, pmStageAnalysisCacheKey, pmStepAnalysisCacheKey, pmSummaryCacheKey } from './docx/file-utils';
 import { parseArchiveTxt } from './docx/archive-txt-parser';
 import { decodeXmlText, extractPlainText, applyTextToParagraphXml } from './docx/paragraph-xml';
-import { extractAwardedSupplierFromText, extractContractAmountFromText, extractAwardedSupplierFromContract, extractContractNumberFromText, capOverviewLength } from './docx/field-extractor';
+import { extractAwardedSupplierFromText, capOverviewLength } from './docx/field-extractor';
 import * as fs from 'fs';
 import { ExtractedFieldWriter, type ExtractedFieldKey, type ExtractedFieldValues } from './extracted-field-writer';
 import { OcrService } from '../local-ai/ocr.service';
@@ -334,6 +334,38 @@ export const TENDER_FIELD_SPECS: WritableFieldSpec[] = [
     type: 'date',
     label: '开标时间',
     hint: '开标（开启、谈判、商谈）的具体日期时间，字段名可能是 开标时间、开启时间、递交和谈判时间、递交截止及商谈时间、商谈时间、投标截止时间、响应文件递交截止时间 等；必须保留日期与时分（如 2026年9月20日14:00），原文只有日期没有时分的照原文输出；只取开标/开启的那一个时点（截止时间仅在没有开标时点时作参考）。没有明确时点时填 null——宁空勿假，不编造',
+  },
+];
+
+/** 合同步骤附件的字段集（2026-12-29 AI 权威化 #11/#12）：合同编号、合同金额、支付及履约内容与合同供应商
+ *  一次提齐——此前编号/金额/支付履约走一段专用提示词、供应商名单独走正则、AI 失败还回退正则，现在全部
+ *  并入统一提取服务的这一次调用（正则对扫描件合同正文不可靠）。要点沿用原提示词口径。
+ *  取到的值不写库（2026-12-22 合同校验收口：上传不写基本信息），只进日志与出处留痕（候选语义，
+ *  条目带 applied: false）——写不写由合同校验判定通过、经办人确认后定。 */
+export const CONTRACT_FIELD_SPECS: WritableFieldSpec[] = [
+  {
+    name: 'contractNumber',
+    type: 'string',
+    label: '合同编号',
+    hint: '合同正式编号（形如 E202604062 的字母开头、字母与数字组成的编号），在合同首部或「合同编号：」栏；审批单号、登记号、订单号、系统流水号不是合同编号，不要取；没有填 null',
+  },
+  {
+    name: 'contractAmount',
+    type: 'number',
+    label: '合同金额',
+    hint: '合同金额数字（元），签约总价；没有填 null',
+  },
+  {
+    name: 'paymentPerformance',
+    type: 'text',
+    label: '支付及履约内容',
+    hint: '提炼 3-6 条要点，涵盖支付方式与比例节点（如预付款/到货款/质保金）、履约保证（履约保证金/保函）、交付与验收、质保期与售后；每条一句话（30-60字），用换行分隔；合同中无相关条款则输出 null。不得编造',
+  },
+  {
+    name: 'awardedSupplier',
+    type: 'string',
+    label: '合同供应商（对方单位）',
+    hint: '与我方签订合同的对方单位全称：合同双方中甲方/采购人（我方）以外的乙方/供应商/受托方，照原文、不简称；分不清哪一方是我方时填 null',
   },
 ];
 
@@ -2748,83 +2780,75 @@ ${shortlist}
     // For CONTRACT stage — 2026-12-22「合同校验」（spec 2026-12-22-contract-verify-design §2.3）：
     // 上传不再自动写入基本信息。合同编号/合同金额/支付及履约内容改由「合同校验」判定签字盖章终版、
     // 核对双方单位、经办人确认后写入（POST :id/contract-verify/confirm）；评审表/审批表同属本步骤
-    // 附件，同样只记日志不写库。供应商名也不再从合同文本回写——校验要拿项目已存的中标人核对
-    // 合同乙方，从合同里再取一遍写回去会让核对变成自己比自己。提取与日志保留：运维能从日志
-    // 看出上传时模型对这份合同的识别情况，便于排查校验结论（合同 PDF 格式多样，正则不可靠，
-    // 沿用 LLM 结构化提取）。
+    // 附件，同样不写库。供应商名也不再从合同文本回写——校验要拿项目已存的中标人核对合同乙方，
+    // 从合同里再取一遍写回去会让核对变成自己比自己。提取与日志保留：运维能从日志看出上传时模型
+    // 对这份合同的识别情况，便于排查校验结论（合同 PDF 格式多样，扫描件正文正则不可靠）。
+    // 2026-12-29 AI 权威化 #11/#12：编号/金额/支付履约/合同供应商四字段并入统一提取服务的一次调用
+    // （供应商名此前单独走正则、AI 失败还回退正则，两段都退役）；取到的值只进日志与出处留痕
+    // （候选语义，条目 applied: false——写不写由合同校验确认定），不产生任何写入。
     if (stageKey === 'CONTRACT') {
       try {
         const text = await this.extractFileText(absolutePath, file.mimetype, file.originalname);
         const fileName = decodedFileName;
         this.logger.log(`[CONTRACT] Extracted ${text.length} chars from ${file.originalname}`);
 
-        // LLM structured extraction: 评审表/审批表 → 编号+金额；合同本体 → 编号+金额+支付及履约条款
+        // 评审表/审批表没有支付及履约条款：文件类别进上下文，取到了支付履约也不采用（只认合同本体）
         const isReviewOrApproval = /评审|审批/.test(fileName);
-        const userPrompt = [
-          `文件名：${fileName}`,
-          isReviewOrApproval
-            ? '这是合同评审表或合同审批表。请从中提取合同编号与合同金额。合同编号=合同正式编号（形如 E202604062 的字母+数字编号，与所附合同文本编号一致），不要取审批单号/登记号/订单号等其他编号。'
-            : '这是采购合同文本（格式多样）。请提取合同编号、合同金额，以及支付及履约相关条款要点。合同编号=合同首部或「合同编号：」栏的正式编号（形如 E202604062），不要取审批单号/登记号/订单号/系统流水号等其他编号。',
-          '',
-          '=== 文件内容 ===',
-          text.slice(0, 6000),
-          '',
-          isReviewOrApproval
-            ? '输出 json：{"contractNumber": "合同编号（无则 null）", "contractAmount": 金额数字（元，无则 null）}'
-            : `输出 json：{"contractNumber": "合同编号（无则 null）", "contractAmount": 金额数字（元，无则 null）, "paymentPerformance": "支付及履约内容摘要"}
-paymentPerformance 要求：提炼 3-6 条要点，涵盖支付方式与比例节点（如预付款/到货款/质保金）、履约保证（履约保证金/保函）、交付与验收、质保期与售后；每条一句话（30-60字），用换行分隔；合同中无相关条款则输出 null。不得编造。`,
-        ].join('\n');
-
-        // 只为日志而提取（写入已停，见上）：不再读项目现值做「仅空值回填」判断，也没有 updateData
-        const extracted: { contractNumber: string | null; contractAmount: number | null; paymentPerformance: string | null } = {
-          contractNumber: null, contractAmount: null, paymentPerformance: null,
-        };
+        let extracted: Record<string, ExtractedFieldValue>;
         try {
-          const ai = await this.llm.chatJson<{ contractNumber?: string | null; contractAmount?: number | null; paymentPerformance?: string | null }>(
-            '你是采购合同信息提取助手，只输出 json，不添加任何解释。',
-            userPrompt,
-            0.1,
-            undefined,
-            undefined,
-            { timeoutMs: 60_000, retries: 1 },
-          );
-          // 合同编号优先取文件名括号内的正式编号（如「购销合同（E202604062）」→ E202604062）：
-          // 归档命名规范中括号内即合同编号；正文常为扫描件 OCR（编号可能落在截断段之外），
-          // AI 又易误取审批单号/登记号（如 SCN0CK…）。正则限定字母开头编号格式防误取日期/页码。
-          // 注意 decodedFileName 已被 normalize 小写化（e202604062），日志里恢复大写。
-          const fnNo = decodedFileName.match(/[（(]([A-Za-z][A-Za-z0-9-]{4,})[）)]/)?.[1];
-          const provenNo = fnNo ? fnNo.toUpperCase() : null;
-          if (provenNo || ai?.contractNumber) {
-            extracted.contractNumber = (provenNo ?? String(ai!.contractNumber).trim()).slice(0, 64);
-          }
-          if (ai?.contractAmount != null && Number.isFinite(Number(ai.contractAmount))) {
-            extracted.contractAmount = Number(ai.contractAmount);
-          }
-          if (!isReviewOrApproval && ai?.paymentPerformance) {
-            extracted.paymentPerformance = String(ai.paymentPerformance).trim().slice(0, 800);
-          }
-          this.logger.log(
-            `[CONTRACT][AI] ${fileName} → contractNumber=${extracted.contractNumber ?? '(skip)'}, ` +
-            `contractAmount=${extracted.contractAmount ?? '(skip)'}, ` +
-            `paymentPerformance=${extracted.paymentPerformance ? `${extracted.paymentPerformance.length}字` : '(skip)'}`,
-          );
+          extracted = await this.aiFieldExtract.extractFieldsWithAi(text, CONTRACT_FIELD_SPECS, {
+            context: `合同附件，文件名 ${fileName}${isReviewOrApproval ? '，审批/评审类文件' : ''}`,
+          });
         } catch (aiErr) {
-          // AI 失败回退旧正则提取（编号/金额）记进日志，支付履约留待合同校验
-          this.logger.warn(`[CONTRACT][AI] 提取失败，回退正则: ${aiErr instanceof Error ? aiErr.message : aiErr}`);
-          extracted.contractNumber = extractContractNumberFromText(text);
-          extracted.contractAmount = extractContractAmountFromText(text);
+          // 统一提取服务自身承诺不抛，这里兜契约之外的情形：按全部未取到处理，不再回退正则（#11）
+          this.logger.warn(`[CONTRACT][AI] 提取失败: ${aiErr instanceof Error ? aiErr.message : aiErr}`);
+          extracted = noneExtracted(CONTRACT_FIELD_SPECS);
         }
 
-        // 供应商名沿用正则（AI 职责聚焦编号/金额/支付履约）——同样只进日志
-        const awardedSupplier = fileName.includes('合同') || fileName.includes('购销')
-          ? extractAwardedSupplierFromContract(text)
-          : extractAwardedSupplierFromText(text);
+        // 合同编号优先取文件名括号内的正式编号（如「购销合同（E202604062）」→ E202604062）：
+        // 归档命名规范中括号内即合同编号；正文常为扫描件 OCR（编号可能落在截断段之外），
+        // AI 又易误取审批单号/登记号（如 SCN0CK…）。注意 decodedFileName 已被 normalize 小写化
+        // （e202604062），日志里恢复大写。出处条目仍记模型原值——括号优先只改本次展示的值。
+        const aiNumber = extracted.contractNumber.value?.trim() ?? null;
+        const fnNo = fileName.match(/[（(]([A-Za-z][A-Za-z0-9-]{4,})[）)]/)?.[1] ?? null;
+        const contractNumber = fnNo ? fnNo.toUpperCase() : aiNumber ? aiNumber.slice(0, 64) : null;
+        const amountRaw = extracted.contractAmount.value;
+        const contractAmount = amountRaw !== null && Number.isFinite(Number(amountRaw)) ? Number(amountRaw) : null;
+        const paymentPerformance = !isReviewOrApproval && extracted.paymentPerformance.value
+          ? extracted.paymentPerformance.value.trim().slice(0, 800) : null;
+        const supplier = extracted.awardedSupplier.value?.trim() ?? null;
+        this.logger.log(
+          `[CONTRACT][AI] ${fileName} → contractNumber=${contractNumber ?? '(skip)'}, ` +
+            `contractAmount=${contractAmount ?? '(skip)'}, ` +
+            `paymentPerformance=${paymentPerformance ? `${paymentPerformance.length}字` : '(skip)'}, ` +
+            `supplier=${supplier ? previewOf(supplier) : '(skip)'}（${provenanceCountsOf(extracted, CONTRACT_FIELD_SPECS)}）`,
+        );
         this.logger.log(
           `[CONTRACT] 已提取、待合同校验确认后写入（上传不写基本信息；合同校验通过并确认后才写入）: ` +
-          `contractNumber=${extracted.contractNumber ?? '(skip)'}, contractAmount=${extracted.contractAmount ?? '(skip)'}, ` +
-          `paymentPerformance=${extracted.paymentPerformance ? `${extracted.paymentPerformance.length}字` : '(skip)'}, ` +
-          `supplier=${awardedSupplier ?? '(skip)'}`,
+            `contractNumber=${contractNumber ?? '(skip)'}, contractAmount=${contractAmount ?? '(skip)'}, ` +
+            `paymentPerformance=${paymentPerformance ? `${paymentPerformance.length}字` : '(skip)'}, ` +
+            `supplier=${supplier ? previewOf(supplier) : '(skip)'}`,
         );
+
+        // 出处留痕只记提取事实（候选/未落值语义）：模型给到了值、又确实采用了的字段才留——审批类文件
+        // 不取支付履约；模型没给到编号、只有文件名括号里的，也不留编号条目（括号里的来路就是文件名）。
+        // 合并不覆盖已有条目，同一字段最终以合同校验确认后的经办人写入为准——本块不产生带写入语义的条目
+        const candidates = CONTRACT_FIELD_SPECS
+          .filter(({ name }) => {
+            if (name === 'paymentPerformance') return paymentPerformance !== null;
+            if (name === 'contractNumber') return aiNumber !== null;
+            if (name === 'contractAmount') return contractAmount !== null;
+            return supplier !== null;
+          })
+          .map(({ name }) => name);
+        if (candidates.length > 0) {
+          await this.recordExtractionProvenance(
+            projectId,
+            stageKey,
+            Object.fromEntries(candidates.map((key) => [key, extracted[key]])),
+            candidates,
+          );
+        }
       } catch (err) {
         this.logger.warn(`Failed to extract info from contract document: ${err}`);
         // Don't throw - attachment upload should succeed even if extraction fails

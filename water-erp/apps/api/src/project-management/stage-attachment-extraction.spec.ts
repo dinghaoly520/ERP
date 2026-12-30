@@ -9,10 +9,8 @@
  */
 import { Logger } from '@nestjs/common';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
-// 合同三条用例的正则替身仍用它（Task 7 翻转合同段后一并移除）；概况/开标时间已不再用（2026-12-29 AI 权威化）
-import * as fieldExtractor from './docx/field-extractor';
 import { getTenderTextCachePath, isTenderMainFile, tenderTextCachePathFor } from './docx/file-utils';
-import { AWARD_FIELD_SPECS, EXPERT_FIELD_SPECS, INITIATION_FIELD_SPECS, ProjectManagementService, TENDER_FIELD_SPECS } from './project-management.service';
+import { AWARD_FIELD_SPECS, CONTRACT_FIELD_SPECS, EXPERT_FIELD_SPECS, INITIATION_FIELD_SPECS, ProjectManagementService, TENDER_FIELD_SPECS } from './project-management.service';
 import { EXTRACTED_FIELD_KEYS } from './extracted-field-writer';
 import { AiFieldExtractService, type ExtractedFieldValue } from './ai-field-extract.service';
 import { EXTRACTION_PROMPT_VERSION } from './prompts/extraction.prompt';
@@ -336,6 +334,27 @@ describe('extractStageAttachmentFields', () => {
       expect(scene.projectOverview).toMatchObject({ provenance: 'verbatim', quote: '本项目采购安全监测设备一批。' });
       expect(scene.bidOpeningTime).toMatchObject({ provenance: 'normalized', note: '原文「2027-1-1 9:00」补零归一' });
       expect(scene.projectOverview).not.toHaveProperty('applied');
+    });
+
+    it('两字段都取到了、条件写入全挡下 → 不留出处（provenance 为空）', async () => {
+      const { service, prisma, documentParser, aiFieldExtract, provenanceWrites } = makeService();
+      documentParser.parse.mockResolvedValue(TEXT);
+      const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockImplementation(async () => {
+        row.status = 'ARCHIVED'; // 识别期间项目已归档：条件写入一步都不写
+        return {
+          projectOverview: { value: '机器概况', provenance: 'verbatim' },
+          bidOpeningTime: { value: '2027-01-01 09:00', provenance: 'verbatim' },
+        };
+      });
+      jest.spyOn(internals(service), 'aiNormalizeBidOpeningTime').mockImplementation(async (t) => t);
+      const sync = jest.spyOn(internals(service), 'syncBidProjectOpeningFromPmi').mockResolvedValue(undefined);
+
+      await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+
+      expect(row).toEqual({ projectOverview: null, bidOpeningTime: null, status: 'ARCHIVED' });
+      expect(sync).not.toHaveBeenCalled();
+      expect(provenanceWrites).toEqual([]);
     });
 
     it('概况超出落库口长度闸 → 截断后写入（终极闸保留）', async () => {
@@ -847,15 +866,15 @@ describe('extractStageAttachmentFields', () => {
       });
 
       it('别的步骤上传同类文件不提这两个字段', async () => {
-        // 合同步骤自己有一段模型提取（只为日志）：给个桩，别让它的告警混进本用例
-        const chatJson = jest.fn().mockResolvedValue({});
-        const made = makeService({ llm: { chatJson, getModel: jest.fn().mockReturnValue(null) } });
+        // 合同步骤的字段集另有其份（CONTRACT_FIELD_SPECS，下方合同一组）：桩按调用时的字段集回未取到
+        const made = makeService();
         const { extract } = run(made, { biddingUnits: BIDDERS, awardedSupplier: WINNER });
 
         await upload(made, 'PUBLIC_ANNOUNCEMENT', '定标审批表.pdf');
         await upload(made, 'CONTRACT', '中标通知书.pdf');
 
-        expect(extract).not.toHaveBeenCalled();
+        // 两个步骤都没用定标/开标评标的字段集提投标单位与中标人（合同那次提的是合同四字段）
+        expect(extract).not.toHaveBeenCalledWith(expect.anything(), AWARD_FIELD_SPECS, expect.anything());
       });
     });
 
@@ -1334,7 +1353,8 @@ describe('extractStageAttachmentFields', () => {
 
   // —— 合同校验（2026-12-22 spec 2026-12-22-contract-verify-design §2.3）：合同步骤上传不再自动写入基本信息，
   //    编号/金额/支付履约改由「合同校验」判定通过、经办人确认后写入；供应商名也不再从合同文本回写（校验要拿
-  //    项目已存的中标人核对合同乙方）。提取照跑、只进日志 ——
+  //    项目已存的中标人核对合同乙方）。提取照跑——四字段并入统一提取服务的一次调用（2026-12-29 AI 权威化
+  //    #11/#12：供应商名单独走正则、AI 失败回退正则两段都退役），取到的值进日志与出处留痕（候选语义） ——
 
   /** 收集 Logger.log 的输出（覆盖 beforeEach 的静音桩），断言「只进日志」的两行 */
   function captureLogs(): string[] {
@@ -1345,48 +1365,118 @@ describe('extractStageAttachmentFields', () => {
     return logs;
   }
 
-  it('合同正本：模型照常提取，但编号/金额/支付履约/供应商一律不写库；日志记提取结果与「已提取、待合同校验确认后写入」', async () => {
-    const paymentPerformance = '预付款 30%\n到货款 60%\n质保金 10%';
-    const chatJson = jest.fn().mockResolvedValue({ contractNumber: 'SCN0CK2026001', contractAmount: 123456.78, paymentPerformance });
-    const { service, prisma, documentParser } = makeService({ llm: { chatJson } });
+  /** 本次上传最后写进去的出处留痕载荷（建行与条件更新都算） */
+  const lastProvenance = (made: { provenanceWrites: string[] }) =>
+    JSON.parse(made.provenanceWrites[made.provenanceWrites.length - 1] ?? 'null') as
+      { extractedFields: Record<string, Record<string, Record<string, unknown>>> };
+
+  it('合同正本：四字段一次提齐（正文与字段集原样交给统一提取服务），一律不写库；编号取文件名括号里的正式编号', async () => {
+    const made = makeService();
+    const { service, prisma, documentParser, aiFieldExtract } = made;
     documentParser.parse.mockResolvedValue(TEXT);
-    jest.spyOn(fieldExtractor, 'extractAwardedSupplierFromContract').mockReturnValue('某供应商');
+    const extract = jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      contractNumber: { value: 'SCN0CK2026001', provenance: 'verbatim', quote: '登记号：SCN0CK2026001' },
+      contractAmount: { value: '123456.78', provenance: 'verbatim', quote: '合同金额（元） 123456.78' },
+      paymentPerformance: { value: '预付款 30%\n到货款 60%\n质保金 10%', provenance: 'verbatim' },
+      awardedSupplier: { value: '某供应商', provenance: 'verbatim', quote: '乙方：某供应商' },
+    });
     const row = inMemoryRow(prisma, { contractNumber: null, contractAmount: null, paymentPerformance: null, awardedSupplier: null });
     const logs = captureLogs();
     const r = await service.extractStageAttachmentFields('pm-01', 'CONTRACT', FILE('购销合同（E202604062）.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
-    expect(chatJson).toHaveBeenCalledTimes(1);
+    expect(extract).toHaveBeenCalledTimes(1);
+    expect(extract).toHaveBeenCalledWith(TEXT, CONTRACT_FIELD_SPECS, { context: '合同附件，文件名 购销合同（e202604062）.pdf' });
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
     expect(row).toEqual({ contractNumber: null, contractAmount: null, paymentPerformance: null, awardedSupplier: null });
     // 回给前端的是库里当时的提取信息（StageExtractedInfo 不含支付履约）——一字未变
     expect(r.extractedInfo).toMatchObject({ contractNumber: null, contractAmount: null, awardedSupplier: null });
+    // 编号取文件名括号里的正式编号（归档命名规范，小写恢复大写），不取模型给的登记号样式的值
     expect(logs.some((l) => l.includes('[CONTRACT][AI]') && l.includes('E202604062'))).toBe(true);
-    expect(logs.some((l) => l.includes('已提取、待合同校验确认后写入'))).toBe(true);
+    expect(logs.some((l) => l.includes('已提取、待合同校验确认后写入') && l.includes('E202604062') && !l.includes('SCN0CK2026001'))).toBe(true);
   });
 
-  it('合同评审表/审批表（同属合同步骤附件）同样不写', async () => {
-    const chatJson = jest.fn().mockResolvedValue({ contractNumber: 'E202604062', contractAmount: 1 });
-    const { service, prisma, documentParser } = makeService({ llm: { chatJson } });
+  it('合同评审表/审批表（同属合同步骤附件）：上下文注明审批类，支付履约不取，同样不写库', async () => {
+    const made = makeService();
+    const { service, prisma, documentParser, aiFieldExtract } = made;
     documentParser.parse.mockResolvedValue(TEXT);
+    const extract = jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      contractNumber: { value: 'E202604062', provenance: 'verbatim' },
+      contractAmount: { value: '1', provenance: 'verbatim' },
+      // 审批类文件没有支付履约条款：模型照样给了也不采用
+      paymentPerformance: { value: '预付款 30%', provenance: 'verbatim' },
+      awardedSupplier: { value: null, provenance: 'none' },
+    });
     const row = inMemoryRow(prisma, { contractNumber: null, contractAmount: null });
+    const logs = captureLogs();
     await service.extractStageAttachmentFields('pm-01', 'CONTRACT', FILE('合同评审表.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
-    // 评审表分支：提示词只要编号+金额
-    expect(chatJson.mock.calls[0][1]).toContain('合同评审表或合同审批表');
+    expect(extract).toHaveBeenCalledWith(TEXT, CONTRACT_FIELD_SPECS, { context: '合同附件，文件名 合同评审表.pdf，审批/评审类文件' });
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
     expect(row).toEqual({ contractNumber: null, contractAmount: null });
+    // 支付履约 (skip)，也不留它的出处条目
+    expect(logs.some((l) => l.includes('paymentPerformance=(skip)'))).toBe(true);
+    const scene = lastProvenance(made).extractedFields.CONTRACT;
+    expect(Object.keys(scene).sort()).toEqual(['contractAmount', 'contractNumber']);
   });
 
-  it('合同：模型提取失败回退正则——同样只进日志，不写库', async () => {
-    const chatJson = jest.fn().mockRejectedValue(new Error('llm down'));
-    const { service, prisma, documentParser } = makeService({ llm: { chatJson } });
+  it('出处留痕记 CONTRACT 场景：条目带 applied: false（候选/未落值语义），quote/note 是统一提取服务的原始结果', async () => {
+    const made = makeService();
+    const { service, prisma, documentParser, aiFieldExtract } = made;
     documentParser.parse.mockResolvedValue(TEXT);
-    jest.spyOn(fieldExtractor, 'extractContractNumberFromText').mockReturnValue('E-FALLBACK');
-    jest.spyOn(fieldExtractor, 'extractContractAmountFromText').mockReturnValue(9.9);
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      contractNumber: { value: 'SCN0CK2026001', provenance: 'verbatim', quote: '登记号：SCN0CK2026001' },
+      contractAmount: { value: '123456.78', provenance: 'verbatim' },
+      paymentPerformance: { value: '预付款 30%', provenance: 'normalized', note: '条款改写为要点' },
+      awardedSupplier: { value: '某供应商', provenance: 'verbatim', quote: '乙方：某供应商' },
+    });
+    inMemoryRow(prisma, { contractNumber: null, contractAmount: null, awardedSupplier: null });
+    await service.extractStageAttachmentFields('pm-01', 'CONTRACT', FILE('购销合同.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+    const stored = lastProvenance(made);
+    expect(Object.keys(stored.extractedFields)).toEqual(['CONTRACT']);
+    const scene = stored.extractedFields.CONTRACT;
+    expect(Object.keys(scene).sort()).toEqual(['awardedSupplier', 'contractAmount', 'contractNumber', 'paymentPerformance']);
+    expect(scene.contractNumber).toMatchObject({ provenance: 'verbatim', quote: '登记号：SCN0CK2026001' });
+    expect(scene.awardedSupplier).toMatchObject({ provenance: 'verbatim', quote: '乙方：某供应商' });
+    expect(scene.paymentPerformance).toMatchObject({ provenance: 'normalized', note: '条款改写为要点' });
+    expect(scene.contractNumber.model).toBe('stub-model');
+    for (const entry of Object.values(scene)) expect(entry.applied).toBe(false);
+  });
+
+  it('AI 未取到（none）→ 日志全 (skip)，不留出处，不写库', async () => {
+    const made = makeService();
+    const { service, prisma, documentParser, aiFieldExtract } = made;
+    documentParser.parse.mockResolvedValue(TEXT);
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      contractNumber: { value: null, provenance: 'none' },
+      contractAmount: { value: null, provenance: 'none' },
+      paymentPerformance: { value: null, provenance: 'none' },
+      awardedSupplier: { value: null, provenance: 'none' },
+    });
     const row = inMemoryRow(prisma, { contractNumber: null, contractAmount: null });
     const logs = captureLogs();
     await service.extractStageAttachmentFields('pm-01', 'CONTRACT', FILE('购销合同.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+    expect(logs.some((l) => l.includes('[CONTRACT][AI]')
+      && l.includes('contractNumber=(skip)') && l.includes('contractAmount=(skip)')
+      && l.includes('paymentPerformance=(skip)') && l.includes('supplier=(skip)'))).toBe(true);
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
     expect(row).toEqual({ contractNumber: null, contractAmount: null });
-    expect(logs.some((l) => l.includes('已提取、待合同校验确认后写入') && l.includes('E-FALLBACK'))).toBe(true);
+    expect(made.provenanceWrites).toEqual([]);
+  });
+
+  it('统一提取服务抛错（契约之外）→ 只告警、不再回退正则：值全 (skip)，不写库、不留出处', async () => {
+    const made = makeService();
+    const { service, prisma, documentParser, aiFieldExtract } = made;
+    documentParser.parse.mockResolvedValue(TEXT);
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockRejectedValue(new Error('llm down'));
+    const row = inMemoryRow(prisma, { contractNumber: null, contractAmount: null });
+    const logs = captureLogs();
+    const warnings: string[] = [];
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation((...args: unknown[]) => { warnings.push(args.map(String).join(' ')); });
+    await service.extractStageAttachmentFields('pm-01', 'CONTRACT', FILE('购销合同.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+    expect(warnings.some((w) => w.includes('[CONTRACT][AI] 提取失败') && w.includes('llm down'))).toBe(true);
+    expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
+    expect(row).toEqual({ contractNumber: null, contractAmount: null });
+    expect(logs.some((l) => l.includes('已提取、待合同校验确认后写入')
+      && l.includes('contractNumber=(skip)') && l.includes('contractAmount=(skip)'))).toBe(true);
+    expect(made.provenanceWrites).toEqual([]);
   });
 
   it('其他阶段的提取写入不受影响（定标审批表仍写投标单位；中标人未取到则不写）', async () => {
