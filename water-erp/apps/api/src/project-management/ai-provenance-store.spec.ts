@@ -45,6 +45,8 @@ const MODEL = 'deepseek-v4-flash';
 /** 落库时要调用方给的模型名与时刻 */
 const META = { model: MODEL, now: NOW };
 const VERBATIM = { value: '2026-03-18', provenance: 'verbatim', quote: '日期 2026-03-18' } as const;
+const BIDDERS = { value: '甲公司、乙公司', provenance: 'verbatim', quote: '投标单位：甲公司、乙公司' } as const;
+const WINNER = { value: '甲公司', provenance: 'verbatim', quote: '中标单位：甲公司' } as const;
 
 afterEach(() => {
   jest.restoreAllMocks();
@@ -214,6 +216,68 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
     const stage = read(rows).extractedFields.INITIATION;
     expect(Object.keys(stage).sort()).toEqual(['initiationDate', 'requesterName']);
     expect(new Set(Object.values(stage).map((e: { at: string }) => e.at))).toEqual(new Set(['2026-12-29T08:00:00.000Z']));
+  });
+
+  // —— 只提不写（2026-12-30 Task 5 裁定 3）：文书里的值还不是定局、或这一步不是它的合法写入时点时（如开标评标步骤的
+  //    评标报告里排名第一的中标候选人），条目照记提取事实，但值没有写进字段——条目带 applied: false，与写进去了的区分。
+  //    不另建结构：同一个场景、同一种条目，只多一个可选键 ——
+
+  const STORED_AT = '2026-12-29T08:00:00.000Z';
+  const stored = (entry: { provenance: string; quote: string }) => ({ provenance: entry.provenance, quote: entry.quote, promptVersion: EXTRACTION_PROMPT_VERSION, model: MODEL, at: STORED_AT });
+
+  it('只提不写的字段：条目带 applied: false；同一批里写进去的字段不带这个键', async () => {
+    const { db, rows } = makeDb();
+
+    await recordExtractedProvenance(
+      db,
+      'pm-01',
+      'BID_EVALUATION',
+      { biddingUnits: BIDDERS, awardedSupplier: WINNER },
+      { ...META, extractedOnly: ['awardedSupplier'] },
+    );
+
+    expect(read(rows).extractedFields.BID_EVALUATION).toStrictEqual({
+      biddingUnits: stored(BIDDERS),
+      awardedSupplier: { ...stored(WINNER), applied: false },
+    });
+  });
+
+  it('整批都只提不写：照常建行落库（提取事实要留得住）', async () => {
+    const { db, rows, create } = makeDb();
+
+    await recordExtractedProvenance(db, 'pm-01', 'BID_EVALUATION', { awardedSupplier: WINNER }, { ...META, extractedOnly: ['awardedSupplier'] });
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(read(rows).extractedFields.BID_EVALUATION).toStrictEqual({ awardedSupplier: { ...stored(WINNER), applied: false } });
+  });
+
+  it('同一场景同一字段：先只提不写、后写进去了 → 新条目整体替换，applied: false 不留', async () => {
+    const { db, rows } = makeDb();
+    await recordExtractedProvenance(db, 'pm-01', 'BID_EVALUATION', { awardedSupplier: WINNER }, { ...META, extractedOnly: ['awardedSupplier'] });
+
+    await recordExtractedProvenance(db, 'pm-01', 'BID_EVALUATION', { awardedSupplier: WINNER }, META);
+
+    expect(read(rows).extractedFields.BID_EVALUATION).toStrictEqual({ awardedSupplier: stored(WINNER) });
+  });
+
+  it('只提不写的条目落进已有载荷：本场景别的字段、别的场景原样保留（深合并不变）', async () => {
+    const sibling = { provenance: 'verbatim', promptVersion: '旧版本', at: '2026-12-01T00:00:00.000Z' };
+    const { db, rows } = makeDb({ [extractedProvenanceKey('pm-01')]: JSON.stringify({ extractedFields: { BID_EVALUATION: { biddingUnits: sibling }, AWARD_DECISION: { awardedSupplier: sibling } } }) });
+
+    await recordExtractedProvenance(db, 'pm-01', 'BID_EVALUATION', { awardedSupplier: WINNER }, { ...META, extractedOnly: ['awardedSupplier'] });
+
+    expect(read(rows).extractedFields).toStrictEqual({
+      BID_EVALUATION: { biddingUnits: sibling, awardedSupplier: { ...stored(WINNER), applied: false } },
+      AWARD_DECISION: { awardedSupplier: sibling },
+    });
+  });
+
+  it('只提不写的名单里有不在这一批条目里的字段名：不影响别的条目，也不报错', async () => {
+    const { db, rows } = makeDb();
+
+    await recordExtractedProvenance(db, 'pm-01', 'BID_EVALUATION', { biddingUnits: BIDDERS }, { ...META, extractedOnly: ['awardedSupplier'] });
+
+    expect(read(rows).extractedFields.BID_EVALUATION).toStrictEqual({ biddingUnits: stored(BIDDERS) });
   });
 
   it('落库前截 quote、note', async () => {

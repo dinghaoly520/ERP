@@ -255,7 +255,8 @@ export type WritableFieldSpec = FieldSpec & { name: ExtractedFieldKey };
  *  合同乙方、回查供应商库——带上序号、报价或简称，下游就对不上。
  *  这两个步骤的附件不再按文件名挑，什么文件都会问一遍——所以两个要点都写明「没有就填 null」：后上传的值
  *  生效，把只提到一两家的文书（澄清、通知）当成名单或定标结果写进去，会把原先提齐的整份名单、已经写对的
- *  中标人顶掉。 */
+ *  中标人顶掉。
+ *  两个字段在同一次调用里提，但中标人不是两个步骤都写：开标评标步骤只提不写，见 BID_EVALUATION_EXTRACT_ONLY。 */
 export const AWARD_FIELD_SPECS: WritableFieldSpec[] = [
   {
     name: 'biddingUnits',
@@ -270,6 +271,16 @@ export const AWARD_FIELD_SPECS: WritableFieldSpec[] = [
     hint: '定标结果确定的供应商单位全称，照原文、不简称：定标结论里的中标人、中标单位、成交供应商、拟定供应商，中标通知书里是致送对象；没有定标结论、只有评标委员会推荐名单时，取排名第一的中标候选人；文书明确写明多家并列中标时用顿号分隔；只列名次、报价或得分、没有定标与推荐结论的（如开标记录、评分表）填 null，不按报价、得分自行推定；采购人、招标人不是中标人',
   },
 ];
+
+/** 提取段里「只提不写」的字段：模型照提、出处照留（条目带 applied: false），但不落值，取到了另记一条告警。
+ *  用在文书里的值还不是定局、或这一步不是它的合法写入时点的场合。reason 进告警：〔reason：已提取候选 值（出处）〕。 */
+type ExtractOnlyFields = { fields: readonly ExtractedFieldKey[]; reason: string };
+
+/** 开标评标步骤里只提不写的字段：中标人。它的合法写入时点是评标结果回写、定标审批表、中标通知书与合同附件
+ *  （2026-10-16 用户收口），评标报告、评分表、开标记录不在列——里面排名第一的只是候选人，不是定标事实
+ *  （后面可能改标、废标、并列）。按步骤判、不看文件名：写中标人的是定标步骤的定标审批表与中标通知书
+ *  （2026-12-30 裁定 3）。 */
+const BID_EVALUATION_EXTRACT_ONLY: ExtractOnlyFields = { fields: ['awardedSupplier'], reason: '评标阶段文书不写中标人' };
 
 /** 专家抽取步骤附件（抽取结果单）的字段集。值的行格式是这一列的落库口径，不是另造的结构：详情页名单表、
  *  历史导入向导、归档说明、名册快照读端都按「一位专家一行、竖线分五项」拆，系统自己回写名册（抽取确认、
@@ -2157,9 +2168,20 @@ ${shortlist}
 
   /** 把这次写进库的字段的出处留痕（阶段附件提取段各段共用）。写失败只告警：提取值已经落库，留痕是附属的，
    *  不该反过来让上传报错、或被外层记成「没回填」。调用方只传真正写进去了的字段。 */
-  private async recordExtractionProvenance(projectId: string, stageKey: string, entries: Record<string, ExtractedFieldValue>) {
+  /** 把这次写进库的字段的出处留痕（阶段附件提取段各段共用）。写失败只告警：提取值已经落库，留痕是附属的，
+   *  不该反过来让上传报错、或被外层记成「没回填」。调用方只传真正写进去了的字段，外加只提不写的那些
+   *  （extractedOnly：提取到了、按口径不落值的字段，条目带 applied: false——记的是提取事实）。 */
+  private async recordExtractionProvenance(
+    projectId: string,
+    stageKey: string,
+    entries: Record<string, ExtractedFieldValue>,
+    extractedOnly: readonly ExtractedFieldKey[] = [],
+  ) {
     try {
-      await recordExtractedProvenance(this.prisma, projectId, stageKey, entries, { model: provenanceModelName(this.llm.getModel()) });
+      await recordExtractedProvenance(this.prisma, projectId, stageKey, entries, {
+        model: provenanceModelName(this.llm.getModel()),
+        extractedOnly,
+      });
     } catch (e) {
       this.logger.warn(`出处留痕写入失败（${stageKey}，项目 ${projectId}）：${(e as Error).message}`);
     }
@@ -2170,7 +2192,10 @@ ${shortlist}
    *  - 未取到的字段不进写入：统一提取服务取不到时回 null，不往库里写空值；
    *  - 写进去了才留出处、才记「已写入」——被条件写入挡下时（识别期间人工改过、附件已删、项目已不可变更），
    *    库里的值不是这一次提取的，留了反而对不上；
-   *  - 取到了值却没写进去的字段另记一行：否则只看得出「取到了」，看不出「没落库」。
+   *  - 取到了值却没写进去的字段另记一行：否则只看得出「取到了」，看不出「没落库」；
+   *  - extractOnly 里的字段只提不写（见 ExtractOnlyFields）：不交给条件写入器，取到了就留痕（条目带 applied: false）
+   *    并记一条告警；整批都是它们时条件写入器一次都不碰。
+   *  一个字段都没取到时不碰库（条件写入器每写一次要先读两次库），也就没有出处可留。
    *  不吞错，由各提取段自己的 try/catch 记告警（提取失败不算上传失败）。 */
   private async extractStageFieldsWithAi(
     writer: ExtractedFieldWriter,
@@ -2180,34 +2205,48 @@ ${shortlist}
     text: string,
     specs: WritableFieldSpec[],
     context: string,
+    extractOnly?: ExtractOnlyFields,
   ): Promise<void> {
     const extracted = await this.aiFieldExtract.extractFieldsWithAi(text, specs, { context, timeoutMs: FORM_EXTRACT_TIMEOUT_MS });
+    const labelOf = (key: ExtractedFieldKey) => specs.find((s) => s.name === key)?.label ?? key;
     const values: ExtractedFieldValues = {};
-    const found: ExtractedFieldKey[] = [];
+    /** 取到了、要写进库的字段 */
+    const writable: ExtractedFieldKey[] = [];
+    /** 取到了、按口径不落值的字段（只提不写） */
+    const candidates: ExtractedFieldKey[] = [];
     for (const { name } of specs) {
       const { value } = extracted[name];
-      if (value !== null) {
+      if (value === null) continue;
+      if (extractOnly?.fields.includes(name)) candidates.push(name);
+      else {
         values[name] = value;
-        found.push(name);
+        writable.push(name);
       }
     }
-    // 一个字段都没取到：不碰库（条件写入器每写一次要先读两次库），也就没有出处可留
-    if (found.length === 0) return;
-    const applied = await writer.update(values);
-    const labelOf = (key: ExtractedFieldKey) => specs.find((s) => s.name === key)?.label ?? key;
-    if (applied.length > 0) {
+    // 要写的字段一个都没取到（没取到，或取到的全是只提不写的）：条件写入器一次都不碰——它每写一次要先读两次库
+    const applied = writable.length > 0 ? await writer.update(values) : [];
+    if (applied.length > 0 || candidates.length > 0) {
       await this.recordExtractionProvenance(
         projectId,
         stageKey,
-        Object.fromEntries(applied.map((key) => [key, extracted[key]])),
+        Object.fromEntries([...applied, ...candidates].map((key) => [key, extracted[key]])),
+        candidates,
       );
+    }
+    if (applied.length > 0) {
       this.logger.log(`[${stageKey}] 从 ${fileName} 提取${applied.map(labelOf).join('、')}已写入项目基本信息`);
     }
-    const blocked = found.filter((key) => !applied.includes(key));
+    const blocked = writable.filter((key) => !applied.includes(key));
     if (blocked.length > 0) {
       this.logger.log(
         `[${stageKey}] ${blocked.map(labelOf).join('、')}取到了值但没有写入（识别期间被人工改过、附件已被删除或项目已不可变更）`,
       );
+    }
+    // 只提不写又取到了值，不能静默：值没落库，留一行告警说明提的是什么、为什么没写
+    if (extractOnly) {
+      for (const key of candidates) {
+        this.logger.warn(`[${stageKey}] ${extractOnly.reason}：已提取候选 ${extracted[key].value}（${extracted[key].provenance}）`);
+      }
     }
   }
 
@@ -2519,7 +2558,8 @@ ${shortlist}
 
     // 定标、开标评标步骤的附件（2026-12-29 AI 权威化 #3/#4/#5：走统一提取服务）：投标单位与中标人一次提齐。
     // 此前按文件名分三段纯正则（定标审批表、评标/开标文件、中标通知书），现在文件名只进上下文——这份文件里
-    // 有没有、是哪一种交给模型判断，取不到的字段不写
+    // 有没有、是哪一种交给模型判断，取不到的字段不写。
+    // 两个步骤都提这两个字段，但开标评标步骤的中标人只提不写：评标报告里排名第一的是候选人，不是定标事实
     if (stageKey === 'AWARD_DECISION' || stageKey === 'BID_EVALUATION') {
       try {
         const text = await this.extractFileText(absolutePath, file.mimetype, file.originalname);
@@ -2531,6 +2571,7 @@ ${shortlist}
           text,
           AWARD_FIELD_SPECS,
           `阶段 ${stageKey}，文件名 ${decodedFileName}`,
+          stageKey === 'BID_EVALUATION' ? BID_EVALUATION_EXTRACT_ONLY : undefined,
         );
       } catch (err) {
         this.logger.warn(`[${stageKey}] 附件字段提取出错，本次不写入：${(err as Error).message}`);

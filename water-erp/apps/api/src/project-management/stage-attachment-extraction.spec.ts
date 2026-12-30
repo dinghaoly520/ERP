@@ -827,10 +827,156 @@ describe('extractStageAttachmentFields', () => {
       });
     });
 
+    describe('开标评标步骤：中标人只提不写（2026-12-30 裁定 3）', () => {
+      // 2026-10-16 用户收口的合法写入时点 = 评标结果回写 / 定标审批表 / 中标通知书 / 合同附件——评标报告不在列。
+      // 评标报告、评分表、开标记录里排名第一的候选人是候选，不是定标事实（后面可能改标、废标、并列）。
+      const BOTH = { biddingUnits: BIDDERS, awardedSupplier: WINNER } as const;
+      const CANDIDATE_WARN = '[BID_EVALUATION] 评标阶段文书不写中标人：已提取候选 甲公司（verbatim）';
+
+      it('评标报告：两个字段仍在同一次调用里提；投标单位写入，中标人只提不写，告警一条', async () => {
+        const made = makeService();
+        const { extract, project } = run(made, BOTH);
+        const warnings = collectWarnings();
+
+        const r = await upload(made, 'BID_EVALUATION', '评标报告.pdf');
+
+        expect(extract).toHaveBeenCalledTimes(1);
+        expect(extract.mock.calls[0][1]).toEqual(AWARD_FIELD_SPECS);
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledTimes(1);
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { biddingUnits: '甲公司、乙公司' } });
+        expect(project).toMatchObject({ biddingUnits: '甲公司、乙公司', awardedSupplier: null });
+        expect(r.extractedInfo).toMatchObject({ biddingUnits: '甲公司、乙公司', awardedSupplier: null });
+        expect(warnings).toEqual([CANDIDATE_WARN]);
+      });
+
+      it.each(['开标记录.pdf', '评分汇总表.pdf', '中标通知书.pdf'])('开标评标步骤的其它文书（%s）同样只提不写——写入时点看的是步骤，不看文件名', async (fileName) => {
+        const made = makeService();
+        const { project } = run(made, BOTH);
+        const warnings = collectWarnings();
+
+        await upload(made, 'BID_EVALUATION', fileName);
+
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { biddingUnits: '甲公司、乙公司' } });
+        expect(project.awardedSupplier).toBeNull();
+        expect(warnings).toEqual([CANDIDATE_WARN]);
+      });
+
+      it('项目已登记过中标人（评标结果回写或人工登记）→ 原值不动', async () => {
+        const made = makeService();
+        const { project } = run(made, BOTH, { awardedSupplier: '系统回写的中标人' });
+
+        await upload(made, 'BID_EVALUATION', '评标报告.pdf');
+
+        expect(project).toMatchObject({ biddingUnits: '甲公司、乙公司', awardedSupplier: '系统回写的中标人' });
+      });
+
+      it('只提不写也留痕：中标人的条目带 applied: false（记的是提取事实），写进去的投标单位条目不带这个键', async () => {
+        const made = makeService();
+        run(made, BOTH);
+
+        await upload(made, 'BID_EVALUATION', '评标报告.pdf');
+
+        const scenes = lastStored(made).extractedFields;
+        expect(Object.keys(scenes)).toEqual(['BID_EVALUATION']);
+        expect(scenes.BID_EVALUATION).toStrictEqual({
+          biddingUnits: { provenance: 'verbatim', quote: '投标单位：甲公司、乙公司', promptVersion: EXTRACTION_PROMPT_VERSION, model: 'stub-model', at: STORED_AT },
+          awardedSupplier: { provenance: 'verbatim', quote: '中标单位：甲公司', promptVersion: EXTRACTION_PROMPT_VERSION, model: 'stub-model', at: STORED_AT, applied: false },
+        });
+      });
+
+      it('候选是构建出来的：照样只提不写，告警与条目里都带着出处', async () => {
+        const made = makeService();
+        run(made, { awardedSupplier: { value: '甲公司', provenance: 'inferred', note: '名单被扫描件截断，按得分的文字描述推定' } });
+        const warnings = collectWarnings();
+
+        await upload(made, 'BID_EVALUATION', '评标报告.pdf');
+
+        expect(warnings).toEqual(['[BID_EVALUATION] 评标阶段文书不写中标人：已提取候选 甲公司（inferred）']);
+        expect(lastStored(made).extractedFields.BID_EVALUATION.awardedSupplier).toStrictEqual({
+          provenance: 'inferred',
+          note: '名单被扫描件截断，按得分的文字描述推定',
+          promptVersion: EXTRACTION_PROMPT_VERSION,
+          model: 'stub-model',
+          at: STORED_AT,
+          applied: false,
+        });
+      });
+
+      it('只取到候选、没取到投标单位 → 不碰条件写入器（不读库），照样留痕、告警', async () => {
+        const made = makeService();
+        run(made, { awardedSupplier: WINNER });
+        const warnings = collectWarnings();
+
+        await upload(made, 'BID_EVALUATION', '评标报告.pdf');
+
+        expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+        expect(made.prisma.projectManagementItem.findUnique).toHaveBeenCalledTimes(2);
+        expect(made.prisma.attachment.findUnique).not.toHaveBeenCalled();
+        expect(Object.keys(lastStored(made).extractedFields.BID_EVALUATION)).toEqual(['awardedSupplier']);
+        expect(warnings).toEqual([CANDIDATE_WARN]);
+      });
+
+      it('没取到候选（如只有报价的开标记录）→ 不告警、也不留这一条', async () => {
+        const made = makeService();
+        run(made, { biddingUnits: BIDDERS });
+        const warnings = collectWarnings();
+
+        await upload(made, 'BID_EVALUATION', '开标记录.pdf');
+
+        expect(Object.keys(lastStored(made).extractedFields.BID_EVALUATION)).toEqual(['biddingUnits']);
+        expect(warnings).toEqual([]);
+      });
+
+      it('日志里不把只提不写的候选说成「没有写入」——那是条件写入被挡的说法', async () => {
+        const made = makeService();
+        run(made, BOTH);
+        const logs = collectLogs();
+
+        await upload(made, 'BID_EVALUATION', '评标报告.pdf');
+
+        expect(logs).toContain('[BID_EVALUATION] 从 评标报告.pdf 提取投标人已写入项目基本信息');
+        expect(logs.filter((l) => l.includes('没有写入'))).toEqual([]);
+      });
+
+      it('投标单位被条件写入挡下时：只提不写的候选照旧告警，投标单位另记「没有写入」且不留痕（留痕只记写进去了的）', async () => {
+        const made = makeService();
+        made.documentParser.parse.mockResolvedValue(TEXT);
+        const project = inMemoryRow(made.prisma, { biddingUnits: null, awardedSupplier: null });
+        jest.spyOn(made.aiFieldExtract, 'extractFieldsWithAi').mockImplementation(async () => {
+          project.biddingUnits = '人工登记的投标单位'; // 条件写入器拍完基线之后才改，挡得住
+          return BOTH;
+        });
+        const warnings = collectWarnings();
+        const logs = collectLogs();
+
+        await upload(made, 'BID_EVALUATION', '评标报告.pdf');
+
+        expect(warnings).toEqual([CANDIDATE_WARN]);
+        expect(logs).toContain('[BID_EVALUATION] 投标人取到了值但没有写入（识别期间被人工改过、附件已被删除或项目已不可变更）');
+        expect(lastStored(made).extractedFields.BID_EVALUATION).toStrictEqual({
+          awardedSupplier: { provenance: 'verbatim', quote: '中标单位：甲公司', promptVersion: EXTRACTION_PROMPT_VERSION, model: 'stub-model', at: STORED_AT, applied: false },
+        });
+      });
+
+      it('定标步骤不受影响：定标审批表里的中标人照写，不告警', async () => {
+        const made = makeService();
+        run(made, BOTH);
+        const warnings = collectWarnings();
+
+        await upload(made, 'AWARD_DECISION', '定标审批表.pdf');
+
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({
+          where: { id: 'pm-01' },
+          data: { biddingUnits: '甲公司、乙公司', awardedSupplier: '甲公司' },
+        });
+        expect(warnings).toEqual([]);
+      });
+    });
+
     describe('出处留痕', () => {
       it.each<[string, string, Entries]>([
         ['AWARD_DECISION', '定标审批表.pdf', { biddingUnits: BIDDERS, awardedSupplier: WINNER }],
-        ['BID_EVALUATION', '评标报告.pdf', { biddingUnits: BIDDERS, awardedSupplier: WINNER }],
+        ['BID_EVALUATION', '评标报告.pdf', { biddingUnits: BIDDERS }],
         ['EXPERT_SELECTION', '专家抽取结果单.pdf', { expertInfo: EXPERTS }],
       ])('%s：写进去的字段各留一条，落在以阶段键为场景键的下面', async (stageKey, fileName, entries) => {
         const made = makeService();

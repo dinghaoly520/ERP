@@ -2,7 +2,8 @@
  *  （quote、note）随提取值落库，事后可追查「这个值是哪一版提示词、哪个模型、照哪段原文、怎么来的」。
  *
  *  落 SystemConfig 键值表、一个项目一行（键 `pmi:ai-provenance:<项目 id>`），载荷：
- *    { extractedFields: { [场景键]: { [字段名]: { provenance, quote?, note?, promptVersion, at, model? } } } }
+ *    { extractedFields: { [场景键]: { [字段名]: { provenance, quote?, note?, promptVersion, at, model?, applied? } } } }
+ *  `applied` 只在「提取到了、值没有写进字段」的条目上出现（false）——见 ExtractedProvenanceRecord。
  *  场景键是阶段键（INITIATION、AWARD_DECISION…）或别的场景（各提取入口自定），彼此互不干扰。
  *  项目管理项没有可挂的 Json 列（只有终止留痕的 terminationSnapshot），本批不加迁移（spec §7；2026-12-29 裁定）；
  *  同模块的合同校验结论（`pmi:contract-verify:<项目>:r<轮次>`）是同款落法——行不随项目级联，与它一致。
@@ -18,8 +19,11 @@ const logger = new Logger('ExtractedProvenance');
 export type FieldProvenance = Pick<ExtractedFieldValue, 'provenance' | 'quote' | 'note'>;
 
 /** 落库的条目：比响应体那三项多带提示词版本与留痕时刻；模型名取得到才带 `model`。
- *  取不到的、以及加 `model` 之前落库的旧条目都没有这一个键，不回填——读的一侧要按可选对待。 */
-export type ExtractedProvenanceRecord = FieldProvenance & { promptVersion: string; at: string; model?: string };
+ *  取不到的、以及加 `model` 之前落库的旧条目都没有这一个键，不回填——读的一侧要按可选对待。
+ *  `applied: false`＝这一条只记提取事实，值没有写进字段——文书里的值还不是定局，或这一步不是它的合法写入时点
+ *  （如开标评标步骤的评标报告里排名第一的中标候选人：是候选，不是定标事实，2026-10-16 用户收口的写入时点里
+ *  没有评标报告）。没有这个键＝写进去了；同样按可选对待，旧条目不带、不回填。 */
+export type ExtractedProvenanceRecord = FieldProvenance & { promptVersion: string; at: string; model?: string; applied?: boolean };
 
 /** quote、note 的上限。统一提取服务不设长度上限，落库与响应体之前只截不判（先例：资格条款的 sourceExcerpt 截 500） */
 export const PROVENANCE_QUOTE_MAX_CHARS = 500;
@@ -47,10 +51,14 @@ export function extractedProvenanceKey(projectId: string): string {
   return `pmi:ai-provenance:${projectId}`;
 }
 
-/** 落库条目：出处三项（截断）加提示词版本与留痕时刻；模型名取得到才带 */
-export function provenanceRecordOf(entry: ExtractedFieldValue, meta: { model: string | null; now: Date }): ExtractedProvenanceRecord {
+/** 落库条目：出处三项（截断）加提示词版本与留痕时刻；模型名取得到才带；只提不写的带 `applied: false`（写进去了的不带键） */
+export function provenanceRecordOf(
+  entry: ExtractedFieldValue,
+  meta: { model: string | null; now: Date; applied?: boolean },
+): ExtractedProvenanceRecord {
   const record: ExtractedProvenanceRecord = { ...fieldProvenanceOf(entry), promptVersion: EXTRACTION_PROMPT_VERSION, at: meta.now.toISOString() };
   if (meta.model) record.model = meta.model;
+  if (meta.applied === false) record.applied = false;
   return record;
 }
 
@@ -70,6 +78,8 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  *  db 只传顶层 prisma 客户端，勿传事务客户端——事务里建行一旦撞唯一键，整笔事务就被置为失败，
  *  后面的重读、重写全都报错，重试走不通（复审探针实证）。条目传统一提取服务的原始结果，截断、提示词版本、模型名与时刻在这里加。
  *  模型名传 `provenanceModelName(…)` 的结果（取不到是 null，条目就不带）；时刻不给取当前。
+ *  `extractedOnly` 是这一批里只提不写的字段名：它们的条目带 `applied: false`（调用方只提了、没有落值）；
+ *  名单里有而不在这一批条目里的字段名不起作用。
  *
  *  写法是「读—合并—条件更新」，不用 upsert：本机库上核过，Prisma 的 upsert 生成的是
  *  INSERT … ON CONFLICT DO UPDATE——两个任务并发首写时，后到者会把先到者刚写进去的条目整条覆盖，而且不报错，
@@ -80,13 +90,13 @@ export async function recordExtractedProvenance(
   projectId: string,
   sceneKey: string,
   entries: Record<string, ExtractedFieldValue>,
-  meta: { model: string | null; now?: Date },
+  meta: { model: string | null; now?: Date; extractedOnly?: readonly string[] },
 ): Promise<void> {
   const key = extractedProvenanceKey(projectId);
   const records: Record<string, ExtractedProvenanceRecord> = {};
   const entryMeta = { model: meta.model, now: meta.now ?? new Date() };
   for (const [name, entry] of Object.entries(entries)) {
-    records[name] = provenanceRecordOf(entry, entryMeta);
+    records[name] = provenanceRecordOf(entry, { ...entryMeta, applied: !meta.extractedOnly?.includes(name) });
   }
 
   for (let attempt = 1; ; attempt++) {
