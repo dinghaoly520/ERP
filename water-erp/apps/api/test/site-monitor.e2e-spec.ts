@@ -309,10 +309,10 @@ describe('SiteMonitor (e2e)', () => {
 
   it('限流两层在真实接线下生效：观看端点带按 IP 的具名限流器响应头（600），管理端点不带（skipIf 收口作用域）', async () => {
     const view = await http().get(`/api/site-monitor/view?t=bogus`).expect(200);
-    expect(view.headers['x-ratelimit-limit-ip']).toBe('600');
+    expect(view.headers['x-ratelimit-limit-ip']).toBe('3600');
     expect(view.headers['x-ratelimit-limit']).toBe('60'); // default 那一路按观看者计（bogus 也是一个新的观看者桶）
     const snap = await http().get(`/api/site-monitor/view/cameras/${cameraId}/snapshot?t=bogus`).expect(401);
-    expect(snap.headers['x-ratelimit-limit-ip']).toBe('600');
+    expect(snap.headers['x-ratelimit-limit-ip']).toBe('3600');
     expect(snap.headers['x-ratelimit-limit']).toBe('240');
     const admin = await asStaff('get', '/api/site-monitor/cameras').expect(200);
     expect(admin.headers['x-ratelimit-limit-ip']).toBeUndefined(); // 别的控制器不落 ip 桶

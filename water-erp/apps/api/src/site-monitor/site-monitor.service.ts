@@ -11,7 +11,7 @@ export type ViewStageState =
   | { ok: true; project: { id: string; projectCode: string; name: string; stage: string; projectManagementItemId: string | null; companyId: string | null } } // 与 getViewState select 同宽
   | { ok: false; reason: 'NOT_FOUND' | 'NOT_STARTED' | 'ENDED' | 'LOCATION' }; // LOCATION=§11 地点闸
 
-const SNAPSHOT_CACHE_MS = 1000;
+const SNAPSHOT_CACHE_MS = 200; // 0.2 秒一拍（2026-12-30 提频裁定）——与前端轮询对齐；多观看者仍共享，摄像机负载恒定 5 次/秒/台
 
 /** 应急总闸的 SystemConfig 键（spec §5.2）：键不存在 = 开；值为 'false' / '0' / 'off'（不区分大小写）= 关 */
 export const SITE_MONITOR_ENABLED_KEY = 'site-monitor:enabled';
@@ -74,7 +74,7 @@ export class SiteMonitorService {
   /**
    * 应急总闸（spec §5.2，链接外泄时用）：SystemConfig `site-monitor:enabled` 置关后观看/令牌端点一律失效。
    * 只管观看面（SiteMonitorViewController.resolveChannel 最先判）——管理面不受此闸，事故期间须能继续吊销、改配置。
-   * 进程内缓存 ENABLED_CACHE_MS：关闸后至多 10 秒生效，避免 2 秒一拍的快照轮询每拍都查库。
+   * 进程内缓存 ENABLED_CACHE_MS：关闸后至多 10 秒生效，避免 0.2 秒一拍的快照轮询每拍都查库。
    * 查库出错时按「开」处理并只打一条告警——总闸是应急手段，不能因为配置表一时读不到把正常观看也断了。
    */
   async isEnabled(): Promise<boolean> {
@@ -93,7 +93,7 @@ export class SiteMonitorService {
 
   /** 阶段闸在前、地点闸在后（spec §11.3）：阶段不可看按阶段口径回（NOT_STARTED/ENDED），阶段可看才查地点。
    *  地点判定直接用本次已取到的项目行（select 已带 projectManagementItemId/companyId），不按 id 再查一次——
-   *  快照端点每台摄像机 2 秒一拍，不多打一次库；阶段与地点读的是同一行。 */
+   *  快照端点每台摄像机 0.2 秒一拍，不多打一次库；阶段与地点读的是同一行。 */
   async getViewState(projectId: string): Promise<ViewStageState> {
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
@@ -115,7 +115,7 @@ export class SiteMonitorService {
     projectCode: string; projectManagementItemId: string | null; companyId: string | null;
   }): Promise<string | null> {
     const codes = new Set([project.projectCode]);
-    // PMI 编码只查一次：并入候选与下面的 metadata.projectCode 复核共用同一行（快照端点每台摄像机 2 秒一拍，少打一次库）
+    // PMI 编码只查一次：并入候选与下面的 metadata.projectCode 复核共用同一行（快照端点每台摄像机 0.2 秒一拍，少打一次库）
     let pmCode: string | null = null;
     if (project.projectManagementItemId) {
       const pm = await this.prisma.projectManagementItem.findUnique({ where: { id: project.projectManagementItemId }, select: { projectCode: true } });

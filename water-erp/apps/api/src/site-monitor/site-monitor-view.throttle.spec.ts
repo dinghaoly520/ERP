@@ -17,7 +17,7 @@ import { hashToken } from './monitor-token.service';
 /**
  * 观看端限流两层（2026-12-29 终审修复 + 终审复审）：
  *  - default 按观看者计（带 t → sha256(t)、登录态 → u:<sub>、都没有 → IP）——修办公室 NAT 下按 IP 第 3 位必 429；
- *  - ip 按 IP 总上限 600/分（不论 t 是否有效）——堵「轮换随机 t 值每请求换一个桶、无限打 tokens.validate 查库」的旁路。
+ *  - ip 按 IP 总上限 3600/分（不论 t 是否有效）——堵「轮换随机 t 值每请求换一个桶、无限打 tokens.validate 查库」的旁路。
  *
  * 两层证据：
  *  1. 路由元数据——读的是 @nestjs/throttler 的元数据键（常量 + 限流器名，v6 写法 'THROTTLER:TRACKERdefault' / 'THROTTLER:LIMITip'，
@@ -73,7 +73,7 @@ const OFFICE_IP = '10.0.0.9'; // 办公室 NAT 出口
 class SomeOtherController {}
 
 describe('观看端限流 tracker（按观看者计、不按 IP）', () => {
-  it('两个观看端点都挂了路由级 getTracker；额度按观看者计（view ≥60/分、快照 ≥240/分）', () => {
+  it('两个观看端点都挂了路由级 getTracker；额度按观看者计（view ≥60/分、快照 ≥240/分（提频后 1200/分））', () => {
     for (const [name, floor] of [['getView', 60], ['getSnapshot', 240]] as const) {
       expect(typeof trackerOf(name)).toBe('function');
       expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handlerOf(name))).toBeGreaterThanOrEqual(floor);
@@ -98,13 +98,14 @@ describe('观看端限流 tracker（按观看者计、不按 IP）', () => {
     expect(viewThrottleTracker({ query: { t: 'abc' }, ip: OFFICE_IP })).toBe(`t:${hashToken('abc')}`);
   });
 
-  it('真 ThrottlerGuard 采纳路由级 getTracker：同一 IP 下链接 A 用满 240 次后，链接 B / 内部登录仍放行；链接 A 换 IP 也仍被限', async () => {
-    const { guard } = makeGuard(240);
+  it('真 ThrottlerGuard 采纳路由级 getTracker：同一 IP 下链接 A 用满额度后，链接 B / 内部登录仍放行；链接 A 换 IP 也仍被限', async () => {
+    const routeLimit = Reflect.getMetadata('THROTTLER:LIMITdefault', handlerOf('getSnapshot')) as number; // 提频后随路由走（1200/分）
+    const { guard } = makeGuard(routeLimit);
     const hit = (req: Record<string, any>) => guard.canActivate(ctxFor(req));
     const tokenA = { query: { t: 'link-A' }, ip: OFFICE_IP };
 
-    // 链接 A 的持有者：240 次/分用满
-    for (let i = 0; i < 240; i++) expect(await hit(tokenA)).toBe(true);
+    // 链接 A 的持有者：额度用满
+    for (let i = 0; i < routeLimit; i++) expect(await hit(tokenA)).toBe(true);
     await expect(hit(tokenA)).rejects.toThrow(ThrottlerException);
 
     // 同一办公室 IP 的第二位观看者（自己的链接 B）：不受 A 影响——这就是修 NAT 的那一点
@@ -131,16 +132,16 @@ describe('观看端限流 tracker（按观看者计、不按 IP）', () => {
  * 每个请求都让 tokens.validate 查一次库。ip 层不论 t 是否有效都按 IP 计 600/分，把这条路堵上。
  */
 describe('观看端第二层限流：按 IP 总上限（不论 t 是否有效）', () => {
-  it('两个观看端点的路由级 @Throttle 都引用了具名 ip 条目（600/分、60 秒）', () => {
+  it('两个观看端点的路由级 @Throttle 都引用了具名 ip 条目（3600/分、60 秒）', () => {
     for (const name of ['getView', 'getSnapshot'] as const) {
       expect(Reflect.getMetadata(`THROTTLER:LIMIT${IP_THROTTLER_NAME}`, handlerOf(name))).toBe(IP_THROTTLE_LIMIT);
       expect(Reflect.getMetadata(`THROTTLER:TTL${IP_THROTTLER_NAME}`, handlerOf(name))).toBe(60_000);
     }
   });
 
-  it('具名限流器的定义：名字 ip、600/分、tracker 恒为 IP；skipIf 只放行 SiteMonitorViewController 的上下文', () => {
+  it('具名限流器的定义：名字 ip、3600/分、tracker 恒为 IP；skipIf 只放行 SiteMonitorViewController 的上下文', () => {
     expect(SITE_MONITOR_IP_THROTTLER.name).toBe('ip');
-    expect(SITE_MONITOR_IP_THROTTLER.limit).toBe(600);
+    expect(SITE_MONITOR_IP_THROTTLER.limit).toBe(IP_THROTTLE_LIMIT);
     expect(SITE_MONITOR_IP_THROTTLER.ttl).toBe(60_000);
     const getTracker = SITE_MONITOR_IP_THROTTLER.getTracker!;
     expect(getTracker({ query: { t: 'abc' }, ip: OFFICE_IP, user: { sub: 'u1' } }, ctxFor({}))).toBe(OFFICE_IP); // 不看 t / 登录态
@@ -164,7 +165,7 @@ describe('观看端第二层限流：按 IP 总上限（不论 t 是否有效）
     expect(counts.size).toBe(300); // 300 个请求 = 300 个互不相干的桶，没有一个桶到过 240
   });
 
-  it('真 ThrottlerGuard 双层：同一 IP 轮换 600 个随机 t 值都放行（每个各占一个观看者桶），第 601 个仍被 IP 上限拦下', async () => {
+  it('真 ThrottlerGuard 双层：同一 IP 轮换满 IP 上限个随机 t 值都放行（每个各占一个观看者桶），再多一个仍被 IP 上限拦下', async () => {
     const { guard } = makeDualGuard();
     const hit = (req: Record<string, any>) => guard.canActivate(ctxFor(req));
     // 探测方：每请求一个新的随机 t——default 层每请求一个新桶、永远不会满；ip 层按 IP 累计
@@ -176,12 +177,13 @@ describe('观看端第二层限流：按 IP 总上限（不论 t 是否有效）
     expect(await hit({ query: { t: 'guess-next' }, ip: '10.0.0.10' })).toBe(true);
   });
 
-  it('真 ThrottlerGuard 双层：合法观看者照旧只受观看者额度约束——同一 IP 下链接 A 用满 240 后被限、链接 B 仍放行（ip 层 600 远未到）', async () => {
+  it('真 ThrottlerGuard 双层：合法观看者照旧只受观看者额度约束——同一 IP 下链接 A 用满额度后被限、链接 B 仍放行（ip 层远未到）', async () => {
     const { guard } = makeDualGuard();
+    const routeLimit = Reflect.getMetadata('THROTTLER:LIMITdefault', handlerOf('getSnapshot')) as number; // 提频后随路由走（1200/分）
     const hit = (req: Record<string, any>) => guard.canActivate(ctxFor(req));
-    for (let i = 0; i < 240; i++) expect(await hit({ query: { t: 'link-A' }, ip: OFFICE_IP })).toBe(true);
+    for (let i = 0; i < routeLimit; i++) expect(await hit({ query: { t: 'link-A' }, ip: OFFICE_IP })).toBe(true);
     await expect(hit({ query: { t: 'link-A' }, ip: OFFICE_IP })).rejects.toThrow(ThrottlerException);
-    for (let i = 0; i < 240; i++) expect(await hit({ query: { t: 'link-B' }, ip: OFFICE_IP })).toBe(true);
+    for (let i = 0; i < routeLimit; i++) expect(await hit({ query: { t: 'link-B' }, ip: OFFICE_IP })).toBe(true);
     await expect(hit({ query: { t: 'link-B' }, ip: OFFICE_IP })).rejects.toThrow(ThrottlerException);
     // 两位观看者 480 次 < 600：第三位仍可看
     expect(await hit({ query: { t: 'link-C' }, ip: OFFICE_IP })).toBe(true);

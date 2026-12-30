@@ -33,8 +33,8 @@ type LoadState =
   | { kind: 'ready'; view: ViewResponse };
 
 /** 子码流轮询间隔、首拍错峰（逐台 index × 错峰） */
-const POLL_MS = 2000;
-const STAGGER_MS = 400;
+const POLL_MS = 200; // 0.2 秒一拍（2026-12-30 用户裁定提频）；与服务端快照缓存 200ms 对齐
+const STAGGER_MS = 100;
 
 const NO_CAMERAS: ViewCamera[] = [];
 

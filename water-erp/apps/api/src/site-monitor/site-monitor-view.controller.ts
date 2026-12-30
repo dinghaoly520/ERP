@@ -42,7 +42,7 @@ export function viewThrottleTracker(req: Record<string, any>): string {
 /** 按 IP 上限那一路的名字（app.module 注册的同名具名限流器；路由级 @Throttle 以名字引用） */
 export const IP_THROTTLER_NAME = 'ip';
 /** 每 IP 每分钟总上限：不论 t 是否有效都计（见文件头「第二层」） */
-export const IP_THROTTLE_LIMIT = 600;
+export const IP_THROTTLE_LIMIT = 3600; // 0.2 秒一拍×3 台=900/分/观看者；3600/分≈同一 NAT 4 位并发观看
 const IP_THROTTLE_TTL = 60_000;
 
 /** 按 IP 那一路只在现场监控观看端生效：其余路由的上下文（控制器类不是本控制器）一律跳过 */
@@ -109,7 +109,7 @@ export class SiteMonitorViewController {
   // 每位观看者 240 次/分 = 3 台 × 30 次/分的 2.6 倍余量（放大看主码流时 4 路 120 次/分也在内）；按观看者计，见 viewThrottleTracker。
   // 之上再叠按 IP 600 次/分的总上限（不论 t 是否有效），见文件头「第二层」
   @OptionalAuth()
-  @Throttle({ default: { limit: 240, ttl: 60000, getTracker: viewThrottleTracker }, [IP_THROTTLER_NAME]: VIEW_THROTTLE_IP })
+  @Throttle({ default: { limit: 1200, ttl: 60000, getTracker: viewThrottleTracker }, [IP_THROTTLER_NAME]: VIEW_THROTTLE_IP })
   @Get('view/cameras/:id/snapshot')
   @ApiOperation({ summary: '现场画面快照（监督令牌或内部登录）' })
   async getSnapshot(
