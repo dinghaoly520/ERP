@@ -96,10 +96,11 @@ export function PersonalCenterHero({ user, onOpenBasicInfo, onOpenPreferences, o
         </div>
 
         <div className="page-hero__right flex-wrap">
-          {/* 状态瓷片（原「当前会话/安全状态」KPI 卡融入，2026-11-09；
-              与其他页 hero 同形态：瓷片居按钮前同行内联、垂直居中） */}
-          <StatusBadge tone="green">活跃中</StatusBadge>
-          <StatusBadge tone={user.isFrozen ? 'red' : 'green'}><ShieldCheck size={11} strokeWidth={2} />{user.isFrozen ? '已冻结' : '安全正常'}</StatusBadge>
+          {/* 状态瓷片（2026-12-30 用户裁定删「活跃中/安全正常」两枚常显徽标；
+              仅冻结异常态保留红徽提示，正常态不再显示任何状态瓷片） */}
+          {user.isFrozen && (
+            <StatusBadge tone="red"><ShieldCheck size={11} strokeWidth={2} />已冻结</StatusBadge>
+          )}
           <button onClick={onOpenBasicInfo} type="button" className="neu-btn-soft">
             <UserRound size={14} strokeWidth={1.7} />基本资料与安全
           </button>
