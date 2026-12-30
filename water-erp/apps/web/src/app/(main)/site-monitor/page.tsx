@@ -574,9 +574,10 @@ export default function SiteMonitorPage() {
                 className="workbench-input w-full"
               />
             </label>
-            <label className="block">
+            <label className="block md:max-w-[190px]">
               <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">有效期</span>
               <SearchSelect
+                compact
                 options={TTL_OPTIONS.map((h) => ({ value: String(h), label: `${h} 小时` }))}
                 value={String(ttlHours)}
                 onPick={(o) => setTtlHours(Number(o.value))}
