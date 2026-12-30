@@ -307,13 +307,38 @@ describe('SiteMonitor (e2e)', () => {
     await http().get(`/api/site-monitor/view/cameras/${cameraId}/snapshot?projectId=${projectId}`).expect(401);
   });
 
-  it('限流两层在真实接线下生效：观看端点带按 IP 的具名限流器响应头（600），管理端点不带（skipIf 收口作用域）', async () => {
+  /**
+   * 真视频桥（§12.2）快照回退态契约：两个 mediamtx 环境变量任一未设 = 桥禁用，
+   * view 的 OK 响应里每台摄像机 whepUrl 恒为 null（前端据此回退 0.2 秒快照轮询）。
+   * e2e/CI 恒为此态——不走进程外 stub：isEnabled 请求时读 process.env，这里显式钉住「两变量都未设」
+   * 并在用例内还原，断言便不随 .env 配置漂移（本地把 mediamtx 两变量写进 .env 后本用例仍锁定回退态契约）。
+   */
+  it('真视频桥（§12）：桥禁用（env 未设）→ view 摄像机 whepUrl 恒 null（快照回退态契约）', async () => {
+    const savedApiUrl = process.env.MEDIAMTX_API_URL;
+    const savedWhepOrigin = process.env.MEDIAMTX_WHEP_ORIGIN;
+    delete process.env.MEDIAMTX_API_URL;
+    delete process.env.MEDIAMTX_WHEP_ORIGIN;
+    try {
+      await asStaff('get', `/api/site-monitor/view?projectId=${projectId}`)
+        .expect(200)
+        .expect((r) => {
+          expect(r.body.status).toBe('OK');
+          expect(r.body.cameras.length).toBeGreaterThan(0);
+          for (const c of r.body.cameras) expect(c.whepUrl).toBeNull();
+        });
+    } finally {
+      if (savedApiUrl !== undefined) process.env.MEDIAMTX_API_URL = savedApiUrl;
+      if (savedWhepOrigin !== undefined) process.env.MEDIAMTX_WHEP_ORIGIN = savedWhepOrigin;
+    }
+  });
+
+  it('限流两层在真实接线下生效：观看端点带按 IP 的具名限流器响应头（3600），管理端点不带（skipIf 收口作用域）', async () => {
     const view = await http().get(`/api/site-monitor/view?t=bogus`).expect(200);
     expect(view.headers['x-ratelimit-limit-ip']).toBe('3600');
     expect(view.headers['x-ratelimit-limit']).toBe('60'); // default 那一路按观看者计（bogus 也是一个新的观看者桶）
     const snap = await http().get(`/api/site-monitor/view/cameras/${cameraId}/snapshot?t=bogus`).expect(401);
     expect(snap.headers['x-ratelimit-limit-ip']).toBe('3600');
-    expect(snap.headers['x-ratelimit-limit']).toBe('240');
+    expect(snap.headers['x-ratelimit-limit']).toBe('1200'); // 快照提频 0.2 秒一拍后观看者档 1200/分（32c244a67 漏改此行，2026-12-30 补）
     const admin = await asStaff('get', '/api/site-monitor/cameras').expect(200);
     expect(admin.headers['x-ratelimit-limit-ip']).toBeUndefined(); // 别的控制器不落 ip 桶
     expect(admin.headers['x-ratelimit-limit']).toBeDefined(); // 全局 default 照旧

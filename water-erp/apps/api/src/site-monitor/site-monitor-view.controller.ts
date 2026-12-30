@@ -7,12 +7,16 @@ import { OptionalAuth } from '../common/decorators/optional-auth.decorator';
 import { getClientIp } from '../common/client-ip.util';
 import { SiteMonitorService } from './site-monitor.service';
 import { hashToken, MonitorTokenService } from './monitor-token.service';
+import { MediamtxService } from './mediamtx.service';
 
 const INTERNAL_ROLES = ['admin', 'bid_host', 'leader', 'staff'];
 type Channel =
   | { kind: 'token'; projectId: string; row: { id: string; note: string; expiresAt: Date } }
-  | { kind: 'internal'; projectId: string }
+  | { kind: 'internal'; projectId: string; viewerId: string }
   | { kind: 'invalid' };
+
+/** 内部通道的临时流名有效期（令牌通道用令牌到期时刻）：前端 60 秒复验一拍，每次取流自然续期 */
+const INTERNAL_WHEP_TTL_MS = 10 * 60_000;
 
 /**
  * 观看端限流分两层（都由 app.module 全局注册的 ThrottlerGuard 执行，不另挂守卫、不用 @SkipThrottle）：
@@ -66,6 +70,7 @@ export class SiteMonitorViewController {
   constructor(
     private readonly monitor: SiteMonitorService,
     private readonly tokens: MonitorTokenService,
+    private readonly mediamtx: MediamtxService,
   ) {}
 
   /**
@@ -79,7 +84,7 @@ export class SiteMonitorViewController {
       return row ? { kind: 'token', projectId: row.projectId, row } : { kind: 'invalid' };
     }
     const user = (req as any).user;
-    if (user && INTERNAL_ROLES.includes(user.role) && projectId) return { kind: 'internal', projectId };
+    if (user && INTERNAL_ROLES.includes(user.role) && projectId) return { kind: 'internal', projectId, viewerId: `u:${user.sub}` };
     return { kind: 'invalid' };
   }
 
@@ -100,14 +105,37 @@ export class SiteMonitorViewController {
     return {
       status: 'OK' as const,
       project: { projectCode: state.project.projectCode, name: state.project.name },
-      cameras,
+      cameras: await this.attachWhepUrls(cameras, channel),
       expiresAt: channel.kind === 'token' ? channel.row.expiresAt.toISOString() : null,
       note: channel.kind === 'token' ? channel.row.note : null,
     };
   }
 
-  // 每位观看者 240 次/分 = 3 台 × 30 次/分的 2.6 倍余量（放大看主码流时 4 路 120 次/分也在内）；按观看者计，见 viewThrottleTracker。
-  // 之上再叠按 IP 600 次/分的总上限（不论 t 是否有效），见文件头「第二层」
+  /**
+   * 真视频桥（spec §12.2）：只在 OK 分支（三闸全过后）调用——流名即播放凭证，关闭态响应里绝不出现。
+   * 桥禁用 → 整段跳过（cameras 恒 whepUrl:null，前端回退快照）；单台注册失败只影响该台，其余台不受牵连。
+   * 有效期：令牌通道=令牌到期时刻（吊销按令牌 id 收口删流）；内部通道=now+10 分钟（无令牌可吊销，按观看者
+   * `u:<sub>` 登记，靠 TTL + 回收兜底过期）。
+   * 逐台串行（不 Promise.all）：ensure 对 (观看者,摄像机) 幂等，但并发首拍可能各铸一个流名——
+   * 串行让前端 60 秒一拍的重复取流恒复用同一流名（也避免一次 view 并发放大桥侧注册压力）。
+   */
+  private async attachWhepUrls(
+    cameras: Array<{ id: string; name: string; sortOrder: number }>,
+    channel: Extract<Channel, { kind: 'token' | 'internal' }>,
+  ): Promise<Array<{ id: string; name: string; sortOrder: number; whepUrl: string | null }>> {
+    if (!this.mediamtx.isEnabled()) return cameras.map((c) => ({ ...c, whepUrl: null }));
+    const streamOwner = channel.kind === 'token' ? channel.row.id : channel.viewerId;
+    const expiresAt = channel.kind === 'token' ? channel.row.expiresAt : new Date(Date.now() + INTERNAL_WHEP_TTL_MS);
+    const out: Array<{ id: string; name: string; sortOrder: number; whepUrl: string | null }> = [];
+    for (const camera of cameras) {
+      const key = await this.mediamtx.ensureStreamKey(streamOwner, camera.id, expiresAt);
+      out.push({ ...camera, whepUrl: key ? this.mediamtx.whepUrl(key) : null });
+    }
+    return out;
+  }
+
+  // 每位观看者 1200 次/分（快照提频 0.2 秒一拍后从 240 提上来）；按观看者计，见 viewThrottleTracker。
+  // 之上再叠按 IP 3600 次/分的总上限（不论 t 是否有效），见文件头「第二层」
   @OptionalAuth()
   @Throttle({ default: { limit: 1200, ttl: 60000, getTracker: viewThrottleTracker }, [IP_THROTTLER_NAME]: VIEW_THROTTLE_IP })
   @Get('view/cameras/:id/snapshot')

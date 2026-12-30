@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Logger, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsInt, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { Prisma } from '@prisma/client';
@@ -11,6 +11,7 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { SiteMonitorService } from './site-monitor.service';
 import { MonitorTokenService } from './monitor-token.service';
+import { MediamtxService } from './mediamtx.service';
 
 export class CreateCameraDto {
   @IsString() @MinLength(1) @MaxLength(60) name!: string;
@@ -77,11 +78,14 @@ const actorOf = (req: Request): Actor | undefined => {
 @Controller('site-monitor')
 @Roles('staff', 'leader', 'admin')
 export class SiteMonitorAdminController {
+  private readonly logger = new Logger(SiteMonitorAdminController.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly monitor: SiteMonitorService,
     private readonly tokens: MonitorTokenService,
     private readonly companyScope: CompanyScopeService,
+    private readonly mediamtx: MediamtxService,
   ) {}
 
   @Get('cameras')
@@ -201,6 +205,11 @@ export class SiteMonitorAdminController {
   async revoke(@Param('id') id: string, @Req() req: Request) {
     const meta = reqMeta(req);
     await this.tokens.revoke(id, meta.actorId, meta.ip, meta.ua);
+    // 吊销即收口桥上临时流名（spec §12.2）：不等它、失败也不影响吊销结果——
+    // Redis 登记已随删流清掉，桥侧残留路径由回收（reconcileStale）兜底删除
+    void this.mediamtx.deleteByToken(id).catch((err: unknown) => {
+      this.logger.warn(`吊销监督链接后清理临时流名失败（${id}）：${err instanceof Error ? err.message : err}`);
+    });
     return { ok: true };
   }
 

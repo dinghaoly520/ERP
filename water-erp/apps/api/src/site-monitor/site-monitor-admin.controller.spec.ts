@@ -4,6 +4,7 @@ import { NotFoundException } from '@nestjs/common';
 import { SiteMonitorAdminController } from './site-monitor-admin.controller';
 import { SiteMonitorService } from './site-monitor.service';
 import { MonitorTokenService } from './monitor-token.service';
+import { MediamtxService } from './mediamtx.service';
 import { CompanyScopeService } from '../company/company-scope';
 import { ROLES_KEY } from '../common/decorators/roles.decorator';
 
@@ -15,6 +16,8 @@ describe('SiteMonitorAdminController', () => {
     monitorableForProjects: jest.fn().mockResolvedValue(new Map<string, boolean>()),
   };
   const tok = { issue: jest.fn(), revoke: jest.fn() };
+  // 桥替身：吊销尾部 fire-and-forget 调 deleteByToken——缺省须回 Promise（undefined.catch 会当场抛）
+  const mtx = { deleteByToken: jest.fn().mockResolvedValue(undefined) };
   // 公司隔离引擎替身：filter 与真实实现同形（all → {}；限定集 → { companyId: { in } }）；默认=甲公司经办
   const scope = {
     resolveScope: jest.fn().mockResolvedValue({ all: false, companyIds: ['coA'] }),
@@ -32,7 +35,7 @@ describe('SiteMonitorAdminController', () => {
 
   beforeAll(async () => {
     const ref = await Test.createTestingModule({ controllers: [SiteMonitorAdminController] })
-      .useMocker((token) => (token === SiteMonitorService ? svc : token === MonitorTokenService ? tok : token === CompanyScopeService ? scope : prisma))
+      .useMocker((token) => (token === SiteMonitorService ? svc : token === MonitorTokenService ? tok : token === MediamtxService ? mtx : token === CompanyScopeService ? scope : prisma))
       .compile();
     ctrl = ref.get(SiteMonitorAdminController);
   });
@@ -248,5 +251,23 @@ describe('SiteMonitorAdminController', () => {
     prisma.bidProject.findUnique.mockResolvedValueOnce({ companyId: 'coB' });
     scope.resolveScope.mockResolvedValueOnce({ all: true });
     expect((await ctrl.accessLog('tB', ADMIN as any)).map(r => r.id)).toEqual(['l1']);
+  });
+
+  // ── 真视频桥（spec §12.2）：吊销即收口桥上临时流名；失败不影响吊销 ──
+
+  it('吊销：尾部清理该令牌在桥上的全部临时流名（按令牌 id 收口）', async () => {
+    const r = await ctrl.revoke('t1', STAFF_A as any);
+    expect(r).toEqual({ ok: true });
+    expect(tok.revoke).toHaveBeenCalledWith('t1', 'u1', '1.1.1.1', null);
+    expect(mtx.deleteByToken).toHaveBeenCalledWith('t1');
+  });
+
+  it('吊销：桥清理失败（拒绝）不阻塞吊销——仍回 ok:true；吊销幂等重调照常再试清理', async () => {
+    mtx.deleteByToken.mockClear(); // 本 spec 无 resetAllMocks：清掉上一用例的计数再数本轮两次
+    mtx.deleteByToken.mockRejectedValueOnce(new Error('桥不可达'));
+    await expect(ctrl.revoke('t2', STAFF_A as any)).resolves.toEqual({ ok: true });
+    expect(mtx.deleteByToken).toHaveBeenCalledWith('t2');
+    await expect(ctrl.revoke('t2', STAFF_A as any)).resolves.toEqual({ ok: true });
+    expect(mtx.deleteByToken).toHaveBeenCalledTimes(2);
   });
 });
