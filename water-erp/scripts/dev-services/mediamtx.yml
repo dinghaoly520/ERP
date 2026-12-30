@@ -15,6 +15,10 @@
 #   MEDIAMTX_WHEP_ORIGIN=http://localhost:8889
 logLevel: info
 api: yes
+# 管理 API 只绑回环——流名即播放凭证，LAN 枚举=绕过三闸（2026-12-30 终审修复：
+# 不设 apiAddress 时 mediamtx v1.23 默认绑 0.0.0.0，同网段任何主机 GET /v3/config/paths/list
+# 即可枚举全部 sm-* 流名并改/删桥配置；API 同机走 127.0.0.1，无任何链路需要 LAN 访问 9997）
+apiAddress: 127.0.0.1:9997
 webrtc: yes
 webrtcAdditionalHosts: [localhost]
 paths: {}
