@@ -20,7 +20,7 @@ import { htmlToDocxChildren } from './docx/html-to-docx.converter';
 import { getTenderTextCachePath, isLabelLine, isTenderMainFile, normalizeStageMatchText, tenderTextCachePathFor, getUploadDir, getProjectSummaryCachePath, getStageAnalysisCachePath, getStepAnalysisCachePath, buildStageAnalysisFingerprint, sanitizeFileName, normalizeUploadedFileName, summarizeHtmlDiff, pmStageAnalysisCacheKey, pmStepAnalysisCacheKey, pmSummaryCacheKey } from './docx/file-utils';
 import { parseArchiveTxt } from './docx/archive-txt-parser';
 import { decodeXmlText, extractPlainText, applyTextToParagraphXml } from './docx/paragraph-xml';
-import { extractAwardedSupplierFromText, capOverviewLength } from './docx/field-extractor';
+import { capOverviewLength } from './docx/field-extractor';
 import * as fs from 'fs';
 import { ExtractedFieldWriter, type ExtractedFieldKey, type ExtractedFieldValues } from './extracted-field-writer';
 import { OcrService } from '../local-ai/ocr.service';
@@ -366,6 +366,18 @@ export const CONTRACT_FIELD_SPECS: WritableFieldSpec[] = [
     type: 'string',
     label: '合同供应商（对方单位）',
     hint: '与我方签订合同的对方单位全称：合同双方中甲方/采购人（我方）以外的乙方/供应商/受托方，照原文、不简称；分不清哪一方是我方时填 null',
+  },
+];
+
+/** 公告向导「核对供应商」的字段集（2026-12-29 AI 权威化 #13）：单字段、只读核对，不落库。
+ *  要点吸收 #5 的「不算名单」教训——核对读的是采购文件正本，正文里只提到一两家的文书
+ *  （澄清函、邀请名单）不是定标结果，宁空勿假。标签照术语基线「中标人」。 */
+const SUPPLIER_CHECK_FIELD_SPECS: FieldSpec[] = [
+  {
+    name: 'awardedSupplier',
+    type: 'string',
+    label: '中标人',
+    hint: '从采购文件正本中取中标/成交的供应商名称；只提到一两家的文书（如澄清函、邀请名单）不算中标结果，填 null',
   },
 ];
 
@@ -1740,6 +1752,9 @@ export class ProjectManagementService {
    * 供公告「拟定供应商名称」字段的核对按钮判断「供应商是否已更换」——
    * 前端以公告草稿 supplierName 为比对基线（2026-10-16 起 awardedSupplier 开标评标前恒空，
    * current 字段仅为接口兼容保留，无消费方）；确认更新只改公告草稿字段，不写 PMI。
+   * 提取走统一提取服务（2026-12-29 AI 权威化 #13）：锚点正则只认「中标单位/拟定供应商…」等固定叫法，
+   * 模板改栏目名或扫描件正文就会空手而归。取到值时响应带出处（provenance/quote/note）；
+   * 只读核对，不写库、不留出处痕（无项目值变更）。端点已挂 @PmiPending，默认 60 秒超时档。
    */
   async checkSupplierChange(itemId: string) {
     const item = await this.prisma.projectManagementItem.findUnique({
@@ -1775,7 +1790,12 @@ export class ProjectManagementService {
       }
     }
 
-    const extracted = extractAwardedSupplierFromText(text) || null;
+    const entry = (
+      await this.aiFieldExtract.extractFieldsWithAi(text, SUPPLIER_CHECK_FIELD_SPECS, {
+        context: '采购文件正本，核对供应商是否变更',
+      })
+    ).awardedSupplier;
+    const extracted = entry.value?.trim() || null;
     const normalize = (n: string) => n.replace(/\s+/g, '');
     const current = item.awardedSupplier?.trim() ?? '';
     const changed = !!extracted && !!current && normalize(extracted) !== normalize(current);
@@ -1784,6 +1804,8 @@ export class ProjectManagementService {
       extracted,
       changed,
       reason: extracted ? null : '未能从采购文件中提取到供应商名称——若刚在采购文件编写中修改了供应商，请重新导出并上传采购文件后再核对',
+      // 取到值才带出处（quote 截 500、note 截 300，与出处留痕同一把尺）；未取到与早退不带键
+      ...(extracted ? fieldProvenanceOf(entry) : {}),
     };
   }
 

@@ -2309,6 +2309,166 @@ describe('直接采购「中标单位」收口（2026-10-16：开标评标前恒
   });
 });
 
+describe('checkSupplierChange 核对供应商（2026-12-29 AI 权威化 #13：锚点正则 → 统一提取服务）', () => {
+  /** 缓存正文：≥50 字才不走回退下载链 */
+  const TEXT = [
+    '一、项目概况',
+    '本项目采购安全监测设备一批，用于全流域安全监测组网建设，含安装调试。',
+    '二、定标结论',
+    '经评审，确定本项目拟定供应商为重庆蜀通岩土工程有限公司。',
+    '三、供应商资格要求',
+    '具备相应资质，详见附件。',
+  ].join('\n');
+
+  /** 缓存命中路径：item 已存值 + /tmp 正文缓存可读，返回可用的测试上下文 */
+  const setup = (awardedSupplier: string | null) => {
+    const ctx = makeService();
+    ctx.prisma.projectManagementItem.findUnique.mockResolvedValue({ awardedSupplier });
+    // getTenderTextCachePath 里 mkdir(...).catch(...)：mockReset 后回 undefined 会炸，给回一个 Promise
+    ctx.mkdirMock.mockResolvedValue(undefined);
+    ctx.readFileMock.mockResolvedValueOnce(TEXT);
+    return ctx;
+  };
+
+  it('提取走统一提取服务：单字段规格照裁定（name/type/label/hint 逐字）、上下文「采购文件正本，核对供应商是否变更」、不另传超时（默认 60 秒档）', async () => {
+    const { service, aiFieldExtract } = setup('重庆蜀通岩土工程有限公司');
+    const extract = jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      awardedSupplier: { value: '重庆蜀通岩土工程有限公司', provenance: 'verbatim', quote: '拟定供应商为重庆蜀通岩土工程有限公司' },
+    });
+
+    await service.checkSupplierChange('item-1');
+
+    expect(extract).toHaveBeenCalledTimes(1);
+    const [text, specs, opts] = (extract as jest.Mock).mock.calls[0];
+    expect(text).toBe(TEXT);
+    expect(specs).toEqual([{
+      name: 'awardedSupplier',
+      type: 'string',
+      label: '中标人',
+      hint: '从采购文件正本中取中标/成交的供应商名称；只提到一两家的文书（如澄清函、邀请名单）不算中标结果，填 null',
+    }]);
+    expect(opts).toEqual({ context: '采购文件正本，核对供应商是否变更' });
+  });
+
+  it('verbatim 取到值：changed 判定照旧（压空白比对，归一后同名=未变更），provenance 与 quote 随响应透出', async () => {
+    const { service, aiFieldExtract } = setup('重庆蜀通 岩土工程有限公司'); // 已存值带空白
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      awardedSupplier: { value: '重庆蜀通岩土工程有限公司', provenance: 'verbatim', quote: '拟定供应商为重庆蜀通岩土工程有限公司' },
+    });
+
+    const r = await service.checkSupplierChange('item-1');
+
+    expect(r.current).toBe('重庆蜀通 岩土工程有限公司');
+    expect(r.extracted).toBe('重庆蜀通岩土工程有限公司');
+    expect(r.changed).toBe(false);
+    expect(r.reason).toBeNull();
+    expect(r.provenance).toBe('verbatim');
+    expect(r.quote).toBe('拟定供应商为重庆蜀通岩土工程有限公司');
+    expect(r.note).toBeUndefined();
+  });
+
+  it('取到的供应商与已存值不同：changed 为 true', async () => {
+    const { service, aiFieldExtract } = setup('四川水发建设有限公司');
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      awardedSupplier: { value: '重庆蜀通岩土工程有限公司', provenance: 'verbatim', quote: '拟定供应商为重庆蜀通岩土工程有限公司' },
+    });
+
+    const r = await service.checkSupplierChange('item-1');
+
+    expect(r.extracted).toBe('重庆蜀通岩土工程有限公司');
+    expect(r.changed).toBe(true);
+    expect(r.reason).toBeNull();
+  });
+
+  it('normalized 带注：note 透出（quote/note 给了才带）', async () => {
+    const { service, aiFieldExtract } = setup('甲');
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      awardedSupplier: { value: '甲公司', provenance: 'normalized', note: '原文分行，接成一行' },
+    });
+
+    const r = await service.checkSupplierChange('item-1');
+
+    expect(r.provenance).toBe('normalized');
+    expect(r.note).toBe('原文分行，接成一行');
+    expect(r.quote).toBeUndefined();
+  });
+
+  it('项目未存供应商（current 空）：changed 恒 false（判定逻辑原样），提取值与出处照常返回', async () => {
+    const { service, aiFieldExtract } = setup(null);
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      awardedSupplier: { value: '重庆蜀通岩土工程有限公司', provenance: 'verbatim', quote: '拟定供应商为重庆蜀通岩土工程有限公司' },
+    });
+
+    const r = await service.checkSupplierChange('item-1');
+
+    expect(r.current).toBe('');
+    expect(r.extracted).toBe('重庆蜀通岩土工程有限公司');
+    expect(r.changed).toBe(false);
+    expect(r.provenance).toBe('verbatim');
+  });
+
+  it('quote 截 500、note 截 300（与出处留痕同一把尺）', async () => {
+    const { service, aiFieldExtract } = setup('甲');
+    const long = (n: number) => '长'.repeat(n);
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      awardedSupplier: { value: '甲公司', provenance: 'inferred', quote: long(600), note: long(350) },
+    });
+
+    const r = await service.checkSupplierChange('item-1');
+
+    expect(r.quote).toBe(long(500));
+    expect(r.note).toBe(long(300));
+  });
+
+  it('AI 未取到（none）：extracted null、reason 文案原样、不带 provenance/quote/note 键', async () => {
+    const { service, aiFieldExtract } = setup('重庆蜀通岩土工程有限公司');
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      awardedSupplier: { value: null, provenance: 'none' },
+    });
+
+    const r = await service.checkSupplierChange('item-1');
+
+    // toStrictEqual：键一个不多、一个不少——早退与未取到都不该带出处键
+    expect(r).toStrictEqual({
+      current: '重庆蜀通岩土工程有限公司',
+      extracted: null,
+      changed: false,
+      reason: '未能从采购文件中提取到供应商名称——若刚在采购文件编写中修改了供应商，请重新导出并上传采购文件后再核对',
+    });
+  });
+
+  it('未找到采购文件主文件：原样早退「未找到采购文件」，不调模型', async () => {
+    const { service, prisma, aiFieldExtract, readFileMock, mkdirMock } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ awardedSupplier: '甲公司' });
+    mkdirMock.mockResolvedValue(undefined);
+    readFileMock.mockRejectedValue(new Error('no cache'));
+    prisma.projectManagementStage.findFirst.mockResolvedValue({ attachments: [{ fileName: '其他说明.txt' }] });
+    const extract = jest.spyOn(aiFieldExtract, 'extractFieldsWithAi');
+
+    const r = await service.checkSupplierChange('item-1');
+
+    expect(r).toEqual({ current: '甲公司', extracted: null, changed: false, reason: '未找到采购文件' });
+    expect(extract).not.toHaveBeenCalled();
+  });
+
+  it('采购文件解析失败：原样早退「采购文件解析失败」，不调模型', async () => {
+    const { service, prisma, aiFieldExtract, readFileMock, mkdirMock } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ awardedSupplier: '甲公司' });
+    mkdirMock.mockResolvedValue(undefined);
+    readFileMock.mockRejectedValue(new Error('no cache'));
+    // 有采购文件主文件，但本地与对象存储都取不到正文（readAttachmentBuffer 默认桩回 undefined）
+    prisma.projectManagementStage.findFirst.mockResolvedValue({
+      attachments: [{ fileName: '采购文件.docx', mimeType: 'application/msword', objectKey: 'project-management/item-1/采购文件.docx' }],
+    });
+    const extract = jest.spyOn(aiFieldExtract, 'extractFieldsWithAi');
+
+    const r = await service.checkSupplierChange('item-1');
+
+    expect(r).toEqual({ current: '甲公司', extracted: null, changed: false, reason: '采购文件解析失败' });
+    expect(extract).not.toHaveBeenCalled();
+  });
+});
+
 describe('reproc 流标重启（2026-10-23 统一流 spec）', () => {
   const mkStage = (id: string, key: string, name: string, order: number, status: string) => ({
     id, stageKey: key, stageName: name, stageOrder: order, round: 1,
