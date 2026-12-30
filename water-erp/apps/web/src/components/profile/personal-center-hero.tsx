@@ -73,7 +73,8 @@ export function PersonalCenterHero({ user, onOpenBasicInfo, onOpenPreferences, o
               <span className="page-hero__title">{user.displayName}</span>
               <span className="inline-flex items-center rounded-[8px] px-2 py-0.5 text-[10px] font-bold tracking-[0.04em]"
                 style={{ backgroundColor: 'rgba(96,139,239,0.12)', color: 'var(--accent)' }}>
-                {ROLE_LABELS[user.role] ?? user.role}
+                {/* 权限档位（2026-12-30 用户指令）：内部角色显示 管理权限/办公权限（与账号管理同口径），特殊角色显示原角色标签 */}
+                {(user.role === 'leader' || user.role === 'admin') ? '管理权限' : user.role === 'staff' ? '办公权限' : (ROLE_LABELS[user.role] ?? user.role)}
               </span>
               {/* 登录用户名瓷片（原「用户名」KPI 卡融入，2026-11-09） */}
               <span className="inline-flex items-center rounded-md bg-[color-mix(in_oklch,var(--muted-foreground)_9%,transparent)] px-2 py-0.5 align-middle font-mono text-[12px] font-medium tracking-wide text-[color:var(--muted-foreground)]"
