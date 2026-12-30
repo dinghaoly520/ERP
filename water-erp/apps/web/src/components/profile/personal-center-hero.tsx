@@ -30,11 +30,13 @@ interface PersonalCenterHeroProps {
   onOpenBasicInfo: () => void;
   onOpenPreferences: () => void;
   onOpenMemberList: () => void;
+  /** 未读消息数（通讯联络按钮红徽，2026-12-30） */
+  unreadCount?: number;
   onLogout: () => void;
   loggingOut: boolean;
 }
 
-export function PersonalCenterHero({ user, onOpenBasicInfo, onOpenPreferences, onOpenMemberList, onLogout, loggingOut }: PersonalCenterHeroProps) {
+export function PersonalCenterHero({ user, onOpenBasicInfo, onOpenPreferences, onOpenMemberList, onLogout, loggingOut, unreadCount }: PersonalCenterHeroProps) {
   const [showLoginHistory, setShowLoginHistory] = useState(false);
   const [loginHistory, setLoginHistory] = useState<LoginHistoryItem[] | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -110,8 +112,17 @@ export function PersonalCenterHero({ user, onOpenBasicInfo, onOpenPreferences, o
           <button onClick={openLoginHistory} type="button" className="neu-btn-soft">
             <CalendarClock size={14} strokeWidth={1.7} />近期登录
           </button>
-          <button onClick={onOpenMemberList} className="neu-btn-soft" type="button">
+          <button onClick={onOpenMemberList} className="neu-btn-soft relative" type="button">
             <Users size={14} strokeWidth={1.7} />通讯联络
+            {(unreadCount ?? 0) > 0 && (
+              <span
+                className="absolute -right-1 -top-1 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none text-white"
+                style={{ background: 'var(--danger)', boxShadow: '0 0 0 2px var(--background)' }}
+                aria-label={`${unreadCount} 条未读消息`}
+              >
+                {unreadCount! > 99 ? '99+' : unreadCount}
+              </span>
+            )}
           </button>
           <button onClick={onLogout} disabled={loggingOut} type="button"
             className="neu-btn-soft is-danger disabled:cursor-not-allowed disabled:opacity-55">

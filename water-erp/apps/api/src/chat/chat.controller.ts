@@ -29,6 +29,13 @@ export class ChatController {
     return this.chatService.listUsers(this.gateway.getOnlineUserIds());
   }
 
+  @Get('unread-total')
+  @ApiOperation({ summary: '我的未读消息总数（通讯联络按钮红徽）' })
+  async unreadTotal(@Request() req: any) {
+    const rows = await this.chatService.listConversations(req.user.sub);
+    return { total: rows.reduce((sum, r) => sum + (r.unreadCount ?? 0), 0) };
+  }
+
   @Get('messages/:peerId')
   @ApiOperation({ summary: '与某人的历史消息（游标分页）' })
   async messages(

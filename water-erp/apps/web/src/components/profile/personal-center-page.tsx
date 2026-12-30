@@ -12,6 +12,7 @@ import { TabPreferences } from './tab-preferences';
 import { TabWorkPortrait } from './tab-work-portrait';
 import { TabWorkBadges } from './tab-work-badges';
 import { MemberListDialog } from '../chat/member-list-dialog';
+import { fetchUnreadTotal } from '@/lib/api/chat';
 import { ChatDialog } from '../chat/chat-dialog';
 
 type ModalKind = 'closed' | 'basic-info' | 'preferences';
@@ -28,6 +29,16 @@ export function PersonalCenterPage() {
   const [departments, setDepartments] = useState<DepartmentItem[]>([]);
   const [loggingOut, setLoggingOut] = useState(false);
   const [dialogState, setDialogState] = useState<{ kind: 'closed' } | { kind: 'members' } | { kind: 'chat'; peerId: string }>({ kind: 'closed' });
+
+  // 未读消息红徽（2026-12-30）：进入页面拉一次 + 60s 轮询；聊天/列表弹窗关闭后立即刷新
+  const [unreadTotal, setUnreadTotal] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => fetchUnreadTotal().then((r) => { if (alive) setUnreadTotal(r.total); }).catch(() => {});
+    refresh();
+    const t = setInterval(refresh, 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
 
   useEffect(() => {
     const load = async () => {
@@ -102,6 +113,7 @@ export function PersonalCenterPage() {
         onOpenBasicInfo={() => setModal('basic-info')}
         onOpenPreferences={() => setModal('preferences')}
         onOpenMemberList={() => setDialogState({ kind: 'members' })}
+        unreadCount={unreadTotal}
         onLogout={handleLogout}
         loggingOut={loggingOut}
       />
@@ -144,14 +156,14 @@ export function PersonalCenterPage() {
       {/* 通讯联络 / 聊天 弹窗 */}
       {dialogState.kind === 'members' && (
         <MemberListDialog
-          onClose={() => setDialogState({ kind: 'closed' })}
+          onClose={() => { setDialogState({ kind: 'closed' }); fetchUnreadTotal().then((r) => setUnreadTotal(r.total)).catch(() => {}); }}
           onSelectPeer={(peerId) => setDialogState({ kind: 'chat', peerId })}
         />
       )}
       {dialogState.kind === 'chat' && (
         <ChatDialog
           peerId={dialogState.peerId}
-          onClose={() => setDialogState({ kind: 'closed' })}
+          onClose={() => { setDialogState({ kind: 'closed' }); fetchUnreadTotal().then((r) => setUnreadTotal(r.total)).catch(() => {}); }}
           onBack={() => setDialogState({ kind: 'members' })}
         />
       )}

@@ -99,6 +99,12 @@ function chatWsUrl(): string {
 let socket: Socket | null = null;
 
 /** 单例 socket（namespace /chat）。带自动重连、cookie 凭证。 */
+
+/** 我的未读消息总数（通讯联络按钮红徽，2026-12-30） */
+export function fetchUnreadTotal(): Promise<{ total: number }> {
+  return api.get<{ total: number }>('/chat/unread-total');
+}
+
 export function getChatSocket(): Socket {
   if (socket) return socket;
   socket = io(chatWsUrl(), { forceNew: true,
