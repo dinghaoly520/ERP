@@ -2792,17 +2792,21 @@ ${shortlist}
         const fileName = decodedFileName;
         this.logger.log(`[CONTRACT] Extracted ${text.length} chars from ${file.originalname}`);
 
-        // 评审表/审批表没有支付及履约条款：文件类别进上下文，取到了支付履约也不采用（只认合同本体）
+        // 评审表/审批表没有支付及履约条款：支付履约不进规格集（不问，与原提示词的评审表分支同口径），
+        // 文件类别另进上下文帮模型认字段。合同正本四字段全传
         const isReviewOrApproval = /评审|审批/.test(fileName);
+        const specs = isReviewOrApproval
+          ? CONTRACT_FIELD_SPECS.filter(({ name }) => name !== 'paymentPerformance')
+          : CONTRACT_FIELD_SPECS;
         let extracted: Record<string, ExtractedFieldValue>;
         try {
-          extracted = await this.aiFieldExtract.extractFieldsWithAi(text, CONTRACT_FIELD_SPECS, {
+          extracted = await this.aiFieldExtract.extractFieldsWithAi(text, specs, {
             context: `合同附件，文件名 ${fileName}${isReviewOrApproval ? '，审批/评审类文件' : ''}`,
           });
         } catch (aiErr) {
           // 统一提取服务自身承诺不抛，这里兜契约之外的情形：按全部未取到处理，不再回退正则（#11）
           this.logger.warn(`[CONTRACT][AI] 提取失败: ${aiErr instanceof Error ? aiErr.message : aiErr}`);
-          extracted = noneExtracted(CONTRACT_FIELD_SPECS);
+          extracted = noneExtracted(specs);
         }
 
         // 合同编号优先取文件名括号内的正式编号（如「购销合同（E202604062）」→ E202604062）：
@@ -2821,7 +2825,7 @@ ${shortlist}
           `[CONTRACT][AI] ${fileName} → contractNumber=${contractNumber ?? '(skip)'}, ` +
             `contractAmount=${contractAmount ?? '(skip)'}, ` +
             `paymentPerformance=${paymentPerformance ? `${paymentPerformance.length}字` : '(skip)'}, ` +
-            `supplier=${supplier ? previewOf(supplier) : '(skip)'}（${provenanceCountsOf(extracted, CONTRACT_FIELD_SPECS)}）`,
+            `supplier=${supplier ? previewOf(supplier) : '(skip)'}（${provenanceCountsOf(extracted, specs)}）`,
         );
         this.logger.log(
           `[CONTRACT] 已提取、待合同校验确认后写入（上传不写基本信息；合同校验通过并确认后才写入）: ` +

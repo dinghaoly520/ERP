@@ -1401,14 +1401,17 @@ describe('extractStageAttachmentFields', () => {
     const extract = jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
       contractNumber: { value: 'E202604062', provenance: 'verbatim' },
       contractAmount: { value: '1', provenance: 'verbatim' },
-      // 审批类文件没有支付履约条款：模型照样给了也不采用
+      // 审批类文件没有支付履约条款：支付履约不进规格集（不问），桩里多给的键不会被读
       paymentPerformance: { value: '预付款 30%', provenance: 'verbatim' },
       awardedSupplier: { value: null, provenance: 'none' },
     });
     const row = inMemoryRow(prisma, { contractNumber: null, contractAmount: null });
     const logs = captureLogs();
     await service.extractStageAttachmentFields('pm-01', 'CONTRACT', FILE('合同评审表.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
-    expect(extract).toHaveBeenCalledWith(TEXT, CONTRACT_FIELD_SPECS, { context: '合同附件，文件名 合同评审表.pdf，审批/评审类文件' });
+    // 收到的规格集不含 paymentPerformance（评审表/审批表不问支付履约），文件类别另进上下文
+    expect(extract).toHaveBeenCalledTimes(1);
+    expect(extract.mock.calls[0][1]).toEqual(CONTRACT_FIELD_SPECS.filter(({ name }) => name !== 'paymentPerformance'));
+    expect(extract.mock.calls[0][2]).toEqual({ context: '合同附件，文件名 合同评审表.pdf，审批/评审类文件' });
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
     expect(row).toEqual({ contractNumber: null, contractAmount: null });
     // 支付履约 (skip)，也不留它的出处条目
