@@ -687,7 +687,7 @@ function AnnouncementFieldEditor({
               return PUBLICITY_QUICK_DAYS.includes(diffDays) ? String(diffDays) : '';
             })();
             return (
-              <select
+              <NeuSelect
                 aria-label="公示期天数快捷选择"
                 value={selectedDays}
                 disabled={!base}
@@ -697,13 +697,14 @@ function AnnouncementFieldEditor({
                   if (!days || !base) return;
                   onChange(field.rangeEndKey!, plusDaysIso(base, days));
                 }}
-                className="shrink-0 cursor-pointer rounded-[10px] border border-[oklch(0.6_0.04_258_/_0.25)] bg-[oklch(1_0_0_/_0.45)] px-2 py-1.5 text-xs font-semibold text-[color:var(--foreground)] outline-none transition-colors hover:border-[rgba(107,149,240,0.4)] disabled:cursor-not-allowed disabled:opacity-45"
+                className="shrink-0"
+                panelMinWidth={100}
               >
                 <option value="">+N天</option>
                 {PUBLICITY_QUICK_DAYS.map((n) => (
                   <option key={n} value={n}>{`+${n}天`}</option>
                 ))}
-              </select>
+              </NeuSelect>
             );
           })()}
         </div>

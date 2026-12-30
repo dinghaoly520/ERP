@@ -910,19 +910,20 @@ export function NotificationLetterDialog({
                   中标通知书{draft.projectName ? ` · ${draft.projectName}` : ''}
                 </span>
                 {winnerOptions.length > 1 && (
-                  <select
+                  <NeuSelect
                     value={draft.winnerName}
                     onChange={(e) => {
                       const w = winnerOptions.find((o) => o.supplierName === e.target.value);
                       if (w) pickWinner(w);
                     }}
-                    className="workbench-input !h-[26px] max-w-[180px] shrink-0 text-xs"
+                    className="max-w-[180px] shrink-0"
+                    panelMinWidth={160}
                     aria-label="切换预览的中标人"
                   >
                     {winnerOptions.map((w) => (
                       <option key={w.supplierId} value={w.supplierName}>{w.supplierName}</option>
                     ))}
-                  </select>
+                  </NeuSelect>
                 )}
                 <span className="ml-auto shrink-0 rounded-full bg-[color-mix(in_oklch,var(--accent)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">
                   发出效果预览
