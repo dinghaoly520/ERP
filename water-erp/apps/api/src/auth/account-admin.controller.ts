@@ -209,15 +209,37 @@ export class AccountAdminController {
         lastLoginMap.set(log.userId, { ip: log.ipAddress, at: log.createdAt.toISOString() });
       }
     }
-    return users.map((u) => {
+    // 注册 IP（2026-12-30）：每个供应商账号最早一条带 IP 的审计日志；同时建共享 IP 映射（同 IP ≥2 个供应商）
+    const nameOf = new Map(users.map((u) => [u.id, u.supplier?.name ?? u.displayName ?? u.username]));
+    const allIpLogs = await this.prisma.auditLog.findMany({
+      where: { userId: { in: users.map((u) => u.id) }, ipAddress: { not: null, notIn: ['127.0.0.1'] } },
+      select: { userId: true, ipAddress: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const regIpMap = new Map<string, string>();
+    const sharedIpMap = new Map<string, Map<string, string>>();
+    for (const log of allIpLogs) {
+      if (!log.userId) continue;
+      const ip = log.ipAddress as string;
+      if (!regIpMap.has(log.userId)) regIpMap.set(log.userId, ip);
+      let suMap = sharedIpMap.get(ip);
+      if (!suMap) { suMap = new Map(); sharedIpMap.set(ip, suMap); }
+      suMap.set(log.userId, nameOf.get(log.userId) ?? log.userId);
+    }
+    const sharedIps: Record<string, string[]> = {};
+    for (const [ip, suMap] of sharedIpMap) {
+      if (suMap.size >= 2) sharedIps[ip] = [...suMap.values()];
+    }
+    const rows = users.map((u) => {
       const { companyLinks, ...supplier } = u.supplier ?? ({} as NonNullable<typeof u.supplier>);
       const companies = (companyLinks ?? [])
         .filter((l) => l.status === 'APPROVED')
         .map((l) => l.company);
       // 密文不出接口：列表只需要「有没有副本」，要明文走 /:id/password（解密 + 留痕）
       const { passwordVault, ...account } = u;
-      return { ...account, hasVault: !!passwordVault, supplier: supplier.name ? { ...supplier, companies } : null, lastLogin: lastLoginMap.get(u.id) ?? null };
+      return { ...account, hasVault: !!passwordVault, supplier: supplier.name ? { ...supplier, companies } : null, lastLogin: lastLoginMap.get(u.id) ?? null, regIp: regIpMap.get(u.id) ?? null };
     });
+    return { rows, sharedIps };
   }
 
   /** 单账号登录过的全部 IP（去重聚合 + 首末次时间）——「查看全部 IP」弹窗数据源 */

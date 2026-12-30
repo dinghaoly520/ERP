@@ -86,6 +86,15 @@ export type SupplierAccount = {
     companies: CompanyOption[];
   } | null;
   lastLogin: LastLogin;
+  /** 注册 IP（2026-12-30）：最早一条带 IP 的审计日志 */
+  regIp: string | null;
+};
+
+/** 供应商账号列表响应（2026-12-30 改为 { rows, sharedIps }） */
+export type SupplierAccountsResponse = {
+  rows: SupplierAccount[];
+  /** 共享 IP 映射（IP → 出现过的供应商名列表，≥2 家才收录） */
+  sharedIps: Record<string, string[]>;
 };
 
 export type CompanyOption = { id: string; name: string };
@@ -105,7 +114,7 @@ export function fetchPendingSummary() {
 }
 
 export function fetchSupplierAccounts() {
-  return api.get<SupplierAccount[]>("/auth/admin/accounts/suppliers");
+  return api.get<SupplierAccountsResponse>("/auth/admin/accounts/suppliers");
 }
 
 export function fetchCompanyOptions() {

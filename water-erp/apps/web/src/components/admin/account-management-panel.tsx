@@ -179,6 +179,7 @@ export function AccountManagementPanel() {
   }, []);
   // 2026-09-14：账号列表双分区——工作人员（审批管理，保留现状）/ 供应商（只读 + 密码查看 + 归属调整）
   const [listView, setListView] = useState<"staff" | "supplier">("staff");
+  const [sharedIps, setSharedIps] = useState<Record<string, string[]>>({});
   const [suppliers, setSuppliers] = useState<SupplierAccount[]>([]);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [revealed, setRevealed] = useState<Record<string, string | null>>({});
@@ -209,11 +210,12 @@ export function AccountManagementPanel() {
       }
       setAccounts(await fetchAccounts());
       // 供应商视图数据（失败不阻断工作人员列表）
-      const [supplierRows, companyRows] = await Promise.all([
-        fetchSupplierAccounts().catch(() => [] as SupplierAccount[]),
+      const [supplierRes, companyRows] = await Promise.all([
+        fetchSupplierAccounts().catch(() => ({ rows: [] as SupplierAccount[], sharedIps: {} as Record<string, string[]> })),
         fetchCompanyOptions().catch(() => [] as CompanyOption[]),
       ]);
-      setSuppliers(supplierRows);
+      setSuppliers(supplierRes.rows);
+      setSharedIps(supplierRes.sharedIps ?? {});
       setCompanies(companyRows);
     } catch (error) {
       setErrorMessage(friendlyError(error, "加载账号列表失败。"));
@@ -652,7 +654,8 @@ export function AccountManagementPanel() {
               <col style={{ width: '11%' }} />{/* 手机 */}
               <col style={{ width: '9%' }} />{/* 状态 */}
               <col style={{ width: '15%' }} />{/* 归属公司 */}
-              <col style={{ width: '11%' }} />{/* 最近登录 IP */}
+              <col style={{ width: '9%' }} />{/* 注册 IP */}
+              <col style={{ width: '9%' }} />{/* 最近登录 IP */}
               <col style={{ width: '13%' }} />{/* 密码 */}
             </colgroup>
             <thead>
@@ -663,6 +666,7 @@ export function AccountManagementPanel() {
                 <th className="px-4 py-3 font-medium">手机</th>
                 <th className="px-4 py-3 font-medium" style={{ width: 120 }}>状态</th>
                 <th className="px-4 py-3 font-medium">归属公司</th>
+                <th className="px-4 py-3 font-medium">注册 IP</th>
                 <th className="px-4 py-3 font-medium">最近登录 IP</th>
                 <th className="px-4 py-3 font-medium" style={{ width: 200 }}>密码</th>
               </tr>
@@ -671,7 +675,7 @@ export function AccountManagementPanel() {
               {supplierGroups.map(([groupName, rows]) => (
                 <Fragment key={groupName}>
                   <tr className="border-b border-white/55 bg-[color-mix(in_oklch,var(--accent)_5%,transparent)]">
-                    <td colSpan={8} className="px-4 py-2 text-left text-xs font-semibold tracking-wide text-[color:var(--accent)]">
+                    <td colSpan={9} className="px-4 py-2 text-left text-xs font-semibold tracking-wide text-[color:var(--accent)]">
                       <Building2 size={12} strokeWidth={2} className="mr-1 inline-block align-[-1px]" />
                       {groupName}
                       <span className="ml-1.5 font-normal text-[color:var(--muted-foreground)]">{rows.length} 个账号</span>
@@ -708,6 +712,18 @@ export function AccountManagementPanel() {
                         />
                       </td>
                       <td className="px-4 py-3 text-center">
+                        {s.regIp ? (
+                          <span
+                            className={`font-mono text-xs font-medium ${sharedIps[s.regIp] ? 'text-[var(--danger)] font-bold' : 'text-[color:var(--foreground)]'}`}
+                            title={sharedIps[s.regIp] ? `与以下供应商的注册/登录 IP 一致：${sharedIps[s.regIp].join('、')}` : s.regIp}
+                          >
+                            {s.regIp}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-[color:var(--muted-foreground)]">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-center">
                         {s.lastLogin?.ip ? (
                           <button
                             type="button"
@@ -715,7 +731,7 @@ export function AccountManagementPanel() {
                             className="group inline-flex flex-col items-center gap-0.5 rounded-[10px] px-2 py-1 transition hover:bg-white/70"
                             title="查看该账号登录过的所有 IP"
                           >
-                            <span className="max-w-full truncate font-mono text-xs font-medium text-[color:var(--foreground)] group-hover:text-[color:var(--accent)]" title={s.lastLogin.ip}>
+                            <span className={`max-w-full truncate font-mono text-xs font-medium group-hover:text-[color:var(--accent)] ${sharedIps[s.lastLogin.ip] ? 'text-[var(--danger)] font-bold' : 'text-[color:var(--foreground)]'}`} title={sharedIps[s.lastLogin.ip] ? `${s.lastLogin.ip}——与以下供应商的注册/登录 IP 一致：${sharedIps[s.lastLogin.ip].join('、')}` : s.lastLogin.ip}>
                               {s.lastLogin.ip}
                             </span>
                             <span className="text-[10px] leading-none text-[color:var(--muted-foreground)]">
