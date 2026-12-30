@@ -716,7 +716,7 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
   /* ── AI ── */
   type AiPhase = 'idle' | 'toolbar' | 'panel' | 'diff';
   const [aiPhase, setAiPhase] = useState<AiPhase>('idle');
-  const [aiData, setAiData] = useState<{ selectedText: string; instruction: string; busy: boolean; polishedText: string | null; suggesting: boolean; source: 'left' | 'review' } | null>(null);
+  const [aiData, setAiData] = useState<{ selectedText: string; instruction: string; busy: boolean; polishedText: string | null; suggesting: boolean; source: 'left' | 'review'; drift: { lost: string[]; added: string[] } | null } | null>(null);
   const [toolbarPos, setToolbarPos] = useState<{x:number;y:number}|null>(null);
   const [editorVersion, setEditorVersion] = useState(0);
   const savedRangeRef = useRef<Range | null>(null);
@@ -752,7 +752,7 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
       const sel = window.getSelection(); if (!sel || sel.isCollapsed) { if (aiPhase === 'toolbar') dismissAi(); return; }
       const txt = sel.toString().trim(); if (txt.length < 2) return;
       if (sel.rangeCount > 0) { const r = sel.getRangeAt(0); savedRangeRef.current = r.cloneRange(); setToolbarPos({ x: r.getBoundingClientRect().left + r.getBoundingClientRect().width / 2, y: r.getBoundingClientRect().top - 8 }); }
-      setAiData({ selectedText: txt, instruction: '', busy: false, polishedText: null, suggesting: false, source: (reviewRef.current && sel.anchorNode && reviewRef.current.contains(sel.anchorNode)) ? 'review' : 'left' });
+      setAiData({ selectedText: txt, instruction: '', busy: false, polishedText: null, suggesting: false, drift: null, source: (reviewRef.current && sel.anchorNode && reviewRef.current.contains(sel.anchorNode)) ? 'review' : 'left' });
       setAiPhase('toolbar');
     };
     document.addEventListener('mouseup', onSelect); document.addEventListener('keyup', onSelect);
@@ -764,8 +764,10 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
     // 建议只往没动过的输入框里写：等待期间用户自己写了修改要求的，保留用户写的
     const instructionAtRequest = aiData.instruction;
     const request = beginAiRequest();
-    postJsonWithPending<{ polished: string }>(`${API_BASE}/project-management/${projectId}/attachment-ai-polish`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: aiData.selectedText, instruction: `请分析以下选中文字，给出一个简洁的修改方向建议（不超过30字）。不要只关注标点格式——着重分析语义表达、用词是否正式恰当、信息是否完整、逻辑是否连贯、是否与采购文件专业风格一致。直接输出建议，不要任何解释性文字。` }),
+    // suggestion:true = 建议式调用（Task 10）：提示词不带事实保全规则；建议是压缩文本，那次响应的
+    // drift 必然非空、对建议无意义——只读 polished 当建议文案，绝不落进 drift（警示条只认润色那次）
+    postJsonWithPending<{ polished: string; drift?: { lost: string[]; added: string[] }; lengthRatio?: number }>(`${API_BASE}/project-management/${projectId}/attachment-ai-polish`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: aiData.selectedText, instruction: `请分析以下选中文字，给出一个简洁的修改方向建议（不超过30字）。不要只关注标点格式——着重分析语义表达、用词是否正式恰当、信息是否完整、逻辑是否连贯、是否与采购文件专业风格一致。直接输出建议，不要任何解释性文字。`, suggestion: true }),
     }, { signal: request.signal }).then((d) => {
       if (request.isStale()) return; // 面板已关或已被新的请求取代：结果不写
       const suggestion = (d.polished || '').replace(/^建议[：:]\s*/, '').trim();
@@ -782,9 +784,9 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
     setAiData(p => p ? { ...p, busy: true, suggesting: false } : null);
     const request = beginAiRequest();
     try {
-      const result = await postJsonWithPending<{ polished: string }>(`${API_BASE}/project-management/${projectId}/attachment-ai-polish`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: aiData.selectedText, instruction: aiData.instruction || '优化文字表述' }) }, { signal: request.signal });
+      const result = await postJsonWithPending<{ polished: string; drift?: { lost: string[]; added: string[] }; lengthRatio?: number }>(`${API_BASE}/project-management/${projectId}/attachment-ai-polish`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: aiData.selectedText, instruction: aiData.instruction || '优化文字表述' }) }, { signal: request.signal });
       if (request.isStale()) return; // 面板已关或已被新的请求取代：结果不写
-      setAiData(p => p ? { ...p, busy: false, polishedText: result.polished } : null); setEditorVersion(v => v + 1); setAiPhase('diff');
+      setAiData(p => p ? { ...p, busy: false, polishedText: result.polished, drift: result.drift ?? null } : null); setEditorVersion(v => v + 1); setAiPhase('diff');
     } catch (e) {
       if (request.isStale()) return; // 已作废（含取消）：不提示
       toast.error(userFacingMessage(e, 'AI 修改失败')); setAiData(p => p ? { ...p, busy: false } : null);
@@ -1116,6 +1118,16 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
               </div>
               <div className="px-6 pb-6 space-y-4" style={{ background: 'oklch(0.975 0.012 258 / 0.32)', boxShadow: 'inset 2px 3px 8px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55)', borderTop: '1px solid oklch(0.6 0.04 258 / 0.1)' }}>
                 {aiPhase === 'diff' && aiData.polishedText ? (<>
+                  {/* 事实漂移警示（Task 10/11）：drift 只来自润色那次响应（建议式调用带 suggestion:true、不落 drift）。
+                      token 是归一形态（日期折 YYYYMMDD、千分位已剥），按「原文 X／改后 Y」直列、不反查原文；
+                      lost 与 added 两个都空不渲染 */}
+                  {((aiData.drift?.lost?.length ?? 0) + (aiData.drift?.added?.length ?? 0)) > 0 && (
+                    <div className="wb-alert wb-alert--warning" role="status">
+                      <strong>数字或日期有变动，请核对是否为有意修改：</strong>
+                      {aiData.drift!.lost.map((t, i) => <span key={`l${i}`} className="mx-1 font-mono">原文 {t}</span>)}
+                      {aiData.drift!.added.map((t, i) => <span key={`a${i}`} className="mx-1 font-mono">改后 {t}</span>)}
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="rounded-[18px] px-4 py-3.5 text-sm leading-6" style={{ background: 'oklch(1 0 0 / 0.48)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7), inset 2px 3px 6px oklch(0.55 0.03 258 / 0.1), inset -1px -1px 2px oklch(1 0 0 / 0.7)', whiteSpace: 'pre-wrap' }}>
                       <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--muted-foreground)] mb-2">原文</div>{aiData.selectedText}
@@ -1130,7 +1142,7 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
                     </div>
                   </div>
                   <div className="flex items-center gap-2.5 justify-end pt-1">
-                    <button type="button" onClick={() => { setAiData(p => p ? { ...p, polishedText: null } : null); setAiPhase('panel'); }} className="neu-btn-soft h-9 text-xs px-4 gap-1.5"><RotateCcw size={12} />重新修改</button>
+                    <button type="button" onClick={() => { setAiData(p => p ? { ...p, polishedText: null, drift: null } : null); setAiPhase('panel'); }} className="neu-btn-soft h-9 text-xs px-4 gap-1.5"><RotateCcw size={12} />重新修改</button>
                     <button type="button" onClick={dismissAi} className="neu-btn-soft h-9 text-xs px-4">放弃</button>
                     <button type="button" onClick={confirmAiPolish} className="neu-btn-primary h-9 text-xs px-5 gap-1.5"><Check size={13} />确认应用</button>
                   </div>
