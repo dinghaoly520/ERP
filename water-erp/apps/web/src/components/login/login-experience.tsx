@@ -150,6 +150,11 @@ export function LoginExperience({ redirectTo }: LoginExperienceProps) {
       if (!destination) {
         destination = getPostLoginDestination(result.role, result.username);
       }
+      // admin 不落工作台（2026-12-30 用户指令）：工作台已从工具栏下线，解析链任何一环
+      // （默认首页设置/角色兜底）给出 /dashboard 时，admin 改落账号管理（admin 专属枢纽）。
+      if (result.role === 'admin' && destination === '/dashboard') {
+        destination = '/admin/accounts';
+      }
 
       startTransition(() => {
         router.push(destination);
