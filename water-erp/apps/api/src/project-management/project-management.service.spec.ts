@@ -2236,19 +2236,26 @@ describe('直接采购「中标单位」收口（2026-10-16：开标评标前恒
   });
 
   it('extractTenderFields（AI提取/自动提取）→ 不提取/不写入 awardedSupplier', async () => {
-    const { service, prisma, aiService } = makeService();
+    const { service, prisma, aiFieldExtract } = makeService();
     // makeService 的 mockReset 会清掉 beforeEach 的恢复——此处重设（extractTenderFields
     // 需真实 readFile 命中 /tmp 缓存、getTenderTextCachePath 需真实 mkdir）
     const realFs = await jest.requireActual('node:fs/promises');
     (readFile as unknown as jest.Mock).mockImplementation(realFs.readFile);
     (mkdir as unknown as jest.Mock).mockImplementation(realFs.mkdir);
-    aiService.chat.mockResolvedValue(null); // AI 兜底/抛光均落空 → 保留正则产物
+    // 2026-12-29 AI 权威化 #8–#10：概况/开标时间恒走统一提取服务——固定提取结果，只考察 awardedSupplier 收口
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      projectOverview: { value: '机器概况', provenance: 'verbatim', quote: '本项目采购安全监测设备一批。' },
+      bidOpeningTime: { value: '2027-01-01 09:00', provenance: 'verbatim', quote: '开启时间：2027-01-01 09:00' },
+    });
     prisma.projectManagementItem.findUnique.mockResolvedValue({
       status: 'ACTIVE', procurementMethod: '直接采购', awardedSupplier: null });
     prisma.projectManagementItem.update.mockResolvedValue({});
 
     await service.extractTenderFields(ZJ_ITEM);
 
+    // 字段集里就没有 awardedSupplier——直接采购「拟定供应商」不进提取面（2026-10-16 收口）
+    const specNames = (aiFieldExtract.extractFieldsWithAi as jest.Mock).mock.calls[0][1].map((s: { name: string }) => s.name);
+    expect(specNames).not.toContain('awardedSupplier');
     const data = prisma.projectManagementItem.update.mock.calls.at(-1)?.[0]?.data ?? {};
     expect(data).not.toHaveProperty('awardedSupplier');
   });
@@ -4378,56 +4385,6 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
       prisma.attachment.findUnique.mockResolvedValue(ATT_ROW('application/pdf'));
 
       await expect(service.getAttachmentFile('att-1')).resolves.toMatchObject({ mimeType: 'application/octet-stream', buffer: Buffer.alloc(0) });
-    });
-  });
-
-  describe('extractBidOpeningTimeFromText 直接采购商谈时间标签（2026-12-14 模板改词）', () => {
-    const extract = (service: ProjectManagementService, text: string, method?: string) =>
-      (service as unknown as {
-        extractBidOpeningTimeFromText: (t: string, m?: string) => string | null;
-      }).extractBidOpeningTimeFromText(text, method);
-
-    it('直接采购正文含「递交截止及商谈时间：2026 年 12 月 20 日 9:30」时能解析出该时间', () => {
-      const { service } = makeService();
-      const text = '一、采购概况\n递交截止及商谈时间：2026 年 12 月 20 日 9:30\n商谈地点：成都市';
-      expect(extract(service, text, '直接采购')).toBe('2026年12月20日9:30');
-    });
-
-    it('直接采购正文含「商谈时间：…」时也能解析出该时间', () => {
-      const { service } = makeService();
-      const text = '一、商谈安排\n商谈时间：2026 年 12 月 20 日 14:30\n商谈地点：成都市';
-      expect(extract(service, text, '直接采购')).toBe('2026年12月20日14:30');
-    });
-
-    // 2026-12-16 起非招标文书（公告与采购文件同）的时间行标签为「开启时间」，正则新旧都认
-    it('谈判采购正文含「开启时间：2026 年 12 月 20 日 9:30」时能解析出该时间', () => {
-      const { service } = makeService();
-      const text = '四、提交及开启响应文件\n开启时间：2026 年 12 月 20 日 9:30\n地        点：成都市';
-      expect(extract(service, text, '谈判采购')).toBe('2026年12月20日9:30');
-    });
-
-    it('竞价采购正文只有「开启时间」没有「开标时间」时也能解析', () => {
-      const { service } = makeService();
-      const text = '四、提交及开启响应文件\n开启时间：2026 年 12 月 20 日 9:30\n地        点：成都市';
-      expect(extract(service, text, '竞价采购')).toBe('2026年12月20日9:30');
-    });
-
-    it('「开启时间」排在旧标签之前：同一正文同时出现两行时取「开启时间」那行', () => {
-      const { service } = makeService();
-      const text = '开启时间：2026 年 12 月 20 日 9:30\n开标时间：2026 年 12 月 21 日 10:00';
-      expect(extract(service, text, '谈判采购')).toBe('2026年12月20日9:30');
-    });
-
-    it('直接采购正文含「开启时间：…」时同样能解析（单模板公告对直接采购也出此标签）', () => {
-      const { service } = makeService();
-      const text = '三、开启时间：2026 年 12 月 20 日 9:30\n商谈地点：成都市';
-      expect(extract(service, text, '直接采购')).toBe('2026年12月20日9:30');
-    });
-
-    it('旧标签不退化：招标正文「开标时间：…」照常解析', () => {
-      const { service } = makeService();
-      const text = '四、投标文件提交、开标\n开标时间：2026 年 12 月 20 日 9:30\n地        点：成都市';
-      expect(extract(service, text, '公开招标')).toBe('2026年12月20日9:30');
     });
   });
 

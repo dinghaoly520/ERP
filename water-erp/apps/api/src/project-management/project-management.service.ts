@@ -20,7 +20,7 @@ import { htmlToDocxChildren } from './docx/html-to-docx.converter';
 import { getTenderTextCachePath, isLabelLine, isTenderMainFile, normalizeStageMatchText, tenderTextCachePathFor, getUploadDir, getProjectSummaryCachePath, getStageAnalysisCachePath, getStepAnalysisCachePath, buildStageAnalysisFingerprint, sanitizeFileName, normalizeUploadedFileName, summarizeHtmlDiff, pmStageAnalysisCacheKey, pmStepAnalysisCacheKey, pmSummaryCacheKey } from './docx/file-utils';
 import { parseArchiveTxt } from './docx/archive-txt-parser';
 import { decodeXmlText, extractPlainText, applyTextToParagraphXml } from './docx/paragraph-xml';
-import { extractAwardedSupplierFromText, extractContractAmountFromText, extractAwardedSupplierFromContract, extractContractNumberFromText, extractProjectOverviewFromText, capOverviewLength } from './docx/field-extractor';
+import { extractAwardedSupplierFromText, extractContractAmountFromText, extractAwardedSupplierFromContract, extractContractNumberFromText, capOverviewLength } from './docx/field-extractor';
 import * as fs from 'fs';
 import { ExtractedFieldWriter, type ExtractedFieldKey, type ExtractedFieldValues } from './extracted-field-writer';
 import { OcrService } from '../local-ai/ocr.service';
@@ -314,6 +314,26 @@ export const EXPERT_FIELD_SPECS: WritableFieldSpec[] = [
     type: 'text',
     label: '评标专家名单',
     hint: '抽取结果单里抽中的评标专家，一位专家一行，每行依次是「姓名|公司|专业|职称|角色」五项、用竖线分隔（如「张三|某设计院|测绘|高级工程师|正选」），文书里没有的项留空、五项与竖线都保留。角色取文书里写明的（组长、正选、候补、需求方代表——文书里的职工代表、采购人代表就是需求方代表）。每项内部不换行，多值用顿号接；姓名、公司被换行拆开的接起来。只列抽中的专家：不列候选池里没被抽中的人、经办人与审批人，文书里标明已拒绝、无法到场或已移出名册的也不列（名册不含这些人）。各项内容都出自文书原文、只是排成这个行格式时是归一（provenance 用 normalized）；有哪一项是原文没写、依上下文推断补出的（如角色），整个字段用 inferred。文书里没有专家名单时填 null',
+  },
+];
+
+/** 采购文件（主文件）的字段集（2026-12-29 AI 权威化 #7–#10）：概况与开标时间的提取恒走统一提取服务，
+ *  上传自动提取与「AI 提取」按钮（extractTenderFields）共用——不再有「正则优先、AI 兜底」的分岔，
+ *  采购方式进上下文由模型适配不同文书的栏目叫法。要点沿用原两个私有 AI 方法的提示词口径：
+ *  概况限定采买标的/范围、排除条款性套话；开标时间罗列各文书的时间行叫法（时间没有选项歧义，
+ *  不需要「几个并列看不出选了哪项填 null」那句）。 */
+export const TENDER_FIELD_SPECS: WritableFieldSpec[] = [
+  {
+    name: 'projectOverview',
+    type: 'text',
+    label: '项目概况',
+    hint: '采购文件里「项目概况/采购内容/采购需求」部分的实质描述：项目背景与采购事项、采购标的/品类/数量级、主要技术要求等描述「买什么」的信息；严格排除对供方的资质/业绩门槛、商务条款、供货验收付款、评审办法等条款性内容。概括改写为80-200字的简介：一两句话点明采购事项，核心采购内容可写但只作概括，不逐项罗列参数、型号、批次清单，不整段照抄原文；不保留章节编号、不输出栏目标题本身、不添加解释或评价。没有实质性的概况内容时填 null',
+  },
+  {
+    name: 'bidOpeningTime',
+    type: 'date',
+    label: '开标时间',
+    hint: '开标（开启、谈判、商谈）的具体日期时间，字段名可能是 开标时间、开启时间、递交和谈判时间、递交截止及商谈时间、商谈时间、投标截止时间、响应文件递交截止时间 等；必须保留日期与时分（如 2026年9月20日14:00），原文只有日期没有时分的照原文输出；只取开标/开启的那一个时点（截止时间仅在没有开标时点时作参考）。没有明确时点时填 null——宁空勿假，不编造',
   },
 ];
 
@@ -1454,30 +1474,22 @@ export class ProjectManagementService {
     const updateData: Record<string, string> = {};
     const result: Record<string, string | null> = {};
 
+    // 概况与开标时间恒走统一提取服务（2026-12-29 AI 权威化 #8–#10）：显式点名（field 传入）与
+    // 自动路径同一来源，不再有「正则优先、AI 兜底」的分岔——正则只复述「项目概况」模板套话
+    // （2026-10-15 实录），模板改时间行标签后也不再依赖正则认得。AI 直出的概况免二次抛光
+    // （本就成段干净散文，再过 LLM 只加 25-60s），只过落库口长度闸；开标时间过归一化
+    const wantedSpecs = TENDER_FIELD_SPECS.filter((s) => wants(s.name));
+    const extracted = wantedSpecs.length > 0
+      ? await this.aiFieldExtract.extractFieldsWithAi(text, wantedSpecs, { context: `采购方式 ${procurementMethod ?? '未知'}` })
+      : {};
     if (wants('projectOverview')) {
-      // 显式点击「AI 提取」（field 传入）→ AI 优先：正则只复述「项目概况」模板套话（2026-10-15
-      // 实录），点名要 AI 就给实质提取（prompt 限采买标的/范围、排除条款性套话），AI 落空回退正则；
-      // AI 产物免二次抛光（本就成段干净散文，再过 LLM 只加 25-60s）。自动路径仍正则优先+抛光
-      // （省时，模板文档正则已够用）。
-      const explicitOverview = field === 'projectOverview';
-      let fromAi = false;
-      let raw: string | null = null;
-      if (explicitOverview) {
-        raw = await this.aiExtractProjectOverview(text, procurementMethod);
-        fromAi = !!raw;
-      }
-      if (!raw) raw = extractProjectOverviewFromText(text, procurementMethod);
-      if (!raw && !explicitOverview) raw = await this.aiExtractProjectOverview(text, procurementMethod);
-      // 落库口终极闸：抛光是 LLM 改写、长度无硬保证（2026-10-16 稳健性加固）
-      const val = capOverviewLength(raw && !fromAi ? await this.aiMinimalPolish(raw) : raw);
+      // 落库口终极闸：模型对字数约束只是软约束（2026-10-16 稳健性加固）
+      const val = capOverviewLength(extracted.projectOverview?.value ?? null);
       if (val) updateData.projectOverview = val;
       result.projectOverview = val;
     }
     if (wants('bidOpeningTime')) {
-      // 规则提取落空时 AI 兜底（与 projectOverview 同口径）——
-      // 旧版无兜底，直接采购模板改「开标时间」标签后正则不认 → 恒报「未能提取到该字段信息」
-      let raw = this.extractBidOpeningTimeFromText(text, procurementMethod);
-      if (!raw) raw = await this.aiExtractBidOpeningTime(text);
+      const raw = extracted.bidOpeningTime?.value ?? null;
       const val = raw ? await this.aiNormalizeBidOpeningTime(raw) : null;
       if (val) updateData.bidOpeningTime = val;
       result.bidOpeningTime = val;
@@ -1499,6 +1511,11 @@ export class ProjectManagementService {
     // dryRun（2026-11-11 变更体系）：只返回提取值不落库——变更弹窗 AI 预填用，登记时统一留痕
     if (!dryRun && Object.keys(updateData).length > 0) {
       const applied = await writer!.update(updateData);
+      // 写进去了才留出处（2026-12-29 AI 权威化 #8）：被条件写入挡下时库里的值不是这一次提取的
+      if (applied.length > 0) {
+        await this.recordExtractionProvenance(itemId, 'TENDER_DOCUMENT',
+          Object.fromEntries(applied.map((key) => [key, extracted[key]])));
+      }
       // 开标时间一致性（2026-11-09 用户裁定）：AI 提取落库后同步当前轮开标前 BidProject。
       // 识别期间开标时间被人工改过的，写入会被条件写入挡下——没写进去就不联动，
       // 否则投标项目的开标与截止时间仍会被机器值改掉
@@ -2666,30 +2683,44 @@ ${shortlist}
         const text = await this.extractFileText(absolutePath, file.mimetype, file.originalname);
         this.logger.log(`[TENDER_DOCUMENT] Extracted ${text.length} chars from ${file.originalname}`);
 
-        // 获取采购方式以适配不同文档结构（如直接采购用"采购内容"和"递交和谈判时间"）
+        // 获取采购方式进提取上下文（模型按它适配不同文书的栏目叫法）
         const pm = await this.prisma.projectManagementItem.findUnique({
           where: { id: projectId },
           select: { procurementMethod: true },
         });
         const procurementMethod = pm?.procurementMethod ?? undefined;
 
-        let rawOverview = extractProjectOverviewFromText(text, procurementMethod);
-        if (!rawOverview) rawOverview = await this.aiExtractProjectOverview(text, procurementMethod);
-        if (rawOverview) {
-          const projectOverview = capOverviewLength(await this.aiMinimalPolish(rawOverview));
-          await writer.update({ projectOverview });
+        // 概况与开标时间恒走统一提取服务（2026-12-29 AI 权威化 #7：不再「正则优先、AI 兜底」）：
+        // 概况 AI 直出免二次抛光、只过落库口长度闸；开标时间过归一化后经条件写入落库。
+        // 两个值都要加工（截断/归一化），不能直接用公共一段（extractStageFieldsWithAi 写原值）
+        const extracted = await this.aiFieldExtract.extractFieldsWithAi(text, TENDER_FIELD_SPECS, {
+          context: `采购方式 ${procurementMethod ?? '未知'}`,
+        });
+        const labelOf = (key: ExtractedFieldKey) => TENDER_FIELD_SPECS.find((s) => s.name === key)?.label ?? key;
+        const processed: ExtractedFieldValues = {};
+        const overview = capOverviewLength(extracted.projectOverview.value);
+        if (overview) processed.projectOverview = overview;
+        const rawBidTime = extracted.bidOpeningTime.value;
+        if (rawBidTime) processed.bidOpeningTime = await this.aiNormalizeBidOpeningTime(rawBidTime);
+        // 一个都没取到：条件写入器一次都不碰（它每写一次要先读两次库）
+        const applied = Object.keys(processed).length > 0 ? await writer.update(processed) : [];
+        if (applied.length > 0) {
+          // 写进去了才留出处：被条件写入挡下时库里的值不是这一次提取的，留了反而对不上
+          await this.recordExtractionProvenance(projectId, stageKey,
+            Object.fromEntries(applied.map((key) => [key, extracted[key]])));
+          this.logger.log(`[${stageKey}] 从 ${decodedFileName} 提取${applied.map(labelOf).join('、')}已写入项目基本信息`);
         }
-
-        const rawBidTime = this.extractBidOpeningTimeFromText(text, procurementMethod);
-        if (rawBidTime) {
-          const bidOpeningTime = await this.aiNormalizeBidOpeningTime(rawBidTime);
+        const blocked = (Object.keys(processed) as ExtractedFieldKey[]).filter((key) => !applied.includes(key));
+        if (blocked.length > 0) {
+          this.logger.log(
+            `[${stageKey}] ${blocked.map(labelOf).join('、')}取到了值但没有写入（项目 ${projectId}，文件 ${decodedFileName}；识别期间被人工改过、附件已被删除或项目已不可变更）`,
+          );
+        }
+        if (applied.includes('bidOpeningTime')) {
+          // 开标时间提取成功 → 同步当前轮开标前 BidProject（口径见 syncBidProjectOpeningFromPmi）。
           // 识别期间开标时间被人工确认过的，写入会被条件写入挡下——没写进去就不联动，
           // 否则投标项目的开标与截止时间仍会被机器值改掉
-          const applied = await writer.update({ bidOpeningTime });
-          if (applied.includes('bidOpeningTime')) {
-            // 开标时间提取成功 → 同步当前轮开标前 BidProject（口径见 syncBidProjectOpeningFromPmi）
-            await this.syncBidProjectOpeningFromPmi(projectId, bidOpeningTime);
-          }
+          await this.syncBidProjectOpeningFromPmi(projectId, processed.bidOpeningTime as string);
         }
 
         // 直接采购：拟定供应商不再写入 awardedSupplier（2026-10-16 收口，同 extractTenderFields）——
@@ -7092,84 +7123,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
   }
 
   /**
-   * 从采购文件正文中提取开标/投标截止/商谈时间。procurementMethod 用于适配不同采购方式的时间表述。
-   * 2026-12-16 起非招标文书（公告与采购文件同）的时间行标签为「开启时间」——占位符填的仍是开标时间
-   * （平台投标截止比开标早 10 分钟，不写「提交响应文件截止时间」）；直接采购 2026-12-14 起模板标签为
-   * 「递交截止及商谈时间」「商谈时间」。旧标签（开标时间、递交和谈判时间等）全保留，正则新旧都认。
-   */
-  private extractBidOpeningTimeFromText(text: string, procurementMethod?: string): string | null {
-    const isDirect = procurementMethod === '直接采购';
-    const isNegotiationOrInquiry = procurementMethod === '谈判采购' || procurementMethod === '询比采购';
-
-    // 直接采购：2026-12-14 起模板标签为「递交截止及商谈时间」「商谈时间」（2026-09-09～12-14 为「开标时间」，
-    // 更早为「递交和谈判时间」——「谈判」改「商谈」以与谈判采购区隔），正则新旧标签都认，存量文档仍要解析；
-    // 2026-12-16 起非招标文书通用标签「开启时间」也认（直接采购公告经单模板出此标签的情形）
-    // 非直接采购：谈判/询比/竞价 2026-12-16 起模板时间行为「开启时间：{{开标时间}}」，招标两份仍是「开标时间」；
-    // 更早的"递交及谈判时间"、"响应截止及谈判时间"等保留
-    const patterns: RegExp[] = isDirect
-      ? [
-          /开启时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
-          /递交截止及商谈时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
-          /商谈时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
-          /开标时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
-          /递交[及和]谈判时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
-          /谈判时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
-          /递交时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
-          /响应文件[^。\n]{0,8}递交[及和]谈判[^。\n]{0,8}[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
-          // 兜底：在文本中找"递交"+"谈判"附近的时间
-          /递交[^。\n]{0,30}谈判[^。\n]{0,10}[：:]{0,1}\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
-        ]
-      : [
-          /开启时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
-          /开标时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
-          /投标截止时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
-          /响应文件[^。]{0,6}截止时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
-          /提交[^。]{0,10}截止[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
-          /投标截止[：:]\s*(\d{4}\s*[年月]\s*\d{1,2}\s*[月]\s*\d{1,2}\s*日[\s\d:时分]*)/,
-        ];
-
-    for (const pattern of patterns) {
-      const match = text.match(pattern);
-      if (match?.[1]) {
-        return match[1].replace(/\s+/g, '');
-      }
-    }
-
-    // Fallbacks: 适配不同采购方式的关键词（2026-12-16 起三段开头都补「开启时间」——非招标文书通用标签；
-    // 直接采购 2026-12-14 起模板标签为「递交截止及商谈时间」「商谈时间」，原「开标时间」「递交和谈判时间」新旧都认）
-    const timeKeywords = isDirect
-      ? '开启时间|递交截止及商谈时间|商谈时间|开标时间|递交和谈判时间|递交及谈判时间|谈判时间|递交时间'
-      : (isNegotiationOrInquiry
-        ? '开启时间|递交[及和]谈判|谈判时间|递交时间|开标时间|投标截止|响应文件提交截止'
-        : '开启时间|开标时间|投标截止时间|响应文件提交截止时间');
-
-    // Fallback 1: standalone date pattern near time keyword
-    const contextMatch = text.match(new RegExp(`(${timeKeywords})[：:][^。\\n]{0,50}`));
-    if (contextMatch) {
-      const dateMatch = contextMatch[0].match(/(\d{4}\s*[年月]\s*\d{1,2}\s*[月]\s*\d{1,2}\s*日)/);
-      if (dateMatch?.[1]) return dateMatch[1].replace(/\s+/g, '');
-    }
-
-    // Fallback 2: 时间关键词附近 80 字符窗口内找日期+时分
-    const looserMatch = text.match(new RegExp(`(?:${timeKeywords})[^\\n]{0,40}?(\\d{4}\\s*年\\s*\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日\\s*\\d{1,2}[：:]\\d{2})`));
-    if (looserMatch?.[1]) return looserMatch[1].replace(/\s+/g, '');
-
-    // Fallback 3: 含时间关键词的行 + 相邻行的日期
-    const lines = text.split('\n');
-    const keywordList = timeKeywords.split('|');
-    for (let i = 0; i < lines.length; i++) {
-      if (keywordList.some(kw => lines[i].includes(kw))) {
-        for (let j = i; j < Math.min(lines.length, i + 3); j++) {
-          const dm = lines[j].match(/(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s*\d{1,2}[：:]\d{2})?)/);
-          if (dm?.[1]) return dm[1].replace(/\s+/g, '');
-        }
-      }
-    }
-
-    return null;
-  }
-
-  /**
    * 从采购文件正文中提取"采购文件获取时间"（供应商可获取采购文件的时间窗口）。
    * 常见表述：采购文件获取时间 / 文件获取时间 / 领取时间 / 报名及文件获取，
    * 取值通常是日期或日期区间（如"2026年8月1日至8月5日"）。精确匹配失败时回退到标签附近窗口。
@@ -7203,27 +7156,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
    * 规范化开标时间：统一为"YYYY年M月D日H:MM"格式（24小时制）。
    * 保留原文时分；若无时分，含"下午/午后"线索补 14:00，否则补 9:00。
    */
-  /** AI 从采购文件文本中提取「开标时间」（规则/关键词提取失败时的兜底）。
-   *  文档标签随采购方式各异（开标时间/递交和谈判时间/投标截止时间等），规则覆盖不全时由此兜底。 */
-  private async aiExtractBidOpeningTime(text: string): Promise<string | null> {
-    try {
-      const systemPrompt =
-        '从以下采购文件文本中提取"开标时间"（开标/递交响应文件/谈判开始的具体日期时间，字段名可能是"开标时间""递交和谈判时间""投标截止时间"等），' +
-        '必须保留日期与时分（如09:00、14:00）。只输出一个日期时间（如"2026年9月20日14:00"），不要其他说明。' +
-        '如果文本中没有该信息，输出"无"。';
-      const result = await this.aiService.chat(systemPrompt, text.slice(0, 4000), 0.1, undefined, undefined, {
-        maxTokens: 512, timeoutMs: 30_000, retries: 1,
-      });
-      const cleaned = result?.trim();
-      if (cleaned && cleaned !== '无' && /\d{4}年/.test(cleaned)) {
-        return cleaned;
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  }
-
   private async aiNormalizeBidOpeningTime(text: string): Promise<string> {
     if (!text) return text;
     try {
@@ -7245,11 +7177,9 @@ ${JSON.stringify(algorithmResult, null, 2)}
     }
   }
 
-  /** AI 从采购文件文本中提取"项目概况/采购内容"（正则/关键词提取失败时的兜底）。
-   *  procurementMethod 用于适配不同采购方式的段落结构。 */
   /** 公告字段 AI 提取（2026-12-07 变更弹窗）：工期要求/供应商资格条件及采购文件获取（栏目名
    *  2026-12-14 按术语基线第 8 节改名，原「报名方式及条件」——提示词两个名字都认，存量文档照旧提得出）
-   *  ——散文段落 AI 直提，无稳定正则；口径同 aiExtractProjectOverview（"无"→null、长度硬闸、60s×1 重试） */
+   *  ——散文段落 AI 直提，无稳定正则；口径同已删的概况兜底（"无"→null、长度硬闸、60s×1 重试） */
   private async aiExtractAnnouncementField(
     text: string,
     field: 'scheduleRequirements' | 'registrationMethod',
@@ -7278,42 +7208,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
     }
   }
 
-  private async aiExtractProjectOverview(text: string, procurementMethod?: string): Promise<string | null> {
-    try {
-      const isDirect = procurementMethod === '直接采购';
-      const isNegotiationOrInquiry = procurementMethod === '谈判采购' || procurementMethod === '询比采购';
-      const systemPrompt = isDirect
-        ? '从以下直接采购文件文本中提取"采购内容"部分的实质描述，' +
-          '限定范围：仅提取采购标的名称、规格型号、数量、技术参数等描述"买什么"的信息。' +
-          '严格排除以下内容："供应商资格要求""商务要求""技术要求""供货要求""验收标准""付款条件""合同条款"以及任何对供方的资质/业绩/能力门槛要求。' +
-          '将提取到的实质内容概括改写为80-200字的简介：一两句话点明采购事项，核心采购内容（标的/品类/数量级）可写但只作概括，不逐项罗列参数、型号、批次清单，不整段照抄原文。不要保留章节编号、不要输出"采购内容"标题本身、不要添加解释或评价。' +
-          '如果文本中没有实质性的采购内容描述，输出"无"。'
-        : isNegotiationOrInquiry
-          ? '从以下采购文件文本中提取"采购内容/采购需求"部分的实质描述，' +
-            '限定范围：仅提取采购标的名称、规格、数量、质量要求等描述"买什么"的信息。' +
-            '严格排除："供应商资格条件""商务条款""技术门槛""供货期限""验收方式""付款方式"以及对供方的资质要求。' +
-            '将提取到的实质内容概括改写为80-200字的简介：一两句话点明采购事项，核心采购内容（标的/品类/数量级）可写但只作概括，不逐项罗列参数、型号、批次清单，不整段照抄原文。不要保留章节编号、不要输出标题、不要添加解释或评价。' +
-            '如果文本中没有实质性的采购内容描述，输出"无"。'
-          : '从以下采购文件文本中提取"项目概况"部分的实质描述，' +
-            '限定范围：仅提取项目背景、采购范围、建设规模、采购标的等描述"买什么/建什么"的信息。' +
-            '严格排除："投标人资格要求""供应商资格条件""技术规格要求""商务条款""评审办法"以及任何对投标方的资质/业绩门槛。' +
-            '将提取到的实质内容概括改写为80-200字的简介：一两句话点明项目背景与采购事项，核心采购内容（标的/品类/规模）可写但只作概括，不逐项罗列参数、型号、批次清单，不整段照抄原文。不要保留章节编号、不要输出"项目概况"标题本身、不要添加解释或评价。' +
-            '如果文本中没有项目概况内容，输出"无"。';
-      // 预算上限：8k 字输入对推理型模型属重负载，默认 180s×2 重试会让「AI 提取项目概况」
-      // 长时间转圈无反馈；60s×1 重试 + 2048 token（输出 80-200 字概括，思维链另有余量）
-      const result = await this.aiService.chat(systemPrompt, text.slice(0, 8000), 0.2, undefined, undefined, {
-        maxTokens: 2048, timeoutMs: 60_000, retries: 1,
-      });
-      const cleaned = result?.trim();
-      if (cleaned && cleaned !== '无' && cleaned.length >= 20) {
-        // 出口硬闸：prompt 字数约束是软约束，模型超长输出兜底截断（2026-10-16 稳健性加固）
-        return capOverviewLength(cleaned);
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  }
 
 
   /**

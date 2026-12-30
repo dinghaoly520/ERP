@@ -9,9 +9,10 @@
  */
 import { Logger } from '@nestjs/common';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+// 合同三条用例的正则替身仍用它（Task 7 翻转合同段后一并移除）；概况/开标时间已不再用（2026-12-29 AI 权威化）
 import * as fieldExtractor from './docx/field-extractor';
 import { getTenderTextCachePath, isTenderMainFile, tenderTextCachePathFor } from './docx/file-utils';
-import { AWARD_FIELD_SPECS, EXPERT_FIELD_SPECS, INITIATION_FIELD_SPECS, ProjectManagementService } from './project-management.service';
+import { AWARD_FIELD_SPECS, EXPERT_FIELD_SPECS, INITIATION_FIELD_SPECS, ProjectManagementService, TENDER_FIELD_SPECS } from './project-management.service';
 import { EXTRACTED_FIELD_KEYS } from './extracted-field-writer';
 import { AiFieldExtractService, type ExtractedFieldValue } from './ai-field-extract.service';
 import { EXTRACTION_PROMPT_VERSION } from './prompts/extraction.prompt';
@@ -41,9 +42,7 @@ const unlinkMock = unlink as jest.MockedFunction<typeof unlink>;
 const TEXT = 'x'.repeat(80);
 const FILE = (name: string) => ({ originalname: name, mimetype: 'application/pdf', size: 1024, buffer: Buffer.from('x') }) as never;
 type Internals = {
-  aiMinimalPolish: (text: string) => Promise<string>;
   aiNormalizeBidOpeningTime: (text: string) => Promise<string>;
-  extractBidOpeningTimeFromText: (text: string) => string | null;
   syncBidProjectOpeningFromPmi: (projectId: string, bidOpeningTime: string) => Promise<void>;
 };
 const internals = (service: ProjectManagementService) => service as unknown as Internals;
@@ -100,11 +99,13 @@ function muteRoutineLogs() {
   jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
 }
 
-/** 固定「谈判文件」提取的两步产物，避开正则对文本的依赖；onNormalize 在慢步骤（大模型归一化）执行时回调 */
-function armTenderExtract(service: ProjectManagementService, onNormalize?: () => void) {
-  jest.spyOn(fieldExtractor, 'extractProjectOverviewFromText').mockReturnValue('机器概况');
-  jest.spyOn(internals(service), 'aiMinimalPolish').mockImplementation(async (t) => t);
-  jest.spyOn(internals(service), 'extractBidOpeningTimeFromText').mockReturnValue('2027-01-01 09:00');
+/** 固定「谈判文件」提取的产物（2026-12-29 AI 权威化 #7–#10：概况与开标时间恒走统一提取服务）；
+ *  onNormalize 在慢步骤（大模型归一化）执行时回调 */
+function armTenderExtract(service: ProjectManagementService, aiFieldExtract: AiFieldExtractService, onNormalize?: () => void) {
+  jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+    projectOverview: { value: '机器概况', provenance: 'verbatim', quote: '本项目采购安全监测设备一批。' },
+    bidOpeningTime: { value: '2027-01-01 09:00', provenance: 'verbatim', quote: '开启时间：2027-01-01 09:00' },
+  });
   jest.spyOn(internals(service), 'aiNormalizeBidOpeningTime').mockImplementation(async (t) => { onNormalize?.(); return t; });
   return jest.spyOn(internals(service), 'syncBidProjectOpeningFromPmi').mockResolvedValue(undefined);
 }
@@ -123,7 +124,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // fieldExtractor 是模块级的：spy 不还原会残留到后面的用例
   jest.restoreAllMocks();
   // fs 替身也是模块级的，只清调用记录（mockReset 会把实现一并清掉）
   for (const mock of [readFileMock, writeFileMock, mkdirMock, unlinkMock]) mock.mockClear();
@@ -198,10 +198,10 @@ describe('extractStageAttachmentFields', () => {
   });
 
   it('开标时间真的写进去了才联动投标项目', async () => {
-    const { service, prisma, documentParser } = makeService();
+    const { service, prisma, documentParser, aiFieldExtract } = makeService();
     documentParser.parse.mockResolvedValue(TEXT);
     const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
-    const sync = armTenderExtract(service);
+    const sync = armTenderExtract(service, aiFieldExtract);
     await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
     expect(row).toMatchObject({ projectOverview: '机器概况', bidOpeningTime: '2027-01-01 09:00' });
     expect(sync).toHaveBeenCalledTimes(1);
@@ -209,21 +209,21 @@ describe('extractStageAttachmentFields', () => {
   });
 
   it('识别期间人工改过的开标时间不写，联动也不做；没被改过的概况照写', async () => {
-    const { service, prisma, documentParser } = makeService();
+    const { service, prisma, documentParser, aiFieldExtract } = makeService();
     documentParser.parse.mockResolvedValue(TEXT);
     const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
-    const sync = armTenderExtract(service, () => { row.bidOpeningTime = '人工确认的时间'; });
+    const sync = armTenderExtract(service, aiFieldExtract, () => { row.bidOpeningTime = '人工确认的时间'; });
     await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
     expect(row).toMatchObject({ projectOverview: '机器概况', bidOpeningTime: '人工确认的时间' });
     expect(sync).not.toHaveBeenCalled();
   });
 
   it('附件已被删除 → 不写库、不联动、不回写文本缓存', async () => {
-    const { service, prisma, documentParser, writeFileMock } = makeService();
+    const { service, prisma, documentParser, aiFieldExtract, writeFileMock } = makeService();
     documentParser.parse.mockResolvedValue(TEXT);
     prisma.attachment.findUnique.mockResolvedValue(null);
     const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
-    const sync = armTenderExtract(service);
+    const sync = armTenderExtract(service, aiFieldExtract);
     await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-gone' });
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
     expect(row).toEqual({ projectOverview: null, bidOpeningTime: null });
@@ -232,27 +232,127 @@ describe('extractStageAttachmentFields', () => {
   });
 
   it('自己是本步骤最新的采购文件主文件 → 回写文本缓存', async () => {
-    const { service, prisma, documentParser, writeFileMock } = makeService();
+    const { service, prisma, documentParser, aiFieldExtract, writeFileMock } = makeService();
     documentParser.parse.mockResolvedValue(TEXT);
     inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
     prisma.attachment.findUnique.mockResolvedValue({ projectManagementStage: { attachments: [{ id: 'att-1', fileName: '谈判文件.pdf', createdAt: new Date('2026-11-01T00:00:00Z') }] } });
-    armTenderExtract(service);
+    armTenderExtract(service, aiFieldExtract);
     await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
     expect(writeFileMock).toHaveBeenCalledWith(TENDER_TEXT, expect.any(String), 'utf8');
   });
 
   it('自己已不是最新的采购文件主文件 → 字段照写，但不回写文本缓存', async () => {
-    const { service, prisma, documentParser, writeFileMock } = makeService();
+    const { service, prisma, documentParser, aiFieldExtract, writeFileMock } = makeService();
     documentParser.parse.mockResolvedValue(TEXT);
     const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
     prisma.attachment.findUnique.mockResolvedValue({ projectManagementStage: { attachments: [
       { id: 'att-9', fileName: '采购文件（新版）.pdf', createdAt: new Date('2026-11-02T00:00:00Z') },
       { id: 'att-1', fileName: '谈判文件.pdf', createdAt: new Date('2026-11-01T00:00:00Z') },
     ] } });
-    armTenderExtract(service);
+    armTenderExtract(service, aiFieldExtract);
     await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
     expect(row).toMatchObject({ bidOpeningTime: '2027-01-01 09:00' });
     expect(writeFileMock).not.toHaveBeenCalledWith(TENDER_TEXT, expect.anything(), expect.anything());
+  });
+
+  // —— 2026-12-29 AI 权威化 #7：上传自动提取恒走统一提取服务，不再「正则优先、AI 兜底」 ——
+
+  describe('采购文件提取走统一提取服务（AI 权威化 #7）', () => {
+    it('两个字段一次提齐：正文与字段集原样交给统一提取服务，上下文带采购方式', async () => {
+      const { service, prisma, documentParser, aiFieldExtract } = makeService();
+      documentParser.parse.mockResolvedValue(TEXT);
+      const extract = jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+        projectOverview: { value: '机器概况', provenance: 'verbatim', quote: '本项目采购安全监测设备一批。' },
+        bidOpeningTime: { value: '2027-01-01 09:00', provenance: 'verbatim', quote: '开启时间：2027-01-01 09:00' },
+      });
+      jest.spyOn(internals(service), 'aiNormalizeBidOpeningTime').mockImplementation(async (t) => t);
+      const sync = jest.spyOn(internals(service), 'syncBidProjectOpeningFromPmi').mockResolvedValue(undefined);
+      const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
+
+      await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+
+      expect(extract).toHaveBeenCalledTimes(1);
+      expect(extract).toHaveBeenCalledWith(TEXT, TENDER_FIELD_SPECS, { context: '采购方式 直接采购' });
+      expect(row).toMatchObject({ projectOverview: '机器概况', bidOpeningTime: '2027-01-01 09:00' });
+      expect(sync).toHaveBeenCalledTimes(1);
+    });
+
+    it('AI 未取到（none）→ 一个都不写：不碰库、不联动、不留出处', async () => {
+      const { service, prisma, documentParser, aiFieldExtract, provenanceWrites } = makeService();
+      documentParser.parse.mockResolvedValue(TEXT);
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+        projectOverview: { value: null, provenance: 'none' },
+        bidOpeningTime: { value: null, provenance: 'none' },
+      });
+      const sync = jest.spyOn(internals(service), 'syncBidProjectOpeningFromPmi').mockResolvedValue(undefined);
+      const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
+
+      await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+
+      expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
+      expect(row).toEqual({ projectOverview: null, bidOpeningTime: null });
+      expect(sync).not.toHaveBeenCalled();
+      expect(provenanceWrites).toEqual([]);
+    });
+
+    it('只取到概况（开标时间 none）→ 概况照写，联动不做', async () => {
+      const { service, prisma, documentParser, aiFieldExtract } = makeService();
+      documentParser.parse.mockResolvedValue(TEXT);
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+        projectOverview: { value: '机器概况', provenance: 'verbatim', quote: '本项目采购安全监测设备一批。' },
+        bidOpeningTime: { value: null, provenance: 'none' },
+      });
+      const sync = jest.spyOn(internals(service), 'syncBidProjectOpeningFromPmi').mockResolvedValue(undefined);
+      const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
+
+      await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+
+      expect(row).toMatchObject({ projectOverview: '机器概况', bidOpeningTime: null });
+      expect(prisma.projectManagementItem.update).toHaveBeenCalledTimes(1);
+      expect(prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { projectOverview: '机器概况' } });
+      expect(sync).not.toHaveBeenCalled();
+    });
+
+    it('写进去了才留出处：出处落 TENDER_DOCUMENT 场景，条目是统一提取服务的原始结果', async () => {
+      const made = makeService();
+      const { service, prisma, documentParser } = made;
+      documentParser.parse.mockResolvedValue(TEXT);
+      jest.spyOn(made.aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+        projectOverview: { value: '机器概况', provenance: 'verbatim', quote: '本项目采购安全监测设备一批。' },
+        bidOpeningTime: { value: '2027-01-01 09:00', provenance: 'normalized', note: '原文「2027-1-1 9:00」补零归一' },
+      });
+      jest.spyOn(internals(service), 'aiNormalizeBidOpeningTime').mockImplementation(async (t) => t);
+      jest.spyOn(internals(service), 'syncBidProjectOpeningFromPmi').mockResolvedValue(undefined);
+      inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
+
+      await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+
+      expect(made.provenanceWrites).toHaveLength(1);
+      const stored = JSON.parse(made.provenanceWrites[0]);
+      expect(Object.keys(stored.extractedFields)).toEqual(['TENDER_DOCUMENT']);
+      const scene = stored.extractedFields.TENDER_DOCUMENT;
+      expect(Object.keys(scene).sort()).toEqual(['bidOpeningTime', 'projectOverview']);
+      // 条目是统一提取服务的原始结果：开标时间存的是归一化前的模型原值与出处
+      expect(scene.projectOverview).toMatchObject({ provenance: 'verbatim', quote: '本项目采购安全监测设备一批。' });
+      expect(scene.bidOpeningTime).toMatchObject({ provenance: 'normalized', note: '原文「2027-1-1 9:00」补零归一' });
+      expect(scene.projectOverview).not.toHaveProperty('applied');
+    });
+
+    it('概况超出落库口长度闸 → 截断后写入（终极闸保留）', async () => {
+      const { service, prisma, documentParser, aiFieldExtract } = makeService();
+      documentParser.parse.mockResolvedValue(TEXT);
+      const long = '本项目采购安全监测设备。'.repeat(30);
+      jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+        projectOverview: { value: long, provenance: 'verbatim', quote: long },
+        bidOpeningTime: { value: null, provenance: 'none' },
+      });
+      const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
+
+      await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+
+      expect((row.projectOverview as string).length).toBeLessThanOrEqual(220);
+      expect(row.projectOverview).not.toBe(long);
+    });
   });
 
   // —— 以下是简报之外补的用例：另外三段提取的写入同样改走了条件写入器 ——
@@ -1328,18 +1428,18 @@ describe('extractTenderFields 落库', () => {
   });
 
   it('字段没被人动过 → 照写，并联动投标项目', async () => {
-    const { service, prisma } = makeService();
+    const { service, prisma, aiFieldExtract } = makeService();
     const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
-    const sync = armTenderExtract(service);
+    const sync = armTenderExtract(service, aiFieldExtract);
     await service.extractTenderFields('pm-01');
     expect(row).toMatchObject({ projectOverview: '机器概况', bidOpeningTime: '2027-01-01 09:00' });
     expect(sync).toHaveBeenCalledWith('pm-01', '2027-01-01 09:00');
   });
 
   it('计算期间被人工改过的开标时间不写，联动也不做', async () => {
-    const { service, prisma } = makeService();
+    const { service, prisma, aiFieldExtract } = makeService();
     const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
-    const sync = armTenderExtract(service, () => { row.bidOpeningTime = '人工确认的时间'; });
+    const sync = armTenderExtract(service, aiFieldExtract, () => { row.bidOpeningTime = '人工确认的时间'; });
     await service.extractTenderFields('pm-01');
     expect(row).toMatchObject({ projectOverview: '机器概况', bidOpeningTime: '人工确认的时间' });
     expect(sync).not.toHaveBeenCalled();
@@ -1347,23 +1447,76 @@ describe('extractTenderFields 落库', () => {
 
   // —— 以下是简报之外补的用例：落库条件里另一半（dryRun 不落库），以及条件写入带来的项目状态闸 ——
 
-  it('dryRun（变更弹窗预填）→ 只返回提取值，不落库、不联动', async () => {
-    const { service, prisma } = makeService();
+  it('dryRun（变更弹窗预填）→ 只返回提取值，不落库、不联动、不留出处', async () => {
+    const { service, prisma, aiFieldExtract, provenanceWrites } = makeService();
     inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
-    const sync = armTenderExtract(service);
+    const sync = armTenderExtract(service, aiFieldExtract);
     const r = await service.extractTenderFields('pm-01', undefined, true);
     // cb48b44b3 起工期要求/报名方式也走 AI 提取（未命中为 null）——期望随提取面同步
     expect(r).toEqual({ projectOverview: '机器概况', bidOpeningTime: '2027-01-01 09:00', registrationMethod: null, scheduleRequirements: null });
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
     expect(sync).not.toHaveBeenCalled();
+    expect(provenanceWrites).toEqual([]);
   });
 
   it('识别期间项目已归档 → 一步都不写，也不联动', async () => {
-    const { service, prisma } = makeService();
+    const { service, prisma, aiFieldExtract } = makeService();
     const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
-    const sync = armTenderExtract(service, () => { row.status = 'ARCHIVED'; });
+    const sync = armTenderExtract(service, aiFieldExtract, () => { row.status = 'ARCHIVED'; });
     await service.extractTenderFields('pm-01');
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
     expect(sync).not.toHaveBeenCalled();
+  });
+
+  // —— 2026-12-29 AI 权威化 #8–#10：「AI 提取」按钮路径同样恒走统一提取服务 ——
+
+  it('AI 未取到 → 字段回 null，不落库、不联动、不留出处（同步/重试按钮的空值语义）', async () => {
+    const { service, prisma, aiFieldExtract, provenanceWrites } = makeService();
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      projectOverview: { value: null, provenance: 'none' },
+      bidOpeningTime: { value: null, provenance: 'none' },
+    });
+    const sync = jest.spyOn(internals(service), 'syncBidProjectOpeningFromPmi').mockResolvedValue(undefined);
+    inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
+
+    const r = await service.extractTenderFields('pm-01');
+
+    expect(r).toEqual({ projectOverview: null, bidOpeningTime: null, registrationMethod: null, scheduleRequirements: null });
+    expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
+    expect(sync).not.toHaveBeenCalled();
+    expect(provenanceWrites).toEqual([]);
+  });
+
+  it('点名单字段（field=bidOpeningTime）→ 只提这一个字段，上下文带采购方式', async () => {
+    const { service, prisma, aiFieldExtract } = makeService();
+    const extract = jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      bidOpeningTime: { value: '2027-01-01 09:00', provenance: 'verbatim', quote: '开启时间：2027-01-01 09:00' },
+    });
+    jest.spyOn(internals(service), 'aiNormalizeBidOpeningTime').mockImplementation(async (t) => t);
+    const sync = jest.spyOn(internals(service), 'syncBidProjectOpeningFromPmi').mockResolvedValue(undefined);
+    const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
+
+    const r = await service.extractTenderFields('pm-01', 'bidOpeningTime');
+
+    expect(extract).toHaveBeenCalledTimes(1);
+    expect(extract.mock.calls[0][1].map((s: { name: string }) => s.name)).toEqual(['bidOpeningTime']);
+    expect(extract).toHaveBeenCalledWith(TEXT, expect.any(Array), { context: '采购方式 直接采购' });
+    expect(r).toEqual({ bidOpeningTime: '2027-01-01 09:00' });
+    expect(row.bidOpeningTime).toBe('2027-01-01 09:00');
+    expect(sync).toHaveBeenCalledWith('pm-01', '2027-01-01 09:00');
+  });
+
+  it('写进去了才留出处：落 TENDER_DOCUMENT 场景，条目是统一提取服务的原始结果', async () => {
+    const made = makeService();
+    const { service, prisma } = made;
+    armTenderExtract(service, made.aiFieldExtract);
+    inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
+
+    await service.extractTenderFields('pm-01');
+
+    expect(made.provenanceWrites).toHaveLength(1);
+    const scene = JSON.parse(made.provenanceWrites[0]).extractedFields.TENDER_DOCUMENT;
+    expect(Object.keys(scene).sort()).toEqual(['bidOpeningTime', 'projectOverview']);
+    expect(scene.bidOpeningTime).toMatchObject({ provenance: 'verbatim', quote: '开启时间：2027-01-01 09:00' });
   });
 });
