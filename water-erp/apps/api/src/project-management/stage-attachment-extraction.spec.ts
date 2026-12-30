@@ -11,7 +11,8 @@ import { Logger } from '@nestjs/common';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import * as fieldExtractor from './docx/field-extractor';
 import { getTenderTextCachePath, isTenderMainFile, tenderTextCachePathFor } from './docx/file-utils';
-import { ProjectManagementService, INITIATION_FIELD_SPECS } from './project-management.service';
+import { AWARD_FIELD_SPECS, EXPERT_FIELD_SPECS, INITIATION_FIELD_SPECS, ProjectManagementService } from './project-management.service';
+import { EXTRACTED_FIELD_KEYS } from './extracted-field-writer';
 import { AiFieldExtractService, type ExtractedFieldValue } from './ai-field-extract.service';
 import { EXTRACTION_PROMPT_VERSION } from './prompts/extraction.prompt';
 
@@ -88,7 +89,7 @@ function makeService(overrides: { llm?: unknown } = {}) {
     {} as never, // notificationService
     {} as never, // scoreStandardValidator
     {} as never, // companyScope
-    aiFieldExtract, // aiFieldExtract（2026-12-29 统一字段提取：立项时间的回填走它）
+    aiFieldExtract, // aiFieldExtract（2026-12-29 统一字段提取：立项时间回填、定标/开标评标与专家抽取步骤的附件提取走它）
   );
   return { service, prisma, documentParser, archiveFlow, aiFieldExtract, extractLlm, provenanceWrites, readFileMock, writeFileMock, mkdirMock, unlinkMock };
 }
@@ -184,14 +185,16 @@ describe('addStageAttachment 同步段', () => {
 
 describe('extractStageAttachmentFields', () => {
   it('提取值经条件写入落库，并回传库里的提取信息', async () => {
-    const { service, prisma, documentParser } = makeService();
+    const { service, prisma, documentParser, aiFieldExtract } = makeService();
     documentParser.parse.mockResolvedValue(TEXT);
-    jest.spyOn(fieldExtractor, 'extractExpertInfoFromText').mockReturnValue('张三、李四');
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      expertInfo: { value: '张三|某设计院|测绘|高级工程师|正选', provenance: 'verbatim', quote: '张三 某设计院 测绘 高级工程师' },
+    });
     const row = inMemoryRow(prisma, { expertInfo: null });
     const r = await service.extractStageAttachmentFields('pm-01', 'EXPERT_SELECTION', FILE('专家抽取结果单.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
-    expect(prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { expertInfo: '张三、李四' } });
-    expect(row.expertInfo).toBe('张三、李四');
-    expect(r.extractedInfo).toMatchObject({ expertInfo: '张三、李四' });
+    expect(prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { expertInfo: '张三|某设计院|测绘|高级工程师|正选' } });
+    expect(row.expertInfo).toBe('张三|某设计院|测绘|高级工程师|正选');
+    expect(r.extractedInfo).toMatchObject({ expertInfo: '张三|某设计院|测绘|高级工程师|正选' });
   });
 
   it('开标时间真的写进去了才联动投标项目', async () => {
@@ -254,17 +257,19 @@ describe('extractStageAttachmentFields', () => {
 
   // —— 以下是简报之外补的用例：另外三段提取的写入同样改走了条件写入器 ——
 
-  it('定标审批表：投标单位、中标供应商经条件写入落库，并回传库里的提取信息', async () => {
-    const { service, prisma, documentParser } = makeService();
+  it('定标审批表：投标单位、中标人经条件写入落库，并回传库里的提取信息（取值走统一提取服务，见下方「走 AI」一组）', async () => {
+    const { service, prisma, documentParser, aiFieldExtract } = makeService();
     documentParser.parse.mockResolvedValue(TEXT);
-    jest.spyOn(fieldExtractor, 'extractBiddingUnitsFromText').mockReturnValue('甲公司、乙公司');
-    jest.spyOn(fieldExtractor, 'extractAwardedSupplierFromAwardTable').mockReturnValue('中标供应商A');
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      biddingUnits: { value: '甲公司、乙公司', provenance: 'verbatim', quote: '投标单位：甲公司、乙公司' },
+      awardedSupplier: { value: '中标供应商A', provenance: 'verbatim', quote: '中标单位：中标供应商A' },
+    });
     inMemoryRow(prisma, { biddingUnits: null, awardedSupplier: null });
     const r = await service.extractStageAttachmentFields('pm-01', 'AWARD_DECISION', FILE('定标审批表.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
-    expect(prisma.projectManagementItem.update.mock.calls.map(([{ data }]) => data)).toEqual([
-      { biddingUnits: '甲公司、乙公司' },
-      { awardedSupplier: '中标供应商A' },
-    ]);
+    expect(prisma.projectManagementItem.update).toHaveBeenCalledWith({
+      where: { id: 'pm-01' },
+      data: { biddingUnits: '甲公司、乙公司', awardedSupplier: '中标供应商A' },
+    });
     expect(r.extractedInfo).toMatchObject({ biddingUnits: '甲公司、乙公司', awardedSupplier: '中标供应商A' });
   });
 
@@ -551,6 +556,450 @@ describe('extractStageAttachmentFields', () => {
     });
   });
 
+  describe('定标/开标评标、专家抽取走 AI（2026-12-29 AI 权威化 #3–#6：阶段附件提取）', () => {
+    type Made = ReturnType<typeof makeService>;
+    type Entries = Record<string, Partial<ExtractedFieldValue>>;
+    const BIDDERS = { value: '甲公司、乙公司', provenance: 'verbatim', quote: '投标单位：甲公司、乙公司' } as const;
+    const WINNER = { value: '甲公司', provenance: 'verbatim', quote: '中标单位：甲公司' } as const;
+    const EXPERTS = {
+      value: '张三|某设计院|测绘|高级工程师|正选\n李四|某工程局|水利|工程师|候补',
+      provenance: 'verbatim',
+      quote: '张三 某设计院 测绘 高级工程师;\n李四 某工程局 水利 工程师;',
+    } as const;
+    /** 落库条目里的留痕时刻（ISO） */
+    const STORED_AT = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    const NOT_FOUND: ExtractedFieldValue = { value: null, provenance: 'none' };
+
+    /** 让统一提取服务按 entries 回：这次调用要提的字段里，没给的一律按未取到。
+     *  project 是项目行一开始的样子（投标单位、中标人、专家名单都空，可覆盖） */
+    const run = (made: Made, entries: Entries | 'reject', row: Record<string, unknown> = {}) => {
+      made.documentParser.parse.mockResolvedValue(TEXT);
+      const project = inMemoryRow(made.prisma, { biddingUnits: null, awardedSupplier: null, expertInfo: null, ...row });
+      const extract =
+        entries === 'reject'
+          ? jest.spyOn(made.aiFieldExtract, 'extractFieldsWithAi').mockRejectedValue(new Error('boom'))
+          : jest.spyOn(made.aiFieldExtract, 'extractFieldsWithAi').mockImplementation(async (_text, specs) =>
+              Object.fromEntries(specs.map((s) => [s.name, entries[s.name] ?? NOT_FOUND])) as Record<string, ExtractedFieldValue>);
+      return { extract, project };
+    };
+    const upload = (made: Made, stageKey: string, fileName: string) =>
+      made.service.extractStageAttachmentFields('pm-01', stageKey, FILE(fileName), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+    /** 出处留痕最后一次写进去的载荷（建行与条件更新都算） */
+    const lastStored = (made: Made) =>
+      JSON.parse(made.provenanceWrites[made.provenanceWrites.length - 1] ?? 'null') as {
+        extractedFields: Record<string, Record<string, Record<string, unknown>>>;
+      };
+    const collectLogs = () => {
+      const lines: string[] = [];
+      jest.spyOn(Logger.prototype, 'log').mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(' ')); });
+      return lines;
+    };
+    const collectWarnings = () => {
+      const lines: string[] = [];
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(' ')); });
+      return lines;
+    };
+
+    describe('字段集', () => {
+      it('定标、开标评标共用一份：投标单位与中标人两个字段，字段名就是项目基本信息的列名，都是名称类', () => {
+        expect(AWARD_FIELD_SPECS.map((s) => [s.name, s.type, s.label])).toEqual([
+          ['biddingUnits', 'string', '投标人'],
+          ['awardedSupplier', 'string', '中标人'],
+        ]);
+      });
+
+      it('专家抽取：只有专家名单一个字段，成段类型', () => {
+        expect(EXPERT_FIELD_SPECS.map((s) => [s.name, s.type, s.label])).toEqual([['expertInfo', 'text', '评标专家名单']]);
+      });
+
+      it('字段集里的字段名都是条件写入器认的列——写成别的名字，取到了也写不进去', () => {
+        for (const spec of [...AWARD_FIELD_SPECS, ...EXPERT_FIELD_SPECS]) {
+          expect(EXTRACTED_FIELD_KEYS).toContain(spec.name);
+        }
+      });
+
+      it('投标单位的要点带着落库格式：只写单位名称、顿号分隔，不带序号与报价（台账与驾驶舱按顿号数家数）', () => {
+        const hint = AWARD_FIELD_SPECS.find((s) => s.name === 'biddingUnits')?.hint ?? '';
+        for (const word of ['顿号分隔', '不带序号', '报价', '采购人', '填 null']) expect(hint).toContain(word);
+      });
+
+      it('投标单位的要点：不再是整份名单的文书不算有——附件不按文件名挑，后上传的值生效，只提到一两家的文书写成名单会顶掉提齐的那份', () => {
+        const hint = AWARD_FIELD_SPECS.find((s) => s.name === 'biddingUnits')?.hint ?? '';
+        for (const word of ['全部投标单位的名单', '只提到其中一两家', '不要只写提到的那几家']) expect(hint).toContain(word);
+      });
+
+      it('中标人的要点：没有定标与推荐结论时不按报价、得分推定（开标评标完成前「中标单位」恒空）', () => {
+        const hint = AWARD_FIELD_SPECS.find((s) => s.name === 'awardedSupplier')?.hint ?? '';
+        for (const word of ['排名第一的中标候选人', '填 null', '自行推定', '采购人']) expect(hint).toContain(word);
+      });
+
+      it('专家名单的要点带着落库格式：一位专家一行「姓名|公司|专业|职称|角色」——名单表、归档说明、名册快照都按它拆', () => {
+        const hint = EXPERT_FIELD_SPECS[0].hint ?? '';
+        for (const word of ['姓名|公司|专业|职称|角色', '一位专家一行', '五项与竖线都保留', '不换行']) expect(hint).toContain(word);
+      });
+
+      it('专家名单的要点与平台名册口径对齐（照真模型冒烟补的两句）：职工代表记需求方代表、已移出名册的不列；出处标注写明归一与推断的分界', () => {
+        const hint = EXPERT_FIELD_SPECS[0].hint ?? '';
+        for (const word of ['职工代表', '需求方代表', '已移出名册', 'provenance 用 normalized', '整个字段用 inferred']) expect(hint).toContain(word);
+      });
+    });
+
+    describe('定标、开标评标', () => {
+      it('定标审批表：一次调用提齐投标单位与中标人，一次写入并回传库里的提取信息', async () => {
+        const made = makeService();
+        const { extract, project } = run(made, { biddingUnits: BIDDERS, awardedSupplier: WINNER });
+
+        const r = await upload(made, 'AWARD_DECISION', '定标审批表.pdf');
+
+        expect(extract).toHaveBeenCalledTimes(1);
+        expect(extract.mock.calls[0][0]).toBe(TEXT);
+        expect(extract.mock.calls[0][1]).toEqual(AWARD_FIELD_SPECS);
+        expect(extract.mock.calls[0][2]).toEqual({ context: '阶段 AWARD_DECISION，文件名 定标审批表.pdf', timeoutMs: 120_000 });
+        // 两个字段一次写入——不再是「先投标单位、后中标人」两段
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledTimes(1);
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({
+          where: { id: 'pm-01' },
+          data: { biddingUnits: '甲公司、乙公司', awardedSupplier: '甲公司' },
+        });
+        expect(project).toMatchObject({ biddingUnits: '甲公司、乙公司', awardedSupplier: '甲公司' });
+        expect(r.extractedInfo).toMatchObject({ biddingUnits: '甲公司、乙公司', awardedSupplier: '甲公司' });
+      });
+
+      it.each([
+        ['AWARD_DECISION', '中标通知书.pdf'],
+        ['AWARD_DECISION', '供方确认表.pdf'],
+        ['AWARD_DECISION', '附件1.pdf'],
+        ['BID_EVALUATION', '评标报告.pdf'],
+        ['BID_EVALUATION', '开标记录.pdf'],
+        ['BID_EVALUATION', '评分汇总表.pdf'],
+      ])('不看文件名：%s 上传「%s」同样提这两个字段——文件名只进上下文，这份文件里有没有交给模型判断', async (stageKey, fileName) => {
+        const made = makeService();
+        const { extract } = run(made, { biddingUnits: BIDDERS });
+
+        await upload(made, stageKey, fileName);
+
+        expect(extract).toHaveBeenCalledTimes(1);
+        expect(extract.mock.calls[0][1]).toEqual(AWARD_FIELD_SPECS);
+        expect(extract.mock.calls[0][2]).toEqual({ context: `阶段 ${stageKey}，文件名 ${fileName}`, timeoutMs: 120_000 });
+      });
+
+      it('上下文里的文件名是归一后的（扩展名大写也归成小写）', async () => {
+        const made = makeService();
+        const { extract } = run(made, { biddingUnits: BIDDERS });
+
+        await upload(made, 'AWARD_DECISION', '定标审批表.PDF');
+
+        expect(extract.mock.calls[0][2]).toEqual({ context: '阶段 AWARD_DECISION，文件名 定标审批表.pdf', timeoutMs: 120_000 });
+      });
+
+      it('只取到一个字段 → 只写这一个', async () => {
+        const made = makeService();
+        const { project } = run(made, { awardedSupplier: WINNER });
+
+        await upload(made, 'AWARD_DECISION', '定标审批表.pdf');
+
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledTimes(1);
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { awardedSupplier: '甲公司' } });
+        expect(project).toMatchObject({ biddingUnits: null, awardedSupplier: '甲公司' });
+      });
+
+      it('AI 一个字段都没取到 → 不写库、不留痕、不告警，上传照常成功', async () => {
+        const made = makeService();
+        const { extract } = run(made, {});
+        const warnings = collectWarnings();
+
+        await expect(upload(made, 'AWARD_DECISION', '定标审批表.pdf')).resolves.toEqual({
+          extractedInfo: expect.objectContaining({ biddingUnits: null, awardedSupplier: null }),
+        });
+
+        expect(extract).toHaveBeenCalledTimes(1);
+        expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+        // 不碰库：项目行只在任务开始（拍基线）与结束时各读一次，条件写入器的写前复读、附件核对都不发生
+        expect(made.prisma.projectManagementItem.findUnique).toHaveBeenCalledTimes(2);
+        expect(made.prisma.attachment.findUnique).not.toHaveBeenCalled();
+        expect(made.prisma.systemConfig.findUnique).not.toHaveBeenCalled();
+        expect(made.provenanceWrites).toEqual([]);
+        expect(warnings).toEqual([]);
+      });
+
+      it('统一提取服务抛错（它承诺不抛，这是契约之外的情形）→ 不写库、不留痕，告警，上传不报错', async () => {
+        const made = makeService();
+        run(made, 'reject');
+        const warnings = collectWarnings();
+
+        await expect(upload(made, 'BID_EVALUATION', '评标报告.pdf')).resolves.toBeDefined();
+
+        expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+        expect(made.provenanceWrites).toEqual([]);
+        expect(warnings.filter((w) => w.includes('boom'))).toEqual(['[BID_EVALUATION] 附件字段提取出错，本次不写入：boom']);
+      });
+
+      it('写入出错 → 告警，不抛给调用方（上传照常成功），也不留痕', async () => {
+        const made = makeService();
+        run(made, { biddingUnits: BIDDERS, awardedSupplier: WINNER });
+        made.prisma.projectManagementItem.update.mockRejectedValue(new Error('db down'));
+        const warnings = collectWarnings();
+
+        await expect(upload(made, 'AWARD_DECISION', '定标审批表.pdf')).resolves.toBeDefined();
+
+        expect(warnings.filter((w) => w.includes('db down'))).toEqual(['[AWARD_DECISION] 附件字段提取出错，本次不写入：db down']);
+        expect(made.provenanceWrites).toEqual([]);
+      });
+
+      it('别的步骤上传同类文件不提这两个字段', async () => {
+        // 合同步骤自己有一段模型提取（只为日志）：给个桩，别让它的告警混进本用例
+        const chatJson = jest.fn().mockResolvedValue({});
+        const made = makeService({ llm: { chatJson, getModel: jest.fn().mockReturnValue(null) } });
+        const { extract } = run(made, { biddingUnits: BIDDERS, awardedSupplier: WINNER });
+
+        await upload(made, 'PUBLIC_ANNOUNCEMENT', '定标审批表.pdf');
+        await upload(made, 'CONTRACT', '中标通知书.pdf');
+
+        expect(extract).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('专家抽取', () => {
+      it('抽取结果单：走统一提取服务只提专家名单，写入并回传', async () => {
+        const made = makeService();
+        const { extract, project } = run(made, { expertInfo: EXPERTS });
+
+        const r = await upload(made, 'EXPERT_SELECTION', '专家抽取结果单.pdf');
+
+        expect(extract).toHaveBeenCalledTimes(1);
+        expect(extract.mock.calls[0][0]).toBe(TEXT);
+        expect(extract.mock.calls[0][1]).toEqual(EXPERT_FIELD_SPECS);
+        expect(extract.mock.calls[0][2]).toEqual({ context: '抽取结果单，文件名 专家抽取结果单.pdf', timeoutMs: 120_000 });
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { expertInfo: EXPERTS.value } });
+        expect(project.expertInfo).toBe(EXPERTS.value);
+        expect(r.extractedInfo).toMatchObject({ expertInfo: EXPERTS.value });
+      });
+
+      it.each(['专家名单.pdf', '抽取记录.pdf', '专家确认情况.pdf'])('文件名不含「抽取结果」（%s）→ 跳过：不取文、不调模型、不写库', async (fileName) => {
+        const made = makeService();
+        const { extract } = run(made, { expertInfo: EXPERTS });
+
+        await expect(upload(made, 'EXPERT_SELECTION', fileName)).resolves.toBeDefined();
+
+        expect(made.documentParser.parse).not.toHaveBeenCalled();
+        expect(made.documentParser.parseWithOcr).not.toHaveBeenCalled();
+        expect(extract).not.toHaveBeenCalled();
+        expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+      });
+
+      it.each(['抽取结果单.pdf', '抽取结果.pdf', '补抽抽取结果（第二轮）.pdf'])('文件名含「抽取结果」（%s）就提', async (fileName) => {
+        const made = makeService();
+        const { extract } = run(made, { expertInfo: EXPERTS });
+
+        await upload(made, 'EXPERT_SELECTION', fileName);
+
+        expect(extract).toHaveBeenCalledTimes(1);
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { expertInfo: EXPERTS.value } });
+      });
+
+      it('AI 未取到专家名单 → 不写库、不留痕、不告警，上传照常成功', async () => {
+        const made = makeService();
+        const { extract } = run(made, {});
+        const warnings = collectWarnings();
+
+        await expect(upload(made, 'EXPERT_SELECTION', '专家抽取结果单.pdf')).resolves.toEqual({
+          extractedInfo: expect.objectContaining({ expertInfo: null }),
+        });
+
+        expect(extract).toHaveBeenCalledTimes(1);
+        expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+        expect(made.prisma.projectManagementItem.findUnique).toHaveBeenCalledTimes(2);
+        expect(made.prisma.attachment.findUnique).not.toHaveBeenCalled();
+        expect(made.prisma.systemConfig.findUnique).not.toHaveBeenCalled();
+        expect(warnings).toEqual([]);
+      });
+
+      it('统一提取服务抛错（契约之外的情形）→ 不写库、不留痕，告警，上传不报错', async () => {
+        const made = makeService();
+        run(made, 'reject');
+        const warnings = collectWarnings();
+
+        await expect(upload(made, 'EXPERT_SELECTION', '专家抽取结果单.pdf')).resolves.toBeDefined();
+
+        expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+        expect(made.provenanceWrites).toEqual([]);
+        expect(warnings.filter((w) => w.includes('boom'))).toEqual(['[EXPERT_SELECTION] 附件字段提取出错，本次不写入：boom']);
+      });
+    });
+
+    describe('出处留痕', () => {
+      it.each<[string, string, Entries]>([
+        ['AWARD_DECISION', '定标审批表.pdf', { biddingUnits: BIDDERS, awardedSupplier: WINNER }],
+        ['BID_EVALUATION', '评标报告.pdf', { biddingUnits: BIDDERS, awardedSupplier: WINNER }],
+        ['EXPERT_SELECTION', '专家抽取结果单.pdf', { expertInfo: EXPERTS }],
+      ])('%s：写进去的字段各留一条，落在以阶段键为场景键的下面', async (stageKey, fileName, entries) => {
+        const made = makeService();
+        run(made, entries);
+
+        await upload(made, stageKey, fileName);
+
+        expect(made.prisma.systemConfig.findUnique).toHaveBeenCalledWith({ where: { key: 'pmi:ai-provenance:pm-01' } });
+        const scenes = lastStored(made).extractedFields;
+        expect(Object.keys(scenes)).toEqual([stageKey]);
+        const scene = scenes[stageKey];
+        expect(Object.keys(scene).sort()).toEqual(Object.keys(entries).sort());
+        for (const [name, entry] of Object.entries(entries)) {
+          expect(scene[name]).toEqual({ provenance: 'verbatim', quote: entry.quote, promptVersion: EXTRACTION_PROMPT_VERSION, model: 'stub-model', at: STORED_AT });
+        }
+      });
+
+      it('归一、构建的值照样写入并留痕，带的是 note', async () => {
+        const made = makeService();
+        // 扫描件把公司名拆断：模型按上下文接起来，标构建
+        run(made, { awardedSupplier: { value: '甲公司', provenance: 'inferred', note: '原文「甲公 司」中间夹着页码，按上下文接起' } });
+
+        await upload(made, 'AWARD_DECISION', '定标审批表.pdf');
+
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { awardedSupplier: '甲公司' } });
+        expect(lastStored(made).extractedFields.AWARD_DECISION.awardedSupplier).toStrictEqual({
+          provenance: 'inferred',
+          note: '原文「甲公 司」中间夹着页码，按上下文接起',
+          promptVersion: EXTRACTION_PROMPT_VERSION,
+          model: 'stub-model',
+          at: expect.any(String),
+        });
+      });
+
+      it('留痕只记真正写进去了的字段：识别期间投标单位被人工改过 → 只有中标人写进去了，也只留中标人', async () => {
+        const made = makeService();
+        made.documentParser.parse.mockResolvedValue(TEXT);
+        const project = inMemoryRow(made.prisma, { biddingUnits: null, awardedSupplier: null });
+        jest.spyOn(made.aiFieldExtract, 'extractFieldsWithAi').mockImplementation(async () => {
+          // 提取期间发生的变化：条件写入器拍完基线之后才改，挡得住
+          project.biddingUnits = '人工登记的投标单位';
+          return { biddingUnits: BIDDERS, awardedSupplier: WINNER };
+        });
+
+        await upload(made, 'AWARD_DECISION', '定标审批表.pdf');
+
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledTimes(1);
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { awardedSupplier: '甲公司' } });
+        expect(project).toMatchObject({ biddingUnits: '人工登记的投标单位', awardedSupplier: '甲公司' });
+        expect(lastStored(made).extractedFields).toStrictEqual({
+          AWARD_DECISION: { awardedSupplier: { provenance: 'verbatim', quote: '中标单位：甲公司', promptVersion: EXTRACTION_PROMPT_VERSION, model: 'stub-model', at: expect.any(String) } },
+        });
+      });
+
+      it.each([
+        ['定标审批表的两个字段都被人工改过', 'AWARD_DECISION', '定标审批表.pdf'],
+        ['抽取结果单的专家名单被人工改过', 'EXPERT_SELECTION', '专家抽取结果单.pdf'],
+      ])('取到了值但一个字段都没写进去（识别期间%s）→ 不留痕', async (_how, stageKey, fileName) => {
+        const made = makeService();
+        made.documentParser.parse.mockResolvedValue(TEXT);
+        const project = inMemoryRow(made.prisma, { biddingUnits: null, awardedSupplier: null, expertInfo: null });
+        jest.spyOn(made.aiFieldExtract, 'extractFieldsWithAi').mockImplementation(async (_text, specs) => {
+          // 条件写入器拍完基线之后才改，挡得住
+          for (const { name } of specs) project[name] = '人工登记的值';
+          return { biddingUnits: BIDDERS, awardedSupplier: WINNER, expertInfo: EXPERTS };
+        });
+
+        await upload(made, stageKey, fileName);
+
+        expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+        expect(made.prisma.systemConfig.findUnique).not.toHaveBeenCalled();
+        expect(made.provenanceWrites).toEqual([]);
+      });
+
+      it.each(['附件已被删除', '项目已归档'] as const)('一步都没写（识别期间%s）→ 不留痕', async (how) => {
+        const made = makeService();
+        made.documentParser.parse.mockResolvedValue(TEXT);
+        const project = inMemoryRow(made.prisma, { biddingUnits: null, awardedSupplier: null });
+        jest.spyOn(made.aiFieldExtract, 'extractFieldsWithAi').mockImplementation(async () => {
+          if (how === '项目已归档') project.status = 'ARCHIVED';
+          return { biddingUnits: BIDDERS, awardedSupplier: WINNER };
+        });
+        if (how === '附件已被删除') made.prisma.attachment.findUnique.mockResolvedValue(null);
+
+        await upload(made, 'AWARD_DECISION', '定标审批表.pdf');
+
+        expect(made.prisma.projectManagementItem.update).not.toHaveBeenCalled();
+        expect(made.prisma.systemConfig.findUnique).not.toHaveBeenCalled();
+        expect(made.provenanceWrites).toEqual([]);
+      });
+
+      it('定标与开标评标各记各的场景：写进开标评标的投标单位不碰定标场景已有的条目', async () => {
+        const made = makeService();
+        const awardEntry = { provenance: 'verbatim', quote: '中标单位：甲公司', promptVersion: '旧版本', at: '2026-12-01T00:00:00.000Z' };
+        made.prisma.systemConfig.findUnique.mockResolvedValue({
+          key: 'pmi:ai-provenance:pm-01',
+          value: JSON.stringify({ extractedFields: { AWARD_DECISION: { awardedSupplier: awardEntry } } }),
+        });
+        run(made, { biddingUnits: BIDDERS });
+
+        await upload(made, 'BID_EVALUATION', '评标报告.pdf');
+
+        const { extractedFields } = lastStored(made);
+        expect(extractedFields.AWARD_DECISION).toEqual({ awardedSupplier: awardEntry });
+        expect(extractedFields.BID_EVALUATION).toEqual({
+          biddingUnits: { provenance: 'verbatim', quote: '投标单位：甲公司、乙公司', promptVersion: EXTRACTION_PROMPT_VERSION, model: 'stub-model', at: STORED_AT },
+        });
+      });
+
+      it('留痕写失败只告警：字段照常写入，上传不报错', async () => {
+        const made = makeService();
+        made.prisma.systemConfig.create.mockRejectedValue(new Error('db down'));
+        run(made, { biddingUnits: BIDDERS });
+        const warnings = collectWarnings();
+
+        await expect(upload(made, 'AWARD_DECISION', '定标审批表.pdf')).resolves.toBeDefined();
+
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { biddingUnits: '甲公司、乙公司' } });
+        expect(warnings.some((w) => w.includes('出处留痕写入失败') && w.includes('db down'))).toBe(true);
+      });
+    });
+
+    describe('日志', () => {
+      it('写进去了才记一行「已写入」，带文件名与写进去的字段', async () => {
+        const made = makeService();
+        run(made, { biddingUnits: BIDDERS, awardedSupplier: WINNER });
+        const logs = collectLogs();
+
+        await upload(made, 'AWARD_DECISION', '定标审批表.pdf');
+
+        expect(logs).toContain('[AWARD_DECISION] 从 定标审批表.pdf 提取投标人、中标人已写入项目基本信息');
+        // 都写进去了：不出「没有写入」那一行
+        expect(logs.filter((l) => l.includes('没有写入'))).toEqual([]);
+      });
+
+      it('模型取到了值、条件写入却挡下 → 另记一行说哪个字段没写入；写进去的那个照记「已写入」', async () => {
+        const made = makeService();
+        made.documentParser.parse.mockResolvedValue(TEXT);
+        const project = inMemoryRow(made.prisma, { biddingUnits: null, awardedSupplier: null });
+        jest.spyOn(made.aiFieldExtract, 'extractFieldsWithAi').mockImplementation(async () => {
+          project.biddingUnits = '人工登记的投标单位';
+          return { biddingUnits: BIDDERS, awardedSupplier: WINNER };
+        });
+        const logs = collectLogs();
+
+        await upload(made, 'AWARD_DECISION', '定标审批表.pdf');
+
+        expect(logs).toContain('[AWARD_DECISION] 从 定标审批表.pdf 提取中标人已写入项目基本信息');
+        expect(logs).toContain('[AWARD_DECISION] 投标人取到了值但没有写入（识别期间被人工改过、附件已被删除或项目已不可变更）');
+      });
+
+      it('一个字段都没写进去 → 只记「没有写入」那一行，不记「已写入」', async () => {
+        const made = makeService();
+        made.documentParser.parse.mockResolvedValue(TEXT);
+        const project = inMemoryRow(made.prisma, { biddingUnits: null, awardedSupplier: null });
+        jest.spyOn(made.aiFieldExtract, 'extractFieldsWithAi').mockImplementation(async () => {
+          project.status = 'ARCHIVED';
+          return { biddingUnits: BIDDERS, awardedSupplier: WINNER };
+        });
+        const logs = collectLogs();
+
+        await upload(made, 'AWARD_DECISION', '定标审批表.pdf');
+
+        expect(logs).toContain('[AWARD_DECISION] 投标人、中标人取到了值但没有写入（识别期间被人工改过、附件已被删除或项目已不可变更）');
+        expect(logs.some((l) => l.includes('已写入项目基本信息'))).toBe(false);
+      });
+    });
+  });
+
   // —— 合同校验（2026-12-22 spec 2026-12-22-contract-verify-design §2.3）：合同步骤上传不再自动写入基本信息，
   //    编号/金额/支付履约改由「合同校验」判定通过、经办人确认后写入；供应商名也不再从合同文本回写（校验要拿
   //    项目已存的中标人核对合同乙方）。提取照跑、只进日志 ——
@@ -608,10 +1057,13 @@ describe('extractStageAttachmentFields', () => {
     expect(logs.some((l) => l.includes('已提取、待合同校验确认后写入') && l.includes('E-FALLBACK'))).toBe(true);
   });
 
-  it('其他阶段的提取写入不受影响（定标审批表仍写投标单位与中标供应商）', async () => {
-    const { service, prisma, documentParser } = makeService();
+  it('其他阶段的提取写入不受影响（定标审批表仍写投标单位与中标人）', async () => {
+    const { service, prisma, documentParser, aiFieldExtract } = makeService();
     documentParser.parse.mockResolvedValue(TEXT);
-    jest.spyOn(fieldExtractor, 'extractBiddingUnitsFromText').mockReturnValue('甲公司、乙公司');
+    jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      biddingUnits: { value: '甲公司、乙公司', provenance: 'verbatim', quote: '投标单位：甲公司、乙公司' },
+      awardedSupplier: { value: null, provenance: 'none' },
+    });
     inMemoryRow(prisma, { biddingUnits: null, awardedSupplier: null });
     await service.extractStageAttachmentFields('pm-01', 'AWARD_DECISION', FILE('定标审批表.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
     expect(prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { biddingUnits: '甲公司、乙公司' } });

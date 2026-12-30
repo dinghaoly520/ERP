@@ -20,9 +20,9 @@ import { htmlToDocxChildren } from './docx/html-to-docx.converter';
 import { getTenderTextCachePath, isLabelLine, isTenderMainFile, normalizeStageMatchText, tenderTextCachePathFor, getUploadDir, getProjectSummaryCachePath, getStageAnalysisCachePath, getStepAnalysisCachePath, buildStageAnalysisFingerprint, sanitizeFileName, normalizeUploadedFileName, summarizeHtmlDiff, pmStageAnalysisCacheKey, pmStepAnalysisCacheKey, pmSummaryCacheKey } from './docx/file-utils';
 import { parseArchiveTxt } from './docx/archive-txt-parser';
 import { decodeXmlText, extractPlainText, applyTextToParagraphXml } from './docx/paragraph-xml';
-import { extractBiddingUnitsFromText, extractAwardedSupplierFromText, extractContractAmountFromText, extractAwardedSupplierFromAwardTable, extractAwardedSupplierFromContract, extractContractNumberFromText, extractExpertInfoFromText, extractProjectOverviewFromText, capOverviewLength } from './docx/field-extractor';
+import { extractAwardedSupplierFromText, extractContractAmountFromText, extractAwardedSupplierFromContract, extractContractNumberFromText, extractProjectOverviewFromText, capOverviewLength } from './docx/field-extractor';
 import * as fs from 'fs';
-import { ExtractedFieldWriter } from './extracted-field-writer';
+import { ExtractedFieldWriter, type ExtractedFieldKey, type ExtractedFieldValues } from './extracted-field-writer';
 import { OcrService } from '../local-ai/ocr.service';
 import { assembleStageSources, STAGE_REQUIRED_MATERIALS } from './pmi-step-analysis-sources';
 import { type StageExtractionContext, type StageExtractionFile, type StageExtractedInfo } from './stage-extraction.types';
@@ -242,6 +242,50 @@ export const DEMAND_FIELD_SPECS: FieldSpec[] = [
   { name: '合同及编号', type: 'string', label: '合同及编号', hint: '「所属项目/合同及编号」一栏里斜杠后（或括号里）的合同及编号，照原文输出；没有填 null' },
 ];
 
+// ── 阶段附件的字段集（2026-12-29 AI 权威化 #3–#6：定标、开标评标、专家抽取三个步骤的附件提取从纯正则改为统一提取服务）──
+
+/** 能经条件写入器落库的字段规格：字段名限定在条件写入器认的列里。写成别的名字，条件写入器没有它的基线、
+ *  取到了也写不进去——类型检查先拦住 */
+export type WritableFieldSpec = FieldSpec & { name: ExtractedFieldKey };
+
+/** 定标、开标评标两个步骤附件的字段集。字段名就是项目基本信息的列名，不改名；两个步骤共用一份——提哪些字段
+ *  由阶段定，文件名（定标审批表、评标报告、开标记录、中标通知书…）进上下文，这份文件里有没有、是哪一种交给
+ *  模型判断，不再像正则时期那样按文件名分支。标签照术语基线（投标人、中标人）；要点里写的是文书上的原词，
+ *  给模型认字段用。要点同时钉着这一列的落库格式：台账与驾驶舱按顿号数投标人家数，读端拿中标人全称去核对
+ *  合同乙方、回查供应商库——带上序号、报价或简称，下游就对不上。
+ *  这两个步骤的附件不再按文件名挑，什么文件都会问一遍——所以两个要点都写明「没有就填 null」：后上传的值
+ *  生效，把只提到一两家的文书（澄清、通知）当成名单或定标结果写进去，会把原先提齐的整份名单、已经写对的
+ *  中标人顶掉。 */
+export const AWARD_FIELD_SPECS: WritableFieldSpec[] = [
+  {
+    name: 'biddingUnits',
+    type: 'string',
+    label: '投标人',
+    hint: '全部投标单位的名单：参与本项目投标的单位全称（递交了标书或响应文件的投标人；谈判、询比、竞价等非招标方式下是参与报价的供应商），多家用顿号分隔，只写单位名称，不带序号、报价、得分与说明；采购人、招标人、招标代理机构不是投标人；文书里常写作投标单位、投标人名称、投标情况、供应商名称，被换行拆开的名称接起来；文书里没有这份名单时填 null——只提到其中一两家单位的文书（致某投标人的通知、澄清、质疑答复）也算没有，不要只写提到的那几家',
+  },
+  {
+    name: 'awardedSupplier',
+    type: 'string',
+    label: '中标人',
+    hint: '定标结果确定的供应商单位全称，照原文、不简称：定标结论里的中标人、中标单位、成交供应商、拟定供应商，中标通知书里是致送对象；没有定标结论、只有评标委员会推荐名单时，取排名第一的中标候选人；文书明确写明多家并列中标时用顿号分隔；只列名次、报价或得分、没有定标与推荐结论的（如开标记录、评分表）填 null，不按报价、得分自行推定；采购人、招标人不是中标人',
+  },
+];
+
+/** 专家抽取步骤附件（抽取结果单）的字段集。值的行格式是这一列的落库口径，不是另造的结构：详情页名单表、
+ *  历史导入向导、归档说明、名册快照读端都按「一位专家一行、竖线分五项」拆，系统自己回写名册（抽取确认、
+ *  归档兜底）也是这个格式——写成一段话，读端拆不开。
+ *  要点里两句是照真模型冒烟补的（2026-12-30，虚构样本）：角色词表对齐平台的「需求方代表」（文书里写作职工代表、
+ *  采购人代表）；出处标注的两句让这一字段的标注稳定下来——不写时同一份样本三发分别标逐字摘录、归一、构建；
+ *  「只是排成行格式属归一」，连带一句混合情形（有推断补出的项就标 inferred），免得推断被归一盖住。 */
+export const EXPERT_FIELD_SPECS: WritableFieldSpec[] = [
+  {
+    name: 'expertInfo',
+    type: 'text',
+    label: '评标专家名单',
+    hint: '抽取结果单里抽中的评标专家，一位专家一行，每行依次是「姓名|公司|专业|职称|角色」五项、用竖线分隔（如「张三|某设计院|测绘|高级工程师|正选」），文书里没有的项留空、五项与竖线都保留。角色取文书里写明的（组长、正选、候补、需求方代表——文书里的职工代表、采购人代表就是需求方代表）。每项内部不换行，多值用顿号接；姓名、公司被换行拆开的接起来。只列抽中的专家：不列候选池里没被抽中的人、经办人与审批人，文书里标明已拒绝、无法到场或已移出名册的也不列（名册不含这些人）。各项内容都出自文书原文、只是排成这个行格式时是归一（provenance 用 normalized）；有哪一项是原文没写、依上下文推断补出的（如角色），整个字段用 inferred。文书里没有专家名单时填 null',
+  },
+];
+
 /** extract-initiation 响应的 fields：值按原契约的类型落回去（预算数字、年度预算布尔、日期 YYYY-MM-DD）；
  *  未取到与换算不成立的一律 null——两个消费面（创建向导、重开已完成步骤弹窗）都把 null 当空白 */
 type InitiationExtractFields = {
@@ -273,8 +317,8 @@ type DemandExtractFields = {
   合同及编号: string | null;
 };
 
-/** 单次模型调用的超时。带重试与自修复最坏约 4 倍（约 480 秒）；三个入口（两个解析端点、立项步骤补传）
- *  都在转后台的契约里（@PmiPending 限时等待后转后台），界面不阻塞 */
+/** 单次模型调用的超时。带重试与自修复最坏约 4 倍（约 480 秒）；用它的入口（创建向导的两个解析端点、
+ *  立项/定标/开标评标/专家抽取步骤的附件提取）都在转后台的契约里（@PmiPending 限时等待后转后台），界面不阻塞 */
 const FORM_EXTRACT_TIMEOUT_MS = 120_000;
 
 /** 与统一提取服务的形状校验同一条：值里含一个可解析的年月日即可 */
@@ -2121,6 +2165,52 @@ ${shortlist}
     }
   }
 
+  /** 阶段附件提取段各段共用的一段（2026-12-29 AI 权威化 #3–#6）：正文交给统一提取服务一次提齐这段的字段，
+   *  取到的值经条件写入落库，出处只给真正写进去的字段留。
+   *  - 未取到的字段不进写入：统一提取服务取不到时回 null，不往库里写空值；
+   *  - 写进去了才留出处、才记「已写入」——被条件写入挡下时（识别期间人工改过、附件已删、项目已不可变更），
+   *    库里的值不是这一次提取的，留了反而对不上；
+   *  - 取到了值却没写进去的字段另记一行：否则只看得出「取到了」，看不出「没落库」。
+   *  不吞错，由各提取段自己的 try/catch 记告警（提取失败不算上传失败）。 */
+  private async extractStageFieldsWithAi(
+    writer: ExtractedFieldWriter,
+    projectId: string,
+    stageKey: string,
+    fileName: string,
+    text: string,
+    specs: WritableFieldSpec[],
+    context: string,
+  ): Promise<void> {
+    const extracted = await this.aiFieldExtract.extractFieldsWithAi(text, specs, { context, timeoutMs: FORM_EXTRACT_TIMEOUT_MS });
+    const values: ExtractedFieldValues = {};
+    const found: ExtractedFieldKey[] = [];
+    for (const { name } of specs) {
+      const { value } = extracted[name];
+      if (value !== null) {
+        values[name] = value;
+        found.push(name);
+      }
+    }
+    // 一个字段都没取到：不碰库（条件写入器每写一次要先读两次库），也就没有出处可留
+    if (found.length === 0) return;
+    const applied = await writer.update(values);
+    const labelOf = (key: ExtractedFieldKey) => specs.find((s) => s.name === key)?.label ?? key;
+    if (applied.length > 0) {
+      await this.recordExtractionProvenance(
+        projectId,
+        stageKey,
+        Object.fromEntries(applied.map((key) => [key, extracted[key]])),
+      );
+      this.logger.log(`[${stageKey}] 从 ${fileName} 提取${applied.map(labelOf).join('、')}已写入项目基本信息`);
+    }
+    const blocked = found.filter((key) => !applied.includes(key));
+    if (blocked.length > 0) {
+      this.logger.log(
+        `[${stageKey}] ${blocked.map(labelOf).join('、')}取到了值但没有写入（识别期间被人工改过、附件已被删除或项目已不可变更）`,
+      );
+    }
+  }
+
   /** 历史数据导入·识别任务登记表（进程内，向导会话级短任务）。同步长操作穿 :3005 代理
    * 15 秒响应时限必 504（2026-11-30 生产实录）——照 knowledge reindex 先例改 202+后台
    * 任务+轮询：POST 立即返 taskId，取文（含 OCR 兜底）与 LLM 提取在后台执行。 */
@@ -2427,39 +2517,24 @@ ${shortlist}
     // Decode filename (Multer sends latin1-encoded UTF-8)
     const decodedFileName = normalizeUploadedFileName(file.originalname).toLowerCase();
 
-    // For AWARD_DECISION and BID_EVALUATION stages, extract info from the document
+    // 定标、开标评标步骤的附件（2026-12-29 AI 权威化 #3/#4/#5：走统一提取服务）：投标单位与中标人一次提齐。
+    // 此前按文件名分三段纯正则（定标审批表、评标/开标文件、中标通知书），现在文件名只进上下文——这份文件里
+    // 有没有、是哪一种交给模型判断，取不到的字段不写
     if (stageKey === 'AWARD_DECISION' || stageKey === 'BID_EVALUATION') {
       try {
         const text = await this.extractFileText(absolutePath, file.mimetype, file.originalname);
-        const fileName = decodedFileName;
-
-        // Extract bidding units from 定标审批表 or 评标/开标相关文件
-        if (stageKey === 'AWARD_DECISION' || fileName.includes('评标') || fileName.includes('开标')) {
-          const biddingUnits = extractBiddingUnitsFromText(text);
-          this.logger.log(`[Extraction] biddingUnits: ${biddingUnits || '(empty)'}`);
-          if (biddingUnits) {
-            await writer.update({ biddingUnits });
-          }
-        }
-
-        // Extract awarded supplier from 定标审批表 (AWARD_DECISION only)
-        if (stageKey === 'AWARD_DECISION' && (fileName.includes('定标') || fileName.includes('审批表'))) {
-          const awardedSupplier = extractAwardedSupplierFromAwardTable(text);
-          if (awardedSupplier) {
-            await writer.update({ awardedSupplier });
-          }
-        }
-
-        // Extract awarded supplier from 中标通知书 (takes precedence)
-        if (fileName.includes('中标') || fileName.includes('通知书')) {
-          const awardedSupplier = extractAwardedSupplierFromText(text);
-          if (awardedSupplier) {
-            await writer.update({ awardedSupplier });
-          }
-        }
+        await this.extractStageFieldsWithAi(
+          writer,
+          projectId,
+          stageKey,
+          decodedFileName,
+          text,
+          AWARD_FIELD_SPECS,
+          `阶段 ${stageKey}，文件名 ${decodedFileName}`,
+        );
       } catch (err) {
-        this.logger.warn(`Failed to extract info from award decision document: ${err}`);
-        // Don't throw - attachment upload should succeed even if extraction fails
+        this.logger.warn(`[${stageKey}] 附件字段提取出错，本次不写入：${(err as Error).message}`);
+        // 提取失败不阻断上传
       }
     }
 
@@ -2499,22 +2574,23 @@ ${shortlist}
       }
     }
 
-    // For EXPERT_SELECTION stage, extract expert info from 抽取结果单
-    if (stageKey === 'EXPERT_SELECTION') {
+    // 专家抽取步骤的附件（2026-12-29 AI 权威化 #6：走统一提取服务）：只认抽取结果单。文件名里没有「抽取结果」的
+    // （专家确认情况、通知记录等）整段跳过，不取文、不调模型——这一步的附件多是扫描件，取文本身就要跑识别
+    if (stageKey === 'EXPERT_SELECTION' && decodedFileName.includes('抽取结果')) {
       try {
         const text = await this.extractFileText(absolutePath, file.mimetype, file.originalname);
-        const fileName = decodedFileName;
-
-        // Extract expert info from 抽取结果单
-        if (fileName.includes('抽取结果单') || fileName.includes('抽取结果')) {
-          const expertInfo = extractExpertInfoFromText(text);
-          this.logger.log(`[Extraction] expertInfo: ${expertInfo || '(empty)'}`);
-          if (expertInfo) {
-            await writer.update({ expertInfo });
-          }
-        }
+        await this.extractStageFieldsWithAi(
+          writer,
+          projectId,
+          stageKey,
+          decodedFileName,
+          text,
+          EXPERT_FIELD_SPECS,
+          `抽取结果单，文件名 ${decodedFileName}`,
+        );
       } catch (err) {
-        this.logger.warn(`Failed to extract expert info from document: ${err}`);
+        this.logger.warn(`[${stageKey}] 附件字段提取出错，本次不写入：${(err as Error).message}`);
+        // 提取失败不阻断上传
       }
     }
 
