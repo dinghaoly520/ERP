@@ -309,16 +309,28 @@ describe('recordExtractedProvenance：并进项目的出处留痕', () => {
     });
   });
 
-  it('重试几轮仍落空：把错误抛给调用方（调用方只告警，不阻断上传）', async () => {
+  it('条件更新一直落空：试满 5 轮后把错误抛给调用方（调用方只告警，不阻断上传）', async () => {
     const before = JSON.stringify({ extractedFields: {} });
-    const { db, rows, updateMany } = makeDb({ [extractedProvenanceKey('pm-01')]: before });
+    const { db, rows, updateMany, create } = makeDb({ [extractedProvenanceKey('pm-01')]: before });
     updateMany.mockResolvedValue({ count: 0 });
 
-    await expect(recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META)).rejects.toThrow(/出处留痕/);
+    await expect(recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META)).rejects.toThrow('重试 5 轮仍落空');
 
-    expect(updateMany.mock.calls.length).toBeGreaterThanOrEqual(2);
-    expect(updateMany.mock.calls.length).toBeLessThanOrEqual(10);
+    // 上限就是 5 轮，与实现里的常量一致——改了上限这里要跟着改，不留区间
+    expect(updateMany).toHaveBeenCalledTimes(5);
+    expect(create).not.toHaveBeenCalled();
     expect(rows.get(extractedProvenanceKey('pm-01'))).toBe(before);
+  });
+
+  it('建行一直撞唯一键：同样试满 5 轮，把最后那个错原样抛出', async () => {
+    const { db, rows, create, updateMany } = makeDb();
+    create.mockImplementation(async () => { throw uniqueViolation(); });
+
+    await expect(recordExtractedProvenance(db, 'pm-01', 'INITIATION', { initiationDate: VERBATIM }, META)).rejects.toMatchObject({ code: 'P2002' });
+
+    expect(create).toHaveBeenCalledTimes(5);
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(rows.size).toBe(0);
   });
 
   it('建行时撞的不是唯一键（库真的坏了）：原样抛出，不重试', async () => {
