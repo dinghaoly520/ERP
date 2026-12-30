@@ -576,15 +576,13 @@ export default function SiteMonitorPage() {
             </label>
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">有效期</span>
-              <select
-                value={ttlHours}
-                onChange={(e) => setTtlHours(Number(e.target.value))}
-                className="workbench-input w-full"
-              >
-                {TTL_OPTIONS.map((h) => (
-                  <option key={h} value={h}>{h} 小时</option>
-                ))}
-              </select>
+              <SearchSelect
+                options={TTL_OPTIONS.map((h) => ({ value: String(h), label: `${h} 小时` }))}
+                value={String(ttlHours)}
+                onPick={(o) => setTtlHours(Number(o.value))}
+                placeholder="选择有效期"
+                ariaLabel="有效期"
+              />
             </label>
             <button
               type="button"
@@ -801,13 +799,17 @@ export default function SiteMonitorPage() {
               <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">密码</span>
               <input
                 type="password"
-                value={cameraForm.password}
+                value={modal.camera ? '********' : cameraForm.password}
                 onChange={(e) => setCameraForm((f) => ({ ...f, password: e.target.value }))}
+                disabled={!!modal.camera}
                 autoComplete="new-password"
-                placeholder={modal.camera ? '留空表示不修改' : '摄像机登录密码'}
+                placeholder={modal.camera ? undefined : '摄像机登录密码'}
                 maxLength={64}
-                className="workbench-input w-full font-mono"
+                className="workbench-input w-full font-mono disabled:opacity-60"
               />
+              {modal.camera ? (
+                <span className="mt-1 block text-xs text-[var(--muted-foreground)]">编辑不可改密码；如需更换请删除后重新添加</span>
+              ) : null}
             </label>
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">主码流通道</span>
