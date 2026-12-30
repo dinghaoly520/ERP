@@ -26,7 +26,7 @@ export interface RegSelectOption {
 export function UnitSearchSelect({
   value,
   onChange,
-  placeholder = "请正确选择归属公司，选择有误将影响投标",
+  placeholder = "请正确选择归属公司（不可默认选择水发集团），选择有误将影响审批和投标",
 }: {
   value: string;
   onChange: (name: string) => void;
