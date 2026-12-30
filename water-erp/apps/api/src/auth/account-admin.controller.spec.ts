@@ -124,7 +124,8 @@ describe('AccountAdminController — listSuppliers 下发 supplier.status', () =
       },
     ]);
 
-    const rows = await controller.listSuppliers();
+    const res = await controller.listSuppliers();
+    const rows = res.rows;
 
     // 契约 1：查询 select 声明了 supplier.status（防后人精简字段时静默丢失）
     const select = prisma.user.findMany.mock.calls[0][0].select;
@@ -284,7 +285,8 @@ describe('AccountAdminController — 口令副本：供应商与内部账号存�
       },
     }]);
 
-    const rows = await controller.listSuppliers();
+    const res = await controller.listSuppliers();
+    const rows = res.rows;
 
     expect(rows[0]).not.toHaveProperty('passwordVault');
     expect(rows[0].hasVault).toBe(true);
