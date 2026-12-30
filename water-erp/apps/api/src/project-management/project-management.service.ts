@@ -256,7 +256,8 @@ export type WritableFieldSpec = FieldSpec & { name: ExtractedFieldKey };
  *  这两个步骤的附件不再按文件名挑，什么文件都会问一遍——所以两个要点都写明「没有就填 null」：后上传的值
  *  生效，把只提到一两家的文书（澄清、通知）当成名单或定标结果写进去，会把原先提齐的整份名单、已经写对的
  *  中标人顶掉。
- *  两个字段在同一次调用里提，但中标人不是两个步骤都写：开标评标步骤只提不写，见 BID_EVALUATION_EXTRACT_ONLY。 */
+ *  两个字段在同一次调用里提，但中标人不是都写：开标评标步骤只提不写，定标步骤只有定标审批表、中标通知书才写，
+ *  见 awardedSupplierExtractOnlyFor。 */
 export const AWARD_FIELD_SPECS: WritableFieldSpec[] = [
   {
     name: 'biddingUnits',
@@ -276,11 +277,24 @@ export const AWARD_FIELD_SPECS: WritableFieldSpec[] = [
  *  用在文书里的值还不是定局、或这一步不是它的合法写入时点的场合。reason 进告警：〔reason：已提取候选 值（出处）〕。 */
 type ExtractOnlyFields = { fields: readonly ExtractedFieldKey[]; reason: string };
 
-/** 开标评标步骤里只提不写的字段：中标人。它的合法写入时点是评标结果回写、定标审批表、中标通知书与合同附件
- *  （2026-10-16 用户收口），评标报告、评分表、开标记录不在列——里面排名第一的只是候选人，不是定标事实
- *  （后面可能改标、废标、并列）。按步骤判、不看文件名：写中标人的是定标步骤的定标审批表与中标通知书
- *  （2026-12-30 裁定 3）。 */
+/** 中标人的合法写入时点是评标结果回写、定标审批表、中标通知书与合同附件（2026-10-16 用户收口）；评标报告、
+ *  评分表、开标记录不在列——里面排名第一的只是候选人，不是定标事实（后面可能改标、废标、并列）。
+ *  收口清单是文书类型、不是步骤（2026-12-30 裁定 3），落到附件上传上分两种：
+ *  - 开标评标步骤：这一步的文书都不是定标事实，中标人一律只提不写，不看文件名；
+ *  - 定标步骤：只有定标审批表、中标通知书才写——按文件名认，与正则时期同一组词；定标步骤也可能传别的文书
+ *    （澄清函、评标报告、供方确认表…），取到了候选同样只提不写。 */
 const BID_EVALUATION_EXTRACT_ONLY: ExtractOnlyFields = { fields: ['awardedSupplier'], reason: '评标阶段文书不写中标人' };
+const AWARD_DOCUMENT_MARKERS = ['定标', '审批表', '中标', '通知书'];
+const AWARD_OTHER_DOCUMENT_EXTRACT_ONLY: ExtractOnlyFields = { fields: ['awardedSupplier'], reason: '定标步骤只有定标审批表、中标通知书才写中标人' };
+
+/** 这一份附件上，中标人是不是只提不写（判法见上）。 */
+function awardedSupplierExtractOnlyFor(stageKey: string, fileName: string): ExtractOnlyFields | undefined {
+  if (stageKey === 'BID_EVALUATION') return BID_EVALUATION_EXTRACT_ONLY;
+  if (stageKey === 'AWARD_DECISION' && !AWARD_DOCUMENT_MARKERS.some((marker) => fileName.includes(marker))) {
+    return AWARD_OTHER_DOCUMENT_EXTRACT_ONLY;
+  }
+  return undefined;
+}
 
 /** 专家抽取步骤附件（抽取结果单）的字段集。值的行格式是这一列的落库口径，不是另造的结构：详情页名单表、
  *  历史导入向导、归档说明、名册快照读端都按「一位专家一行、竖线分五项」拆，系统自己回写名册（抽取确认、
@@ -2559,7 +2573,8 @@ ${shortlist}
     // 定标、开标评标步骤的附件（2026-12-29 AI 权威化 #3/#4/#5：走统一提取服务）：投标单位与中标人一次提齐。
     // 此前按文件名分三段纯正则（定标审批表、评标/开标文件、中标通知书），现在文件名只进上下文——这份文件里
     // 有没有、是哪一种交给模型判断，取不到的字段不写。
-    // 两个步骤都提这两个字段，但开标评标步骤的中标人只提不写：评标报告里排名第一的是候选人，不是定标事实
+    // 两个步骤都提这两个字段，但中标人写不写看文书类型：开标评标步骤一律只提不写（评标报告里排名第一的是候选人，
+    // 不是定标事实）；定标步骤只有定标审批表、中标通知书才写
     if (stageKey === 'AWARD_DECISION' || stageKey === 'BID_EVALUATION') {
       try {
         const text = await this.extractFileText(absolutePath, file.mimetype, file.originalname);
@@ -2571,7 +2586,7 @@ ${shortlist}
           text,
           AWARD_FIELD_SPECS,
           `阶段 ${stageKey}，文件名 ${decodedFileName}`,
-          stageKey === 'BID_EVALUATION' ? BID_EVALUATION_EXTRACT_ONLY : undefined,
+          awardedSupplierExtractOnlyFor(stageKey, decodedFileName),
         );
       } catch (err) {
         this.logger.warn(`[${stageKey}] 附件字段提取出错，本次不写入：${(err as Error).message}`);

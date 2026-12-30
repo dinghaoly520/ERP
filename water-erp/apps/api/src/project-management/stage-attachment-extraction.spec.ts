@@ -827,11 +827,73 @@ describe('extractStageAttachmentFields', () => {
       });
     });
 
-    describe('开标评标步骤：中标人只提不写（2026-12-30 裁定 3）', () => {
+    describe('中标人只提不写（2026-12-30 裁定 3：写不写看文书类型）', () => {
       // 2026-10-16 用户收口的合法写入时点 = 评标结果回写 / 定标审批表 / 中标通知书 / 合同附件——评标报告不在列。
       // 评标报告、评分表、开标记录里排名第一的候选人是候选，不是定标事实（后面可能改标、废标、并列）。
+      // 收口清单是文书类型、不是步骤：开标评标步骤一律只提不写；定标步骤也只有定标审批表、中标通知书
+      // （按文件名认，与正则时期同一组词：定标/审批表/中标/通知书）才写，别的文书同样只提不写。
       const BOTH = { biddingUnits: BIDDERS, awardedSupplier: WINNER } as const;
       const CANDIDATE_WARN = '[BID_EVALUATION] 评标阶段文书不写中标人：已提取候选 甲公司（verbatim）';
+      const OTHER_DOCUMENT_WARN = '[AWARD_DECISION] 定标步骤只有定标审批表、中标通知书才写中标人：已提取候选 甲公司（verbatim）';
+
+      it('定标步骤上传澄清函取到候选 → 投标单位写入，中标人不写，告警一条', async () => {
+        const made = makeService();
+        const { project } = run(made, BOTH);
+        const warnings = collectWarnings();
+
+        await upload(made, 'AWARD_DECISION', '澄清函.pdf');
+
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledTimes(1);
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { biddingUnits: '甲公司、乙公司' } });
+        expect(project).toMatchObject({ biddingUnits: '甲公司、乙公司', awardedSupplier: null });
+        expect(warnings).toEqual([OTHER_DOCUMENT_WARN]);
+        // 留痕照常：候选的条目记在定标场景下，带 applied: false
+        expect(lastStored(made).extractedFields.AWARD_DECISION.awardedSupplier).toStrictEqual({
+          provenance: 'verbatim', quote: '中标单位：甲公司', promptVersion: EXTRACTION_PROMPT_VERSION, model: 'stub-model', at: STORED_AT, applied: false,
+        });
+      });
+
+      it.each([
+        '定标审批表.pdf', // 定标、审批表
+        '定标结果.pdf', // 只命中「定标」
+        '项目审批表.pdf', // 只命中「审批表」
+        '中标通知书.pdf', // 中标、通知书
+        '中标结果公告.pdf', // 只命中「中标」
+        '成交通知书.pdf', // 只命中「通知书」
+      ])('定标步骤的定标审批表、中标通知书（%s）：中标人照写，不告警', async (fileName) => {
+        const made = makeService();
+        run(made, BOTH);
+        const warnings = collectWarnings();
+
+        await upload(made, 'AWARD_DECISION', fileName);
+
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({
+          where: { id: 'pm-01' },
+          data: { biddingUnits: '甲公司、乙公司', awardedSupplier: '甲公司' },
+        });
+        expect(warnings).toEqual([]);
+      });
+
+      it.each(['供方确认表.pdf', '评标报告.pdf', '扫描件_20261230_001.pdf'])('定标步骤的其它文书（%s）：同样只提不写', async (fileName) => {
+        const made = makeService();
+        const { project } = run(made, BOTH);
+        const warnings = collectWarnings();
+
+        await upload(made, 'AWARD_DECISION', fileName);
+
+        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({ where: { id: 'pm-01' }, data: { biddingUnits: '甲公司、乙公司' } });
+        expect(project.awardedSupplier).toBeNull();
+        expect(warnings).toEqual([OTHER_DOCUMENT_WARN]);
+      });
+
+      it('定标步骤已登记过中标人 → 上传别的文书时原值不动', async () => {
+        const made = makeService();
+        const { project } = run(made, BOTH, { awardedSupplier: '评标结果回写的中标人' });
+
+        await upload(made, 'AWARD_DECISION', '澄清函.pdf');
+
+        expect(project).toMatchObject({ biddingUnits: '甲公司、乙公司', awardedSupplier: '评标结果回写的中标人' });
+      });
 
       it('评标报告：两个字段仍在同一次调用里提；投标单位写入，中标人只提不写，告警一条', async () => {
         const made = makeService();
@@ -849,7 +911,7 @@ describe('extractStageAttachmentFields', () => {
         expect(warnings).toEqual([CANDIDATE_WARN]);
       });
 
-      it.each(['开标记录.pdf', '评分汇总表.pdf', '中标通知书.pdf'])('开标评标步骤的其它文书（%s）同样只提不写——写入时点看的是步骤，不看文件名', async (fileName) => {
+      it.each(['开标记录.pdf', '评分汇总表.pdf', '中标通知书.pdf', '定标审批表.pdf'])('开标评标步骤的其它文书（%s）同样只提不写——这一步一律不写，哪怕文件名是定标审批表、中标通知书', async (fileName) => {
         const made = makeService();
         const { project } = run(made, BOTH);
         const warnings = collectWarnings();
