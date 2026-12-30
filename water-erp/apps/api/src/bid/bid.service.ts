@@ -5103,7 +5103,7 @@ export class BidService {
     await assertBidProjectNotPastRound(this.prisma, projectId); // 旧轮只读（2026-12-07）
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
-      select: { name: true, projectCode: true, projectManagementItemId: true, stage: true },
+      select: { name: true, projectCode: true, projectManagementItemId: true, stage: true, procurementMethod: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
     // P3-25（2026-11-20 全链路审查）：归档前置——定标属完整归档后的收尾动作，原仅公示期+
@@ -5113,9 +5113,12 @@ export class BidService {
       throw new ConflictException({ error: '中标通知书须在项目完整归档后发出（当前阶段未归档）', code: 'AWARD_BEFORE_ARCHIVE' });
     }
 
-    // 公示期硬闸——公示未发布或未期满不得发出中标通知书（实施条例第54条）
+    // 公示期硬闸——公示未发布或未期满不得发出中标通知书（实施条例第54条）。
+    // 直接采购豁免（2026-12-30 用户裁定）：直接采购不发采购公告也不强制发中标公告——
+    // 评标结果生成即可直接发通知书，跳过公示闸。
+    const isDirectPurchase = project.procurementMethod === '直接采购';
     const publicity = await this.getPublicityStatus(projectId);
-    if (!publicity.canIssueAward) {
+    if (!isDirectPurchase && !publicity.canIssueAward) {
       throw new ConflictException({
         error: publicity.hasPublicity
           ? `中标候选人公示期未满（公示期至 ${new Date(publicity.publicityEnd!).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}），不得发出中标通知书`
