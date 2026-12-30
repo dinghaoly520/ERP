@@ -1055,19 +1055,8 @@ describe('extractStageAttachmentFields', () => {
         expect(Object.keys(lastStored(made).extractedFields.BID_EVALUATION)).toEqual(['awardedSupplier']);
       });
 
-      it('定标步骤不受影响：定标审批表里的中标人照写，不告警', async () => {
-        const made = makeService();
-        run(made, BOTH);
-        const warnings = collectWarnings();
-
-        await upload(made, 'AWARD_DECISION', '定标审批表.pdf');
-
-        expect(made.prisma.projectManagementItem.update).toHaveBeenCalledWith({
-          where: { id: 'pm-01' },
-          data: { biddingUnits: '甲公司、乙公司', awardedSupplier: '甲公司' },
-        });
-        expect(warnings).toEqual([]);
-      });
+      // 「定标步骤的定标审批表、中标通知书（定标审批表.pdf）：中标人照写，不告警」原先在这里另有
+      // 一条逐字相同的用例（2026-12-30 复审 M-4），删并——上面 it.each 那一行就是同一份断言
     });
 
     describe('出处留痕', () => {
