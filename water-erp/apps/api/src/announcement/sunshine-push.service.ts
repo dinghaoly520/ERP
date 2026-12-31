@@ -1,5 +1,8 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+// sanitize-html 是 CJS（export = function）——项目未开 esModuleInterop，默认 import 会取到 undefined，
+// 与 common/html-sanitize.util.ts 同款用 import = require（见 CLAUDE.md TS import 约定）
+import sanitizeHtml = require('sanitize-html');
 
 /**
  * 阳光采购平台推送服务（2026-10-28 测试环境联调版）
@@ -22,7 +25,13 @@ import { PrismaService } from '../prisma/prisma.service';
  * 结果留痕：公告推送写 metadata.sunshinePushResult（at/baseUrl/ok/results[{iface,path,status,message}]）；
  * 中标结果推送写 SystemConfig `sunshine:award-result:<projectId>`（中标通知书行会被供应商门户整行
  * 透出，留痕不落 AwardLetterDelivery）。发布不因推送失败回滚（联调期观察留痕即可）；
- * 重发=同 unique 重复推送（语义联调确认点，代码已记注释）。
+ * 重发=同 unique 重复推送=覆盖已存在数据（2026-12-31 文档核定：接口文档「接口信息」节明文
+ * 「推送相同的unique可对已存在的数据进行覆盖」，原「联调确认点」已销）。
+ *
+ * 2026-12-31 按接口文档 V2.0.6.1 原件逐字段核对：六接口字段名/路径/时间格式/phase 值域全部一致
+ * （含平台自身拼写 pubequire）；SCM0002/0003 的 content 文档标「公告内容(html)」无限长——推 HTML
+ * 正文正确；SCM0004 content 为 String(100) 必传且未标 html（必填限长、不回退正文）、SCM0005 为
+ * String(5000)、SCM0006 为 String(2000)。本地必传校验兜底即据此加（见 onPublish 内注释）。
  */
 
 /** 接口编码 → 平台路径（文档「接口地址」列） */
@@ -183,6 +192,16 @@ function apiTime(v: string | undefined | null): string {
   return m ? `${m[1]} ${m[2]}:00` : String(v);
 }
 
+/** 公告 HTML 正文 → 纯文本摘录（剥标签 + 解码实体 + 折叠空白，截 max 字）。SCM0006 的 content 是
+ *  String(2000) 且文档未标 html——「公示内容留空随正文」回退时不能把整篇带标签正文原样外发
+ *  （2026-12-31 按接口文档 V2.0.6.1 原件核定：SCM0002/0003 的 content 才标「公告内容(html)」） */
+function htmlExcerpt(html: string, max: number): string {
+  const text = sanitizeHtml(html, { allowedTags: [], allowedAttributes: {}, disallowedTagsMode: 'discard' })
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > max ? text.slice(0, max) : text;
+}
+
 @Injectable()
 export class SunshinePushService {
   private readonly logger = new Logger(SunshinePushService.name);
@@ -240,6 +259,33 @@ export class SunshinePushService {
 
       const c = snap.config;
       const unique = snap.projectId || c.projectCode || c.planCode; // 溯源键：项目 id，缺省回落编号
+
+      // ── 本地必传校验兜底（2026-12-31 按接口文档 V2.0.6.1 原件逐字段核定后加）────────────
+      // 弹窗必传自检已拦（validateSunshineConfig），这里防旧快照/直发 API 绕过：违规报文推出去必被
+      // 平台 status=1 打回，且公告侧没有补推入口（首发失败即漏推），宁可 blocked 留痕不外发。
+      const localBlocked = async (message: string) => {
+        await this.record(announcement.id, meta, {
+          at: new Date().toISOString(), baseUrl: base, ok: false, blocked: true,
+          results: [{ iface: snap.interfaceCode, path: SCM_PATHS[snap.interfaceCode] ?? '-', status: -1, message }],
+        });
+        this.logger.warn(`阳光采购推送未外发（本地校验未过，announcementId=${announcement.id}）：${message}`);
+      };
+      // SCM0001 三个必传 double（文档「必传=是」；类型可空——预算/限额缺失时为 null，推 null 必被打回）
+      const missingNums = ([
+        ['招标金额', c.tenderAmount], ['招标采购限额', c.standardQuota], ['公开采购限额', c.publicQuota],
+      ] as Array<[string, number | null]>).filter(([, v]) => v == null).map(([label]) => label);
+      if (missingNums.length) { await localBlocked(`快照缺少必传数值字段：${missingNums.join('、')}`); return; }
+      const publicityContent = (c.content ?? '').trim();
+      if (snap.interfaceCode === 'SCM0004') {
+        // content 文档 String(100) 必传且未标 html：必填限长，不再回退公告正文（回退必超限且带标签）
+        if (!publicityContent) { await localBlocked('公示内容未填写（限 100 字）'); return; }
+        if (publicityContent.length > 100) { await localBlocked('公示内容超过 100 字，未推送'); return; }
+        const noBid = c.candidates.filter(x => x.bidAmount == null);
+        if (noBid.length) { await localBlocked(`候选单位缺少投标金额：${noBid.map(x => x.supplierName).join('、')}`); return; }
+      }
+      if (snap.interfaceCode === 'SCM0006' && publicityContent.length > 2000) {
+        await localBlocked('公示内容超过 2000 字，未推送'); return;
+      }
       // 阶段落点：本次推送后标段在平台上的状态（中标公示→公示已发布；流标公告→流标）
       const phase = snap.interfaceCode === 'SCM0002'
         ? PHASE.ANNOUNCED : snap.interfaceCode === 'SCM0004' ? PHASE.PUBLICITY : PHASE.FAILED;
@@ -267,8 +313,8 @@ export class SunshinePushService {
         announcementPayload = {
           identity, unique: `${unique}-publicity`, planUnique: unique,
           publishTime: apiTime(c.publishTime || c.startTime),
-          // 公示内容：弹窗里填了用填的，留空才随公告正文（文档此字段标 String(100)，长正文有超限风险——联调确认）
-          issueUserName: c.issueUserName, content: (c.content ?? '').trim() || announcement.content || '',
+          // 公示内容：必填限 100 字（文档 String(100) 且未标 html）——空/超长在上方本地校验拦截，不再回退正文
+          issueUserName: c.issueUserName, content: publicityContent,
           startTime: apiTime(c.startTime), endTime: apiTime(c.endTime),
           isPublicityPublish: snap.isExternal,
           pubequire: c.annrequire,
@@ -288,8 +334,8 @@ export class SunshinePushService {
         announcementPayload = {
           identity, unique: `${unique}-termination`, planUnique: unique,
           publishTime: apiTime(c.publishTime || c.startTime),
-          // 公示内容：弹窗里填了用填的，留空才随公告正文
-          issueUserName: c.issueUserName, content: (c.content ?? '').trim() || announcement.content || '',
+          // 公示内容：填了用填的（≤2000 已拦）；留空回退公告正文纯文本摘录（String(2000) 未标 html，剥标签截长）
+          issueUserName: c.issueUserName, content: publicityContent || htmlExcerpt(announcement.content || '', 2000),
           startTime: apiTime(c.startTime), endTime: apiTime(c.endTime),
         };
       }

@@ -145,8 +145,7 @@ export type SunshinePublishConfig = {
 export function validateSunshineConfig(config: SunshinePublishConfig, category: AnnouncementCategory): string[] {
   const missingFields: string[] = [];
   // 变更/补遗公告（SCM0003）必传面窄：发布时间即可——content 推送时兜底公告正文
-  // （后端 sunshine-push：announcement.content 优先、快照 content 次之，与 SCM0004/6 的
-  //  「公示内容留空随正文」同口径）；轮次随快照，不走 SCM0001 全字段
+  // （后端 sunshine-push：announcement.content 优先、快照 content 次之）；轮次随快照，不走 SCM0001 全字段
   if (category === 'change_notice' || category === 'addendum') {
     if (!config.publishTime.trim()) missingFields.push('公告发布时间');
     return missingFields;
@@ -180,6 +179,11 @@ export function validateSunshineConfig(config: SunshinePublishConfig, category: 
     reqText('公示期起', config.startTime);
     reqText('公示期止', config.endTime);
     if (category === 'winning_bid') {
+      // 公示内容：文档 String(100) 必传且未标 html（2026-12-31 按接口文档原件核定）——
+      // 必填限长，不回退公告正文（正文 HTML 推出去必超限带标签；后端推送侧同款兜底拦截）
+      const publicityContent = config.content.trim();
+      if (!publicityContent) missingFields.push('公示内容（限 100 字）');
+      else if (publicityContent.length > 100) missingFields.push('公示内容超长（限 100 字）');
       if (config.candidates.length === 0) missingFields.push('中标候选单位');
       // 候选单位子字段：supplierName/companyUnique/bidAmount 文档均标必传
       config.candidates.forEach((c, i) => {
@@ -457,8 +461,8 @@ export function SunshinePlatformDialog({
         planUnique: project.id,
         publishTime: toApiTime(config.publishTime || config.startTime),
         issueUserName: config.issueUserName,
-        // 公示内容：填了用填的（文档此字段标限长 100 字），留空才随公告正文
-        content: config.content.trim() || '（公示内容，随公告正文）',
+        // 公示内容：必填限 100 字（文档 String(100) 且未标 html，2026-12-31 原件核定）——不回退公告正文
+        content: config.content.trim(),
         startTime: toApiTime(config.startTime),
         endTime: toApiTime(config.endTime),
         // 是否对外发布公示：随公告范围（全部可见=对外）
@@ -491,7 +495,7 @@ export function SunshinePlatformDialog({
         planUnique: project.id,
         publishTime: toApiTime(config.publishTime || config.startTime),
         issueUserName: config.issueUserName,
-        content: config.content.trim() || '（公示内容，随公告正文）',
+        content: config.content.trim() || '（公示内容，取公告正文前 2000 字）',
         startTime: toApiTime(config.startTime),
         endTime: toApiTime(config.endTime),
       };
@@ -686,8 +690,8 @@ export function SunshinePlatformDialog({
                   {config.candidates.length === 0 && <p className="py-2 text-center text-[11px] text-[var(--muted-foreground)]">公告草稿中暂无投标人，可点击「添加」手动录入候选单位</p>}
                 </div>
               </div>
-              <Field label="公示内容" hint="文档标注限长 100 字">
-                <textarea className={`${inputCls} mt-1 min-h-[72px]`} value={config.content} onChange={(e) => set('content', e.target.value)} placeholder="留空则随公告正文自动生成" />
+              <Field label="公示内容" hint="必填，限 100 字">
+                <textarea maxLength={100} className={`${inputCls} mt-1 min-h-[72px]`} value={config.content} onChange={(e) => set('content', e.target.value)} placeholder="请填写公示内容摘要（限 100 字）" />
               </Field>
               {/* 变更集合（文档必传）：首发无变更传空集合；中标候选人变更时按轮次带上变更后的候选名单 */}
               <div className="mt-3 rounded-lg bg-[color-mix(in_oklch,var(--accent)_5%,transparent)] px-3 py-2">
@@ -731,8 +735,8 @@ export function SunshinePlatformDialog({
                 <Field label="公示期止"><DatetimeInput className={inputCls} value={config.endTime} onChange={(v) => set('endTime', v)} /></Field>
               </div>
               <p className="mb-2 text-[10px] text-[var(--muted-foreground)]">按平台的「终止招标信息」接口推送，推送后标段阶段为「流标」。</p>
-              <Field label="公示内容">
-                <textarea maxLength={2000} className={`${inputCls} mt-1 min-h-[72px]`} value={config.content} onChange={(e) => set('content', e.target.value)} placeholder="留空则随公告正文自动生成（文档限长 2000 字）" />
+              <Field label="公示内容" hint="限 2000 字">
+                <textarea maxLength={2000} className={`${inputCls} mt-1 min-h-[72px]`} value={config.content} onChange={(e) => set('content', e.target.value)} placeholder="留空则取公告正文前 2000 字" />
               </Field>
             </SectionCard>
           )}

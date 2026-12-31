@@ -14,7 +14,7 @@ const fullConfig = (over: Partial<SunshinePublishConfig> = {}): SunshinePublishC
   organizationCode: 'ORG1', organizationName: '集团', organizationUnique: 'U1', parentOrganization: '根',
   standardQuota: 400, publicQuota: 200, procuringentity: 'PE1', packageName: '标包',
   publishTime: '2026-12-07T10:00', deadline: '2026-12-14T10:00', annrequire: 1, annreason: '',
-  startTime: '2026-12-07T10:00', endTime: '2026-12-10T10:00', issueUserName: '张三', content: '',
+  startTime: '2026-12-07T10:00', endTime: '2026-12-10T10:00', issueUserName: '张三', content: '公示内容摘要',
   candidates: [{ packageName: '标包', packageUnique: 'P-1', supplierName: '甲公司', ranking: 1, companyUnique: 'SUP1', bidAmount: 118 }],
   publicityChangeRound: null,
   ...over,
@@ -38,6 +38,15 @@ test('中标公示：勾了「中标候选人变更」而轮次不是正整数 �
   assert.deepEqual(validateSunshineConfig(legacy as SunshinePublishConfig, 'winning_bid'), []);
 });
 
+test('中标公示的公示内容必填且限 100 字（文档 String(100)、未标 html，2026-12-31 原件核定）——缺失/超长点名；流标公告仍可留空（回退正文摘录）', () => {
+  assert.deepEqual(validateSunshineConfig(fullConfig({ content: '' }), 'winning_bid'), ['公示内容（限 100 字）']);
+  assert.deepEqual(validateSunshineConfig(fullConfig({ content: '   ' }), 'winning_bid'), ['公示内容（限 100 字）']);
+  assert.deepEqual(validateSunshineConfig(fullConfig({ content: '字'.repeat(101) }), 'winning_bid'), ['公示内容超长（限 100 字）']);
+  assert.deepEqual(validateSunshineConfig(fullConfig({ content: '字'.repeat(100) }), 'winning_bid'), []);
+  // 流标公告（SCM0006）：留空不拦——推送时取公告正文纯文本前 2000 字
+  assert.deepEqual(validateSunshineConfig(fullConfig({ content: '' }), 'failed_bid'), []);
+});
+
 test('发布弹窗：五个接口各有自己的配置区块——变更公告只出 SCM0003 段、不再渲染用不上的 SCM0001 表单；中标公示带变更集合', () => {
   const src = readFileSync(new URL('../components/projects/sunshine-platform-dialog.tsx', import.meta.url), 'utf8');
   for (const tag of ['tag="SCM0001"', 'tag="SCM0002"', 'tag="SCM0004"', 'tag="SCM0006"', 'tag="SCM0003"']) {
@@ -50,6 +59,9 @@ test('发布弹窗：五个接口各有自己的配置区块——变更公告�
   assert.match(src, /title="流标公告信息" tag="SCM0006"/);
   assert.match(src, /failed_bid: '-1-流标'/);
   assert.match(src, /category === 'winning_bid' \? 9 : -1,/);
-  // 公示内容填了用填的：预览与后端同口径（此前后端恒取公告正文）
-  assert.match(src, /content: config\.content\.trim\(\) \|\| '（公示内容，随公告正文）'/);
+  // 公示内容（2026-12-31 文档核定）：中标公示必填限 100 字（预览直取、输入限长）；流标公告留空回退正文摘录
+  assert.match(src, /hint="必填，限 100 字"/);
+  assert.match(src, /placeholder="请填写公示内容摘要（限 100 字）"/);
+  assert.match(src, /content: config\.content\.trim\(\) \|\| '（公示内容，取公告正文前 2000 字）'/);
+  assert.match(src, /placeholder="留空则取公告正文前 2000 字"/);
 });

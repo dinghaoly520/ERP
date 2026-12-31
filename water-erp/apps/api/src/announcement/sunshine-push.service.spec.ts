@@ -73,9 +73,11 @@ describe('SunshinePushService', () => {
     expect(rec.sunshinePushResult.results).toHaveLength(2);
   });
 
-  it('SCM0004：走 /publicity，候选单位与空 changes 集合、isPublicityPublish 随对外口径；公示内容留空才随公告正文', async () => {
+  it('SCM0004：走 /publicity，候选单位与空 changes 集合、isPublicityPublish 随对外口径；公示内容必填直取快照值', async () => {
     fetchMock.mockResolvedValue(okBody);
-    await service.onPublish({ id: 'ann-2', content: '公示正文', metadata: snap('SCM0004') });
+    const meta = snap('SCM0004');
+    meta.sunshinePublish.config.content = '公示正文';
+    await service.onPublish({ id: 'ann-2', content: '<p>公告正文</p>', metadata: meta });
     const [u, b] = fetchMock.mock.calls[1];
     expect(u).toContain('/dataService/import/publicity');
     const p = JSON.parse(b.body);
@@ -83,7 +85,7 @@ describe('SunshinePushService', () => {
     expect(p.phase ?? p.isPublicityPublish).toBe(1);
     expect(p.candidates[0].supplierName).toBe('甲公司');
     expect(p.changes).toEqual([]);
-    // 快照 content 留空 → 随公告正文
+    // 公示内容 String(100) 必传：只取快照值，不再回退公告正文（2026-12-31 文档核定）
     expect(p.content).toBe('公示正文');
     // 阶段落点：中标公示 → 公示已发布(9)
     const base = JSON.parse(fetchMock.mock.calls[0][1].body);
@@ -136,6 +138,75 @@ describe('SunshinePushService', () => {
     await service.onPublish({ id: 'ann-5', content: 'x', metadata: { other: 1 } });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(prisma.announcement.update).not.toHaveBeenCalled();
+  });
+
+  /* 本地必传校验兜底（2026-12-31 按接口文档 V2.0.6.1 原件核定后加）：
+     违规报文推出去必被平台 status=1 打回、且公告侧无补推入口——宁可 blocked 留痕不外发 */
+  const lastRec = () => prisma.announcement.update.mock.calls[prisma.announcement.update.mock.calls.length - 1][0].data.metadata;
+
+  it('SCM0004 公示内容缺失（文档 String(100) 必传）→ 不外发，留痕 blocked', async () => {
+    await service.onPublish({ id: 'ann-g1', content: '<p>正文</p>', metadata: snap('SCM0004') });
+    expect(fetchMock).not.toHaveBeenCalled();
+    const rec = lastRec();
+    expect(rec.sunshinePushResult.blocked).toBe(true);
+    expect(rec.sunshinePushResult.ok).toBe(false);
+    expect(rec.sunshinePushResult.results[0].message).toContain('公示内容未填写');
+  });
+
+  it('SCM0004 公示内容超 100 字 → 不外发，留痕点名', async () => {
+    const over = snap('SCM0004');
+    over.sunshinePublish.config.content = '字'.repeat(101);
+    await service.onPublish({ id: 'ann-g2', content: 'x', metadata: over });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(lastRec().sunshinePushResult.results[0].message).toContain('超过 100 字');
+  });
+
+  it('SCM0004 候选单位缺投标金额（文档必传 double）→ 不外发，留痕点名候选单位', async () => {
+    const noBid = snap('SCM0004');
+    noBid.sunshinePublish.config.content = '公示内容';
+    noBid.sunshinePublish.config.candidates = [
+      { packageName: '钻机采购', packageUnique: 'proj-1', supplierName: '乙公司', ranking: 1, companyUnique: 'SUP2', bidAmount: null as unknown as number },
+    ];
+    await service.onPublish({ id: 'ann-g3', content: 'x', metadata: noBid });
+    expect(fetchMock).not.toHaveBeenCalled();
+    const msg = lastRec().sunshinePushResult.results[0].message;
+    expect(msg).toContain('投标金额');
+    expect(msg).toContain('乙公司');
+  });
+
+  it('SCM0001 必传数值缺失（tenderAmount null，文档必传 double）→ 不外发，留痕点名缺失字段', async () => {
+    const noAmt = snap('SCM0002');
+    noAmt.sunshinePublish.config.tenderAmount = null as unknown as number;
+    await service.onPublish({ id: 'ann-g4', content: 'x', metadata: noAmt });
+    expect(fetchMock).not.toHaveBeenCalled();
+    const msg = lastRec().sunshinePushResult.results[0].message;
+    expect(msg).toContain('招标金额');
+    expect(msg).not.toContain('限额'); // 其余数值字段齐，只点名缺的那项
+  });
+
+  it('SCM0006 公示内容留空 → 回退公告正文纯文本摘录：剥 HTML 标签、解码实体、超长截 2000 字', async () => {
+    fetchMock.mockResolvedValue(okBody);
+    const term = snap('SCM0006');
+    await service.onPublish({ id: 'ann-h1', content: `<p>${'流'.repeat(3000)}</p>`, metadata: term });
+    const t = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(t.content).toHaveLength(2000);
+    expect(t.content).not.toContain('<');
+    expect(t.content.startsWith('流')).toBe(true);
+
+    // 短正文：标签剥净、实体解码
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValue(okBody);
+    await service.onPublish({ id: 'ann-h2', content: '<p>流标&nbsp;公告正文</p>', metadata: snap('SCM0006') });
+    const t2 = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(t2.content).toBe('流标 公告正文');
+  });
+
+  it('SCM0006 公示内容填写超 2000 字 → 不外发，留痕点名', async () => {
+    const over = snap('SCM0006');
+    over.sunshinePublish.config.content = '字'.repeat(2001);
+    await service.onPublish({ id: 'ann-h3', content: 'x', metadata: over });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(lastRec().sunshinePushResult.results[0].message).toContain('2000');
   });
 });
 
