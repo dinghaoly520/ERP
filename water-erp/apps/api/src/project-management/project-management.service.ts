@@ -340,6 +340,14 @@ export const TENDER_FIELD_SPECS: WritableFieldSpec[] = [
   },
 ];
 
+/** 采购文件主文件取文送模型的窗口（字符数）。extractFileText 的默认 8000 是给表单与其它阶段附件的
+ *  （一页表格、几页文书）；采购文件动辄上万字，外部编制的文书封面、目录、前附表与须知排在前 8000 字、
+ *  概况章在其后——只送前 8000 字时模型看不到概况，会依标题推写一段、标「构建」落进 projectOverview
+ *  （2026-12-30 终审实测 6 发 4 发）。放到 60000：系统自带的采购文件模板 1.4–1.7 万字全覆盖；
+ *  全文直传 10 万字实测 4–7 秒，在 60 秒超时之内。上传后写进文本缓存的也是这一段——缓存是「AI 提取」
+ *  按钮与「核对供应商」的正文来源（两条路缓存优先），窗口跟着一起放大。 */
+const TENDER_TEXT_WINDOW_CHARS = 60_000;
+
 /** 合同步骤附件的字段集（2026-12-29 AI 权威化 #11/#12）：合同编号、合同金额、支付及履约内容与合同供应商
  *  一次提齐——此前编号/金额/支付履约走一段专用提示词、供应商名单独走正则、AI 失败还回退正则，现在全部
  *  并入统一提取服务的这一次调用（正则对扫描件合同正文不可靠）。要点沿用原提示词口径。
@@ -373,14 +381,19 @@ export const CONTRACT_FIELD_SPECS: WritableFieldSpec[] = [
 ];
 
 /** 公告向导「核对供应商」的字段集（2026-12-29 AI 权威化 #13）：单字段、只读核对，不落库。
- *  要点吸收 #5 的「不算名单」教训——核对读的是采购文件正本，正文里只提到一两家的文书
- *  （澄清函、邀请名单）不是定标结果，宁空勿假。标签照术语基线「中标人」。 */
+ *  这个核对只读采购文件主文件（直接采购公告向导的「拟定供应商名称」核对），来件不会是澄清函、
+ *  邀请名单——所以要点里不写「只提到一两家的文书不算」那句（2026-12-30 终审 I-1）：那句守不到任何
+ *  东西，真模型却照它把直接采购文书判成「不算中标结果」（文书全文只点名一家，写在采购邀请的抬头和
+ *  「合格的供应商」条款里，没有「中标」「成交」字样；实测 9/9 未取到，公告向导恒提示「未能提取」，
+ *  旧正则对同一份样本取得到）。现在写明三类来源：直接采购、谈判采购的采购邀请致送单位与
+ *  「合格的供应商」「拟定供应商」「拟成交供应商」条款里的单位，招标类文书里的中标（成交）供应商；
+ *  全文不点名任何供应商单位名称时仍填 null（宁空勿假）。标签照术语基线「中标人」。 */
 const SUPPLIER_CHECK_FIELD_SPECS: FieldSpec[] = [
   {
     name: 'awardedSupplier',
     type: 'string',
     label: '中标人',
-    hint: '从采购文件正本中取中标/成交的供应商名称；只提到一两家的文书（如澄清函、邀请名单）不算中标结果，填 null',
+    hint: '采购文件正本里写明的本项目供应商单位全称：直接采购、谈判采购的采购邀请致送单位，「合格的供应商」「拟定供应商」「拟成交供应商」条款里的单位；招标类文件里的中标（成交）供应商。照原文、不简称；正文没有写明任何供应商单位名称时填 null',
   },
 ];
 
@@ -2737,7 +2750,8 @@ ${shortlist}
       const isTenderDocFile = isTenderMainFile(tdFileName);
       if (isTenderDocFile) {
       try {
-        const text = await this.extractFileText(absolutePath, file.mimetype, file.originalname);
+        // 窗口放到 60000（TENDER_TEXT_WINDOW_CHARS）：默认的 8000 字只够表单与几页文书，采购文件的概况章常在其后
+        const text = await this.extractFileText(absolutePath, file.mimetype, file.originalname, TENDER_TEXT_WINDOW_CHARS);
         this.logger.log(`[TENDER_DOCUMENT] Extracted ${text.length} chars from ${file.originalname}`);
 
         // 获取采购方式进提取上下文（模型按它适配不同文书的栏目叫法）
@@ -2785,7 +2799,8 @@ ${shortlist}
 
         // 缓存 mammoth 文本供 AI 提取按钮复用（绕过 MinIO）。附件已被删除（同名替换或手动删除）、
         // 或本步骤已上传更新的采购文件主文件时，手里这份正文已经过期，不回写——否则「AI 提取」
-        // 读到的是被替换掉的旧文件
+        // 读到的是被替换掉的旧文件。写进去的就是上面取到的那一段（TENDER_TEXT_WINDOW_CHARS）：
+        // 「AI 提取」与「核对供应商」都缓存优先，读到的是同一个窗口
         if (await writer.isAlive() && await this.isLatestTenderMainFile(ctx.attachmentId)) {
           try {
             await mkdir('/tmp/project-management-cache', { recursive: true });
@@ -7085,7 +7100,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
     filePath: string,
     mimeType: string,
     fileName: string,
-    /** 返回文本的截长上限；默认 8000 与既有各段提取一致 */
+    /** 返回文本的截长上限；默认 8000 与既有各段提取一致。传放大窗口的调用点：采购文件主文件
+     *  （TENDER_TEXT_WINDOW_CHARS，上传自动提取与文本缓存）、合同正本核验（60000） */
     maxChars = 8000,
   ): Promise<string> {
     try {

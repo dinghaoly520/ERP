@@ -2335,6 +2335,9 @@ describe('checkSupplierChange 核对供应商（2026-12-29 AI 权威化 #13：�
     return ctx;
   };
 
+  /** 2026-12-30 终审 I-1 改写后的要点（照终审报告里真模型验过的写法，逐字） */
+  const HINT = '采购文件正本里写明的本项目供应商单位全称：直接采购、谈判采购的采购邀请致送单位，「合格的供应商」「拟定供应商」「拟成交供应商」条款里的单位；招标类文件里的中标（成交）供应商。照原文、不简称；正文没有写明任何供应商单位名称时填 null';
+
   it('提取走统一提取服务：单字段规格照裁定（name/type/label/hint 逐字）、上下文「采购文件正本，核对供应商是否变更」、不另传超时（默认 60 秒档）', async () => {
     const { service, aiFieldExtract } = setup('重庆蜀通岩土工程有限公司');
     const extract = jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
@@ -2350,9 +2353,29 @@ describe('checkSupplierChange 核对供应商（2026-12-29 AI 权威化 #13：�
       name: 'awardedSupplier',
       type: 'string',
       label: '中标人',
-      hint: '从采购文件正本中取中标/成交的供应商名称；只提到一两家的文书（如澄清函、邀请名单）不算中标结果，填 null',
+      hint: HINT,
     }]);
     expect(opts).toEqual({ context: '采购文件正本，核对供应商是否变更' });
+  });
+
+  it('要点不再把只点名一家的文书整体否掉（终审 I-1）：直接采购的采购邀请致送单位、「合格的供应商」条款里的单位要取，招标类取中标（成交）供应商，全文不点名供应商才填 null', async () => {
+    const { service, aiFieldExtract } = setup('甲公司');
+    const extract = jest.spyOn(aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+      awardedSupplier: { value: '甲公司', provenance: 'verbatim', quote: '拟定供应商为甲公司' },
+    });
+
+    await service.checkSupplierChange('item-1');
+
+    const hint = String(((extract as jest.Mock).mock.calls[0][1] as { hint?: string }[])[0].hint);
+    // 这个核对只读采购文件主文件：直接采购的谈判文件全文只点名一家（采购邀请的抬头、「合格的供应商」条款），那一家的写法要点里要认得
+    expect(hint).toContain('直接采购');
+    expect(hint).toContain('采购邀请致送单位');
+    expect(hint).toContain('「合格的供应商」');
+    expect(hint).toContain('中标（成交）供应商');
+    expect(hint).toMatch(/没有写明任何供应商单位名称时填 null$/);
+    // 「只提到一两家的文书不算」那句是误杀的根因——来件不会是澄清函、邀请名单，真模型却照它把直接采购文书判成
+    // 「不算中标结果」（终审实测 9/9 未取到，旧正则对同一份样本取得到）。不许写回来
+    expect(hint).not.toMatch(/一两家|澄清函|邀请名单|不算/);
   });
 
   it('verbatim 取到值：changed 判定照旧（压空白比对，归一后同名=未变更），provenance 与 quote 随响应透出', async () => {

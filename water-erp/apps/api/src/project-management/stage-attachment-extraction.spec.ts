@@ -42,6 +42,7 @@ const FILE = (name: string) => ({ originalname: name, mimetype: 'application/pdf
 type Internals = {
   aiNormalizeBidOpeningTime: (text: string) => Promise<string>;
   syncBidProjectOpeningFromPmi: (projectId: string, bidOpeningTime: string) => Promise<void>;
+  extractFileText: (filePath: string, mimeType: string, fileName: string, maxChars?: number) => Promise<string>;
 };
 const internals = (service: ProjectManagementService) => service as unknown as Internals;
 
@@ -371,6 +372,118 @@ describe('extractStageAttachmentFields', () => {
 
       expect((row.projectOverview as string).length).toBeLessThanOrEqual(220);
       expect(row.projectOverview).not.toBe(long);
+    });
+  });
+
+  // —— 2026-12-30 终审 I-2：采购文件的取文窗口从 8000 字放大到 60000 字 ——
+
+  describe('采购文件取文窗口（终审 I-2：8000 → 60000）', () => {
+    const WINDOW = 60_000;
+    /** 外部编制的文书版式：封面、目录、前附表与须知在前，概况章排在 8000 字之后，60000 字之后还有内容。
+     *  两处记号：窗口内的落在 8000 与 60000 之间（默认的 8000 字窗口看不到，放大后看得到），窗口外的落在 60000 之后 */
+    const IN_WINDOW_MARK = '第一章 项目概况：本项目采购办公家具一批，含工位与会议桌（窗口内）。';
+    const OUT_OF_WINDOW_MARK = '（60000 字之外的正文）。';
+    const LONG_TENDER = [
+      '须知条款。'.repeat(1_720), // 8600 字：概况章因此排在 8000 字之后
+      IN_WINDOW_MARK,
+      '补充条款。'.repeat(10_300), // 51500 字：把下一处记号推到 60000 字之外
+      OUT_OF_WINDOW_MARK,
+      '尾部条款。'.repeat(2_000),
+    ].join('\n');
+
+    it('前提：样本够长，窗口内的记号在 8000 字之后、窗口外的记号在 60000 字之后', () => {
+      expect(LONG_TENDER.length).toBeGreaterThan(WINDOW);
+      expect(LONG_TENDER.indexOf(IN_WINDOW_MARK)).toBeGreaterThan(8000);
+      expect(LONG_TENDER.indexOf(IN_WINDOW_MARK)).toBeLessThan(WINDOW - IN_WINDOW_MARK.length);
+      expect(LONG_TENDER.indexOf(OUT_OF_WINDOW_MARK)).toBeGreaterThan(WINDOW);
+    });
+
+    /** 上传自动提取的一次完整替身：解析器回样本正文，统一提取服务回固定的值。extract 是统一提取服务的桩（看它收到的正文） */
+    const armUpload = () => {
+      const made = makeService();
+      made.documentParser.parse.mockResolvedValue(LONG_TENDER);
+      const extract = jest.spyOn(made.aiFieldExtract, 'extractFieldsWithAi').mockResolvedValue({
+        projectOverview: { value: '机器概况', provenance: 'verbatim', quote: IN_WINDOW_MARK },
+        bidOpeningTime: { value: null, provenance: 'none' },
+      });
+      jest.spyOn(internals(made.service), 'aiNormalizeBidOpeningTime').mockImplementation(async (t) => t);
+      jest.spyOn(internals(made.service), 'syncBidProjectOpeningFromPmi').mockResolvedValue(undefined);
+      inMemoryRow(made.prisma, { projectOverview: null, bidOpeningTime: null });
+      return { ...made, extract };
+    };
+
+    it('上传自动提取：取文调用带 60000 的窗口，交给统一提取服务的是前 60000 字（默认的 8000 字看不到概况章；60000 字之外的不送）', async () => {
+      const { service, extract } = armUpload();
+      const readText = jest.spyOn(internals(service), 'extractFileText');
+
+      await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+
+      // 第 4 个参数就是窗口；不传是 extractFileText 的默认值 8000
+      expect(readText).toHaveBeenCalledWith('/tmp/x.pdf', 'application/pdf', '谈判文件.pdf', WINDOW);
+      // 与「前 60000 字」逐字相同（比布尔值：直接比对两段长正文，失败时的差异没法读）
+      const sent = extract.mock.calls[0][0];
+      expect(sent.length).toBe(WINDOW);
+      expect(sent === LONG_TENDER.slice(0, WINDOW)).toBe(true);
+      expect(sent).toContain(IN_WINDOW_MARK);
+      expect(sent).not.toContain(OUT_OF_WINDOW_MARK);
+    });
+
+    it('文字层稀疏、走识别兜底的文书（扫描件）同样截到 60000 字', async () => {
+      const { service, documentParser, extract } = armUpload();
+      documentParser.parse.mockResolvedValue(''); // 文字层为空 → 识别兜底
+      documentParser.parseWithOcr.mockResolvedValue(LONG_TENDER);
+
+      await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+
+      expect(documentParser.parseWithOcr).toHaveBeenCalledTimes(1);
+      const sent = extract.mock.calls[0][0];
+      expect(sent.length).toBe(WINDOW);
+      expect(sent === LONG_TENDER.slice(0, WINDOW)).toBe(true);
+      expect(sent).toContain(IN_WINDOW_MARK);
+      expect(sent).not.toContain(OUT_OF_WINDOW_MARK);
+    });
+
+    it('回写进文本缓存的也是放大后的正文——缓存是「AI 提取」按钮与「核对供应商」的正文来源', async () => {
+      const { service, prisma, writeFileMock } = armUpload();
+      prisma.attachment.findUnique.mockResolvedValue({ projectManagementStage: { attachments: [{ id: 'att-1', fileName: '谈判文件.pdf', createdAt: new Date('2026-11-01T00:00:00Z') }] } });
+
+      await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+
+      expect(writeFileMock).toHaveBeenCalledTimes(1);
+      const [path, cached, encoding] = writeFileMock.mock.calls[0];
+      expect(path).toBe(tenderTextCachePathFor('pm-01'));
+      expect(encoding).toBe('utf8');
+      expect(cached === LONG_TENDER.slice(0, WINDOW)).toBe(true);
+    });
+
+    it('上传后点「AI 提取」：按钮读的就是这份缓存，交给模型的同样是前 60000 字（不回到 8000），也不重新解析文档', async () => {
+      const { service, prisma, documentParser, extract, writeFileMock } = armUpload();
+      prisma.attachment.findUnique.mockResolvedValue({ projectManagementStage: { attachments: [{ id: 'att-1', fileName: '谈判文件.pdf', createdAt: new Date('2026-11-01T00:00:00Z') }] } });
+
+      await service.extractStageAttachmentFields('pm-01', 'TENDER_DOCUMENT', FILE('谈判文件.pdf'), { absolutePath: '/tmp/x.pdf', attachmentId: 'att-1' });
+
+      // 上传那一段写进缓存的正文
+      const [, cached] = writeFileMock.mock.calls.find(([path]) => String(path) === tenderTextCachePathFor('pm-01')) as [string, string];
+      expect(cached === LONG_TENDER.slice(0, WINDOW)).toBe(true);
+
+      // 按钮那一次读缓存：拿到上传时写进去的正文（设在上传之后——上传那一段自己也读一次文件，设早了会被它用掉）
+      readFileMock.mockResolvedValueOnce(cached);
+      await service.extractTenderFields('pm-01');
+
+      expect(readFileMock).toHaveBeenCalledWith(tenderTextCachePathFor('pm-01'), 'utf8');
+      expect(documentParser.parse).toHaveBeenCalledTimes(1);
+      expect(extract).toHaveBeenCalledTimes(2);
+      const sent = extract.mock.calls[1][0];
+      expect(sent === cached).toBe(true);
+      expect(sent.length).toBe(WINDOW);
+      expect(sent).toContain(IN_WINDOW_MARK);
+    });
+
+    // fs 替身是模块级的：组里的用例给 readFile 设过一次性的回值，用完还原成模块级的默认实现（成功、无返回值）。
+    // 先 reset 再设回默认——只设默认的话，用例中途失败时没用掉的那次一次性回值会留给下一个用例
+    afterEach(() => {
+      readFileMock.mockReset();
+      (readFileMock as jest.Mock).mockResolvedValue(undefined);
     });
   });
 
